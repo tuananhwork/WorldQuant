@@ -234,7 +234,9 @@ def test_bounded_rollback_circuit_breaker() -> None:
         peak_candidate_rollback_attempts={peak_cand.candidate_id: 6},
     ).to_state()
     out_near = _inner_research_decision_impl(state_near_ceiling, alpha_agent=agent)
-    assert out_near.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
+    assert (
+        out_near.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
+    )
     attempts_near = out_near.get("peak_candidate_rollback_attempts", {})
     assert attempts_near.get(peak_cand.candidate_id) == 7
 
@@ -275,7 +277,15 @@ def test_expression_agent_infrastructure_error_resilience() -> None:
     packet = ResearchPacket(
         packet_id="packet-1",
         source_manifest=["arxiv:1234.5678"],
-        claims=[ResearchClaim(claim_id="c1", text="Price momentum generates persistent alpha.", source_ids=["arxiv:1234.5678"], as_of=utc_now(), leakage_checked=True)],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="Price momentum generates persistent alpha.",
+                source_ids=["arxiv:1234.5678"],
+                as_of=utc_now(),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="First hypothesis statement.",
         theme="MOMENTUM",
         created_at=utc_now(),
@@ -292,13 +302,19 @@ def test_expression_agent_infrastructure_error_resilience() -> None:
 
     # Mock generator that throws HTTP 503 Provider Unavailable
     mock_generator = MagicMock()
-    mock_generator.generate.side_effect = RuntimeError("HTTP 503: Provider Service Unavailable")
+    mock_generator.generate.side_effect = RuntimeError(
+        "HTTP 503: Provider Service Unavailable"
+    )
 
     node_fn = _expression_agent(generator=mock_generator, alpha_agent=None)
     output = node_fn(state)
 
     # Status must be RATE_LIMITED, PAUSED, or FAILED (ADR-107: network errors do not pause entire loop)
-    assert output.get("status") in {RunStatus.RATE_LIMITED.value, RunStatus.PAUSED.value, RunStatus.FAILED.value}
+    assert output.get("status") in {
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.PAUSED.value,
+        RunStatus.FAILED.value,
+    }
     # hypothesis_queue MUST be preserved, not drained
     assert len(output.get("hypothesis_queue", [])) == 1
     assert output.get("hypothesis_queue", [])[0]["hypothesis_id"] == "hyp-2"
@@ -335,4 +351,7 @@ def test_simulation_node_infrastructure_error_resilience() -> None:
     node_fn = _browser_simulate(browser=mock_browser)
     output = node_fn(state)
 
-    assert output.get("status") in {RunStatus.RATE_LIMITED.value, RunStatus.PAUSED.value}
+    assert output.get("status") in {
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.PAUSED.value,
+    }

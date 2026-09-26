@@ -24,25 +24,121 @@ def test_analyze_selects_current_experiment_over_last_experiment_in_batch():
     base_dict = initial_state(run_id="run-test-sync", iteration_id="iteration-1")
     base = GraphStateModel.from_state(base_dict)
 
-    cand1 = AlphaCandidate(candidate_id="cand-1", expression="close", fingerprint="fp-1", status=CandidateStatus.EVALUATED)
-    cand2 = AlphaCandidate(candidate_id="cand-2", expression="open", fingerprint="fp-2", status=CandidateStatus.EVALUATED)
-    cand3 = AlphaCandidate(candidate_id="cand-3", expression="high", fingerprint="fp-3", status=CandidateStatus.EVALUATED)
-    cand4 = AlphaCandidate(candidate_id="cand-4", expression="low", fingerprint="fp-4", status=CandidateStatus.EVALUATED)
+    cand1 = AlphaCandidate(
+        candidate_id="cand-1",
+        expression="close",
+        fingerprint="fp-1",
+        status=CandidateStatus.EVALUATED,
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand-2",
+        expression="open",
+        fingerprint="fp-2",
+        status=CandidateStatus.EVALUATED,
+    )
+    cand3 = AlphaCandidate(
+        candidate_id="cand-3",
+        expression="high",
+        fingerprint="fp-3",
+        status=CandidateStatus.EVALUATED,
+    )
+    cand4 = AlphaCandidate(
+        candidate_id="cand-4",
+        expression="low",
+        fingerprint="fp-4",
+        status=CandidateStatus.EVALUATED,
+    )
 
-    sim1 = SimulationResult(operation_key="op-1", candidate_id="cand-1", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 0.1, "fitness": 0.05, "turnover": 0.2})
-    sim2 = SimulationResult(operation_key="op-2", candidate_id="cand-2", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 1.5, "fitness": 1.2, "turnover": 0.3})
-    sim3 = SimulationResult(operation_key="op-3", candidate_id="cand-3", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": -0.5, "fitness": -0.2, "turnover": 0.4})
-    sim4 = SimulationResult(operation_key="op-4", candidate_id="cand-4", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 0.2, "fitness": 0.1, "turnover": 0.25})
+    sim1 = SimulationResult(
+        operation_key="op-1",
+        candidate_id="cand-1",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.1, "fitness": 0.05, "turnover": 0.2},
+    )
+    sim2 = SimulationResult(
+        operation_key="op-2",
+        candidate_id="cand-2",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 1.5, "fitness": 1.2, "turnover": 0.3},
+    )
+    sim3 = SimulationResult(
+        operation_key="op-3",
+        candidate_id="cand-3",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": -0.5, "fitness": -0.2, "turnover": 0.4},
+    )
+    sim4 = SimulationResult(
+        operation_key="op-4",
+        candidate_id="cand-4",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.2, "fitness": 0.1, "turnover": 0.25},
+    )
 
-    dec1 = EvaluationDecision(candidate_id="cand-1", policy_version="v1", passed=False, scorecard={"sharpe": 0.1, "fitness": 0.05})
-    dec2 = EvaluationDecision(candidate_id="cand-2", policy_version="v1", passed=True, scorecard={"sharpe": 1.5, "fitness": 1.2})
-    dec3 = EvaluationDecision(candidate_id="cand-3", policy_version="v1", passed=False, scorecard={"sharpe": -0.5, "fitness": -0.2})
-    dec4 = EvaluationDecision(candidate_id="cand-4", policy_version="v1", passed=False, scorecard={"sharpe": 0.2, "fitness": 0.1})
+    dec1 = EvaluationDecision(
+        candidate_id="cand-1",
+        policy_version="v1",
+        passed=False,
+        scorecard={"sharpe": 0.1, "fitness": 0.05},
+    )
+    dec2 = EvaluationDecision(
+        candidate_id="cand-2",
+        policy_version="v1",
+        passed=True,
+        scorecard={"sharpe": 1.5, "fitness": 1.2},
+    )
+    dec3 = EvaluationDecision(
+        candidate_id="cand-3",
+        policy_version="v1",
+        passed=False,
+        scorecard={"sharpe": -0.5, "fitness": -0.2},
+    )
+    dec4 = EvaluationDecision(
+        candidate_id="cand-4",
+        policy_version="v1",
+        passed=False,
+        scorecard={"sharpe": 0.2, "fitness": 0.1},
+    )
 
-    exp1 = CandidateExperiment(experiment_id="exp-1", candidate=cand1, simulation=sim1, evaluation=dec1, decision=dec1, hypothesis_id="hyp-1", metrics=dict(sim1.metrics))
-    exp2 = CandidateExperiment(experiment_id="exp-2", candidate=cand2, simulation=sim2, evaluation=dec2, decision=dec2, hypothesis_id="hyp-1", metrics=dict(sim2.metrics))
-    exp3 = CandidateExperiment(experiment_id="exp-3", candidate=cand3, simulation=sim3, evaluation=dec3, decision=dec3, hypothesis_id="hyp-1", metrics=dict(sim3.metrics))
-    exp4 = CandidateExperiment(experiment_id="exp-4", candidate=cand4, simulation=sim4, evaluation=dec4, decision=dec4, hypothesis_id="hyp-1", metrics=dict(sim4.metrics))
+    exp1 = CandidateExperiment(
+        experiment_id="exp-1",
+        candidate=cand1,
+        simulation=sim1,
+        evaluation=dec1,
+        decision=dec1,
+        hypothesis_id="hyp-1",
+        metrics=dict(sim1.metrics),
+    )
+    exp2 = CandidateExperiment(
+        experiment_id="exp-2",
+        candidate=cand2,
+        simulation=sim2,
+        evaluation=dec2,
+        decision=dec2,
+        hypothesis_id="hyp-1",
+        metrics=dict(sim2.metrics),
+    )
+    exp3 = CandidateExperiment(
+        experiment_id="exp-3",
+        candidate=cand3,
+        simulation=sim3,
+        evaluation=dec3,
+        decision=dec3,
+        hypothesis_id="hyp-1",
+        metrics=dict(sim3.metrics),
+    )
+    exp4 = CandidateExperiment(
+        experiment_id="exp-4",
+        candidate=cand4,
+        simulation=sim4,
+        evaluation=dec4,
+        decision=dec4,
+        hypothesis_id="hyp-1",
+        metrics=dict(sim4.metrics),
+    )
 
     # cand2 is the best candidate and current_experiment
     state = base.model_copy(
@@ -60,11 +156,29 @@ def test_analyze_selects_current_experiment_over_last_experiment_in_batch():
 
     # Event should analyze exp-2, NOT exp-4
     events = out.get("audit_events", [])
-    analyze_events = [e for e in events if (e.get("event_type") if isinstance(e, dict) else getattr(e, "event_type", None)) == "EXPERIMENT_ANALYZED"]
+    analyze_events = [
+        e
+        for e in events
+        if (
+            e.get("event_type")
+            if isinstance(e, dict)
+            else getattr(e, "event_type", None)
+        )
+        == "EXPERIMENT_ANALYZED"
+    ]
     assert len(analyze_events) > 0
-    analyzed_payload = analyze_events[-1].get("payload", {}) if isinstance(analyze_events[-1], dict) else getattr(analyze_events[-1], "payload", {})
-    assert analyzed_payload.get("experiment_id") == "exp-2", f"Expected exp-2 but got {analyzed_payload.get('experiment_id')}"
-    assert analyzed_payload.get("candidate_id") == "cand-2" or out.get("diagnostic_report", {}).get("candidate_id") == "cand-2"
+    analyzed_payload = (
+        analyze_events[-1].get("payload", {})
+        if isinstance(analyze_events[-1], dict)
+        else getattr(analyze_events[-1], "payload", {})
+    )
+    assert analyzed_payload.get("experiment_id") == "exp-2", (
+        f"Expected exp-2 but got {analyzed_payload.get('experiment_id')}"
+    )
+    assert (
+        analyzed_payload.get("candidate_id") == "cand-2"
+        or out.get("diagnostic_report", {}).get("candidate_id") == "cand-2"
+    )
 
 
 def test_quarantine_culprits_never_quarantines_operators():
@@ -80,9 +194,15 @@ def test_quarantine_culprits_never_quarantines_operators():
         catalog=catalog,
     )
 
-    assert "max" not in culprits, f"Operator 'max' should not be in quarantined culprits! Got: {culprits}"
-    assert "abs" not in culprits, f"Operator 'abs' should not be in quarantined culprits! Got: {culprits}"
-    assert "adv20" in culprits or "volume" in culprits or "close" in culprits, "Data fields should be extracted"
+    assert "max" not in culprits, (
+        f"Operator 'max' should not be in quarantined culprits! Got: {culprits}"
+    )
+    assert "abs" not in culprits, (
+        f"Operator 'abs' should not be in quarantined culprits! Got: {culprits}"
+    )
+    assert "adv20" in culprits or "volume" in culprits or "close" in culprits, (
+        "Data fields should be extracted"
+    )
 
 
 def test_tracing_summaries_include_batch_metadata_and_consistent_ids():
@@ -105,10 +225,22 @@ def test_tracing_summaries_include_batch_metadata_and_consistent_ids():
     state_eval = {
         "status": "RUNNING",
         "candidate": cand1,
-        "simulation": {"candidate_id": "cand-1", "status": "SUCCEEDED", "metrics": {"sharpe": 1.2}},
+        "simulation": {
+            "candidate_id": "cand-1",
+            "status": "SUCCEEDED",
+            "metrics": {"sharpe": 1.2},
+        },
         "simulation_batch": [
-            {"candidate_id": "cand-1", "status": "SUCCEEDED", "metrics": {"sharpe": 1.2}},
-            {"candidate_id": "cand-2", "status": "SUCCEEDED", "metrics": {"sharpe": 0.5}},
+            {
+                "candidate_id": "cand-1",
+                "status": "SUCCEEDED",
+                "metrics": {"sharpe": 1.2},
+            },
+            {
+                "candidate_id": "cand-2",
+                "status": "SUCCEEDED",
+                "metrics": {"sharpe": 0.5},
+            },
         ],
     }
     input_eval = _extract_node_input_summary("evaluate", state_eval)
@@ -148,7 +280,12 @@ def test_persist_does_not_create_empty_experiments_pre_simulation(tmp_path):
     svc = AutonomousRunService(settings=settings)
 
     base_dict = initial_state(run_id="run-test-persist", iteration_id="iteration-1")
-    cand = AlphaCandidate(candidate_id="cand-1", expression="close", fingerprint="fp-1", status=CandidateStatus.STATIC_VALID)
+    cand = AlphaCandidate(
+        candidate_id="cand-1",
+        expression="close",
+        fingerprint="fp-1",
+        status=CandidateStatus.STATIC_VALID,
+    )
     state = GraphStateModel.from_state(base_dict).model_copy(
         update={
             "candidate": cand,
@@ -164,32 +301,62 @@ def test_persist_does_not_create_empty_experiments_pre_simulation(tmp_path):
 
     # Check that candidate was saved but no experiments were saved
     mem = svc.repository.load_research_memory()
-    assert len(mem.get("experiments", [])) == 0, "No experiments should be saved when simulation/evaluation are None!"
-    assert svc.repository.candidate_fingerprint_exists(fingerprint="fp-1") is True, "Candidate fingerprint should be persisted!"
+    assert len(mem.get("experiments", [])) == 0, (
+        "No experiments should be saved when simulation/evaluation are None!"
+    )
+    assert svc.repository.candidate_fingerprint_exists(fingerprint="fp-1") is True, (
+        "Candidate fingerprint should be persisted!"
+    )
 
 
 def test_expression_agent_tracing_output_summary_includes_all_batch_expressions():
     """AC: When expression_agent generates a batch of 3 candidates, the parent span's output
     summary must include all 3 candidate_ids, candidate_expressions, and candidate_batch."""
-    cand1 = AlphaCandidate(candidate_id="cand-1", expression="group_rank(close, industry)", fingerprint="fp-1", status=CandidateStatus.STATIC_VALID)
-    cand2 = AlphaCandidate(candidate_id="cand-2", expression="group_rank(open, industry)", fingerprint="fp-2", status=CandidateStatus.STATIC_VALID)
-    cand3 = AlphaCandidate(candidate_id="cand-3", expression="group_rank(high, industry)", fingerprint="fp-3", status=CandidateStatus.STATIC_VALID)
+    cand1 = AlphaCandidate(
+        candidate_id="cand-1",
+        expression="group_rank(close, industry)",
+        fingerprint="fp-1",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand-2",
+        expression="group_rank(open, industry)",
+        fingerprint="fp-2",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand3 = AlphaCandidate(
+        candidate_id="cand-3",
+        expression="group_rank(high, industry)",
+        fingerprint="fp-3",
+        status=CandidateStatus.STATIC_VALID,
+    )
 
     result_state = {
         "candidate": cand1.model_dump(mode="json"),
         "candidate_id": cand1.candidate_id,
-        "candidate_batch": [cand1.model_dump(mode="json"), cand2.model_dump(mode="json"), cand3.model_dump(mode="json")],
-        "candidate_queue": [cand2.model_dump(mode="json"), cand3.model_dump(mode="json")],
+        "candidate_batch": [
+            cand1.model_dump(mode="json"),
+            cand2.model_dump(mode="json"),
+            cand3.model_dump(mode="json"),
+        ],
+        "candidate_queue": [
+            cand2.model_dump(mode="json"),
+            cand3.model_dump(mode="json"),
+        ],
         "audit_events": [
             {
                 "event_type": "CANDIDATES_GENERATED",
                 "payload": {
                     "candidate_count": 3,
                     "candidate_ids": ["cand-1", "cand-2", "cand-3"],
-                    "candidate_expressions": ["group_rank(close, industry)", "group_rank(open, industry)", "group_rank(high, industry)"],
-                }
+                    "candidate_expressions": [
+                        "group_rank(close, industry)",
+                        "group_rank(open, industry)",
+                        "group_rank(high, industry)",
+                    ],
+                },
             }
-        ]
+        ],
     }
 
     out_summary = _extract_node_output_summary("expression_agent", result_state)
@@ -204,24 +371,46 @@ def test_expression_agent_tracing_output_summary_includes_all_batch_expressions(
     assert len(out_summary.get("candidate_batch", [])) == 3
 
 
-
-def test_compute_candidate_composite_score_prioritizes_low_turnover_and_fitness() -> None:
+def test_compute_candidate_composite_score_prioritizes_low_turnover_and_fitness() -> (
+    None
+):
     """Spec 68 AC-1: Composite score prioritizes candidate with high fitness, low turnover and high PnL over high-turnover noise."""
     from brain_research.graph.nodes.evaluation_nodes import (
         compute_candidate_composite_score,
     )
 
     # Candidate A: High quality, low turnover, positive PnL
-    cand_a_metrics = {"sharpe": 0.80, "fitness": 0.65, "turnover": 0.12, "margin": 0.0035, "pnl": 3500000.0}
+    cand_a_metrics = {
+        "sharpe": 0.80,
+        "fitness": 0.65,
+        "turnover": 0.12,
+        "margin": 0.0035,
+        "pnl": 3500000.0,
+    }
     cand_a_checks = [{"name": "CONCENTRATED_WEIGHT", "result": "PASS"}]
-    score_a = compute_candidate_composite_score(cand_a_metrics, cand_a_checks, passed=False)
+    score_a = compute_candidate_composite_score(
+        cand_a_metrics, cand_a_checks, passed=False
+    )
 
     # Candidate B: Slightly higher raw Sharpe but garbage fitness, extreme turnover, negative PnL, failed checks
-    cand_b_metrics = {"sharpe": 0.85, "fitness": 0.05, "turnover": 0.88, "margin": 0.0001, "pnl": -200000.0}
-    cand_b_checks = [{"name": "HIGH_TURNOVER", "result": "FAIL"}, {"name": "LOW_FITNESS", "result": "FAIL"}]
-    score_b = compute_candidate_composite_score(cand_b_metrics, cand_b_checks, passed=False)
+    cand_b_metrics = {
+        "sharpe": 0.85,
+        "fitness": 0.05,
+        "turnover": 0.88,
+        "margin": 0.0001,
+        "pnl": -200000.0,
+    }
+    cand_b_checks = [
+        {"name": "HIGH_TURNOVER", "result": "FAIL"},
+        {"name": "LOW_FITNESS", "result": "FAIL"},
+    ]
+    score_b = compute_candidate_composite_score(
+        cand_b_metrics, cand_b_checks, passed=False
+    )
 
-    assert score_a > score_b, f"Expected Candidate A score ({score_a}) > Candidate B score ({score_b})"
+    assert score_a > score_b, (
+        f"Expected Candidate A score ({score_a}) > Candidate B score ({score_b})"
+    )
 
 
 def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
@@ -230,14 +419,52 @@ def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
     from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()
-    cand1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1", status=CandidateStatus.STATIC_VALID)
-    cand2 = AlphaCandidate(candidate_id="c2", expression="rank(open)", fingerprint="fp2", status=CandidateStatus.STATIC_VALID)
-    cand3 = AlphaCandidate(candidate_id="c3", expression="rank(high)", fingerprint="fp3", status=CandidateStatus.STATIC_VALID)
-    cand_unrelated = AlphaCandidate(candidate_id="c-unrelated", expression="rank(low)", fingerprint="fp-u", status=CandidateStatus.STATIC_VALID)
+    cand1 = AlphaCandidate(
+        candidate_id="c1",
+        expression="rank(close)",
+        fingerprint="fp1",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="c2",
+        expression="rank(open)",
+        fingerprint="fp2",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand3 = AlphaCandidate(
+        candidate_id="c3",
+        expression="rank(high)",
+        fingerprint="fp3",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand_unrelated = AlphaCandidate(
+        candidate_id="c-unrelated",
+        expression="rank(low)",
+        fingerprint="fp-u",
+        status=CandidateStatus.STATIC_VALID,
+    )
 
-    sim1 = SimulationResult(operation_key="op1", candidate_id="c1", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 0.60})
-    sim2 = SimulationResult(operation_key="op2", candidate_id="c2", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 0.70})
-    sim3 = SimulationResult(operation_key="op3", candidate_id="c3", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 0.50})
+    sim1 = SimulationResult(
+        operation_key="op1",
+        candidate_id="c1",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.60},
+    )
+    sim2 = SimulationResult(
+        operation_key="op2",
+        candidate_id="c2",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.70},
+    )
+    sim3 = SimulationResult(
+        operation_key="op3",
+        candidate_id="c3",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.50},
+    )
 
     state = GraphStateModel(
         run_id="run-test-queue-clean",
@@ -251,7 +478,10 @@ def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
     out = _evaluate_impl(state.to_state())
 
     remaining_queue = out.get("candidate_queue", [])
-    remaining_ids = [q.get("candidate_id") if isinstance(q, dict) else q.candidate_id for q in remaining_queue]
+    remaining_ids = [
+        q.get("candidate_id") if isinstance(q, dict) else q.candidate_id
+        for q in remaining_queue
+    ]
     assert "c2" not in remaining_ids
     assert "c3" not in remaining_ids
     assert "c-unrelated" in remaining_ids
@@ -267,19 +497,63 @@ def test_rollback_to_peak_candidate_on_severe_degradation() -> None:
     catalog = default_catalog()
     alpha_agent = MagicMock()
     alpha_agent.refine_candidate_with_llm.return_value = [
-        AlphaCandidate(candidate_id="cand-rollback-refined", expression="rank(close)", fingerprint="fp-rb", status=CandidateStatus.STATIC_VALID)
+        AlphaCandidate(
+            candidate_id="cand-rollback-refined",
+            expression="rank(close)",
+            fingerprint="fp-rb",
+            status=CandidateStatus.STATIC_VALID,
+        )
     ]
 
     # Peak candidate from Gen 1 (Sharpe 2.13, PnL $3.9M)
-    cand_peak = AlphaCandidate(candidate_id="c-peak", expression="rank(close)", fingerprint="fp-peak", lineage=["seed", "llm_refinement"], version=2)
-    sim_peak = SimulationResult(operation_key="op-peak", candidate_id="c-peak", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 2.13, "fitness": 1.19, "pnl": 3900000.0})
-    eval_peak = EvaluationDecision(candidate_id="c-peak", policy_version="v1", passed=False, rejection_reasons=["CONCENTRATED_WEIGHT"])
-    exp_peak = CandidateExperiment(candidate=cand_peak, simulation=sim_peak, evaluation=eval_peak, metrics=dict(sim_peak.metrics))
+    cand_peak = AlphaCandidate(
+        candidate_id="c-peak",
+        expression="rank(close)",
+        fingerprint="fp-peak",
+        lineage=["seed", "llm_refinement"],
+        version=2,
+    )
+    sim_peak = SimulationResult(
+        operation_key="op-peak",
+        candidate_id="c-peak",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 2.13, "fitness": 1.19, "pnl": 3900000.0},
+    )
+    eval_peak = EvaluationDecision(
+        candidate_id="c-peak",
+        policy_version="v1",
+        passed=False,
+        rejection_reasons=["CONCENTRATED_WEIGHT"],
+    )
+    exp_peak = CandidateExperiment(
+        candidate=cand_peak,
+        simulation=sim_peak,
+        evaluation=eval_peak,
+        metrics=dict(sim_peak.metrics),
+    )
 
     # Current candidate from Gen 3 that severely degraded (Sharpe 0.10, Fitness 0.02, PnL $50k)
-    cand_degraded = AlphaCandidate(candidate_id="c-degraded", expression="rank(open)", fingerprint="fp-deg", lineage=["seed", "llm_refinement", "c-mid", "llm_refinement"], version=3)
-    sim_degraded = SimulationResult(operation_key="op-deg", candidate_id="c-degraded", status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL, metrics={"sharpe": 0.10, "fitness": 0.02, "pnl": 50000.0})
-    eval_degraded = EvaluationDecision(candidate_id="c-degraded", policy_version="v1", passed=False, rejection_reasons=["LOW_SHARPE"])
+    cand_degraded = AlphaCandidate(
+        candidate_id="c-degraded",
+        expression="rank(open)",
+        fingerprint="fp-deg",
+        lineage=["seed", "llm_refinement", "c-mid", "llm_refinement"],
+        version=3,
+    )
+    sim_degraded = SimulationResult(
+        operation_key="op-deg",
+        candidate_id="c-degraded",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.10, "fitness": 0.02, "pnl": 50000.0},
+    )
+    eval_degraded = EvaluationDecision(
+        candidate_id="c-degraded",
+        policy_version="v1",
+        passed=False,
+        rejection_reasons=["LOW_SHARPE"],
+    )
 
     state = GraphStateModel(
         run_id="run-rollback-test",
@@ -313,8 +587,18 @@ def test_ts_decay_linear_rejects_event_field_inputs():
     catalog = BrainCatalog(
         catalog_version="test-event-cat",
         fields=[
-            CatalogField(name="close", category="PRICE_VOLUME", data_type="matrix", is_event=False),
-            CatalogField(name="after_session_vwap", category="PRICE_VOLUME", data_type="vector", is_event=True),
+            CatalogField(
+                name="close",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                is_event=False,
+            ),
+            CatalogField(
+                name="after_session_vwap",
+                category="PRICE_VOLUME",
+                data_type="vector",
+                is_event=True,
+            ),
         ],
         operators=[
             CatalogOperator(name="ts_decay_linear", min_args=1, max_args=2),
@@ -329,7 +613,11 @@ def test_ts_decay_linear_rejects_event_field_inputs():
     # ts_decay_linear on event field -> INVALID (SEMANTIC_EVENT_TYPE_INCOMPATIBLE)
     val_invalid = compiler.validate("ts_decay_linear(after_session_vwap, 20)")
     assert val_invalid.valid is False
-    assert any("does not support event inputs" in str(err) or "SEMANTIC_EVENT_TYPE_INCOMPATIBLE" in getattr(err, "rule_code", "") for err in val_invalid.error_details)
+    assert any(
+        "does not support event inputs" in str(err)
+        or "SEMANTIC_EVENT_TYPE_INCOMPATIBLE" in getattr(err, "rule_code", "")
+        for err in val_invalid.error_details
+    )
 
 
 def test_browser_simulate_clears_simulated_candidates_from_queue():
@@ -337,9 +625,24 @@ def test_browser_simulate_clears_simulated_candidates_from_queue():
     removed from candidate_queue, preventing redundant sequential re-simulation on batch failure."""
     from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 
-    cand1 = AlphaCandidate(candidate_id="cand-1", expression="close", fingerprint="fp-1", status=CandidateStatus.STATIC_VALID)
-    cand2 = AlphaCandidate(candidate_id="cand-2", expression="open", fingerprint="fp-2", status=CandidateStatus.STATIC_VALID)
-    cand3 = AlphaCandidate(candidate_id="cand-3", expression="high", fingerprint="fp-3", status=CandidateStatus.STATIC_VALID)
+    cand1 = AlphaCandidate(
+        candidate_id="cand-1",
+        expression="close",
+        fingerprint="fp-1",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand-2",
+        expression="open",
+        fingerprint="fp-2",
+        status=CandidateStatus.STATIC_VALID,
+    )
+    cand3 = AlphaCandidate(
+        candidate_id="cand-3",
+        expression="high",
+        fingerprint="fp-3",
+        status=CandidateStatus.STATIC_VALID,
+    )
 
     # Mock adapter that returns FAILED results for all candidates
     class FailingBrowser:
@@ -357,20 +660,26 @@ def test_browser_simulate_clears_simulated_candidates_from_queue():
             ]
 
     base_dict = initial_state(run_id="run-test-queue-clear", iteration_id="iteration-1")
-    state = GraphStateModel.from_state(base_dict).model_copy(
-        update={
-            "candidate": cand1,
-            "candidate_id": cand1.candidate_id,
-            "candidate_batch": [cand1, cand2, cand3],
-            "candidate_queue": [cand2, cand3],
-        }
-    ).to_state()
+    state = (
+        GraphStateModel.from_state(base_dict)
+        .model_copy(
+            update={
+                "candidate": cand1,
+                "candidate_id": cand1.candidate_id,
+                "candidate_batch": [cand1, cand2, cand3],
+                "candidate_queue": [cand2, cand3],
+            }
+        )
+        .to_state()
+    )
 
     sim_node = _browser_simulate(FailingBrowser())
     out = sim_node(state)
 
     # candidate_queue MUST be empty because cand2 and cand3 were in the simulated batch!
-    assert out.get("candidate_queue") == [], f"Expected empty candidate_queue but got: {out.get('candidate_queue')}"
+    assert out.get("candidate_queue") == [], (
+        f"Expected empty candidate_queue but got: {out.get('candidate_queue')}"
+    )
 
 
 def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> None:
@@ -395,7 +704,9 @@ def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> 
         economic_mechanism="Sovereign FX volatility",
     )
 
-    state = GraphStateModel.from_state(initial_state(run_id="run-pivoted-sync")).model_copy(
+    state = GraphStateModel.from_state(
+        initial_state(run_id="run-pivoted-sync")
+    ).model_copy(
         update={
             "current_hypothesis": hyp,
             "hypothesis_card": card,
@@ -409,6 +720,10 @@ def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> 
     # Ensure planner_agent did NOT fail with PLANNER_BLOCKED
     assert out.get("status") != "BLOCKED"
     plan = out.get("experiment_plan")
-    assert plan is not None, "Experiment plan should be generated without divergence error"
+    assert plan is not None, (
+        "Experiment plan should be generated without divergence error"
+    )
     assert "Sovereign" not in plan.get("objective", "")
-    assert out.get("hypothesis_card", {}).get("statement") == out.get("current_hypothesis", {}).get("statement")
+    assert out.get("hypothesis_card", {}).get("statement") == out.get(
+        "current_hypothesis", {}
+    ).get("statement")

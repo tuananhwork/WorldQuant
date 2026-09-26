@@ -37,7 +37,15 @@ def test_retrieve_semantic_fields_includes_baseline_scale_anchors():
     )
     assert len(selected) >= 10
     # Baseline scale anchors: at least one of close, cap, adv20, returns, volume should be present
-    baseline_scale_fields = {"close", "cap", "adv20", "returns", "volume", "equity", "sales"}
+    baseline_scale_fields = {
+        "close",
+        "cap",
+        "adv20",
+        "returns",
+        "volume",
+        "equity",
+        "sales",
+    }
     selected_lower = {str(f).lower() for f in selected}
     has_scale_anchor = bool(selected_lower & baseline_scale_fields)
     assert has_scale_anchor, f"Expected at least one scale anchor in {selected_lower}"

@@ -7,7 +7,6 @@ Tests TDD requirements for Decision 33 and Dual-Band Memory Sanitization:
 3. Correlation feedback sanitizes phantom fields and protects primitive 1-2 level operators from negative bans.
 """
 
-
 from brain_research.application.context_compiler import (
     compress_correlation_feedback,
     extract_negative_patterns,
@@ -31,7 +30,9 @@ def test_theme_saturation_requires_minimum_20_samples() -> None:
 
     # Record 19 failed experiments (N = 19 < 20)
     for _ in range(19):
-        cartography.record_experiment(theme, passed=False, rejection_reasons=["HIGH_TURNOVER"])
+        cartography.record_experiment(
+            theme, passed=False, rejection_reasons=["HIGH_TURNOVER"]
+        )
 
     assert cartography.get_experiment_count(theme) == 19
     assert cartography.get_failure_rate(theme) == 1.0
@@ -48,7 +49,9 @@ def test_theme_saturation_triggers_at_n20_with_high_fail_rate() -> None:
 
     # Record 20 experiments: 18 failed (90%), 2 passed -> fail_rate = 0.90 >= 0.85
     for _ in range(18):
-        cartography.record_experiment(theme, passed=False, rejection_reasons=["LOW_SHARPE"])
+        cartography.record_experiment(
+            theme, passed=False, rejection_reasons=["LOW_SHARPE"]
+        )
     for _ in range(2):
         cartography.record_experiment(theme, passed=True)
 
@@ -148,7 +151,11 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
     feedback = _build_prior_feedback(relevant_items=items)
 
     # Must format exactly 2 distinct experiments
-    lines = [line.strip() for line in feedback.splitlines() if line.strip().startswith("- [FAILED")]
+    lines = [
+        line.strip()
+        for line in feedback.splitlines()
+        if line.strip().startswith("- [FAILED")
+    ]
     assert len(lines) == 2
 
     # Verify duplicate expr2 was skipped, exactly 2 distinct experiments formatted
@@ -231,12 +238,26 @@ def test_correlation_feedback_filters_phantom_fields() -> None:
     catalog = BrainCatalog(
         catalog_version="1.0",
         fields=[
-            CatalogField(name="close", description="Daily Close", category="Price", data_type="FLOAT"),
-            CatalogField(name="volume", description="Daily Volume", category="Volume", data_type="FLOAT"),
+            CatalogField(
+                name="close",
+                description="Daily Close",
+                category="Price",
+                data_type="FLOAT",
+            ),
+            CatalogField(
+                name="volume",
+                description="Daily Volume",
+                category="Volume",
+                data_type="FLOAT",
+            ),
         ],
         operators=[
-            CatalogOperator(name="rank", category="Cross Sectional", definition="rank(x)"),
-            CatalogOperator(name="ts_mean", category="Time Series", definition="ts_mean(x, d)"),
+            CatalogOperator(
+                name="rank", category="Cross Sectional", definition="rank(x)"
+            ),
+            CatalogOperator(
+                name="ts_mean", category="Time Series", definition="ts_mean(x, d)"
+            ),
         ],
     )
 
@@ -267,7 +288,9 @@ def test_negative_constraints_does_not_ban_primitive_operators() -> None:
         "group_neutralize(ts_rank(...))",
     ]
     valid_negative = extract_negative_patterns(primitive_skeletons)
-    assert len(valid_negative) == 0, f"Expected 0 primitive operators banned, got: {valid_negative}"
+    assert len(valid_negative) == 0, (
+        f"Expected 0 primitive operators banned, got: {valid_negative}"
+    )
 
 
 def test_negative_constraints_retains_compound_depth_ge_3() -> None:

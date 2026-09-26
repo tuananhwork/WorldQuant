@@ -39,7 +39,10 @@ def _sample_packet_with_patterns() -> ResearchPacket:
         ],
         hypothesis="Operating cash flow accrual anomaly",
         mechanism="Cashflow accrual divergence due to earnings fixation.",
-        formula_patterns=["rank(ts_std_dev(min(returns, 0), 20))", "ts_decay_linear(volume, 5)"],
+        formula_patterns=[
+            "rank(ts_std_dev(min(returns, 0), 20))",
+            "ts_decay_linear(volume, 5)",
+        ],
         created_at=datetime.now(timezone.utc),
     )
 
@@ -66,8 +69,12 @@ def test_system_prompt_no_hardcoded_lookback_or_fitness() -> None:
 
     sys_p = captured_prompts.get("system", "")
 
-    assert "5 to 15 day lookback" not in sys_p, "Must not prescribe 5 to 15 day lookback window"
-    assert "Fitness above 1.0" not in sys_p, "Must not hardcode Fitness above 1.0 in system prompt"
+    assert "5 to 15 day lookback" not in sys_p, (
+        "Must not prescribe 5 to 15 day lookback window"
+    )
+    assert "Fitness above 1.0" not in sys_p, (
+        "Must not hardcode Fitness above 1.0 in system prompt"
+    )
 
 
 def test_extract_academic_math_context_no_raw_formula_injection() -> None:
@@ -85,11 +92,15 @@ def test_extract_academic_math_context_no_raw_formula_injection() -> None:
 def test_alpha_agent_refinement_prompt_uses_dynamic_policy() -> None:
     """AlphaAgent._build_refinement_prompt must dynamically use policy thresholds."""
     agent = AlphaAgent()
-    cand = AlphaCandidate(candidate_id="cand-1", expression="rank(close)", fingerprint="fp-1")
+    cand = AlphaCandidate(
+        candidate_id="cand-1", expression="rank(close)", fingerprint="fp-1"
+    )
     sim = {"metrics": {"sharpe": 1.10, "fitness": 0.90, "pnl": 100000.0}}
 
     # With default policy (min_sharpe=1.25, min_fitness=1.00), sharpe 1.10 is NOT elite
-    custom_policy_strict = EvaluationPolicy(version="strict", min_sharpe=1.50, min_fitness=1.20)
+    custom_policy_strict = EvaluationPolicy(
+        version="strict", min_sharpe=1.50, min_fitness=1.20
+    )
     failed_checks = [{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}]
     sys_prompt, user_prompt = agent._build_refinement_prompt(
         cand,
@@ -102,7 +113,9 @@ def test_alpha_agent_refinement_prompt_uses_dynamic_policy() -> None:
     assert "MULTI_TURN_ELITE_REFINEMENT" not in user_prompt
 
     # With a lower hurdle policy (min_sharpe=1.00, min_fitness=0.80), sharpe 1.10 IS elite
-    custom_policy_lenient = EvaluationPolicy(version="lenient", min_sharpe=1.00, min_fitness=0.80)
+    custom_policy_lenient = EvaluationPolicy(
+        version="lenient", min_sharpe=1.00, min_fitness=0.80
+    )
     sys_prompt_lenient, user_prompt_lenient = agent._build_refinement_prompt(
         cand,
         simulation=sim,

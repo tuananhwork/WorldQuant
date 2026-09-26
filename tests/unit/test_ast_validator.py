@@ -83,7 +83,9 @@ def test_ping_pong_54_repair_scenario_passes() -> None:
     Combining 2 protected divisions with 1 signal addition produces 3 total 'add' operators.
     Because 2 are denominator offset guards, only 1 is accumulative addition -> must PASS.
     """
-    expr = "add(divide(close, add(abs(volume), 1)), divide(returns, add(abs(vwap), 0.01)))"
+    expr = (
+        "add(divide(close, add(abs(volume), 1)), divide(returns, add(abs(vwap), 0.01)))"
+    )
     is_trap, err = check_add_accumulation(expr)
     assert is_trap is False
     assert err is None
@@ -103,7 +105,9 @@ def test_two_signal_adds_and_one_denominator_guard_passes() -> None:
 def test_strict_preflight_validator_integrates_offset_guard() -> None:
     """StrictAstPreflightValidator does not reject safe denominator add offset guards."""
     validator = StrictAstPreflightValidator()
-    expr = "add(divide(close, add(abs(volume), 1)), divide(returns, add(abs(vwap), 0.01)))"
+    expr = (
+        "add(divide(close, add(abs(volume), 1)), divide(returns, add(abs(vwap), 0.01)))"
+    )
     valid, errors = validator.validate_expression(expr)
     assert valid is True
     assert errors == []

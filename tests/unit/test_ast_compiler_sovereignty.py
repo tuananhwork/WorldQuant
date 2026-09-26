@@ -63,7 +63,7 @@ def test_bucket_string_and_bool_parameters(compiler: ExpressionCompiler) -> None
     v1 = compiler.validate('bucket(rank(close), "0, 1, 0.1")')
     assert v1.valid is True, f"Failed with errors: {v1.errors}"
 
-    v2 = compiler.validate('bucket(rank(close), 5, false, false)')
+    v2 = compiler.validate("bucket(rank(close), 5, false, false)")
     assert v2.valid is True, f"Failed with errors: {v2.errors}"
 
 
@@ -71,15 +71,24 @@ def test_static_divide_by_zero_rejected(compiler: ExpressionCompiler) -> None:
     """divide(close, 0) and close / 0 must be rejected with STATIC_DIVISION_BY_ZERO."""
     v1 = compiler.validate("divide(close, 0)")
     assert v1.valid is False
-    assert any("STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower() for err in v1.errors)
+    assert any(
+        "STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower()
+        for err in v1.errors
+    )
 
     v2 = compiler.validate("divide(close, 0.0)")
     assert v2.valid is False
-    assert any("STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower() for err in v2.errors)
+    assert any(
+        "STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower()
+        for err in v2.errors
+    )
 
     v3 = compiler.validate("close / 0")
     assert v3.valid is False
-    assert any("STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower() for err in v3.errors)
+    assert any(
+        "STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower()
+        for err in v3.errors
+    )
 
 
 def test_winsorize_and_scale_arity_enforcement(compiler: ExpressionCompiler) -> None:
@@ -129,5 +138,7 @@ def test_sanitize_ast_root_wrappers_overrides_winsorize_and_scale():
     clean2, _ = sanitize_ast_root_wrappers("scale(close, 1)")
     assert clean2 == "scale(close)"
 
-    clean3, _ = sanitize_ast_root_wrappers("group_neutralize(winsorize(add(close, open), 3), sector)")
+    clean3, _ = sanitize_ast_root_wrappers(
+        "group_neutralize(winsorize(add(close, open), 3), sector)"
+    )
     assert clean3 == "group_neutralize(winsorize(add(close, open)), sector)"

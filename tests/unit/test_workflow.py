@@ -94,7 +94,9 @@ def test_route_after_simulation_routes_to_evaluate_when_normal():
     assert _route_after_simulation(state) == "evaluate"
 
 
-def test_run_loop_terminates_immediately_when_emergency_stop_active(tmp_path, monkeypatch):
+def test_run_loop_terminates_immediately_when_emergency_stop_active(
+    tmp_path, monkeypatch
+):
     """run_loop terminates at loop head when emergency stop is active."""
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'test.db'}",
@@ -117,7 +119,9 @@ def test_run_loop_terminates_immediately_when_emergency_stop_active(tmp_path, mo
         service.close()
 
 
-def test_run_loop_terminates_immediately_when_pause_control_active(tmp_path, monkeypatch):
+def test_run_loop_terminates_immediately_when_pause_control_active(
+    tmp_path, monkeypatch
+):
     """run_loop terminates at loop head when pause control is active."""
     pause_file = tmp_path / "pause.flag"
     settings = Settings(

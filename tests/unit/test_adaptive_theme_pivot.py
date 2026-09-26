@@ -11,7 +11,12 @@ from brain_research.domain.models import (
 
 def test_research_manager_adaptive_theme_pivot_on_concentrated_weight():
     manager = ResearchManager()
-    goal = ResearchGoal(goal_id="goal-test", description="Test goal", max_hypotheses=5, max_experiments_per_hypothesis=5)
+    goal = ResearchGoal(
+        goal_id="goal-test",
+        description="Test goal",
+        max_hypotheses=5,
+        max_experiments_per_hypothesis=5,
+    )
     hypotheses = [
         ResearchHypothesis(
             hypothesis_id="hyp-vol-1",
@@ -30,10 +35,14 @@ def test_research_manager_adaptive_theme_pivot_on_concentrated_weight():
     experiments = [
         Experiment(
             experiment_id=f"exp-{i}",
-            candidate=AlphaCandidate(candidate_id=f"c-{i}", expression="close", fingerprint=f"fp-{i}"),
+            candidate=AlphaCandidate(
+                candidate_id=f"c-{i}", expression="close", fingerprint=f"fp-{i}"
+            ),
             rejection_reasons=["CONCENTRATED_WEIGHT"],
             hypothesis_id="hyp-vol-1",
-            decision=EvaluationDecision(candidate_id=f"c-{i}", policy_version="v1", passed=False),
+            decision=EvaluationDecision(
+                candidate_id=f"c-{i}", policy_version="v1", passed=False
+            ),
         )
         for i in range(3)
     ]

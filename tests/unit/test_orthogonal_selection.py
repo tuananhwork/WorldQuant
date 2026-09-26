@@ -9,7 +9,10 @@ from brain_research.application.exploration import (
 
 def test_structural_duplicates_are_removed_and_empty_portfolio_is_permissive() -> None:
     filt = PortfolioOrthogonalityFilter()
-    candidates = [{"expression": "rank(close)", "candidate_id": "dup"}, {"expression": "ts_mean(volume, 20)", "candidate_id": "new"}]
+    candidates = [
+        {"expression": "rank(close)", "candidate_id": "dup"},
+        {"expression": "ts_mean(volume, 20)", "candidate_id": "new"},
+    ]
     kept = filt.filter_structural_duplicates(candidates, ["rank(close)"])
     assert [item["candidate_id"] for item in kept] == ["new"]
     assert filt.filter_structural_duplicates(candidates, []) == candidates
@@ -18,8 +21,16 @@ def test_structural_duplicates_are_removed_and_empty_portfolio_is_permissive() -
 def test_selection_rewards_portfolio_distance_and_filters_duplicates() -> None:
     selected = select_cost_aware_candidates(
         [
-            {"candidate_id": "dup", "expression": "rank(close)", "expected_information_gain": 100.0},
-            {"candidate_id": "orthogonal", "expression": "ts_mean(volume, 20)", "expected_information_gain": 1.0},
+            {
+                "candidate_id": "dup",
+                "expression": "rank(close)",
+                "expected_information_gain": 100.0,
+            },
+            {
+                "candidate_id": "orthogonal",
+                "expression": "ts_mean(volume, 20)",
+                "expected_information_gain": 1.0,
+            },
         ],
         existing_expressions=["rank(close)"],
         limit=1,
@@ -36,4 +47,8 @@ def test_local_pnl_correlation_rejects_at_or_above_068() -> None:
 
 
 def test_local_pnl_correlation_allows_empty_os_portfolio() -> None:
-    assert LocalCorrelationProxy().verify_pnl_correlation([1, 2, 3]) == (True, 0.0, None)
+    assert LocalCorrelationProxy().verify_pnl_correlation([1, 2, 3]) == (
+        True,
+        0.0,
+        None,
+    )

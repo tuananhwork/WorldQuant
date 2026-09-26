@@ -94,7 +94,10 @@ def test_trace_node_accepts_explicit_propagated_context() -> None:
         ) as obs:
             assert obs is mock_obs
 
-    assert mock_client.start_as_current_observation.call_args.kwargs["trace_context"] == trace_context
+    assert (
+        mock_client.start_as_current_observation.call_args.kwargs["trace_context"]
+        == trace_context
+    )
 
 
 def test_trace_node_executes_when_trace_is_active() -> None:
@@ -115,7 +118,9 @@ def test_traced_graph_route_records_decision_under_explicit_context() -> None:
     mock_client = MagicMock()
     mock_client.get_current_trace_id.return_value = None
     mock_obs = MagicMock()
-    mock_client.start_as_current_observation.return_value.__enter__.return_value = mock_obs
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = (
+        mock_obs
+    )
     trace_context = {"trace_id": "trace-route", "parent_span_id": "span-iteration"}
 
     route = traced_graph_route("after_evaluation", lambda state: "analyze")
@@ -151,7 +156,9 @@ def test_traced_graph_node_summarizes_merged_delta_state() -> None:
     mock_client = MagicMock()
     mock_client.get_current_trace_id.return_value = "trace-node"
     mock_obs = MagicMock()
-    mock_client.start_as_current_observation.return_value.__enter__.return_value = mock_obs
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = (
+        mock_obs
+    )
 
     @traced_graph_node("browser_simulate")
     def browser_simulate(state: GraphState) -> GraphState:
@@ -216,12 +223,17 @@ def test_trace_run_and_iteration_hierarchy_mocked() -> None:
             with LangfuseTracer.trace_iteration("run-100", "iter-1") as i_obs:
                 assert i_obs is iter_obs
 
+
 def test_extract_node_output_summary_has_no_null_status() -> None:
     from brain_research.application.tracing import _extract_node_output_summary
 
     # Node returning delta state without status key
     delta_result: GraphState = {
-        "candidate": {"candidate_id": "c-1", "expression": "rank(close)", "status": "DUPLICATE"}
+        "candidate": {
+            "candidate_id": "c-1",
+            "expression": "rank(close)",
+            "status": "DUPLICATE",
+        }
     }
     summary = _extract_node_output_summary("dedupe", delta_result)
     assert summary.get("status") is not None
@@ -233,10 +245,13 @@ def test_trace_run_injects_metadata_and_updates_root_output() -> None:
     LangfuseTracer.reset()
     mock_client = MagicMock()
     run_obs = MagicMock()
-    mock_client.start_as_current_observation.return_value.__enter__.return_value = run_obs
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = (
+        run_obs
+    )
 
-    with patch("langfuse.propagate_attributes") as mock_prop, patch.object(
-        LangfuseTracer, "get_client", return_value=mock_client
+    with (
+        patch("langfuse.propagate_attributes") as mock_prop,
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
     ):
         mock_prop.return_value.__enter__ = MagicMock()
         mock_prop.return_value.__exit__ = MagicMock()

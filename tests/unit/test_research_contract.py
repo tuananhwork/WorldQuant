@@ -26,8 +26,12 @@ from brain_research.graph.state import initial_state
 def _artifact(quality: EvidenceQuality = EvidenceQuality.CITED) -> SourceArtifact:
     return SourceArtifact(
         source_id="source-1",
-        uri="synthetic://fallback" if quality == EvidenceQuality.SYNTHETIC_FALLBACK else "https://example.org/paper",
-        tier="synthetic-fallback" if quality == EvidenceQuality.SYNTHETIC_FALLBACK else "paper",
+        uri="synthetic://fallback"
+        if quality == EvidenceQuality.SYNTHETIC_FALLBACK
+        else "https://example.org/paper",
+        tier="synthetic-fallback"
+        if quality == EvidenceQuality.SYNTHETIC_FALLBACK
+        else "paper",
         retrieved_at=datetime.now(timezone.utc),
         content_type="text/plain",
         sha256="a" * 64,
@@ -44,14 +48,18 @@ def _contract() -> HypothesisContract:
         horizon=Horizon(value=5, unit=HorizonUnit.DAYS),
         conditioning=["liquid equities"],
         falsification_criteria=[
-            FalsificationCriterion(metric="sharpe", operator="<", threshold=0.0, window="holdout")
+            FalsificationCriterion(
+                metric="sharpe", operator="<", threshold=0.0, window="holdout"
+            )
         ],
         provenance_refs=["source-1"],
     )
 
 
 def test_contract_is_typed_and_propagated_without_becoming_evidence():
-    packet = ResearchPacketBuilder().build([_artifact()], "testable hypothesis", contract=_contract())
+    packet = ResearchPacketBuilder().build(
+        [_artifact()], "testable hypothesis", contract=_contract()
+    )
 
     assert packet.has_falsifiable_contract
     assert packet.mechanism == "risk compensation creates delayed continuation"
@@ -80,7 +88,8 @@ def test_contract_requires_falsification_criterion():
 
 def test_missing_contract_fields_remain_exploration_only():
     hypothesis = ResearchHypothesis(
-        hypothesis_id="missing", statement="unverified claim",
+        hypothesis_id="missing",
+        statement="unverified claim",
         status="EXPLORATION_ONLY",
     )
     assert not hypothesis.has_falsifiable_contract
@@ -93,12 +102,21 @@ def test_invalid_direction_and_horizon_are_rejected():
             mechanism="mechanism",
             expected_direction="up",
             horizon={"value": 0, "unit": "days"},
-            falsification_criteria=[{"metric": "sharpe", "operator": "<", "threshold": 0, "window": "holdout"}],
+            falsification_criteria=[
+                {
+                    "metric": "sharpe",
+                    "operator": "<",
+                    "threshold": 0,
+                    "window": "holdout",
+                }
+            ],
         )
 
 
 def test_graph_marks_legacy_packet_exploration_only_and_audits_reason():
-    packet = ResearchPacketBuilder().build([_artifact()], "legacy claim", auto_contract=False)
+    packet = ResearchPacketBuilder().build(
+        [_artifact()], "legacy claim", auto_contract=False
+    )
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 
@@ -116,7 +134,9 @@ def test_graph_marks_legacy_packet_exploration_only_and_audits_reason():
 
 
 def test_synthetic_fallback_never_upgrades_or_mixes_with_cited_evidence():
-    packet = ResearchPacketBuilder().build([_artifact(EvidenceQuality.SYNTHETIC_FALLBACK)], "explore", contract=_contract())
+    packet = ResearchPacketBuilder().build(
+        [_artifact(EvidenceQuality.SYNTHETIC_FALLBACK)], "explore", contract=_contract()
+    )
 
     assert packet.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
     assert packet.claims[0].evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK

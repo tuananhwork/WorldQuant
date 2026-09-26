@@ -20,7 +20,9 @@ def test_failure_context_carries_observed_threshold_delta_and_quality():
 
 
 def test_suspect_extraction_never_passes_evaluation():
-    policy = EvaluationPolicy(version="test", require_metrics=["sharpe"], min_sharpe=0.1)
+    policy = EvaluationPolicy(
+        version="test", require_metrics=["sharpe"], min_sharpe=0.1
+    )
     decision = evaluate_simulation(
         candidate_id="c1",
         metrics={"sharpe": 0.8},

@@ -59,15 +59,21 @@ def test_safe_candidate_id_different_expressions_produce_unique_ids() -> None:
 def test_safe_candidate_id_length_and_format() -> None:
     """Candidate IDs should be <= 48 characters and contain root slug + action + hash."""
     long_base_id = "cand-verylongidentifiernamethatexceedsnormalbounds1234567890"
-    res_id = _safe_candidate_id(base_id=long_base_id, action="refine", extra="rank(close)", max_len=48)
+    res_id = _safe_candidate_id(
+        base_id=long_base_id, action="refine", extra="rank(close)", max_len=48
+    )
 
     assert len(res_id) <= 48
 
-    common_id = safe_candidate_id(base_id=long_base_id, action="refine", extra="rank(close)", max_len=48)
+    common_id = safe_candidate_id(
+        base_id=long_base_id, action="refine", extra="rank(close)", max_len=48
+    )
     assert len(common_id) <= 48
 
 
-def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_rounds() -> None:
+def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_rounds() -> (
+    None
+):
     """When refining the same parent candidate across two rounds with different expressions,
 
     the candidate IDs must NOT collide.
@@ -89,7 +95,9 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
         economic_diagnosis="Sharpe is weak",
         chosen_decision=StrategicDecisionType.DEEP_REFINE,
         target_candidate_id=parent_cand.candidate_id,
-        strategic_directives=[StrategicDirective(action="Add smoothing", intended_improvement="Sharpe")],
+        strategic_directives=[
+            StrategicDirective(action="Add smoothing", intended_improvement="Sharpe")
+        ],
     )
 
     # Round 1 response
@@ -155,7 +163,9 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
     assert not collision, f"Found candidate ID collisions across rounds: {collision}"
 
 
-def test_refine_candidate_with_llm_generates_unique_candidate_ids_across_rounds() -> None:
+def test_refine_candidate_with_llm_generates_unique_candidate_ids_across_rounds() -> (
+    None
+):
     """When using refine_candidate_with_llm across two rounds with different expressions,
 
     the candidate IDs must NOT collide.

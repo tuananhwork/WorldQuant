@@ -49,6 +49,7 @@ def compiler() -> ExpressionCompiler:
 # SECTION 1: AST Compiler Integrity & Operator Semantics
 # ==============================================================================
 
+
 def test_ast_matrix_minus_scalar_allowed(compiler: ExpressionCompiler) -> None:
     """close - 10, subtract(close, 10), volume - 1000 succeed with matrix units preserved."""
     v1 = compiler.validate("close - 10")
@@ -103,18 +104,29 @@ def test_ast_static_divide_by_zero_rejected(compiler: ExpressionCompiler) -> Non
     """divide(close, 0) and close / 0 are rejected with STATIC_DIVISION_BY_ZERO."""
     v1 = compiler.validate("divide(close, 0)")
     assert v1.valid is False
-    assert any("STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower() for err in v1.errors)
+    assert any(
+        "STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower()
+        for err in v1.errors
+    )
 
     v2 = compiler.validate("divide(close, 0.0)")
     assert v2.valid is False
-    assert any("STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower() for err in v2.errors)
+    assert any(
+        "STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower()
+        for err in v2.errors
+    )
 
     v3 = compiler.validate("close / 0")
     assert v3.valid is False
-    assert any("STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower() for err in v3.errors)
+    assert any(
+        "STATIC_DIVISION_BY_ZERO" in err or "division by zero" in err.lower()
+        for err in v3.errors
+    )
 
 
-def test_ast_winsorize_and_scale_arity_enforcement(compiler: ExpressionCompiler) -> None:
+def test_ast_winsorize_and_scale_arity_enforcement(
+    compiler: ExpressionCompiler,
+) -> None:
     """winsorize(x, 3) and scale(x, 1) throw ARITY_MISMATCH, not silently stripped."""
     v1 = compiler.validate("winsorize(close, 3)")
     assert v1.valid is False
@@ -144,6 +156,7 @@ def test_ast_depth_limit_is_10(compiler: ExpressionCompiler) -> None:
 # ==============================================================================
 # SECTION 2: Denominator Inspector & Passthrough Sovereignty
 # ==============================================================================
+
 
 def test_find_unconstrained_denominators_accuracy() -> None:
     """Inspector detects raw denominators without false negatives."""
@@ -189,6 +202,7 @@ def test_stabilize_unstable_denominators_is_passthrough() -> None:
 # SECTION 3: SubUniverseStabilizer & Metric Remediation Zero Templates
 # ==============================================================================
 
+
 def test_sub_universe_stabilizer_zero_hardcoded_templates() -> None:
     """SubUniverseStabilizer fails closed without explicit candidates from LLM."""
     stabilizer = SubUniverseStabilizer(catalog=default_catalog())
@@ -197,7 +211,9 @@ def test_sub_universe_stabilizer_zero_hardcoded_templates() -> None:
     assert variants == []
 
     explicit = ["group_neutralize(rank(close), subindustry)"]
-    valid_variants = stabilizer.generate_stabilized_variants(expr, explicit_candidates=explicit)
+    valid_variants = stabilizer.generate_stabilized_variants(
+        expr, explicit_candidates=explicit
+    )
     assert len(valid_variants) == 1
     assert "group_neutralize(rank(close)" in valid_variants[0]
 
@@ -216,6 +232,7 @@ def test_apply_metric_remediation_zero_hardcoded_templates() -> None:
 # ==============================================================================
 # SECTION 4: Pipeline Node Static Validation Formula Sovereignty
 # ==============================================================================
+
 
 def test_static_validation_node_preserves_raw_expression() -> None:
     """Node _static_validate never mutates candidate expression."""
@@ -236,7 +253,9 @@ def test_static_validation_node_preserves_raw_expression() -> None:
     out = _static_validate(state)
 
     out_cand = out["candidate"]
-    cand_expr = out_cand["expression"] if isinstance(out_cand, dict) else out_cand.expression
+    cand_expr = (
+        out_cand["expression"] if isinstance(out_cand, dict) else out_cand.expression
+    )
     cand_status = out_cand["status"] if isinstance(out_cand, dict) else out_cand.status
 
     assert cand_expr == raw_expr, "Expression must remain 100% unmutated"
@@ -248,6 +267,7 @@ def test_static_validation_node_preserves_raw_expression() -> None:
 # ==============================================================================
 # SECTION 5: AlphaAgent Refinement Diagnostic Self-Repair Loop
 # ==============================================================================
+
 
 def test_alpha_agent_refines_unconstrained_denominator_via_diagnostics() -> None:
     """AlphaAgent prompts LLM with diagnostic hints, LLM self-repairs denominator."""
@@ -272,7 +292,9 @@ def test_alpha_agent_refines_unconstrained_denominator_via_diagnostics() -> None
             )
         else:
             user_prompt = kwargs.get("user", "")
-            assert "UNCONSTRAINED" in user_prompt or "denominator" in user_prompt.lower()
+            assert (
+                "UNCONSTRAINED" in user_prompt or "denominator" in user_prompt.lower()
+            )
             return model_cls(
                 economic_analysis="Repaired asset turnover with safe denominator",
                 refined_candidates=[
@@ -300,7 +322,10 @@ def test_alpha_agent_refines_unconstrained_denominator_via_diagnostics() -> None
     )
 
     assert len(results) >= 1
-    assert "add(abs(assets),0.001)" in results[0].expression or "add(abs(assets), 0.001)" in results[0].expression
+    assert (
+        "add(abs(assets),0.001)" in results[0].expression
+        or "add(abs(assets), 0.001)" in results[0].expression
+    )
     assert call_count >= 2
 
 

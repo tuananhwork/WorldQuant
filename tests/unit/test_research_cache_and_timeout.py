@@ -124,7 +124,10 @@ def test_source_collector_fail_fast_on_network_timeout(tmp_path: Path) -> None:
         attempts += 1
         raise Exception("Simulated connection timeout")
 
-    with patch("brain_research.application.research.time.sleep", return_value=None), patch("httpx.Client.get", side_effect=mock_get):
+    with (
+        patch("brain_research.application.research.time.sleep", return_value=None),
+        patch("httpx.Client.get", side_effect=mock_get),
+    ):
         with pytest.raises(SourcePolicyError) as exc_info:
             collector.fetch(spec)
         assert attempts == 3

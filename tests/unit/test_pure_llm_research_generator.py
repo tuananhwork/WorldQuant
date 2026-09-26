@@ -40,7 +40,9 @@ def test_pure_llm_research_generator_prompt_compliance() -> None:
     settings = load_settings()
     catalog = default_catalog()
     mock_client = MagicMock()
-    generator = PureLLMResearchGenerator(mock_client, settings=settings, catalog=catalog)
+    generator = PureLLMResearchGenerator(
+        mock_client, settings=settings, catalog=catalog
+    )
 
     system_prompt, user_prompt = generator.build_research_prompt(
         theme="Fundamental Data & Financial Ratios",
@@ -85,14 +87,24 @@ def test_pure_llm_research_generator_invokes_client() -> None:
         market_mechanism="OPTIONS_MARKET_INFORMED_FLOW",
         expected_direction="NEGATIVE",
         target_categories=["OPTIONS", "VOLATILITY"],
-        target_field_keywords=["implied_volatility_call_30", "implied_volatility_put_30"],
-        target_data_descriptions=["30-day implied volatility for call options", "30-day implied volatility for put options"],
+        target_field_keywords=[
+            "implied_volatility_call_30",
+            "implied_volatility_put_30",
+        ],
+        target_data_descriptions=[
+            "30-day implied volatility for call options",
+            "30-day implied volatility for put options",
+        ],
         holding_horizon_days=10,
-        falsification_criteria=["Signal performance vanishes in low volatility regimes"],
+        falsification_criteria=[
+            "Signal performance vanishes in low volatility regimes"
+        ],
     )
     mock_client.complete_json.return_value = expected_idea
 
-    generator = PureLLMResearchGenerator(mock_client, settings=settings, catalog=catalog)
+    generator = PureLLMResearchGenerator(
+        mock_client, settings=settings, catalog=catalog
+    )
     idea = generator.generate_idea(theme="Volume & Volatility Dynamics")
 
     assert idea.anomaly_name == "Implied Volatility Term Structure Slope"

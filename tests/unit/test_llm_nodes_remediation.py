@@ -20,11 +20,13 @@ def test_short_interest_theme_guidance_no_borrow_fee():
     assert "borrow_cost" not in keywords
     assert "loan_utilization" not in keywords
 
+
 def test_theme_category_mapping_no_borrow_fee():
     """Verify catalog_data THEME_CATEGORY_MAPPING has no borrow_fee keywords."""
     short_map = THEME_CATEGORY_MAPPING.get("SHORT_INTEREST", {})
     keywords = short_map.get("keywords", [])
     assert "borrow_fee" not in keywords
+
 
 def test_sanitize_fallback_hypothesis_statement_unique_titles():
     """Verify fallback hypothesis statement generates clean, distinct titles."""
@@ -38,6 +40,7 @@ def test_sanitize_fallback_hypothesis_statement_unique_titles():
     assert len(title1) <= 80
     assert not title1.endswith("Trading: In")
     assert title1 != "Large Language Model-Driven Small-Capitalization Trading: In"
+
 
 def test_expression_generator_prompt_contains_continuous_signal_rule():
     """Verify AlphaGenerator system prompt discourages discrete if_else logic."""

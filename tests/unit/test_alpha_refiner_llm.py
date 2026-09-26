@@ -68,12 +68,16 @@ class MockDualAgentLLMClient:
         self.total_call_count += 1
         self.last_system_prompt = system
         self.last_user_prompt = user
-        self.history.append({"system": system, "user": user, "response_model": response_model})
+        self.history.append(
+            {"system": system, "user": user, "response_model": response_model}
+        )
 
         if response_model == SynthesisReflectionDecision:
             self.strategist_call_count += 1
             if self.strategist_responses:
-                idx = min(self.strategist_call_count - 1, len(self.strategist_responses) - 1)
+                idx = min(
+                    self.strategist_call_count - 1, len(self.strategist_responses) - 1
+                )
                 return self.strategist_responses[idx]
             return SynthesisReflectionDecision(
                 economic_diagnosis="Default mock reflection diagnosis.",
@@ -90,12 +94,22 @@ class MockDualAgentLLMClient:
             if self.modeler_responses:
                 idx = min(self.modeler_call_count - 1, len(self.modeler_responses) - 1)
                 resp = self.modeler_responses[idx]
-                if response_model == SyntaxRepairResponse and isinstance(resp, AlphaRefinementResponse):
-                    expr = resp.refined_candidates[0].expression if resp.refined_candidates else ""
-                    return SyntaxRepairResponse(expression=expr, rationale="Mock repaired")
+                if response_model == SyntaxRepairResponse and isinstance(
+                    resp, AlphaRefinementResponse
+                ):
+                    expr = (
+                        resp.refined_candidates[0].expression
+                        if resp.refined_candidates
+                        else ""
+                    )
+                    return SyntaxRepairResponse(
+                        expression=expr, rationale="Mock repaired"
+                    )
                 return resp
             if response_model == SyntaxRepairResponse:
-                return SyntaxRepairResponse(expression="close", rationale="Default repaired")
+                return SyntaxRepairResponse(
+                    expression="close", rationale="Default repaired"
+                )
             return AlphaRefinementResponse(
                 economic_analysis="Default mock modeler analysis.",
                 refined_candidates=[],
@@ -120,7 +134,11 @@ def test_reflect_and_decide_strategy_prompt_and_schema() -> None:
                     )
                 ],
                 forbidden_motifs=["rank(rank(...))", "scale(scale(...))"],
-                suggested_operator_pool=["ts_decay_linear", "group_rank", "group_neutralize"],
+                suggested_operator_pool=[
+                    "ts_decay_linear",
+                    "group_rank",
+                    "group_neutralize",
+                ],
             )
         ]
     )
@@ -350,7 +368,12 @@ def test_decision_node_pure_harness_full_dual_agent_flow() -> None:
 
     assert output["research_decision"] == "MUTATE_CANDIDATE"
     assert output["research_decision_reason"] == "LLM_REFINED_CORE_EXPRESSION"
-    assert output["candidate"]["expression"] == compiler.validate("group_neutralize(group_rank(ts_zscore(adv20, 10), country), country)").normalized_expression
+    assert (
+        output["candidate"]["expression"]
+        == compiler.validate(
+            "group_neutralize(group_rank(ts_zscore(adv20, 10), country), country)"
+        ).normalized_expression
+    )
     assert output["next_candidate_queued"] is True
     assert client.strategist_call_count == 1
     assert client.modeler_call_count == 1
@@ -367,7 +390,10 @@ def test_decision_node_pure_harness_promote_routing() -> None:
                 chosen_decision=StrategicDecisionType.PROMOTE,
                 confidence_score=0.99,
                 strategic_directives=[
-                    StrategicDirective(action="Promote to production submission", intended_improvement="Deployment")
+                    StrategicDirective(
+                        action="Promote to production submission",
+                        intended_improvement="Deployment",
+                    )
                 ],
             )
         ]
@@ -421,7 +447,10 @@ def test_decision_node_pure_harness_new_hypothesis_routing() -> None:
                 chosen_decision=StrategicDecisionType.NEW_HYPOTHESIS,
                 confidence_score=0.95,
                 strategic_directives=[
-                    StrategicDirective(action="Formulate new hypothesis around analyst estimate revisions", intended_improvement="Novel Signal")
+                    StrategicDirective(
+                        action="Formulate new hypothesis around analyst estimate revisions",
+                        intended_improvement="Novel Signal",
+                    )
                 ],
             )
         ]
@@ -478,7 +507,10 @@ def test_decision_node_pure_harness_abandon_routing() -> None:
                 chosen_decision=StrategicDecisionType.ABANDON,
                 confidence_score=0.98,
                 strategic_directives=[
-                    StrategicDirective(action="Halt research loop cleanly", intended_improvement="Budget Conservation")
+                    StrategicDirective(
+                        action="Halt research loop cleanly",
+                        intended_improvement="Budget Conservation",
+                    )
                 ],
             )
         ]
@@ -581,7 +613,10 @@ def test_decision_node_peak_candidate_rollback() -> None:
                 target_candidate_id="cand-peak-gen1",
                 confidence_score=0.95,
                 strategic_directives=[
-                    StrategicDirective(action="Truncate peak signal weights", intended_improvement="Resolve CONCENTRATED_WEIGHT")
+                    StrategicDirective(
+                        action="Truncate peak signal weights",
+                        intended_improvement="Resolve CONCENTRATED_WEIGHT",
+                    )
                 ],
             )
         ],
@@ -614,7 +649,12 @@ def test_decision_node_peak_candidate_rollback() -> None:
     assert output["research_decision"] == "MUTATE_CANDIDATE"
     new_cand = output["candidate"]
     assert "cand-peak-gen1" in new_cand["lineage"]
-    assert new_cand["expression"] == compiler.validate("group_neutralize(truncate(ts_decay_linear(volume, 5), 0.05), subindustry)").normalized_expression
+    assert (
+        new_cand["expression"]
+        == compiler.validate(
+            "group_neutralize(truncate(ts_decay_linear(volume, 5), 0.05), subindustry)"
+        ).normalized_expression
+    )
 
 
 def test_refine_candidate_syntax_repair() -> None:
@@ -659,7 +699,9 @@ def test_refine_candidate_syntax_repair() -> None:
         economic_diagnosis="Neutralize volume.",
         chosen_decision=StrategicDecisionType.DEEP_REFINE,
         target_candidate_id="cand-1",
-        strategic_directives=[StrategicDirective(action="Neutralize", intended_improvement="Sharpe")],
+        strategic_directives=[
+            StrategicDirective(action="Neutralize", intended_improvement="Sharpe")
+        ],
     )
 
     refined = agent.refine_with_strategic_directive(
@@ -669,7 +711,12 @@ def test_refine_candidate_syntax_repair() -> None:
     )
 
     assert len(refined) == 1
-    assert refined[0].expression == compiler.validate("group_neutralize(group_rank(volume, subindustry), subindustry)").normalized_expression
+    assert (
+        refined[0].expression
+        == compiler.validate(
+            "group_neutralize(group_rank(volume, subindustry), subindustry)"
+        ).normalized_expression
+    )
     assert client.total_call_count == 2
 
 
@@ -681,26 +728,42 @@ def test_syntax_repair_rejects_candidate_missing_required_intent() -> None:
         modeler_responses=[
             AlphaRefinementResponse(
                 economic_analysis="Repair proposal",
-                refined_candidates=[RefinedAlphaCandidate(expression="group_neutralize(group_rank(volume, subindustry))", rationale="Broken arity")],
+                refined_candidates=[
+                    RefinedAlphaCandidate(
+                        expression="group_neutralize(group_rank(volume, subindustry))",
+                        rationale="Broken arity",
+                    )
+                ],
             ),
             AlphaRefinementResponse(
                 economic_analysis="Syntax fixed but semantic intent dropped",
-                refined_candidates=[RefinedAlphaCandidate(expression="group_neutralize(group_rank(returns, subindustry), subindustry)", rationale="Valid syntax")],
+                refined_candidates=[
+                    RefinedAlphaCandidate(
+                        expression="group_neutralize(group_rank(returns, subindustry), subindustry)",
+                        rationale="Valid syntax",
+                    )
+                ],
             ),
         ]
     )
     agent = AlphaAgent(generator=None, catalog=catalog, client=client)
     parent = compiler.compile(
-        candidate_id="intent-parent", expression="group_rank(sales, subindustry)",
+        candidate_id="intent-parent",
+        expression="group_rank(sales, subindustry)",
         hypothesis_id="hyp-intent",
     ).model_copy(update={"field_intents": ["sales"]})
     result = agent.refine_with_strategic_directive(
         decision=SynthesisReflectionDecision(
             economic_diagnosis="Preserve sales intent",
             chosen_decision=StrategicDecisionType.DEEP_REFINE,
-            strategic_directives=[StrategicDirective(action="Repair syntax", intended_improvement="Preserve sales")],
+            strategic_directives=[
+                StrategicDirective(
+                    action="Repair syntax", intended_improvement="Preserve sales"
+                )
+            ],
         ),
-        target_candidate=parent, max_repair_attempts=1,
+        target_candidate=parent,
+        max_repair_attempts=1,
     )
     assert result == []
 
@@ -741,7 +804,9 @@ def test_refine_candidate_deduplication_and_filtering() -> None:
         economic_diagnosis="Deduplicate test.",
         chosen_decision=StrategicDecisionType.DEEP_REFINE,
         target_candidate_id="cand-dup",
-        strategic_directives=[StrategicDirective(action="Neutralize", intended_improvement="Sharpe")],
+        strategic_directives=[
+            StrategicDirective(action="Neutralize", intended_improvement="Sharpe")
+        ],
     )
 
     refined = agent.refine_with_strategic_directive(
@@ -750,7 +815,12 @@ def test_refine_candidate_deduplication_and_filtering() -> None:
     )
 
     assert len(refined) == 1
-    assert refined[0].expression == compiler.validate("group_neutralize(group_rank(returns, subindustry), subindustry)").normalized_expression
+    assert (
+        refined[0].expression
+        == compiler.validate(
+            "group_neutralize(group_rank(returns, subindustry), subindustry)"
+        ).normalized_expression
+    )
 
 
 def test_refine_candidate_graceful_handling_without_client() -> None:
@@ -771,7 +841,9 @@ def test_refine_candidate_graceful_handling_without_client() -> None:
     assert isinstance(decision, SynthesisReflectionDecision)
     assert decision.chosen_decision == StrategicDecisionType.DEEP_REFINE
 
-    refined = agent.refine_with_strategic_directive(decision=decision, target_candidate=parent_cand)
+    refined = agent.refine_with_strategic_directive(
+        decision=decision, target_candidate=parent_cand
+    )
     assert refined == []
 
 
@@ -781,11 +853,20 @@ def test_elite_candidate_selective_field_quarantine() -> None:
     custom_catalog = BrainCatalog(
         catalog_version="v1",
         operators=base_cat.operators,
-        fields=list(base_cat.fields) + [
-            CatalogField(name="implied_volatility_call_30", data_type="float", category="options"),
-            CatalogField(name="implied_volatility_put_30", data_type="float", category="options"),
-            CatalogField(name="option_breakeven_30", data_type="float", category="options"),
-            CatalogField(name="forward_price_30", data_type="float", category="options"),
+        fields=list(base_cat.fields)
+        + [
+            CatalogField(
+                name="implied_volatility_call_30", data_type="float", category="options"
+            ),
+            CatalogField(
+                name="implied_volatility_put_30", data_type="float", category="options"
+            ),
+            CatalogField(
+                name="option_breakeven_30", data_type="float", category="options"
+            ),
+            CatalogField(
+                name="forward_price_30", data_type="float", category="options"
+            ),
         ],
     )
     compiler = ExpressionCompiler(custom_catalog)
@@ -802,8 +883,18 @@ def test_elite_candidate_selective_field_quarantine() -> None:
         execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 2.13, "fitness": 1.19, "turnover": 0.2545, "pnl": 3938334.0},
         checks=[
-            {"name": "CONCENTRATED_WEIGHT", "result": "FAIL", "value": 0.238, "limit": 0.10},
-            {"name": "SUB_UNIVERSE_SHARPE", "result": "FAIL", "value": 0.21, "limit": 0.92},
+            {
+                "name": "CONCENTRATED_WEIGHT",
+                "result": "FAIL",
+                "value": 0.238,
+                "limit": 0.10,
+            },
+            {
+                "name": "SUB_UNIVERSE_SHARPE",
+                "result": "FAIL",
+                "value": 0.21,
+                "limit": 0.92,
+            },
         ],
     )
     eval_dec = EvaluationDecision(
@@ -830,8 +921,14 @@ def test_elite_candidate_selective_field_quarantine() -> None:
     assert out.get("quarantined_fields", []) == []
     events = out.get("audit_events", [])
     quarantine_events = [
-        e for e in events
-        if (e.get("event_type") if isinstance(e, dict) else getattr(e, "event_type", None)) == "FIELD_QUARANTINED"
+        e
+        for e in events
+        if (
+            e.get("event_type")
+            if isinstance(e, dict)
+            else getattr(e, "event_type", None)
+        )
+        == "FIELD_QUARANTINED"
     ]
     assert len(quarantine_events) == 0
 
@@ -845,5 +942,11 @@ def test_compute_refinement_depth() -> None:
     assert compute_refinement_depth(["seed", "cand-01", "llm_refinement"]) == 1
     assert compute_refinement_depth(["seed", "cand-01", "refine"]) == 1
 
-    lineage_gen2 = ["seed", "cand-01", "llm_refinement", "cand-01-refine-v1", "llm_refinement"]
+    lineage_gen2 = [
+        "seed",
+        "cand-01",
+        "llm_refinement",
+        "cand-01-refine-v1",
+        "llm_refinement",
+    ]
     assert compute_refinement_depth(lineage_gen2) == 2

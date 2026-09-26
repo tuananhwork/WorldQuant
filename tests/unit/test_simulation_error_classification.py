@@ -79,7 +79,9 @@ def _make_packet(packet_id: str = "pkt-test-01") -> ResearchPacket:
 
 def test_distinct_candidate_ids_across_multiple_batches_for_same_packet():
     """AlphaGenerator must produce distinct candidate_ids across multiple batches for the same packet."""
-    client = _make_mock_client(["ts_decay_linear(rank(close), 10)", "ts_decay_linear(rank(volume), 10)"])
+    client = _make_mock_client(
+        ["ts_decay_linear(rank(close), 10)", "ts_decay_linear(rank(volume), 10)"]
+    )
     catalog = default_catalog()
     generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=2)
     packet = _make_packet("pkt-same-packet-id")
@@ -95,12 +97,16 @@ def test_distinct_candidate_ids_across_multiple_batches_for_same_packet():
 
     # Verify all candidate IDs across both batches are unique
     all_ids = ids_1 + ids_2
-    assert len(set(all_ids)) == len(all_ids), f"Duplicate candidate IDs found: {all_ids}"
+    assert len(set(all_ids)) == len(all_ids), (
+        f"Duplicate candidate IDs found: {all_ids}"
+    )
 
     # Verify ID length safety (bounded to <= 48 chars)
     for cid in all_ids:
         assert len(cid) <= 48, f"Candidate ID exceeded 48 chars: {cid} (len={len(cid)})"
-        assert cid.startswith("candidate-pkt-same-packet-id") or cid.startswith("candidate-")
+        assert cid.startswith("candidate-pkt-same-packet-id") or cid.startswith(
+            "candidate-"
+        )
 
 
 def test_fallback_candidate_ids_unique_across_generations():
@@ -120,7 +126,9 @@ def test_fallback_candidate_ids_unique_across_generations():
     assert len(ids_2) > 0
 
     all_ids = ids_1 + ids_2
-    assert len(set(all_ids)) == len(all_ids), f"Duplicate fallback candidate IDs found: {all_ids}"
+    assert len(set(all_ids)) == len(all_ids), (
+        f"Duplicate fallback candidate IDs found: {all_ids}"
+    )
     for cid in all_ids:
         assert len(cid) <= 48
 
@@ -135,10 +143,17 @@ def test_server_error_simulation_returns_failed_status_not_unknown(tmp_path: Pat
 
     SimulationResult must have status=FAILED, execution_mode=REAL, and not UNKNOWN_EXTERNAL_RESULT.
     """
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and request.url.path.endswith("/simulations"):
-            return httpx.Response(201, headers={"Location": "/simulations/sim-err-123"}, json={"id": "sim-err-123"})
-        if request.method == "GET" and request.url.path.endswith("/simulations/sim-err-123"):
+            return httpx.Response(
+                201,
+                headers={"Location": "/simulations/sim-err-123"},
+                json={"id": "sim-err-123"},
+            )
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-err-123"
+        ):
             return httpx.Response(
                 200,
                 json={
@@ -202,8 +217,14 @@ def test_simulation_store_lookup_failed_simulation_returns_failed(tmp_path: Path
         nonlocal call_count
         call_count += 1
         if request.method == "POST" and request.url.path.endswith("/simulations"):
-            return httpx.Response(201, headers={"Location": "/simulations/sim-fail-456"}, json={"id": "sim-fail-456"})
-        if request.method == "GET" and request.url.path.endswith("/simulations/sim-fail-456"):
+            return httpx.Response(
+                201,
+                headers={"Location": "/simulations/sim-fail-456"},
+                json={"id": "sim-fail-456"},
+            )
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-fail-456"
+        ):
             return httpx.Response(
                 200,
                 json={
@@ -262,7 +283,9 @@ def test_network_failure_completes_real_simulation_reservation(tmp_path: Path):
                 headers={"Location": "/simulations/sim-dns-789"},
                 json={"id": "sim-dns-789"},
             )
-        raise httpx.ConnectError("Temporary failure in name resolution", request=request)
+        raise httpx.ConnectError(
+            "Temporary failure in name resolution", request=request
+        )
 
     adapter = BrainDirectApiAdapter(
         settings=settings,
@@ -301,6 +324,7 @@ def test_browser_simulate_server_error_marks_candidate_rejected_early_and_keeps_
     and _route_after_simulation routes to persist_memory.
     """
     mock_browser = MagicMock()
+
     def _mock_simulate(req: SimulationRequest) -> SimulationResult:
         return SimulationResult(
             operation_key=req.operation_key,
@@ -311,7 +335,9 @@ def test_browser_simulate_server_error_marks_candidate_rejected_early_and_keeps_
         )
 
     mock_browser.simulate.side_effect = _mock_simulate
-    mock_browser.simulate_batch.side_effect = lambda reqs: [_mock_simulate(r) for r in reqs]
+    mock_browser.simulate_batch.side_effect = lambda reqs: [
+        _mock_simulate(r) for r in reqs
+    ]
 
     cand = AlphaCandidate(
         candidate_id="cand-err-1",
@@ -359,7 +385,9 @@ def test_browser_simulate_fail_fast_keeps_failed_simulation_details():
             error_code="SIMULATION_ERROR: invalid event input",
         )
 
-    mock_browser.simulate_batch.side_effect = lambda reqs: [_failed(req) for req in reqs]
+    mock_browser.simulate_batch.side_effect = lambda reqs: [
+        _failed(req) for req in reqs
+    ]
     candidate = AlphaCandidate(
         candidate_id="cand-fail-fast",
         expression="rank(close)",

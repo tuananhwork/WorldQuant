@@ -23,7 +23,9 @@ def test_cli_parser_supports_theme() -> None:
     assert args_default.theme is None
 
 
-def test_run_once_iteration_1_uses_0_indexed_theme(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_once_iteration_1_uses_0_indexed_theme(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """AC-2: iteration-1 must map to iter_num=0, selecting ANALYST_SENTIMENT (index 0)."""
     service = AutonomousRunService(
         Settings(
@@ -133,7 +135,9 @@ def test_run_once_loads_memory_and_passes_seen_titles_and_cartography(
         return mock_packet
 
     monkeypatch.setattr(service, "_build_research_packet", fake_build_research_packet)
-    monkeypatch.setattr(service, "_resolve_sources", lambda *args, **kwargs: ["synthetic://test"])
+    monkeypatch.setattr(
+        service, "_resolve_sources", lambda *args, **kwargs: ["synthetic://test"]
+    )
 
     class DummyGraph:
         def invoke(self, state: Any, *args: Any, **kwargs: Any) -> Any:
@@ -156,7 +160,10 @@ def test_run_once_loads_memory_and_passes_seen_titles_and_cartography(
     assert "Seen Paper A" in seen_titles
     assert "Seen Paper B" in seen_titles
 
-def test_run_once_respects_explicit_theme(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+
+def test_run_once_respects_explicit_theme(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """AC-1b: When theme is explicitly passed, _run_once must honor it."""
     service = AutonomousRunService(
         Settings(

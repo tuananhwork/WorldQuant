@@ -42,13 +42,17 @@ def _make_mock_client(
 
 def test_settings_concurrency_and_batch_configuration() -> None:
     """Verify settings support both wqb_* and standard aliases."""
-    s1 = Settings(_env_file=None, max_concurrent_simulations=8, simulation_batch_size=10)
+    s1 = Settings(
+        _env_file=None, max_concurrent_simulations=8, simulation_batch_size=10
+    )
     assert s1.max_concurrent_simulations == 8
     assert s1.wqb_max_concurrent_simulations == 8
     assert s1.simulation_batch_size == 10
     assert s1.wqb_simulation_batch_size == 10
 
-    s2 = Settings(_env_file=None, wqb_max_concurrent_simulations=4, wqb_simulation_batch_size=6)
+    s2 = Settings(
+        _env_file=None, wqb_max_concurrent_simulations=4, wqb_simulation_batch_size=6
+    )
     assert s2.max_concurrent_simulations == 4
     assert s2.wqb_max_concurrent_simulations == 4
     assert s2.simulation_batch_size == 6
@@ -156,7 +160,12 @@ def test_direct_api_batch_simulation_error_isolation(tmp_path: Path) -> None:
 
     succeeded = [r for r in results if r.status == ExternalOperationStatus.SUCCEEDED]
     assert len(succeeded) == 4
-    assert [r.candidate_id for r in succeeded] == ["cand-1", "cand-2", "cand-4", "cand-5"]
+    assert [r.candidate_id for r in succeeded] == [
+        "cand-1",
+        "cand-2",
+        "cand-4",
+        "cand-5",
+    ]
 
 
 def test_batch_simulation_cache_hit_bypasses_concurrency(tmp_path: Path) -> None:
@@ -184,7 +193,10 @@ def test_batch_simulation_cache_hit_bypasses_concurrency(tmp_path: Path) -> None
         if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
             return httpx.Response(
                 200,
-                json=[{"id": f"alpha-sim-net-{i}", "is": {"sharpe": 1.8}} for i in range(1, 5)],
+                json=[
+                    {"id": f"alpha-sim-net-{i}", "is": {"sharpe": 1.8}}
+                    for i in range(1, 5)
+                ],
             )
         return httpx.Response(404)
 
@@ -200,7 +212,9 @@ def test_batch_simulation_cache_hit_bypasses_concurrency(tmp_path: Path) -> None
         artifact_root=tmp_path / "artifacts",
     )
     cache = SimulationCache()
-    adapter = BrainDirectApiAdapter(settings, http_client=client, simulation_cache=cache)
+    adapter = BrainDirectApiAdapter(
+        settings, http_client=client, simulation_cache=cache
+    )
 
     sim_settings = {"region": "USA", "universe": "TOP3000"}
     cached_expr = "rank(close)"
@@ -264,14 +278,24 @@ def test_batch_simulation_rate_limit_429_backoff_and_retry(tmp_path: Path) -> No
             post_attempts += 1
             if post_attempts == 1:
                 # Return 429 on first attempt
-                return httpx.Response(429, json={"error": "Too Many Requests", "message": "Rate limit exceeded"})
+                return httpx.Response(
+                    429,
+                    json={
+                        "error": "Too Many Requests",
+                        "message": "Rate limit exceeded",
+                    },
+                )
             # Subsequent attempts succeed
             return httpx.Response(201, json={"id": "sim-retry-1"})
 
         if request.method == "GET" and "/simulations/sim-retry-1" in request.url.path:
             return httpx.Response(
                 200,
-                json={"id": "sim-retry-1", "status": "COMPLETE", "alpha": "alpha-retry-1"},
+                json={
+                    "id": "sim-retry-1",
+                    "status": "COMPLETE",
+                    "alpha": "alpha-retry-1",
+                },
             )
 
         if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
@@ -311,10 +335,14 @@ def test_batch_simulation_rate_limit_429_backoff_and_retry(tmp_path: Path) -> No
 
 def test_batch_simulation_with_alpha_candidate_inputs(tmp_path: Path) -> None:
     """Verify simulate_batch accepts Sequence[AlphaCandidate] and settings."""
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             return httpx.Response(201, json={"id": "sim-alpha-cand"})
-        if request.method == "GET" and "/simulations/sim-alpha-cand" in request.url.path:
+        if (
+            request.method == "GET"
+            and "/simulations/sim-alpha-cand" in request.url.path
+        ):
             return httpx.Response(
                 200,
                 json={"id": "sim-alpha-cand", "status": "COMPLETE", "alpha": "alpha-1"},
@@ -345,7 +373,9 @@ def test_batch_simulation_with_alpha_candidate_inputs(tmp_path: Path) -> None:
             fingerprint="fp-1",
         )
     ]
-    results = adapter.simulate_batch(candidates, settings={"region": "EUR"}, max_concurrency=2)
+    results = adapter.simulate_batch(
+        candidates, settings={"region": "EUR"}, max_concurrency=2
+    )
     assert len(results) == 1
     assert results[0].candidate_id == "alpha-cand-1"
     assert results[0].status == ExternalOperationStatus.SUCCEEDED
@@ -439,7 +469,10 @@ def test_langgraph_batch_flow_integration() -> None:
     state = {**state, **eval_out}
     assert len(state.get("experiments", [])) == 3
     # Winner c2 should be selected as current_experiment
-    assert state.get("current_experiment", {}).get("candidate", {}).get("candidate_id") == "c2"
+    assert (
+        state.get("current_experiment", {}).get("candidate", {}).get("candidate_id")
+        == "c2"
+    )
     assert state.get("evaluation", {}).get("passed") is True
     assert state.get("status") == "RUNNING"
 
@@ -464,7 +497,10 @@ def test_batch_simulation_staggered_initiation_timing(tmp_path: Path) -> None:
         if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
             return httpx.Response(
                 200,
-                json=[{"id": f"alpha-sim-stag-{i}", "is": {"sharpe": 2.0}} for i in range(1, 10)],
+                json=[
+                    {"id": f"alpha-sim-stag-{i}", "is": {"sharpe": 2.0}}
+                    for i in range(1, 10)
+                ],
             )
         return httpx.Response(404)
 
@@ -511,7 +547,10 @@ def test_batch_simulation_rate_limit_exhausted_error_logging(tmp_path: Path) -> 
         nonlocal attempts
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             attempts += 1
-            return httpx.Response(429, json={"error": "Too Many Requests", "message": "Rate limit exceeded"})
+            return httpx.Response(
+                429,
+                json={"error": "Too Many Requests", "message": "Rate limit exceeded"},
+            )
         return httpx.Response(404)
 
     client = _make_mock_client(mock_handler)
@@ -541,4 +580,8 @@ def test_batch_simulation_rate_limit_exhausted_error_logging(tmp_path: Path) -> 
     assert len(results) == 1
     assert results[0].status == ExternalOperationStatus.FAILED
     assert "RATE_LIMITED" in (results[0].error_code or "")
-    assert attempts in (4, 8, 12)  # 1 initial + 3 retries (or 8 with internal _api_post 429 retry)
+    assert attempts in (
+        4,
+        8,
+        12,
+    )  # 1 initial + 3 retries (or 8 with internal _api_post 429 retry)

@@ -113,9 +113,7 @@ def _topology_rotation_fixture() -> tuple[
             )
         ],
     )
-    historical = (
-        "group_neutralize(ts_decay_linear(group_rank(assets,subindustry),5),subindustry)"
-    )
+    historical = "group_neutralize(ts_decay_linear(group_rank(assets,subindustry),5),subindustry)"
     return packet, card, intent_map, historical
 
 
@@ -126,9 +124,7 @@ def _run_provider_topology_rotation_case(
     gate_admitted: set[str],
 ) -> tuple[Any, dict[str, Any]]:
     packet, card, intent_map, historical = _topology_rotation_fixture()
-    provider_expression = (
-        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    )
+    provider_expression = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
     fallback_calls: dict[str, Any] = {}
     client = MagicMock()
     client.current_model_name = "test-model"
@@ -138,7 +134,12 @@ def _run_provider_topology_rotation_case(
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis=packet.hypothesis,
-            expressions=[provider_expression, "rank(close)", "rank(volume)", "rank(returns)"],
+            expressions=[
+                provider_expression,
+                "rank(close)",
+                "rank(volume)",
+                "rank(returns)",
+            ],
         )
 
     client.complete_json = mock_complete_json
@@ -151,7 +152,9 @@ def _run_provider_topology_rotation_case(
             fallback_calls.setdefault("gate", []).append((expression, kwargs))
             return SimpleNamespace(
                 passed=expression in gate_admitted,
-                reasons=["test semantic rejection"] if expression not in gate_admitted else [],
+                reasons=["test semantic rejection"]
+                if expression not in gate_admitted
+                else [],
                 coverage=None,
             )
 
@@ -159,10 +162,14 @@ def _run_provider_topology_rotation_case(
     monkeypatch.setattr(
         generation_module,
         "_catalog_fallback_expressions",
-        lambda *args, **kwargs: fallback_calls.update(fallback=kwargs) or fallback_expressions,
+        lambda *args, **kwargs: (
+            fallback_calls.update(fallback=kwargs) or fallback_expressions
+        ),
     )
 
-    generator = AlphaGenerator(client=client, catalog=default_catalog(), max_candidates=4)
+    generator = AlphaGenerator(
+        client=client, catalog=default_catalog(), max_candidates=4
+    )
     result = AlphaAgent(generator=generator, catalog=default_catalog()).generate(
         packet,
         prior_experiments=[
@@ -184,9 +191,7 @@ def _run_provider_topology_rotation_case(
 def test_provider_survivor_repeating_historical_topology_uses_seeded_fallback(
     monkeypatch: Any,
 ) -> None:
-    provider_expression = (
-        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    )
+    provider_expression = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
     fallback_expression = "ts_mean(cashflow_op,20)"
     result, fallback_calls = _run_provider_topology_rotation_case(
         monkeypatch,
@@ -194,7 +199,9 @@ def test_provider_survivor_repeating_historical_topology_uses_seeded_fallback(
         gate_admitted={provider_expression, fallback_expression},
     )
 
-    assert [candidate.expression for candidate in result.candidates] == [fallback_expression]
+    assert [candidate.expression for candidate in result.candidates] == [
+        fallback_expression
+    ]
     assert fallback_calls["fallback"]["required_fields"] == ["cashflow_op"]
     assert fallback_calls["fallback"]["allowed_field_scope"]
     assert fallback_calls["fallback"]["selection_seed"]
@@ -202,9 +209,7 @@ def test_provider_survivor_repeating_historical_topology_uses_seeded_fallback(
 
 
 def test_novel_provider_survivor_remains_without_fallback(monkeypatch: Any) -> None:
-    provider_expression = (
-        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    )
+    provider_expression = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
     novel_provider_expression = "rank(close)"
     result, fallback_calls = _run_provider_topology_rotation_case(
         monkeypatch,
@@ -225,9 +230,7 @@ def test_novel_provider_survivor_remains_without_fallback(monkeypatch: Any) -> N
 def test_provider_survivor_is_preserved_when_no_novel_fallback_passes(
     monkeypatch: Any,
 ) -> None:
-    provider_expression = (
-        "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    )
+    provider_expression = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
     repeated_fallback = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
     result, fallback_calls = _run_provider_topology_rotation_case(
         monkeypatch,
@@ -235,7 +238,9 @@ def test_provider_survivor_is_preserved_when_no_novel_fallback_passes(
         gate_admitted={provider_expression},
     )
 
-    assert [candidate.expression for candidate in result.candidates] == [provider_expression]
+    assert [candidate.expression for candidate in result.candidates] == [
+        provider_expression
+    ]
     assert "-fb-" not in result.candidates[0].candidate_id
     assert fallback_calls["fallback"]["selection_seed"]
     assert result.rejection_reasons["structural_repeat"] >= 1
@@ -318,7 +323,10 @@ def test_price_volume_contract_adds_bounded_reversion_motif() -> None:
     result = generator.generate(packet=packet, field_intent_map=intent_map)
 
     expressions = {candidate.expression for candidate in result.candidates}
-    assert "group_rank(volume, subindustry)" in expressions or "group_rank(volume,subindustry)" in expressions
+    assert (
+        "group_rank(volume, subindustry)" in expressions
+        or "group_rank(volume,subindustry)" in expressions
+    )
     for expr in expressions:
         assert not expr.startswith("group_neutralize(ts_decay_linear(multiply(subtract")
 
@@ -420,7 +428,9 @@ def test_generation_separates_field_scope_telemetry_and_filters_out_of_scope_fie
         ],
     )
 
-    result = AlphaGenerator(client=mock_client, catalog=catalog, max_candidates=4).generate(
+    result = AlphaGenerator(
+        client=mock_client, catalog=catalog, max_candidates=4
+    ).generate(
         _make_packet(),
         field_intent_map=intent_map,
         allocation_contract={"candidate_fields": ["returns", "unresolved_signal"]},
@@ -495,8 +505,15 @@ def test_supported_mixed_intent_map_fails_before_provider_call() -> None:
     catalog = BrainCatalog(
         catalog_version="mixed-event-generation-v1",
         fields=[
-            CatalogField(name="regular_signal", category="FUNDAMENTAL", data_type="matrix"),
-            CatalogField(name="event_signal", category="NEWS_SENTIMENT", data_type="matrix", is_event=True),
+            CatalogField(
+                name="regular_signal", category="FUNDAMENTAL", data_type="matrix"
+            ),
+            CatalogField(
+                name="event_signal",
+                category="NEWS_SENTIMENT",
+                data_type="matrix",
+                is_event=True,
+            ),
         ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
@@ -616,7 +633,10 @@ def test_unresolved_allocation_field_is_not_rendered_as_a_prompt_field(
     assert result.allocation_candidate_fields == []
     assert result.unresolved_allocation_fields == ["unresolved_signal"]
     assert "unresolved_signal" not in captured["user"]
-    assert all("unresolved_signal" not in candidate.expression for candidate in result.candidates)
+    assert all(
+        "unresolved_signal" not in candidate.expression
+        for candidate in result.candidates
+    )
 
 
 def test_formula_patterns_bypass_and_score_bonus_removed() -> None:
@@ -664,7 +684,10 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_sharpe=1.25,
         min_fitness=1.0,
     )
-    assert "Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn." in to_feedback
+    assert (
+        "Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+        in to_feedback
+    )
     assert "Apply ts_decay_linear or group_rank to reduce churn" not in to_feedback
 
     # 2. Concentrated weight feedback
@@ -681,9 +704,18 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_sharpe=1.25,
         min_fitness=1.0,
     )
-    assert "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage)." in cw_feedback
-    assert "The utilized dataset fields may have high sparsity across the target universe." in cw_feedback
-    assert "Incorporate group neutralization to balance portfolio exposure" not in cw_feedback
+    assert (
+        "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage)."
+        in cw_feedback
+    )
+    assert (
+        "The utilized dataset fields may have high sparsity across the target universe."
+        in cw_feedback
+    )
+    assert (
+        "Incorporate group neutralization to balance portfolio exposure"
+        not in cw_feedback
+    )
 
 
 def test_band2_mutation_directives_neutralized() -> None:
@@ -728,10 +760,15 @@ def test_band2_mutation_directives_neutralized() -> None:
         rejection_reasons=["HIGH_TURNOVER"],
     )
 
-    generator.generate(packet=_make_packet(), mode="exploitation", parent_candidate=parent_exp)
+    generator.generate(
+        packet=_make_packet(), mode="exploitation", parent_candidate=parent_exp
+    )
 
     user_prompt = captured_prompts.get("user", "")
-    assert "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax." in user_prompt
+    assert (
+        "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax."
+        in user_prompt
+    )
     assert "optimize ts_decay_linear lookback" not in user_prompt
 
 
@@ -804,7 +841,9 @@ def test_finding_synthesizer_respects_dynamic_policy_thresholds() -> None:
     )
 
     # 1. With strict policy (min_sharpe=1.8, max_turnover=0.40), experiment must NOT be supporting
-    strict_policy = EvaluationPolicy(version="strict-1", min_sharpe=1.8, max_turnover=0.40)
+    strict_policy = EvaluationPolicy(
+        version="strict-1", min_sharpe=1.8, max_turnover=0.40
+    )
     strict_synthesizer = FindingSynthesizer(policy=strict_policy)
     finding_strict = strict_synthesizer.synthesize(
         hypothesis=hyp,
@@ -815,7 +854,9 @@ def test_finding_synthesizer_respects_dynamic_policy_thresholds() -> None:
     assert exp.experiment_id not in finding_strict.supporting_experiments
 
     # 2. With permissive policy (min_sharpe=1.2, max_turnover=0.60), experiment IS supporting
-    permissive_policy = EvaluationPolicy(version="perm-1", min_sharpe=1.2, max_turnover=0.60)
+    permissive_policy = EvaluationPolicy(
+        version="perm-1", min_sharpe=1.2, max_turnover=0.60
+    )
     permissive_synthesizer = FindingSynthesizer(policy=permissive_policy)
     finding_perm = permissive_synthesizer.synthesize(
         hypothesis=hyp,
@@ -863,7 +904,10 @@ def test_generation_block_diagnostics_classify_rejections_and_bound_telemetry(
     mock_client.complete_json = mock_complete_json
     result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
         _make_packet().model_copy(
-            update={"target_categories": ["PRICE_VOLUME"], "target_field_keywords": ["volume"]}
+            update={
+                "target_categories": ["PRICE_VOLUME"],
+                "target_field_keywords": ["volume"],
+            }
         ),
         excluded_expressions=["rank(volume)"],
     )
@@ -972,13 +1016,11 @@ def test_enforced_generation_seeds_catalog_fallback_and_reports_telemetry(
     )
 
     assert calls
-    assert all(
-        call["selection_seed"] == "explicit-fallback-seed"
-        for call in calls
+    assert all(call["selection_seed"] == "explicit-fallback-seed" for call in calls)
+    assert (
+        result.fallback_telemetry["pool_size"]
+        >= result.fallback_telemetry["selected_count"]
     )
-    assert result.fallback_telemetry["pool_size"] >= result.fallback_telemetry[
-        "selected_count"
-    ]
     assert result.fallback_telemetry["seed_fingerprint"]
     assert result.usage["fallback_pool_size"] == float(
         result.fallback_telemetry["pool_size"]

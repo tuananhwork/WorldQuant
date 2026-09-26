@@ -111,10 +111,17 @@ def test_dynamic_exploration_guidance_no_double_bind() -> None:
     assert "ANALYST_ESTIMATES" not in guidance
     assert "OPTIONS" not in guidance
     assert "NEWS_SENTIMENT" not in guidance
-    assert "CROSS-DATASET & EXPLORATION GUIDANCE:" in guidance or "CROSS-DATASET & EXPLORATION MANDATE:" in guidance
+    assert (
+        "CROSS-DATASET & EXPLORATION GUIDANCE:" in guidance
+        or "CROSS-DATASET & EXPLORATION MANDATE:" in guidance
+    )
 
     # Case 2: Injected fields actually contain an alternative category (e.g. OPTIONS)
-    injected_with_opt = ["capex", "implied_volatility_call_30"] if "implied_volatility_call_30" in catalog.field_names else ["capex"]
+    injected_with_opt = (
+        ["capex", "implied_volatility_call_30"]
+        if "implied_volatility_call_30" in catalog.field_names
+        else ["capex"]
+    )
     if "implied_volatility_call_30" in catalog.field_names:
         guidance_opt = build_dynamic_exploration_guidance(catalog, injected_with_opt)
         assert "OPTIONS" in guidance_opt
@@ -161,5 +168,12 @@ def test_compress_correlation_feedback_does_not_ban_primitive_operators() -> Non
 
     feedback = compress_correlation_feedback(records)
     # Must NOT blanket ban ts_decay_linear(...) or *(*(...))
-    assert "DO NOT generate expressions matching the saturated structural patterns: ts_decay_linear" not in feedback
-    assert "DECORRELATION DIRECTIVES:" in feedback or "DECORRELATION DIRECTIVE:" in feedback or "AVOID expressions structurally similar to" in feedback
+    assert (
+        "DO NOT generate expressions matching the saturated structural patterns: ts_decay_linear"
+        not in feedback
+    )
+    assert (
+        "DECORRELATION DIRECTIVES:" in feedback
+        or "DECORRELATION DIRECTIVE:" in feedback
+        or "AVOID expressions structurally similar to" in feedback
+    )

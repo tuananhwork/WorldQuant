@@ -60,7 +60,9 @@ def _make_sim(candidate_id: str, **kwargs: Any) -> SimulationResult:
     )
 
 
-def _make_eval(candidate_id: str, passed: bool = False, policy_version: str = "1.0", **kwargs: Any) -> EvaluationDecision:
+def _make_eval(
+    candidate_id: str, passed: bool = False, policy_version: str = "1.0", **kwargs: Any
+) -> EvaluationDecision:
     """Helper to build a valid EvaluationDecision."""
     return EvaluationDecision(
         candidate_id=candidate_id,
@@ -96,15 +98,19 @@ def _make_packet(theme: str = "price_momentum_reversal") -> dict[str, Any]:
 def _make_base_state(**overrides: Any) -> GraphState:
     """Helper to create a valid base GraphState with standard defaults."""
     run_id = overrides.pop("run_id", f"run-test-{uuid.uuid4().hex[:8]}")
-    policy = overrides.pop("policy", PolicySnapshot(version="1.0", limits=RunLimits(max_iterations=5)))
+    policy = overrides.pop(
+        "policy", PolicySnapshot(version="1.0", limits=RunLimits(max_iterations=5))
+    )
     state = initial_state(run_id=run_id, policy=policy)
-    state.update({
-        "catalog": default_catalog().model_dump(mode="json"),
-        "adapter_mode": "test",
-        "workflow_mode": "alpha_search",
-        "status": RunStatus.RUNNING.value,
-        "graph_status": RunStatus.RUNNING.value,
-    })
+    state.update(
+        {
+            "catalog": default_catalog().model_dump(mode="json"),
+            "adapter_mode": "test",
+            "workflow_mode": "alpha_search",
+            "status": RunStatus.RUNNING.value,
+            "graph_status": RunStatus.RUNNING.value,
+        }
+    )
     state.update(overrides)
     return state
 
@@ -157,7 +163,9 @@ def test_persist_memory_does_not_insert_dummy_candidate_experiment() -> None:
         assert output_exps[0]["experiment_id"] == "exp-real-01"
         for exp in output_exps:
             reasons = exp.get("rejection_reasons") or []
-            assert "STATIC_VALID" not in reasons, "Dummy experiment with STATIC_VALID rejection reason was inserted!"
+            assert "STATIC_VALID" not in reasons, (
+                "Dummy experiment with STATIC_VALID rejection reason was inserted!"
+            )
 
     # Also verify research_memory inside output does not contain dummy candidate experiment
     if "research_memory" in output:
@@ -215,7 +223,9 @@ def test_research_decision_preserves_candidate_queue_on_pnl_escalation() -> None
             queued_cand_1.model_dump(mode="json"),
             queued_cand_2.model_dump(mode="json"),
         ],
-        current_hypothesis=ResearchHypothesis(hypothesis_id="hyp-1", statement="Momentum hypothesis").model_dump(mode="json"),
+        current_hypothesis=ResearchHypothesis(
+            hypothesis_id="hyp-1", statement="Momentum hypothesis"
+        ).model_dump(mode="json"),
     )
 
     from unittest.mock import MagicMock
@@ -225,6 +235,7 @@ def test_research_decision_preserves_candidate_queue_on_pnl_escalation() -> None
         AlphaRefinementResponse,
         RefinedAlphaCandidate,
     )
+
     mock_client = MagicMock()
     mock_client.complete_json.return_value = AlphaRefinementResponse(
         economic_analysis="Neutralized",
@@ -235,7 +246,9 @@ def test_research_decision_preserves_candidate_queue_on_pnl_escalation() -> None
             )
         ],
     )
-    mock_agent = AlphaAgent(generator=None, catalog=default_catalog(), client=mock_client)
+    mock_agent = AlphaAgent(
+        generator=None, catalog=default_catalog(), client=mock_client
+    )
     output = _research_decision(state, alpha_agent=mock_agent)
 
     assert output.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
@@ -243,7 +256,10 @@ def test_research_decision_preserves_candidate_queue_on_pnl_escalation() -> None
     # The queue must NOT be wiped to []
     out_queue = output.get("candidate_queue", [])
     assert len(out_queue) >= 2, f"candidate_queue was dropped! Length: {len(out_queue)}"
-    queue_ids = [c.get("candidate_id") if isinstance(c, dict) else c.candidate_id for c in out_queue]
+    queue_ids = [
+        c.get("candidate_id") if isinstance(c, dict) else c.candidate_id
+        for c in out_queue
+    ]
     assert "cand-queued-01" in queue_ids
     assert "cand-queued-02" in queue_ids
 
@@ -289,11 +305,15 @@ def test_persist_memory_preserves_research_decision_for_router(
         current_hypothesis=hyp.model_dump(mode="json"),
         hypotheses=[hyp.model_dump(mode="json")],
         hypothesis_queue=[queued_hyp.model_dump(mode="json")],
-        research_packet=_make_packet("price_momentum_reversal") if with_packet else None,
+        research_packet=_make_packet("price_momentum_reversal")
+        if with_packet
+        else None,
         candidate_queue=[],
         next_candidate_queued=False,
         experiments=[],
-        research_budget=ResearchBudget(max_total_experiments=10).model_dump(mode="json"),
+        research_budget=ResearchBudget(max_total_experiments=10).model_dump(
+            mode="json"
+        ),
     )
 
     output = node(state)
@@ -307,7 +327,9 @@ def test_persist_memory_preserves_research_decision_for_router(
     merged_state = dict(state)
     merged_state.update(output)
     next_node = _route_after_persist(merged_state)
-    assert next_node == expected_route, f"Router routed to {next_node}, expected {expected_route}"
+    assert next_node == expected_route, (
+        f"Router routed to {next_node}, expected {expected_route}"
+    )
 
 
 # ============================================================================
@@ -315,7 +337,9 @@ def test_persist_memory_preserves_research_decision_for_router(
 # ============================================================================
 
 
-def test_persist_memory_finalizes_completed_without_submission_when_budget_exhausted() -> None:
+def test_persist_memory_finalizes_completed_without_submission_when_budget_exhausted() -> (
+    None
+):
     """When experiments reach max_total_experiments, persist_memory must set COMPLETED_WITHOUT_SUBMISSION."""
     node = _persist_memory(None)
 
@@ -343,7 +367,9 @@ def test_persist_memory_finalizes_completed_without_submission_when_budget_exhau
 
     state = _make_base_state(
         experiments=[e.model_dump(mode="json") for e in exps],
-        research_budget=ResearchBudget(max_total_experiments=10).model_dump(mode="json"),
+        research_budget=ResearchBudget(max_total_experiments=10).model_dump(
+            mode="json"
+        ),
         candidate=exps[-1].candidate.model_dump(mode="json"),
         candidate_queue=[queued_cand.model_dump(mode="json")],
         next_candidate_queued=False,
@@ -364,7 +390,9 @@ def test_persist_memory_finalizes_completed_without_submission_when_budget_exhau
     assert route == END
 
 
-def test_service_defensively_reconciles_running_state_when_budget_fulfilled(tmp_path: Path) -> None:
+def test_service_defensively_reconciles_running_state_when_budget_fulfilled(
+    tmp_path: Path,
+) -> None:
     """AutonomousRunService must defensively reconcile RUNNING to COMPLETED_WITHOUT_SUBMISSION if budget reached."""
     service = AutonomousRunService(
         Settings(
@@ -408,7 +436,10 @@ def test_service_defensively_reconciles_running_state_when_budget_fulfilled(tmp_
         def invoke(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
             return running_state.to_state()
 
-    with patch("brain_research.application.service.build_autonomous_workflow", return_value=DummyCompiledGraph()):
+    with patch(
+        "brain_research.application.service.build_autonomous_workflow",
+        return_value=DummyCompiledGraph(),
+    ):
         result = service.run_once(run_id="run-service-reconcile-test")
 
     assert result.status == RunStatus.COMPLETED_WITHOUT_SUBMISSION

@@ -32,7 +32,11 @@ def _make_adapter(
         pause_path=tmp_path / "pause",
         artifact_root=tmp_path / "artifacts",
     )
-    client = httpx.Client(transport=httpx.MockTransport(mock_handler)) if mock_handler else None
+    client = (
+        httpx.Client(transport=httpx.MockTransport(mock_handler))
+        if mock_handler
+        else None
+    )
     return BrainDirectApiAdapter(
         settings,
         http_client=client,
@@ -43,6 +47,7 @@ def _make_adapter(
 
 def test_check_submission_success(tmp_path: Path) -> None:
     """Verify check_submission queries GET /alphas/{id}/check and returns data."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "GET"
         assert request.url.path == "/alphas/alpha-pass-1/check"
@@ -51,13 +56,43 @@ def test_check_submission_success(tmp_path: Path) -> None:
             json={
                 "is": {
                     "checks": [
-                        {"name": "LOW_SHARPE", "result": "PASS", "limit": 1.25, "value": 2.18},
-                        {"name": "LOW_FITNESS", "result": "PASS", "limit": 1.0, "value": 1.59},
-                        {"name": "LOW_TURNOVER", "result": "PASS", "limit": 0.01, "value": 0.24},
-                        {"name": "HIGH_TURNOVER", "result": "PASS", "limit": 0.7, "value": 0.24},
+                        {
+                            "name": "LOW_SHARPE",
+                            "result": "PASS",
+                            "limit": 1.25,
+                            "value": 2.18,
+                        },
+                        {
+                            "name": "LOW_FITNESS",
+                            "result": "PASS",
+                            "limit": 1.0,
+                            "value": 1.59,
+                        },
+                        {
+                            "name": "LOW_TURNOVER",
+                            "result": "PASS",
+                            "limit": 0.01,
+                            "value": 0.24,
+                        },
+                        {
+                            "name": "HIGH_TURNOVER",
+                            "result": "PASS",
+                            "limit": 0.7,
+                            "value": 0.24,
+                        },
                         {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
-                        {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS", "limit": 0.94, "value": 1.6},
-                        {"name": "SELF_CORRELATION", "result": "PASS", "limit": 0.7, "value": 0.45},
+                        {
+                            "name": "LOW_SUB_UNIVERSE_SHARPE",
+                            "result": "PASS",
+                            "limit": 0.94,
+                            "value": 1.6,
+                        },
+                        {
+                            "name": "SELF_CORRELATION",
+                            "result": "PASS",
+                            "limit": 0.7,
+                            "value": 0.45,
+                        },
                         {"name": "MATCHES_COMPETITION", "result": "PASS"},
                     ]
                 }
@@ -86,14 +121,20 @@ def test_check_submission_polls_pending_to_pass(tmp_path: Path) -> None:
                 "is": {
                     "checks": [
                         {"name": "LOW_SHARPE", "result": "PASS", "value": 2.0},
-                        {"name": "SELF_CORRELATION", "result": sc_res, "value": 0.5 if sc_res == "PASS" else None},
+                        {
+                            "name": "SELF_CORRELATION",
+                            "result": sc_res,
+                            "value": 0.5 if sc_res == "PASS" else None,
+                        },
                     ]
                 }
             },
         )
 
     adapter = _make_adapter(tmp_path, mock_handler=handler, submit_delay_seconds=5.0)
-    res = adapter.check_submission("alpha-poll-1", poll_pending=True, poll_interval=0.01)
+    res = adapter.check_submission(
+        "alpha-poll-1", poll_pending=True, poll_interval=0.01
+    )
     assert call_count == 3
     checks = res.get("is", {}).get("checks", [])
     sc = next(c for c in checks if c["name"] == "SELF_CORRELATION")
@@ -115,14 +156,53 @@ def test_submit_blocks_and_avoids_submit_post_when_check_fails(tmp_path: Path) -
                 json={
                     "is": {
                         "checks": [
-                            {"name": "LOW_SHARPE", "result": "PASS", "limit": 1.25, "value": 2.18},
-                            {"name": "LOW_FITNESS", "result": "PASS", "limit": 1.0, "value": 1.59},
-                            {"name": "SELF_CORRELATION", "result": "FAIL", "limit": 0.7, "value": 0.8767},
+                            {
+                                "name": "LOW_SHARPE",
+                                "result": "PASS",
+                                "limit": 1.25,
+                                "value": 2.18,
+                            },
+                            {
+                                "name": "LOW_FITNESS",
+                                "result": "PASS",
+                                "limit": 1.0,
+                                "value": 1.59,
+                            },
+                            {
+                                "name": "SELF_CORRELATION",
+                                "result": "FAIL",
+                                "limit": 0.7,
+                                "value": 0.8767,
+                            },
                         ],
                         "selfCorrelated": {
                             "records": [
-                                ["gJjVXQo0", None, "EQUITY", "USA", "TOP3000", 0.8767, 2.16, 0.12, 0.15, 1.95, 0.0016],
-                                ["Wj723qRZ", None, "EQUITY", "USA", "TOP3000", 0.8089, 1.51, 0.10, 0.15, 1.26, 0.0014],
+                                [
+                                    "gJjVXQo0",
+                                    None,
+                                    "EQUITY",
+                                    "USA",
+                                    "TOP3000",
+                                    0.8767,
+                                    2.16,
+                                    0.12,
+                                    0.15,
+                                    1.95,
+                                    0.0016,
+                                ],
+                                [
+                                    "Wj723qRZ",
+                                    None,
+                                    "EQUITY",
+                                    "USA",
+                                    "TOP3000",
+                                    0.8089,
+                                    1.51,
+                                    0.10,
+                                    0.15,
+                                    1.26,
+                                    0.0014,
+                                ],
                             ]
                         },
                     }
@@ -132,7 +212,10 @@ def test_submit_blocks_and_avoids_submit_post_when_check_fails(tmp_path: Path) -
             submit_calls.append(path)
             return httpx.Response(403, json={"error": "forbidden"})
         if path == "/alphas/alpha-fail-corr":
-            return httpx.Response(200, json={"id": "alpha-fail-corr", "stage": "IS", "status": "UNSUBMITTED"})
+            return httpx.Response(
+                200,
+                json={"id": "alpha-fail-corr", "stage": "IS", "status": "UNSUBMITTED"},
+            )
         return httpx.Response(404)
 
     adapter = _make_adapter(tmp_path, mock_handler=handler, memory=memory)
@@ -177,8 +260,17 @@ def test_submit_blocks_when_other_checks_fail(tmp_path: Path) -> None:
                     "is": {
                         "checks": [
                             {"name": "LOW_SHARPE", "result": "PASS", "value": 2.1},
-                            {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "FAIL", "limit": 0.94, "value": 0.65},
-                            {"name": "SELF_CORRELATION", "result": "PASS", "value": 0.3},
+                            {
+                                "name": "LOW_SUB_UNIVERSE_SHARPE",
+                                "result": "FAIL",
+                                "limit": 0.94,
+                                "value": 0.65,
+                            },
+                            {
+                                "name": "SELF_CORRELATION",
+                                "result": "PASS",
+                                "value": 0.3,
+                            },
                         ]
                     }
                 },
@@ -187,7 +279,14 @@ def test_submit_blocks_when_other_checks_fail(tmp_path: Path) -> None:
             submit_calls.append(path)
             return httpx.Response(200, json={})
         if path == "/alphas/alpha-subuniv-fail":
-            return httpx.Response(200, json={"id": "alpha-subuniv-fail", "stage": "IS", "status": "UNSUBMITTED"})
+            return httpx.Response(
+                200,
+                json={
+                    "id": "alpha-subuniv-fail",
+                    "stage": "IS",
+                    "status": "UNSUBMITTED",
+                },
+            )
         return httpx.Response(404)
 
     adapter = _make_adapter(tmp_path, mock_handler=handler)
@@ -223,9 +322,21 @@ def test_submit_proceeds_to_submit_when_check_passes(tmp_path: Path) -> None:
                             {"name": "LOW_TURNOVER", "result": "PASS", "value": 0.2},
                             {"name": "HIGH_TURNOVER", "result": "PASS", "value": 0.2},
                             {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
-                            {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS", "value": 1.5},
-                            {"name": "SELF_CORRELATION", "result": "PASS", "value": 0.25},
-                            {"name": "UNITS", "result": "WARNING", "message": "Incompatible unit warning"},
+                            {
+                                "name": "LOW_SUB_UNIVERSE_SHARPE",
+                                "result": "PASS",
+                                "value": 1.5,
+                            },
+                            {
+                                "name": "SELF_CORRELATION",
+                                "result": "PASS",
+                                "value": 0.25,
+                            },
+                            {
+                                "name": "UNITS",
+                                "result": "WARNING",
+                                "message": "Incompatible unit warning",
+                            },
                             {"name": "MATCHES_COMPETITION", "result": "PASS"},
                         ]
                     }
@@ -242,7 +353,12 @@ def test_submit_proceeds_to_submit_when_check_passes(tmp_path: Path) -> None:
                     "status": "ACTIVE",
                     "stage": "OS",
                     "dateSubmitted": "2026-09-08T10:00:00Z",
-                    "is": {"sharpe": 2.1, "fitness": 1.5, "turnover": 0.2, "returns": 0.15},
+                    "is": {
+                        "sharpe": 2.1,
+                        "fitness": 1.5,
+                        "turnover": 0.2,
+                        "returns": 0.15,
+                    },
                 },
             )
         return httpx.Response(404)

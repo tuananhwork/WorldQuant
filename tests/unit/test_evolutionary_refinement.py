@@ -221,7 +221,9 @@ def test_planner_plans_mutation_and_crossover_on_passed_experiment():
         statement="Value signals based on price-to-book ratio generate excess returns.",
     )
 
-    cand1 = AlphaCandidate(candidate_id="c1", expression="rank(close / open)", fingerprint="fp1")
+    cand1 = AlphaCandidate(
+        candidate_id="c1", expression="rank(close / open)", fingerprint="fp1"
+    )
     exp1 = CandidateExperiment(
         experiment_id="exp-1",
         hypothesis_id="hyp-1",
@@ -247,7 +249,9 @@ def test_planner_plans_mutation_and_crossover_on_passed_experiment():
     assert plan_mut_exp.experiment_type == ExperimentType.MUTATION
 
     # 3. Multiple passed experiments -> CROSSOVER
-    cand2 = AlphaCandidate(candidate_id="c2", expression="ts_rank(volume, 10)", fingerprint="fp2")
+    cand2 = AlphaCandidate(
+        candidate_id="c2", expression="ts_rank(volume, 10)", fingerprint="fp2"
+    )
     exp2 = CandidateExperiment(
         experiment_id="exp-2",
         hypothesis_id="hyp-1",

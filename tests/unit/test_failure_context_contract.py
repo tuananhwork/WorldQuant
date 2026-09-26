@@ -56,11 +56,21 @@ def test_failure_context_is_optional_for_legacy_state_and_round_trips() -> None:
 
 
 def test_failure_context_flows_through_pipeline_contracts() -> None:
-    context = FailureContext(candidate_id="candidate", hypothesis_id="hypothesis", plan_id="plan")
+    context = FailureContext(
+        candidate_id="candidate", hypothesis_id="hypothesis", plan_id="plan"
+    )
     packet = ResearchPacket(
         packet_id="packet",
         source_manifest=["source"],
-        claims=[ResearchClaim(claim_id="claim", text="text", source_ids=["source"], as_of="2026-01-01T00:00:00Z", leakage_checked=True)],
+        claims=[
+            ResearchClaim(
+                claim_id="claim",
+                text="text",
+                source_ids=["source"],
+                as_of="2026-01-01T00:00:00Z",
+                leakage_checked=True,
+            )
+        ],
         hypothesis="h",
         created_at="2026-01-01T00:00:00Z",
         failure_context=context,
@@ -78,7 +88,11 @@ def test_failure_context_flows_through_pipeline_contracts() -> None:
         passed=False,
         failure_context=context,
     )
-    assert packet.failure_context == simulation.failure_context == evaluation.failure_context
+    assert (
+        packet.failure_context
+        == simulation.failure_context
+        == evaluation.failure_context
+    )
 
 
 def test_make_failure_context_bounds_long_failure_code() -> None:

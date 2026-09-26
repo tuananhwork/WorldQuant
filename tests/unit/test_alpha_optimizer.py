@@ -36,7 +36,12 @@ def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:
     )
 
 
-def _make_eval(sharpe: float = 1.30, fitness: float = 1.10, turnover: float = 0.35, passed: bool = True) -> EvaluationDecision:
+def _make_eval(
+    sharpe: float = 1.30,
+    fitness: float = 1.10,
+    turnover: float = 0.35,
+    passed: bool = True,
+) -> EvaluationDecision:
     return EvaluationDecision(
         candidate_id="cand-1",
         passed=passed,
@@ -51,7 +56,9 @@ def _make_eval(sharpe: float = 1.30, fitness: float = 1.10, turnover: float = 0.
     )
 
 
-def _make_sim_result(cand_id: str, expr: str, sharpe: float, fitness: float, turnover: float) -> SimulationResult:
+def _make_sim_result(
+    cand_id: str, expr: str, sharpe: float, fitness: float, turnover: float
+) -> SimulationResult:
     return SimulationResult(
         operation_key=f"sim-{cand_id}",
         candidate_id=cand_id,
@@ -74,13 +81,24 @@ def _make_sim_result(cand_id: str, expr: str, sharpe: float, fitness: float, tur
 
 
 def test_calculate_composite_fitness_score():
-    score_baseline = calculate_composite_fitness_score({"sharpe": 1.30, "fitness": 1.10, "turnover": 0.40})
-    score_higher_sharpe = calculate_composite_fitness_score({"sharpe": 1.80, "fitness": 1.10, "turnover": 0.40})
-    score_higher_turnover = calculate_composite_fitness_score({"sharpe": 1.30, "fitness": 1.10, "turnover": 0.80})
+    score_baseline = calculate_composite_fitness_score(
+        {"sharpe": 1.30, "fitness": 1.10, "turnover": 0.40}
+    )
+    score_higher_sharpe = calculate_composite_fitness_score(
+        {"sharpe": 1.80, "fitness": 1.10, "turnover": 0.40}
+    )
+    score_higher_turnover = calculate_composite_fitness_score(
+        {"sharpe": 1.30, "fitness": 1.10, "turnover": 0.80}
+    )
 
     assert score_higher_sharpe > score_baseline
     assert score_higher_turnover < score_baseline
-    assert calculate_composite_fitness_score({"sharpe": -0.5, "fitness": 0.5, "turnover": 0.3}) == 0.0
+    assert (
+        calculate_composite_fitness_score(
+            {"sharpe": -0.5, "fitness": 0.5, "turnover": 0.3}
+        )
+        == 0.0
+    )
 
 
 def test_generate_optimization_variants():
@@ -101,21 +119,27 @@ def test_generate_optimization_variants():
 
 def test_generate_optimization_variants_adds_decay_for_unsmoothed_expression():
     optimizer = AlphaOptimizerEngine(catalog=default_catalog())
-    base_expr = "group_neutralize(multiply(ts_rank(returns,20),ts_rank(volume,20)),subindustry)"
+    base_expr = (
+        "group_neutralize(multiply(ts_rank(returns,20),ts_rank(volume,20)),subindustry)"
+    )
 
     variants = optimizer.generate_optimization_variants(base_expr)
 
     assert any(v.startswith("ts_decay_linear(") and ",5)" in v for v in variants)
     assert any(v.startswith("ts_decay_linear(") and ",10)" in v for v in variants)
     assert any(v.startswith("ts_decay_linear(") and ",20)" in v for v in variants)
-    assert all(ExpressionCompiler(default_catalog()).validate(v).valid for v in variants)
+    assert all(
+        ExpressionCompiler(default_catalog()).validate(v).valid for v in variants
+    )
 
 
 def test_alpha_optimizer_improves_candidate():
     catalog = default_catalog()
     optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=2, min_improvement=0.02)
 
-    base_cand = _make_candidate("cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_cand = _make_candidate(
+        "cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
+    )
     base_eval = _make_eval(sharpe=1.28, fitness=1.05, turnover=0.45)
     base_sim = _make_sim_result("cand-base", base_cand.expression, 1.28, 1.05, 0.45)
 
@@ -126,8 +150,12 @@ def test_alpha_optimizer_improves_candidate():
         expr = req.expression
         if "8" in expr or "sector" in expr:
             # Better candidate
-            return _make_sim_result(req.candidate_id, expr, sharpe=1.92, fitness=1.65, turnover=0.32)
-        return _make_sim_result(req.candidate_id, expr, sharpe=1.20, fitness=0.95, turnover=0.50)
+            return _make_sim_result(
+                req.candidate_id, expr, sharpe=1.92, fitness=1.65, turnover=0.32
+            )
+        return _make_sim_result(
+            req.candidate_id, expr, sharpe=1.20, fitness=0.95, turnover=0.50
+        )
 
     mock_browser.simulate.side_effect = mock_simulate
 
@@ -153,7 +181,9 @@ def test_alpha_optimizer_early_stops_when_no_improvement():
     catalog = default_catalog()
     optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=3, min_improvement=0.02)
 
-    base_cand = _make_candidate("cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_cand = _make_candidate(
+        "cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
+    )
     base_eval = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
     base_sim = _make_sim_result("cand-base", base_cand.expression, 1.50, 1.30, 0.30)
 
@@ -209,9 +239,14 @@ def test_alpha_optimizer_honors_run_simulation_budget():
 
 def test_alpha_optimizer_rejects_initial_candidate_when_semantic_gate_fails():
     optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
-    candidate = _make_candidate("cand-initial-gate", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    candidate = _make_candidate(
+        "cand-initial-gate",
+        "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)",
+    )
     evaluation = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
-    simulation = _make_sim_result(candidate.candidate_id, candidate.expression, 1.50, 1.30, 0.30)
+    simulation = _make_sim_result(
+        candidate.candidate_id, candidate.expression, 1.50, 1.30, 0.30
+    )
     browser = MagicMock()
 
     result = optimizer.optimize(
@@ -251,13 +286,14 @@ def test_alpha_optimizer_applies_active_candidate_gate_before_simulation():
         initial_simulation=base_sim,
         browser=mock_browser,
         evaluation_policy=EvaluationPolicy(version="1.0"),
-        candidate_gate=lambda candidate: None
-        if "accrued_liabilities_total" in candidate.expression
-        else candidate,
+        candidate_gate=lambda candidate: (
+            None if "accrued_liabilities_total" in candidate.expression else candidate
+        ),
     )
 
     assert result.simulations_run == 0
     mock_browser.simulate.assert_not_called()
+
 
 def test_optimize_node_execution():
     from brain_research.graph.autonomous import (
@@ -267,7 +303,9 @@ def test_optimize_node_execution():
     )
     from brain_research.graph.state import GraphState, initial_state
 
-    base_cand = _make_candidate("cand-node", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_cand = _make_candidate(
+        "cand-node", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
+    )
     base_eval = _make_eval(sharpe=1.28, fitness=1.05, turnover=0.45)
     base_sim = _make_sim_result("cand-node", base_cand.expression, 1.28, 1.05, 0.45)
 
@@ -304,7 +342,9 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
     from contextlib import contextmanager
 
     optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
-    base_cand = _make_candidate("cand-trace", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)")
+    base_cand = _make_candidate(
+        "cand-trace", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
+    )
     base_eval = _make_eval(sharpe=1.50, fitness=1.30, turnover=0.30)
     base_sim = _make_sim_result("cand-trace", base_cand.expression, 1.50, 1.30, 0.30)
     mock_browser = MagicMock()
@@ -320,7 +360,10 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
         yield observation
 
     import brain_research.application.optimizer as optimizer_module
-    monkeypatch.setattr(optimizer_module, "LangfuseTracer", MagicMock(trace_span=fake_trace_span))
+
+    monkeypatch.setattr(
+        optimizer_module, "LangfuseTracer", MagicMock(trace_span=fake_trace_span)
+    )
     optimizer.optimize(
         candidate=base_cand,
         initial_evaluation=base_eval,
@@ -334,7 +377,9 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
     names = [name for name, _, _ in spans]
     assert any(name == "optimizer:step:1" for name in names)
     assert any(name.startswith("optimizer:variant:") for name in names)
-    variant = next(kwargs for name, kwargs, _ in spans if name.startswith("optimizer:variant:"))
+    variant = next(
+        kwargs for name, kwargs, _ in spans if name.startswith("optimizer:variant:")
+    )
     assert variant["metadata"]["optimizer_step"] == 1
     assert "variant_index" in variant["metadata"]
 
@@ -365,7 +410,10 @@ def test_optimize_node_terminalizes_external_timeout():
     out_state = _optimize_agent(mock_browser)(state)
 
     assert out_state["status"] == "RUNNING"
-    assert out_state["optimization_report"]["best_candidate"]["candidate_id"] == "cand-timeout"
+    assert (
+        out_state["optimization_report"]["best_candidate"]["candidate_id"]
+        == "cand-timeout"
+    )
     assert out_state["optimization_report"]["variants_skipped"] > 0
 
 

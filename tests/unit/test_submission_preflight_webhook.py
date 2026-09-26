@@ -73,7 +73,10 @@ def test_preflight_all_checks_pass_and_notification(tmp_path: Path) -> None:
 
         assert payload_manual["status"] == "PENDING_APPROVAL"
         assert payload_manual["event_type"] == "ALPHA_READY_FOR_SUBMIT"
-        assert "uv run python main.py approve-submit ALPHA-101" in payload_manual["suggested_command"]
+        assert (
+            "uv run python main.py approve-submit ALPHA-101"
+            in payload_manual["suggested_command"]
+        )
         assert payload_manual["details"]["sharpe"] == 1.5
         assert payload_manual["details"]["turnover"] == 0.25
         assert payload_manual["details"]["fitness"] == 1.5
@@ -126,7 +129,9 @@ def test_cli_approve_submit_command(capsys: pytest.CaptureFixture[str]) -> None:
     with patch("main.AutonomousRunService") as mock_service_cls:
         mock_service = MagicMock()
         mock_service_cls.return_value = mock_service
-        with patch("brain_research.application.submission.SubmissionService") as mock_sub_service_cls:
+        with patch(
+            "brain_research.application.submission.SubmissionService"
+        ) as mock_sub_service_cls:
             mock_sub_service = MagicMock()
             mock_sub_service.submit.return_value = mock_record
             mock_sub_service_cls.return_value = mock_sub_service

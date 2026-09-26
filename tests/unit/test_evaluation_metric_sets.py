@@ -33,7 +33,9 @@ def test_negative_sharpe_inverts_with_explicit_policy() -> None:
     decision = evaluate_simulation(
         candidate_id="cand-invert",
         metrics={"sharpe": -1.5, "fitness": -1.0},
-        policy=EvaluationPolicy(version="invert", min_sharpe=1.0, min_fitness=0.8, allow_auto_inversion=True),
+        policy=EvaluationPolicy(
+            version="invert", min_sharpe=1.0, min_fitness=0.8, allow_auto_inversion=True
+        ),
         expression="custom_signal",
     )
     assert decision.passed is True
@@ -235,31 +237,49 @@ def _strict_simulation(metric_sets: dict[str, dict[str, float]]) -> SimulationRe
 def test_strict_submission_rejects_absent_oos_even_with_authoritative_metrics() -> None:
     sim = _strict_simulation({})
     reasons = evaluate_submission_qualification(
-        simulation=sim, evaluation=None, policy=EvaluationPolicy(version="strict"), strict_holdout=True
+        simulation=sim,
+        evaluation=None,
+        policy=EvaluationPolicy(version="strict"),
+        strict_holdout=True,
     )
     assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in reasons
 
 
-def test_strict_submission_rejects_identical_train_test_even_with_distinct_ids() -> None:
+def test_strict_submission_rejects_identical_train_test_even_with_distinct_ids() -> (
+    None
+):
     sim = _strict_simulation(
-        {"train": {"sharpe": 1.5, "fitness": 1.2}, "test": {"sharpe": 1.5, "fitness": 1.2}}
+        {
+            "train": {"sharpe": 1.5, "fitness": 1.2},
+            "test": {"sharpe": 1.5, "fitness": 1.2},
+        }
     )
     reasons = evaluate_submission_qualification(
-        simulation=sim, evaluation=None, policy=EvaluationPolicy(version="strict"), strict_holdout=True
+        simulation=sim,
+        evaluation=None,
+        policy=EvaluationPolicy(version="strict"),
+        strict_holdout=True,
     )
     assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in reasons
 
 
 def test_no_activity_is_explicitly_rejected_without_zero_fallback():
     sim = SimulationResult(
-        operation_key="test:op:no-activity", candidate_id="cand-no-activity",
-        status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 0.0}, metric_sets={"train": {"sharpe": 0.0}},
-        activity_status="NO_ACTIVITY", activity_reason="trade_when never activated",
+        operation_key="test:op:no-activity",
+        candidate_id="cand-no-activity",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
+        metrics={"sharpe": 0.0},
+        metric_sets={"train": {"sharpe": 0.0}},
+        activity_status="NO_ACTIVITY",
+        activity_reason="trade_when never activated",
     )
     decision = evaluate_simulation(
-        candidate_id=sim.candidate_id, metrics=sim.metrics, metric_sets=sim.metric_sets,
-        policy=EvaluationPolicy(version="activity", require_metrics=["fitness"]), activity_status=sim.activity_status,
+        candidate_id=sim.candidate_id,
+        metrics=sim.metrics,
+        metric_sets=sim.metric_sets,
+        policy=EvaluationPolicy(version="activity", require_metrics=["fitness"]),
+        activity_status=sim.activity_status,
     )
     assert "NO_ACTIVITY" in decision.rejection_reasons
     assert "MISSING_METRIC:fitness" in decision.rejection_reasons
@@ -267,8 +287,10 @@ def test_no_activity_is_explicitly_rejected_without_zero_fallback():
 
 def test_missing_holdout_is_not_fabricated_and_requires_provenance():
     sim = SimulationResult(
-        operation_key="test:op:split", candidate_id="cand-split",
-        status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.SIMULATED,
+        operation_key="test:op:split",
+        candidate_id="cand-split",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.SIMULATED,
         metrics={"sharpe": 1.5, "fitness": 1.0},
     )
     assert sim.holdout_is_derived is True
@@ -278,10 +300,13 @@ def test_missing_holdout_is_not_fabricated_and_requires_provenance():
 
 def test_diagnostics_preserve_concentration_and_turnover_evidence():
     sim = SimulationResult(
-        operation_key="test:op:diag", candidate_id="cand-diag",
-        status=ExternalOperationStatus.SUCCEEDED, execution_mode=ExecutionMode.REAL,
+        operation_key="test:op:diag",
+        candidate_id="cand-diag",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 0.2, "fitness": 0.1, "turnover": 0.0},
-        concentration=0.42, concentration_denominator=100,
+        concentration=0.42,
+        concentration_denominator=100,
         activity_status="ACTIVE",
     )
     assert sim.concentration == 0.42
@@ -292,7 +317,9 @@ def test_concentration_and_turnover_failures_are_independent_diagnostics():
     decision = evaluate_simulation(
         candidate_id="cand-risk",
         metrics={"sharpe": 1.5, "fitness": 1.0, "turnover": 0.0, "concentration": 0.25},
-        policy=EvaluationPolicy(version="risk", min_turnover=0.01, max_concentration=0.10),
+        policy=EvaluationPolicy(
+            version="risk", min_turnover=0.01, max_concentration=0.10
+        ),
         activity_status="ACTIVE",
         concentration=0.25,
         concentration_denominator=40,

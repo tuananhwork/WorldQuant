@@ -96,7 +96,9 @@ def test_check_field_coverage_sparse_field_blocked(mock_catalog: BrainCatalog) -
     assert "sparse_debt" in result.message
 
 
-def test_check_field_coverage_sparse_field_via_parsed_ast(mock_catalog: BrainCatalog) -> None:
+def test_check_field_coverage_sparse_field_via_parsed_ast(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Test check_field_coverage with an expression containing sparse field -> BLOCK."""
     ast_tree = parse_ast("ts_rank(sparse_debt, 10)")
     result = check_field_coverage(ast_tree, mock_catalog, min_coverage=0.35)
@@ -119,7 +121,9 @@ def test_check_field_coverage_dense_field_allowed(mock_catalog: BrainCatalog) ->
     assert len(result.violating_fields) == 0
 
 
-def test_check_field_coverage_dense_field_via_parsed_ast(mock_catalog: BrainCatalog) -> None:
+def test_check_field_coverage_dense_field_via_parsed_ast(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Test check_field_coverage with dense expression -> ALLOW."""
     ast_tree = parse_ast("ts_rank(sales, 10)")
     result = check_field_coverage(ast_tree, mock_catalog, min_coverage=0.35)
@@ -150,7 +154,9 @@ def test_check_field_coverage_mixed_fields(mock_catalog: BrainCatalog) -> None:
     assert result.violating_fields[0]["field_name"] == "sparse_debt"
 
 
-def test_check_field_coverage_unknown_coverage_permissive(mock_catalog: BrainCatalog) -> None:
+def test_check_field_coverage_unknown_coverage_permissive(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Test field with coverage=None is permitted under permissive policy."""
     node = FieldNode(name="unknown_coverage_field")
     result = check_field_coverage(node, mock_catalog, min_coverage=0.35)

@@ -154,7 +154,10 @@ def test_polling_simulation_pending_running_completed(
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             return httpx.Response(201, json={"id": "sim-polling-seq"})
 
-        if request.method == "GET" and "/simulations/sim-polling-seq" in request.url.path:
+        if (
+            request.method == "GET"
+            and "/simulations/sim-polling-seq" in request.url.path
+        ):
             poll_stage += 1
             if poll_stage == 1:
                 return httpx.Response(200, json={"status": "PENDING"})
@@ -329,15 +332,19 @@ def test_simulation_cache_expiration(tmp_path: Path):
 
 def test_browser_agent_cache_integration(tmp_path: Path):
     """Test that BrowserAgent exposes simulation_cache and uses AST cache via adapter."""
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             return httpx.Response(201, json={"id": "sim-ba-1"})
         if request.method == "GET" and "/simulations/sim-ba-1" in request.url.path:
             return httpx.Response(
-                200, json={"id": "sim-ba-1", "status": "COMPLETE", "alpha": "alpha-ba-1"}
+                200,
+                json={"id": "sim-ba-1", "status": "COMPLETE", "alpha": "alpha-ba-1"},
             )
         if request.method == "GET" and request.url.path.endswith("/users/self/alphas"):
-            return httpx.Response(200, json=[{"id": "alpha-ba-1", "is": {"sharpe": 2.0}}])
+            return httpx.Response(
+                200, json=[{"id": "alpha-ba-1", "is": {"sharpe": 2.0}}]
+            )
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(mock_handler))
@@ -379,21 +386,31 @@ def test_browser_agent_cache_integration(tmp_path: Path):
 
 def test_simulate_batch_spawns_subspan_for_cache_hits(tmp_path):
     """Verify simulate_batch creates simulate_alpha subspan for cache-hit candidates."""
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and "/simulations" in str(request.url):
             return httpx.Response(
                 201,
-                headers={"Location": "https://api.worldquantbrain.com/simulations/sim-cache-trace-1"},
+                headers={
+                    "Location": "https://api.worldquantbrain.com/simulations/sim-cache-trace-1"
+                },
             )
-        if request.method == "GET" and "/simulations/sim-cache-trace-1" in str(request.url):
+        if request.method == "GET" and "/simulations/sim-cache-trace-1" in str(
+            request.url
+        ):
             return httpx.Response(
                 200,
                 json={"status": "COMPLETE", "alpha": "alpha-cache-trace-1"},
             )
-        if request.method == "GET" and "/alphas/alpha-cache-trace-1" in str(request.url):
+        if request.method == "GET" and "/alphas/alpha-cache-trace-1" in str(
+            request.url
+        ):
             return httpx.Response(
                 200,
-                json={"id": "alpha-cache-trace-1", "is": {"sharpe": 1.6, "fitness": 1.2, "turnover": 0.05}},
+                json={
+                    "id": "alpha-cache-trace-1",
+                    "is": {"sharpe": 1.6, "fitness": 1.2, "turnover": 0.05},
+                },
             )
         return httpx.Response(404)
 
@@ -430,11 +447,14 @@ def test_simulate_batch_spawns_subspan_for_cache_hits(tmp_path):
         results = adapter.simulate_batch([req2])
         assert len(results) == 1
         assert results[0].candidate_id == "cand-trace-2"
-        assert any("cache://ast_fingerprint/" in ref for ref in results[0].evidence_refs)
+        assert any(
+            "cache://ast_fingerprint/" in ref for ref in results[0].evidence_refs
+        )
 
         # Check that simulate_alpha span was created for the cache-hit candidate
         cache_spans = [
-            call for call in mock_trace_span.call_args_list
+            call
+            for call in mock_trace_span.call_args_list
             if call.kwargs.get("name") == "simulate_alpha:cand-trace-2"
         ]
         assert len(cache_spans) == 1

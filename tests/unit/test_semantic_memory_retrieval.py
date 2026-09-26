@@ -50,13 +50,19 @@ def _make_experiment(
         expression=expression,
         fingerprint=f"fp-{exp_id}",
     )
-    sim_status = ExternalOperationStatus.FAILED if error_code else ExternalOperationStatus.SUCCEEDED
+    sim_status = (
+        ExternalOperationStatus.FAILED
+        if error_code
+        else ExternalOperationStatus.SUCCEEDED
+    )
     sim = SimulationResult(
         operation_key=f"op-{exp_id}",
         candidate_id=cand.candidate_id,
         status=sim_status,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": sharpe, "turnover": turnover, "fitness": fitness} if not error_code else {},
+        metrics={"sharpe": sharpe, "turnover": turnover, "fitness": fitness}
+        if not error_code
+        else {},
         error_code=error_code,
     )
     eval_decision = EvaluationDecision(
@@ -71,7 +77,9 @@ def _make_experiment(
         evaluation=eval_decision,
         experiment_id=f"exp-{exp_id}",
         hypothesis_id=hypothesis_id,
-        metrics={"sharpe": sharpe, "turnover": turnover, "fitness": fitness} if not error_code else {},
+        metrics={"sharpe": sharpe, "turnover": turnover, "fitness": fitness}
+        if not error_code
+        else {},
         rejection_reasons=rejection_reasons or ([] if not error_code else [error_code]),
         passed=passed,
     )
@@ -121,19 +129,75 @@ def test_theme_isolation_price_volume_vs_fundamental() -> None:
     memory = ResearchMemory()
 
     pv_exps = [
-        _make_experiment("pv-1", "ts_rank(volume, 5)", sharpe=0.8, turnover=0.85, rejection_reasons=["HIGH_TURNOVER"]),
-        _make_experiment("pv-2", "subtract(close, open)", sharpe=1.1, turnover=0.92, rejection_reasons=["HIGH_TURNOVER"]),
-        _make_experiment("pv-3", "ts_decay_linear(ts_rank(volume, 10), 5)", sharpe=1.65, turnover=0.35, passed=True),
-        _make_experiment("pv-4", "group_rank(close / ts_delay(close, 5), sector)", sharpe=1.45, turnover=0.40, passed=True),
-        _make_experiment("pv-5", "ts_corr(close, volume, 10)", sharpe=0.5, turnover=0.25, rejection_reasons=["LOW_SHARPE"]),
+        _make_experiment(
+            "pv-1",
+            "ts_rank(volume, 5)",
+            sharpe=0.8,
+            turnover=0.85,
+            rejection_reasons=["HIGH_TURNOVER"],
+        ),
+        _make_experiment(
+            "pv-2",
+            "subtract(close, open)",
+            sharpe=1.1,
+            turnover=0.92,
+            rejection_reasons=["HIGH_TURNOVER"],
+        ),
+        _make_experiment(
+            "pv-3",
+            "ts_decay_linear(ts_rank(volume, 10), 5)",
+            sharpe=1.65,
+            turnover=0.35,
+            passed=True,
+        ),
+        _make_experiment(
+            "pv-4",
+            "group_rank(close / ts_delay(close, 5), sector)",
+            sharpe=1.45,
+            turnover=0.40,
+            passed=True,
+        ),
+        _make_experiment(
+            "pv-5",
+            "ts_corr(close, volume, 10)",
+            sharpe=0.5,
+            turnover=0.25,
+            rejection_reasons=["LOW_SHARPE"],
+        ),
     ]
 
     fund_exps = [
-        _make_experiment("f-1", "divide(pe, pb)", sharpe=1.35, turnover=0.15, passed=True),
-        _make_experiment("f-2", "divide(book_value, assets)", sharpe=0.9, turnover=0.10, rejection_reasons=["LOW_SHARPE"]),
-        _make_experiment("f-3", "ts_decay_linear(divide(ebitda, liabilities), 10)", sharpe=1.55, turnover=0.20, passed=True),
-        _make_experiment("f-4", "group_rank(pe, industry)", sharpe=0.7, turnover=0.12, rejection_reasons=["LOW_SHARPE"]),
-        _make_experiment("f-5", "divide(fcf, earnings)", sharpe=1.1, turnover=0.18, rejection_reasons=["LOW_SHARPE"]),
+        _make_experiment(
+            "f-1", "divide(pe, pb)", sharpe=1.35, turnover=0.15, passed=True
+        ),
+        _make_experiment(
+            "f-2",
+            "divide(book_value, assets)",
+            sharpe=0.9,
+            turnover=0.10,
+            rejection_reasons=["LOW_SHARPE"],
+        ),
+        _make_experiment(
+            "f-3",
+            "ts_decay_linear(divide(ebitda, liabilities), 10)",
+            sharpe=1.55,
+            turnover=0.20,
+            passed=True,
+        ),
+        _make_experiment(
+            "f-4",
+            "group_rank(pe, industry)",
+            sharpe=0.7,
+            turnover=0.12,
+            rejection_reasons=["LOW_SHARPE"],
+        ),
+        _make_experiment(
+            "f-5",
+            "divide(fcf, earnings)",
+            sharpe=1.1,
+            turnover=0.18,
+            rejection_reasons=["LOW_SHARPE"],
+        ),
     ]
 
     # Add all 10 to memory
@@ -174,10 +238,34 @@ def test_positive_negative_feedback_classification() -> None:
     memory = ResearchMemory()
 
     pv_exps = [
-        _make_experiment("pv-pass-1", "ts_decay_linear(group_rank(close / open, sector), 10)", sharpe=1.65, turnover=0.35, passed=True),
-        _make_experiment("pv-fail-turnover", "ts_rank(volume, 5)", sharpe=1.40, turnover=0.85, rejection_reasons=["HIGH_TURNOVER"]),
-        _make_experiment("pv-fail-weight", "group_rank(volume, subindustry)", sharpe=1.10, turnover=0.45, rejection_reasons=["CONCENTRATED_WEIGHT"]),
-        _make_experiment("pv-fail-sharpe", "ts_corr(close, volume, 5)", sharpe=0.40, turnover=0.20, rejection_reasons=["LOW_SHARPE"]),
+        _make_experiment(
+            "pv-pass-1",
+            "ts_decay_linear(group_rank(close / open, sector), 10)",
+            sharpe=1.65,
+            turnover=0.35,
+            passed=True,
+        ),
+        _make_experiment(
+            "pv-fail-turnover",
+            "ts_rank(volume, 5)",
+            sharpe=1.40,
+            turnover=0.85,
+            rejection_reasons=["HIGH_TURNOVER"],
+        ),
+        _make_experiment(
+            "pv-fail-weight",
+            "group_rank(volume, subindustry)",
+            sharpe=1.10,
+            turnover=0.45,
+            rejection_reasons=["CONCENTRATED_WEIGHT"],
+        ),
+        _make_experiment(
+            "pv-fail-sharpe",
+            "ts_corr(close, volume, 5)",
+            sharpe=0.40,
+            turnover=0.20,
+            rejection_reasons=["LOW_SHARPE"],
+        ),
     ]
 
     for exp in pv_exps:
@@ -203,14 +291,31 @@ def test_positive_negative_feedback_classification() -> None:
     assert "[PASSED" in pos.summary
 
     # Negative constraints check
-    turnover_item = next((i for i in negatives if i.turnover > 0.70 or "TURNOVER" in " ".join(i.rejection_reasons)), None)
+    turnover_item = next(
+        (
+            i
+            for i in negatives
+            if i.turnover > 0.70 or "TURNOVER" in " ".join(i.rejection_reasons)
+        ),
+        None,
+    )
     assert turnover_item is not None
     assert "time-series smoothing" in turnover_item.lesson.lower()
     assert "[FAILED - High Turnover" in turnover_item.summary
 
-    weight_item = next((i for i in negatives if "CONCENTRATED_WEIGHT" in " ".join(i.rejection_reasons)), None)
+    weight_item = next(
+        (
+            i
+            for i in negatives
+            if "CONCENTRATED_WEIGHT" in " ".join(i.rejection_reasons)
+        ),
+        None,
+    )
     assert weight_item is not None
-    assert "normalization" in weight_item.lesson.lower() or "cross-sectional" in weight_item.lesson.lower()
+    assert (
+        "normalization" in weight_item.lesson.lower()
+        or "cross-sectional" in weight_item.lesson.lower()
+    )
 
 
 def test_catastrophic_forgetting_prevention() -> None:
@@ -218,8 +323,20 @@ def test_catastrophic_forgetting_prevention() -> None:
     memory = ResearchMemory()
 
     # Phase 1: Research Momentum
-    m1 = _make_experiment("m-1", "ts_decay_linear(subtract(close, open), 10)", sharpe=1.75, turnover=0.38, passed=True)
-    m2 = _make_experiment("m-2", "subtract(close, open)", sharpe=1.80, turnover=0.90, rejection_reasons=["HIGH_TURNOVER"])
+    m1 = _make_experiment(
+        "m-1",
+        "ts_decay_linear(subtract(close, open), 10)",
+        sharpe=1.75,
+        turnover=0.38,
+        passed=True,
+    )
+    m2 = _make_experiment(
+        "m-2",
+        "subtract(close, open)",
+        sharpe=1.80,
+        turnover=0.90,
+        rejection_reasons=["HIGH_TURNOVER"],
+    )
     memory.add_experiment(m1)
     memory.add_experiment(m2)
 
@@ -348,7 +465,10 @@ def test_prompt_feedback_formatting() -> None:
     )
 
     assert "Relevant Historical Experiments for this Signal Theme:" in feedback_text
-    assert "[FAILED - High Turnover (0.85" in feedback_text and "Prior signal" in feedback_text
+    assert (
+        "[FAILED - High Turnover (0.85" in feedback_text
+        and "Prior signal" in feedback_text
+    )
     assert "Turnover exceeded" in feedback_text
     assert "[PASSED (Sharpe: 1.65" in feedback_text
 
@@ -360,13 +480,35 @@ def test_persistence_domain_state_repository_semantic_query(tmp_path: Path) -> N
     repo = DomainStateRepository(engine)
 
     # Save 4 experiments across 2 themes
-    e1 = _make_experiment("rep-1", "ts_rank(volume, 5)", sharpe=0.8, turnover=0.85, rejection_reasons=["HIGH_TURNOVER"])
-    e2 = _make_experiment("rep-2", "ts_decay_linear(ts_rank(volume, 10), 5)", sharpe=1.65, turnover=0.35, passed=True)
-    e3 = _make_experiment("rep-3", "divide(pe, pb)", sharpe=1.35, turnover=0.15, passed=True)
-    e4 = _make_experiment("rep-4", "divide(book_value, assets)", sharpe=0.9, turnover=0.10, rejection_reasons=["LOW_SHARPE"])
+    e1 = _make_experiment(
+        "rep-1",
+        "ts_rank(volume, 5)",
+        sharpe=0.8,
+        turnover=0.85,
+        rejection_reasons=["HIGH_TURNOVER"],
+    )
+    e2 = _make_experiment(
+        "rep-2",
+        "ts_decay_linear(ts_rank(volume, 10), 5)",
+        sharpe=1.65,
+        turnover=0.35,
+        passed=True,
+    )
+    e3 = _make_experiment(
+        "rep-3", "divide(pe, pb)", sharpe=1.35, turnover=0.15, passed=True
+    )
+    e4 = _make_experiment(
+        "rep-4",
+        "divide(book_value, assets)",
+        sharpe=0.9,
+        turnover=0.10,
+        rejection_reasons=["LOW_SHARPE"],
+    )
 
     for exp in [e1, e2, e3, e4]:
-        repo.save_candidate(run_id="run-1", iteration_id="iter-1", candidate=exp.candidate)
+        repo.save_candidate(
+            run_id="run-1", iteration_id="iter-1", candidate=exp.candidate
+        )
         repo.save_experiment(
             run_id="run-1",
             experiment_id=exp.experiment_id,
@@ -404,11 +546,23 @@ def test_contextual_catalog_settings_and_regime_filters() -> None:
         "regime": "high_vol",
     }
     other_catalog = _make_experiment("ctx-catalog", "ts_rank(volume, 5)")
-    other_catalog.experiment_config = {"catalog_version": "cat-v1", "settings": {"region": "USA"}, "regime": "high_vol"}
+    other_catalog.experiment_config = {
+        "catalog_version": "cat-v1",
+        "settings": {"region": "USA"},
+        "regime": "high_vol",
+    }
     other_settings = _make_experiment("ctx-settings", "ts_rank(volume, 5)")
-    other_settings.experiment_config = {"catalog_version": "cat-v2", "settings": {"region": "EUR"}, "regime": "high_vol"}
+    other_settings.experiment_config = {
+        "catalog_version": "cat-v2",
+        "settings": {"region": "EUR"},
+        "regime": "high_vol",
+    }
     other_regime = _make_experiment("ctx-regime", "ts_rank(volume, 5)")
-    other_regime.experiment_config = {"catalog_version": "cat-v2", "settings": {"region": "USA", "universe": "TOP"}, "regime": "low_vol"}
+    other_regime.experiment_config = {
+        "catalog_version": "cat-v2",
+        "settings": {"region": "USA", "universe": "TOP"},
+        "regime": "low_vol",
+    }
     legacy = _make_experiment("ctx-legacy", "ts_rank(volume, 5)")
     for exp in [matching, other_catalog, other_settings, other_regime, legacy]:
         memory.add_experiment(exp)

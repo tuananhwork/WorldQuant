@@ -35,7 +35,9 @@ from brain_research.domain.models import (
 def test_proxy_is_approved_admits_proxies_when_allowed_empty() -> None:
     """When card.allowed_proxy_intents is empty, _proxy_is_approved should admit valid approved proxy candidates."""
     catalog = default_catalog()
-    field = next(f for f in catalog.fields if f.name == "cashflow_op" or "cash" in f.name)
+    field = next(
+        f for f in catalog.fields if f.name == "cashflow_op" or "cash" in f.name
+    )
     candidate = (field, MappingKind.APPROVED_PROXY, 0.85, "test proxy")
 
     card_empty_allowed = CanonicalHypothesisCard(
@@ -216,8 +218,12 @@ def test_research_agent_synthesize_pure_llm_packet_context_flow() -> None:
         holding_horizon_days=5,
     )
 
-    generator = PureLLMResearchGenerator(settings=settings, catalog=catalog, client=client)
-    agent = ResearchAgent(settings=settings, allowed_hosts=set(), research_generator=generator)
+    generator = PureLLMResearchGenerator(
+        settings=settings, catalog=catalog, client=client
+    )
+    agent = ResearchAgent(
+        settings=settings, allowed_hosts=set(), research_generator=generator
+    )
 
     mem = ResearchMemory(
         findings=[
@@ -272,7 +278,10 @@ def test_thematic_satiation_penalty_forces_diversification() -> None:
 
     # Top opportunities should NOT be the heavily failing themes
     top_theme = ranked[0].theme
-    assert top_theme not in (FactorTheme.VOLUME_LIQUIDITY, FactorTheme.QUALITY_PROFITABILITY)
+    assert top_theme not in (
+        FactorTheme.VOLUME_LIQUIDITY,
+        FactorTheme.QUALITY_PROFITABILITY,
+    )
 
 
 def test_assemble_research_packet_from_llm_idea_dynamic_sharpe() -> None:

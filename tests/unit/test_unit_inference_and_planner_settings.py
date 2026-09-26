@@ -174,16 +174,24 @@ def test_catalog_operator_normalizes_standard_output_unit():
     """enrich_catalog_operator should populate standard output units when None."""
     from brain_research.adapters.direct_api import enrich_catalog_operator
 
-    op_rank = enrich_catalog_operator(CatalogOperator(name="rank", min_args=1, max_args=1, output_unit=None))
+    op_rank = enrich_catalog_operator(
+        CatalogOperator(name="rank", min_args=1, max_args=1, output_unit=None)
+    )
     assert op_rank.output_unit == "dimensionless"
 
-    op_zscore = enrich_catalog_operator(CatalogOperator(name="ts_zscore", min_args=2, max_args=2, output_unit=None))
+    op_zscore = enrich_catalog_operator(
+        CatalogOperator(name="ts_zscore", min_args=2, max_args=2, output_unit=None)
+    )
     assert op_zscore.output_unit == "dimensionless"
 
-    op_group_zscore = enrich_catalog_operator(CatalogOperator(name="group_zscore", min_args=2, max_args=2, output_unit=None))
+    op_group_zscore = enrich_catalog_operator(
+        CatalogOperator(name="group_zscore", min_args=2, max_args=2, output_unit=None)
+    )
     assert op_group_zscore.output_unit == "dimensionless"
 
-    op_mean = enrich_catalog_operator(CatalogOperator(name="ts_mean", min_args=2, max_args=2, output_unit=None))
+    op_mean = enrich_catalog_operator(
+        CatalogOperator(name="ts_mean", min_args=2, max_args=2, output_unit=None)
+    )
     assert op_mean.output_unit == "propagate"
 
 

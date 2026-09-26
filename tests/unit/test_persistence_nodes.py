@@ -16,7 +16,9 @@ from brain_research.graph.nodes.persistence_nodes import (
 from brain_research.graph.state import GraphStateModel
 
 
-def _dummy_candidate(candidate_id: str = "cand-test", expression: str = "rank(close)") -> AlphaCandidate:
+def _dummy_candidate(
+    candidate_id: str = "cand-test", expression: str = "rank(close)"
+) -> AlphaCandidate:
     return AlphaCandidate(
         candidate_id=candidate_id,
         expression=expression,

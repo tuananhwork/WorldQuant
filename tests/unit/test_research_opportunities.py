@@ -197,24 +197,51 @@ def test_research_manager_normalizes_explicit_investment_theme_alias() -> None:
     assert alloc.selected_theme == FactorTheme.PRICE_MOMENTUM_REVERSAL.value
 
 
-def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(monkeypatch) -> None:
+def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
+    monkeypatch,
+) -> None:
     from brain_research.domain.models import ResearchPacket
 
     manager = ResearchManager(
         memory=ResearchMemory(), budget=ResearchBudget(max_total_experiments=10)
     )
-    goal = ResearchGoal(goal_id="packet-goal", description="packet allocation", max_hypotheses=1)
+    goal = ResearchGoal(
+        goal_id="packet-goal", description="packet allocation", max_hypotheses=1
+    )
     packet = ResearchPacket(
-        packet_id="packet-analyst", source_manifest=["source"], claims=[{"claim_id": "c1", "text": "analyst revision effect", "source_ids": ["source"], "as_of": datetime.now(timezone.utc), "leakage_checked": True}],
-        hypothesis="Analyst estimate revisions predict returns", title="Estimate revision persistence",
-        theme="ANALYST_SENTIMENT", target_categories=["Analyst"], target_field_keywords=["estimate", "revision"],
+        packet_id="packet-analyst",
+        source_manifest=["source"],
+        claims=[
+            {
+                "claim_id": "c1",
+                "text": "analyst revision effect",
+                "source_ids": ["source"],
+                "as_of": datetime.now(timezone.utc),
+                "leakage_checked": True,
+            }
+        ],
+        hypothesis="Analyst estimate revisions predict returns",
+        title="Estimate revision persistence",
+        theme="ANALYST_SENTIMENT",
+        target_categories=["Analyst"],
+        target_field_keywords=["estimate", "revision"],
         created_at=datetime.now(timezone.utc),
     )
-    monkeypatch.setattr(manager.opportunity_engine, "discover_and_rank", lambda **kwargs: [
-        ResearchOpportunity(theme=FactorTheme.FUNDAMENTAL_VALUATION, title="Unrelated valuation", economic_rationale="book value")
-    ])
+    monkeypatch.setattr(
+        manager.opportunity_engine,
+        "discover_and_rank",
+        lambda **kwargs: [
+            ResearchOpportunity(
+                theme=FactorTheme.FUNDAMENTAL_VALUATION,
+                title="Unrelated valuation",
+                economic_rationale="book value",
+            )
+        ],
+    )
 
-    allocation = manager.allocate(goal=goal, hypotheses=[], experiments=[], packet=packet)
+    allocation = manager.allocate(
+        goal=goal, hypotheses=[], experiments=[], packet=packet
+    )
 
     assert allocation.selected_theme == FactorTheme.ANALYST_SENTIMENT.value
     assert allocation.selected_opportunity_id != ""
@@ -263,4 +290,6 @@ def test_dynamic_theme_templates_diversity() -> None:
         observed_rationales.add(tmpl["rationale"])
 
     assert len(observed_titles) >= 2, f"Expected varied titles, got {observed_titles}"
-    assert len(observed_rationales) >= 2, f"Expected varied rationales, got {observed_rationales}"
+    assert len(observed_rationales) >= 2, (
+        f"Expected varied rationales, got {observed_rationales}"
+    )

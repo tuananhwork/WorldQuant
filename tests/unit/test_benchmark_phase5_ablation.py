@@ -140,7 +140,10 @@ class TestPhase5AblationBenchmark:
         assert "overhead = 0.35" not in runner_src
         assert "avg_sharpe_improvement=0.25" not in diag_src
         assert "calibration_error=0.15" not in diag_src
-        assert "Disabling portfolio correlation checks (Variant A1) restores" not in report_src
+        assert (
+            "Disabling portfolio correlation checks (Variant A1) restores"
+            not in report_src
+        )
 
     def test_ablation_isolation_a1_and_a3(self) -> None:
         """6. Verify A1 differs from A0 by ONLY enable_portfolio_awareness, A3 by ONLY delayed_portfolio_filtering."""
@@ -269,7 +272,9 @@ class TestPhase5AblationBenchmark:
         from brain_research.benchmark.agents import AutonomousResearchAgent
         from brain_research.benchmark.landscape import SyntheticAlphaLandscape
 
-        agent = AutonomousResearchAgent(delayed_portfolio_filtering=True, enable_portfolio_awareness=True)
+        agent = AutonomousResearchAgent(
+            delayed_portfolio_filtering=True, enable_portfolio_awareness=True
+        )
         ls = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
         res = agent.run(ls, budget=15)
 
@@ -296,7 +301,9 @@ class TestPhase5AblationBenchmark:
 
         traces = res.extra_metrics.get("decision_traces", [])
         unverified_traces = [
-            t for t in traces if t.classification == ExperimentClassification.UNVERIFIED_CENSORED
+            t
+            for t in traces
+            if t.classification == ExperimentClassification.UNVERIFIED_CENSORED
         ]
         if unverified_traces:
             for ut in unverified_traces:
@@ -315,5 +322,7 @@ class TestPhase5AblationBenchmark:
         md_text = report_obj.to_markdown()
 
         assert "## Pre- and Post-Portfolio Endpoints Comparison" in md_text
-        assert "| Variant | Pre-Portfolio Rate | Post-Portfolio Selected Rate |" in md_text
+        assert (
+            "| Variant | Pre-Portfolio Rate | Post-Portfolio Selected Rate |" in md_text
+        )
         assert "N/A" in md_text or "%" in md_text

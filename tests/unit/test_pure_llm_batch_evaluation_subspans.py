@@ -29,7 +29,11 @@ def test_evaluate_node_spawns_subspans_for_each_candidate():
             candidate_id=f"cand-sp-{i}",
             execution_mode="REAL",
             status=ExternalOperationStatus.SUCCEEDED,
-            metrics={"sharpe": 1.20 + i * 0.15, "fitness": 0.80 + i * 0.1, "turnover": 0.05},
+            metrics={
+                "sharpe": 1.20 + i * 0.15,
+                "fitness": 0.80 + i * 0.1,
+                "turnover": 0.05,
+            },
         )
         for i in range(4)
     ]
@@ -48,8 +52,10 @@ def test_evaluate_node_spawns_subspans_for_each_candidate():
 
         # Check that evaluate_alpha:<id> sub-spans were spawned for each of the 4 candidates
         evaluate_alpha_spans = [
-            call for call in mock_trace_span.call_args_list
-            if call.kwargs.get("name", "").startswith("evaluate_alpha:") or (call.args and call.args[0].startswith("evaluate_alpha:"))
+            call
+            for call in mock_trace_span.call_args_list
+            if call.kwargs.get("name", "").startswith("evaluate_alpha:")
+            or (call.args and call.args[0].startswith("evaluate_alpha:"))
         ]
         assert len(evaluate_alpha_spans) == 4
 
@@ -107,10 +113,18 @@ def test_evaluate_alpha_subspans_inherit_evaluate_parent_span_id():
         )
     ]
 
-    state = initial_state(run_id="run-test-nest", iteration_id="iteration-1", candidate=cands[0], candidate_batch=cands)
+    state = initial_state(
+        run_id="run-test-nest",
+        iteration_id="iteration-1",
+        candidate=cands[0],
+        candidate_batch=cands,
+    )
     state["simulation_batch"] = [s.model_dump(mode="json") for s in sims]
     state["catalog"] = default_catalog().model_dump(mode="json")
-    state["trace_context"] = {"trace_id": "trace-test-111", "parent_span_id": "root-run-span-000"}
+    state["trace_context"] = {
+        "trace_id": "trace-test-111",
+        "parent_span_id": "root-run-span-000",
+    }
 
     with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
         wrapped = traced_graph_node("evaluate", "agent")(lambda s: _evaluate(s))
@@ -118,13 +132,18 @@ def test_evaluate_alpha_subspans_inherit_evaluate_parent_span_id():
 
         # Inspect calls to start_as_current_observation
         subspan_calls = [
-            call for call in mock_client.start_as_current_observation.call_args_list
+            call
+            for call in mock_client.start_as_current_observation.call_args_list
             if call.kwargs.get("name", "").startswith("evaluate_alpha:")
         ]
         assert len(subspan_calls) == 1
         subspan_ctx = subspan_calls[0].kwargs.get("trace_context")
         assert subspan_ctx is not None
-        parent_id = subspan_ctx.get("parent_span_id") if isinstance(subspan_ctx, dict) else getattr(subspan_ctx, "parent_span_id", None)
+        parent_id = (
+            subspan_ctx.get("parent_span_id")
+            if isinstance(subspan_ctx, dict)
+            else getattr(subspan_ctx, "parent_span_id", None)
+        )
         # Parent MUST be evaluate node's span ID, NOT root run span ID!
         assert parent_id == "eval-node-span-9999"
 
@@ -146,7 +165,13 @@ def test_evaluate_node_records_scores_for_each_candidate_in_batch():
             candidate_id=f"cand-score-{i}",
             execution_mode="REAL",
             status=ExternalOperationStatus.SUCCEEDED,
-            metrics={"sharpe": 1.10 + i * 0.2, "fitness": 0.90 + i * 0.1, "turnover": 0.05, "margin": 0.0015, "drawdown": 0.04},
+            metrics={
+                "sharpe": 1.10 + i * 0.2,
+                "fitness": 0.90 + i * 0.1,
+                "turnover": 0.05,
+                "margin": 0.0015,
+                "drawdown": 0.04,
+            },
         )
         for i in range(3)
     ]
@@ -159,16 +184,31 @@ def test_evaluate_node_records_scores_for_each_candidate_in_batch():
     )
     state["simulation_batch"] = [s.model_dump(mode="json") for s in sims]
     state["catalog"] = default_catalog().model_dump(mode="json")
-    state["trace_context"] = {"trace_id": "trace-test-score-111", "parent_span_id": "eval-span-000"}
+    state["trace_context"] = {
+        "trace_id": "trace-test-score-111",
+        "parent_span_id": "eval-span-000",
+    }
 
     with patch.object(LangfuseTracer, "record_score") as mock_record_score:
         res = _evaluate(state)
         assert res["batch_count"] == 3
 
         # Check that record_score was called for all 3 candidates
-        sharpe_calls = [call for call in mock_record_score.call_args_list if call.kwargs.get("name") == "sharpe_ratio"]
-        verdict_calls = [call for call in mock_record_score.call_args_list if call.kwargs.get("name") == "evaluation_verdict"]
-        passed_calls = [call for call in mock_record_score.call_args_list if call.kwargs.get("name") == "evaluation_passed"]
+        sharpe_calls = [
+            call
+            for call in mock_record_score.call_args_list
+            if call.kwargs.get("name") == "sharpe_ratio"
+        ]
+        verdict_calls = [
+            call
+            for call in mock_record_score.call_args_list
+            if call.kwargs.get("name") == "evaluation_verdict"
+        ]
+        passed_calls = [
+            call
+            for call in mock_record_score.call_args_list
+            if call.kwargs.get("name") == "evaluation_passed"
+        ]
 
         assert len(sharpe_calls) == 3
         assert len(verdict_calls) == 3

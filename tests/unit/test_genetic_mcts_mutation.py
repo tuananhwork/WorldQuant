@@ -71,15 +71,24 @@ def test_ast_crossover_f1_generation() -> None:
 
     for child_expr in offspring:
         val = compiler.validate(child_expr)
-        assert val.valid, f"Offspring expression '{child_expr}' must be 100% statically valid: {val.errors}"
+        assert val.valid, (
+            f"Offspring expression '{child_expr}' must be 100% statically valid: {val.errors}"
+        )
 
     # Verify recombination of genes
     combined_genes = any(
         ("sales" in child or "assets" in child or "ts_rank" in child)
-        and ("close" in child or "open" in child or "group_rank" in child or "sector" in child)
+        and (
+            "close" in child
+            or "open" in child
+            or "group_rank" in child
+            or "sector" in child
+        )
         for child in offspring
     )
-    assert combined_genes, f"F1 offspring should combine genes from both parents. Offspring: {offspring}"
+    assert combined_genes, (
+        f"F1 offspring should combine genes from both parents. Offspring: {offspring}"
+    )
 
 
 def test_mcts_multi_step_mutation() -> None:
@@ -101,7 +110,9 @@ def test_mcts_multi_step_mutation() -> None:
 
     best_score = engine.evaluate_value(best_mutated_expr)
 
-    assert best_mutated_expr != initial_expr, "Mutated expression should differ from original"
+    assert best_mutated_expr != initial_expr, (
+        "Mutated expression should differ from original"
+    )
     assert best_score > initial_score, (
         f"MCTS mutated score ({best_score:.3f}) should exceed initial score ({initial_score:.3f})"
     )
@@ -111,10 +122,16 @@ def test_mcts_evaluate_value_no_named_operator_or_field_bonus() -> None:
     """Prove custom catalog operator names do not receive special score bonuses compared with equivalent expressions."""
     base_catalog = default_catalog()
     custom_operators = list(base_catalog.operators) + [
-        CatalogOperator(name="custom_neutralize", min_args=2, max_args=2, category="Group"),
-        CatalogOperator(name="custom_group_rank", min_args=2, max_args=2, category="Group"),
+        CatalogOperator(
+            name="custom_neutralize", min_args=2, max_args=2, category="Group"
+        ),
+        CatalogOperator(
+            name="custom_group_rank", min_args=2, max_args=2, category="Group"
+        ),
         CatalogOperator(name="custom_clip", min_args=2, max_args=2, category="Robust"),
-        CatalogOperator(name="custom_winsorize", min_args=2, max_args=2, category="Robust"),
+        CatalogOperator(
+            name="custom_winsorize", min_args=2, max_args=2, category="Robust"
+        ),
     ]
     custom_fields = list(base_catalog.fields) + [
         CatalogField(name="custom_factor", category="fundamental"),
@@ -127,9 +144,15 @@ def test_mcts_evaluate_value_no_named_operator_or_field_bonus() -> None:
     engine = MCTSMutationEngine(catalog)
 
     # 1. Custom group operator vs standard group operators: no special bonus for group_neutralize/group_rank
-    score_custom_neutralize = engine.evaluate_value("custom_neutralize(sales / assets, sector)")
-    score_std_neutralize = engine.evaluate_value("group_neutralize(sales / assets, sector)")
-    score_custom_group_rank = engine.evaluate_value("custom_group_rank(sales / assets, sector)")
+    score_custom_neutralize = engine.evaluate_value(
+        "custom_neutralize(sales / assets, sector)"
+    )
+    score_std_neutralize = engine.evaluate_value(
+        "group_neutralize(sales / assets, sector)"
+    )
+    score_custom_group_rank = engine.evaluate_value(
+        "custom_group_rank(sales / assets, sector)"
+    )
     score_std_group_rank = engine.evaluate_value("group_rank(sales / assets, sector)")
 
     assert score_std_neutralize == score_custom_neutralize
@@ -137,7 +160,9 @@ def test_mcts_evaluate_value_no_named_operator_or_field_bonus() -> None:
 
     # 2. Custom robust operator vs standard winsorize/clip: no special bonus for winsorize
     score_custom_clip = engine.evaluate_value("custom_clip(sales / assets, 3)")
-    score_custom_winsorize = engine.evaluate_value("custom_winsorize(sales / assets, 3)")
+    score_custom_winsorize = engine.evaluate_value(
+        "custom_winsorize(sales / assets, 3)"
+    )
     assert score_custom_winsorize == score_custom_clip
 
     # 3. Field scaling: volume / returns vs custom factor: no named field bonus
@@ -159,16 +184,26 @@ def test_mcts_expand_node_no_volume_injection_fail_closed() -> None:
 
     # 1. When volume is absent, expand_node / generate_step_mutations at step 4 must NOT inject multiply(..., ts_rank(volume, 5))
     step4_muts = engine.generate_step_mutations("close", step=4)
-    assert not any("volume" in m for m in step4_muts), f"Volume must not be injected in step 4 mutations: {step4_muts}"
-    assert not any("multiply" in m for m in step4_muts), f"Multiply must not be injected in step 4 mutations: {step4_muts}"
+    assert not any("volume" in m for m in step4_muts), (
+        f"Volume must not be injected in step 4 mutations: {step4_muts}"
+    )
+    assert not any("multiply" in m for m in step4_muts), (
+        f"Multiply must not be injected in step 4 mutations: {step4_muts}"
+    )
 
     # Group transforms are still generated if group operators are absent
-    assert any("group_neutralize(close,subindustry)" in m or "group_neutralize(close, subindustry)" in m for m in step4_muts)
+    assert any(
+        "group_neutralize(close,subindustry)" in m
+        or "group_neutralize(close, subindustry)" in m
+        for m in step4_muts
+    )
 
     # 2. When group operators are already present and volume is absent, step 4 must fail closed (return empty list)
     grouped_expr = "group_rank(close, subindustry)"
     grouped_step4 = engine.generate_step_mutations(grouped_expr, step=4)
-    assert grouped_step4 == [], f"Expected fail-closed empty mutations when group transforms already present: {grouped_step4}"
+    assert grouped_step4 == [], (
+        f"Expected fail-closed empty mutations when group transforms already present: {grouped_step4}"
+    )
 
     # 3. Verify expand_node interface behaves consistently
     node = MCTSNode(expression=grouped_expr, step=3)
@@ -184,9 +219,15 @@ def test_population_evolution_no_memory_leak() -> None:
     pop = AlphaPopulation(max_population_size=30)
 
     # Seed initial population of alphas (Sharpe > 1.20)
-    pop.add_individual("ts_rank(sales / assets, 10)", {"sharpe": 1.25, "turnover": 0.40})
-    pop.add_individual("group_rank(close / open, sector)", {"sharpe": 1.35, "turnover": 0.35})
-    pop.add_individual("ts_decay_linear(divide(ebitda, cap), 10)", {"sharpe": 1.40, "turnover": 0.25})
+    pop.add_individual(
+        "ts_rank(sales / assets, 10)", {"sharpe": 1.25, "turnover": 0.40}
+    )
+    pop.add_individual(
+        "group_rank(close / open, sector)", {"sharpe": 1.35, "turnover": 0.35}
+    )
+    pop.add_individual(
+        "ts_decay_linear(divide(ebitda, cap), 10)", {"sharpe": 1.40, "turnover": 0.25}
+    )
 
     parents = pop.select_parents_tournament(k=2, tournament_size=3)
     assert len(parents) == 2, "Tournament selection should pick exactly 2 parents"
@@ -202,7 +243,9 @@ def test_population_evolution_no_memory_leak() -> None:
     )
 
     assert final_pop.current_generation <= 3
-    assert len(final_pop.individuals) <= 30, "Population size must remain bounded by max_population_size"
+    assert len(final_pop.individuals) <= 30, (
+        "Population size must remain bounded by max_population_size"
+    )
 
     best_ind = final_pop.get_best_individual()
     assert best_ind is not None
@@ -338,11 +381,19 @@ def test_exploration_jump_novelty() -> None:
     assert "ebitda" in explicit_jump
 
     # Explicit invalid unexplored field fails closed to clean_expr
-    invalid_jump = exploration_jump(expr, unexplored_field="unknown_nonexistent_field", catalog=catalog)
+    invalid_jump = exploration_jump(
+        expr, unexplored_field="unknown_nonexistent_field", catalog=catalog
+    )
     assert invalid_jump == compiler.validate(expr).normalized_expression
 
     # Explicit operator and window configuration
-    configured_jump = exploration_jump(expr, unexplored_field="ebitda", catalog=catalog, operator="ts_decay_linear", window=15)
+    configured_jump = exploration_jump(
+        expr,
+        unexplored_field="ebitda",
+        catalog=catalog,
+        operator="ts_decay_linear",
+        window=15,
+    )
     val_conf = compiler.validate(configured_jump)
     assert val_conf.valid
     assert "ts_decay_linear(ebitda,15)" in val_conf.normalized_expression
@@ -376,7 +427,10 @@ def test_detect_stagnation_and_planner_jump() -> None:
         ),
     ]
 
-    assert detect_stagnation(stagnant_exps, min_generations=3, min_improvement=0.05) is True
+    assert (
+        detect_stagnation(stagnant_exps, min_generations=3, min_improvement=0.05)
+        is True
+    )
 
     improving_exps = [
         CandidateExperiment(
@@ -395,7 +449,10 @@ def test_detect_stagnation_and_planner_jump() -> None:
             experiment_type=ExperimentType.MUTATION,
         ),
     ]
-    assert detect_stagnation(improving_exps, min_generations=3, min_improvement=0.05) is False
+    assert (
+        detect_stagnation(improving_exps, min_generations=3, min_improvement=0.05)
+        is False
+    )
 
     # Test planner planning EXPLORATION_JUMP
     hyp = ResearchHypothesis(

@@ -38,7 +38,9 @@ def test_research_memory_self_correlation_tracking():
     # Test non-exact structurally similar expression (AST similarity >= 0.70)
     # Different constant (e.g. 10 instead of 6) abstracts to CONST, having high AST similarity
     similar_expr = "group_neutralize(ts_decay_linear(multiply(rank(open), rank(volume)), 10), subindustry)"
-    is_corr_sim, sim_corr_val, sim_corr_id = memory.is_known_correlated(similar_expr, threshold=0.70)
+    is_corr_sim, sim_corr_val, sim_corr_id = memory.is_known_correlated(
+        similar_expr, threshold=0.70
+    )
     assert is_corr_sim is True
     assert sim_corr_val == 0.9855
     assert sim_corr_id == "d5j3GP7E"
@@ -148,12 +150,26 @@ def test_core_prompt_fields_and_field_mapping():
 def test_catalog_field_metadata_prompt_is_bounded_and_selected():
     from brain_research.application.generation import _format_prompt_fields
     from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-    catalog = BrainCatalog(catalog_version="test", fields=[
-        CatalogField(name="close", category="price", data_type="float", description="Closing price", recommended_operators=["rank", "ts_rank"]),
-        CatalogField(name="secret", category="private", description="do not send"),
-    ], operators=[CatalogOperator(name="rank", min_args=1, max_args=1)])
+
+    catalog = BrainCatalog(
+        catalog_version="test",
+        fields=[
+            CatalogField(
+                name="close",
+                category="price",
+                data_type="float",
+                description="Closing price",
+                recommended_operators=["rank", "ts_rank"],
+            ),
+            CatalogField(name="secret", category="private", description="do not send"),
+        ],
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
     rendered = _format_prompt_fields(catalog, ["close"])
-    assert rendered == "close [category=price, type=float, operators=rank|ts_rank, description=Closing price]"
+    assert (
+        rendered
+        == "close [category=price, type=float, operators=rank|ts_rank, description=Closing price]"
+    )
     assert "secret" not in rendered and "123.45" not in rendered
 
 
@@ -163,21 +179,23 @@ def test_catalog_field_prompt_includes_scope_and_dataset_metadata():
 
     catalog = BrainCatalog(
         catalog_version="rich-metadata",
-        fields=[CatalogField(
-            name="short_interest",
-            category="NEWS",
-            data_type="matrix",
-            unit="ratio",
-            dataset_id="short-lending-v2",
-            subcategory="securities_lending",
-            region="USA",
-            delay=1,
-            universe="TOP3000",
-            coverage=0.87,
-            date_coverage=0.92,
-            is_event=False,
-            recommended_operators=["rank"],
-        )],
+        fields=[
+            CatalogField(
+                name="short_interest",
+                category="NEWS",
+                data_type="matrix",
+                unit="ratio",
+                dataset_id="short-lending-v2",
+                subcategory="securities_lending",
+                region="USA",
+                delay=1,
+                universe="TOP3000",
+                coverage=0.87,
+                date_coverage=0.92,
+                is_event=False,
+                recommended_operators=["rank"],
+            )
+        ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
 
@@ -196,7 +214,20 @@ def test_catalog_field_prompt_includes_scope_and_dataset_metadata():
 
 def test_catalog_field_metadata_normalizes_missing_and_malformed_values():
     from brain_research.adapters.direct_api import _field_specs
-    fields = _field_specs({"data": [{"name": "close", "category": {"raw": "x"}, "description": 7, "type": "float", "operators": ["rank", 3]}]})
+
+    fields = _field_specs(
+        {
+            "data": [
+                {
+                    "name": "close",
+                    "category": {"raw": "x"},
+                    "description": 7,
+                    "type": "float",
+                    "operators": ["rank", 3],
+                }
+            ]
+        }
+    )
     assert fields[0].name == "close"
     assert fields[0].category == "PRICE_VOLUME"
     assert bool(fields[0].description)

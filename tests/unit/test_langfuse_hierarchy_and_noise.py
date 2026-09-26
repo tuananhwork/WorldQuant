@@ -47,24 +47,39 @@ def test_trace_context_fallback_when_parent_span_inactive_or_missing():
     # Dict without parent_span_id should safely return TraceContext with trace_id only
     ctx = _observation_trace_context({"trace_id": "trace-999"})
     assert ctx is not None
-    assert getattr(ctx, "trace_id", None) == "trace-999" or ctx.get("trace_id") == "trace-999"
-    assert getattr(ctx, "parent_span_id", None) is None or ctx.get("parent_span_id") is None
+    assert (
+        getattr(ctx, "trace_id", None) == "trace-999"
+        or ctx.get("trace_id") == "trace-999"
+    )
+    assert (
+        getattr(ctx, "parent_span_id", None) is None
+        or ctx.get("parent_span_id") is None
+    )
 
     # Empty string parent_span_id
-    ctx_empty_parent = _observation_trace_context({"trace_id": "trace-888", "parent_span_id": ""})
+    ctx_empty_parent = _observation_trace_context(
+        {"trace_id": "trace-888", "parent_span_id": ""}
+    )
     assert ctx_empty_parent is not None
-    assert getattr(ctx_empty_parent, "trace_id", None) == "trace-888" or ctx_empty_parent.get("trace_id") == "trace-888"
+    assert (
+        getattr(ctx_empty_parent, "trace_id", None) == "trace-888"
+        or ctx_empty_parent.get("trace_id") == "trace-888"
+    )
 
 
 def test_model_pricing_calculation():
     # Verify pricing for gemini-3.7-flash-high ($0.15/1M prompt, $0.60/1M completion)
-    cost = compute_model_cost("gemini-3.7-flash-high", prompt_tokens=1_000_000, completion_tokens=1_000_000)
+    cost = compute_model_cost(
+        "gemini-3.7-flash-high", prompt_tokens=1_000_000, completion_tokens=1_000_000
+    )
     assert round(cost["input"], 4) == 0.1500
     assert round(cost["output"], 4) == 0.6000
     assert round(cost["total"], 4) == 0.7500
 
     # Verify smaller token amounts
-    cost_small = compute_model_cost("gemini-3.7-flash-high", prompt_tokens=2_000, completion_tokens=500)
+    cost_small = compute_model_cost(
+        "gemini-3.7-flash-high", prompt_tokens=2_000, completion_tokens=500
+    )
     expected_input = 2_000 * (0.15 / 1_000_000)
     expected_output = 500 * (0.60 / 1_000_000)
     assert abs(cost_small["input"] - expected_input) < 1e-9
@@ -72,11 +87,15 @@ def test_model_pricing_calculation():
     assert abs(cost_small["total"] - (expected_input + expected_output)) < 1e-9
 
     # Verify model with provider prefix (e.g. "google/gemini-3.7-flash-high")
-    cost_prefixed = compute_model_cost("google/gemini-3.7-flash-high", prompt_tokens=10_000, completion_tokens=10_000)
+    cost_prefixed = compute_model_cost(
+        "google/gemini-3.7-flash-high", prompt_tokens=10_000, completion_tokens=10_000
+    )
     assert abs(cost_prefixed["total"] - (10_000 * 0.75 / 1_000_000)) < 1e-9
 
     # Verify default fallback pricing
-    cost_unknown = compute_model_cost("unknown-model", prompt_tokens=1_000_000, completion_tokens=1_000_000)
+    cost_unknown = compute_model_cost(
+        "unknown-model", prompt_tokens=1_000_000, completion_tokens=1_000_000
+    )
     assert cost_unknown["total"] > 0
 
 
@@ -140,7 +159,10 @@ def test_evaluate_node_attaches_searchable_tags():
 
     wrapped = traced_graph_node("evaluate", as_type="agent")(dummy_eval_fn)
 
-    with patch.object(LangfuseTracer, "trace_node") as mock_trace_node,          patch.object(LangfuseTracer, "record_score"):
+    with (
+        patch.object(LangfuseTracer, "trace_node") as mock_trace_node,
+        patch.object(LangfuseTracer, "record_score"),
+    ):
         mock_trace_node.return_value.__enter__.return_value = mock_obs
         wrapped(eval_result_state)
 
@@ -189,7 +211,8 @@ def test_ast_validation_and_dedupe_run_without_micro_spans():
         res_sv = _static_validate(state)
         # Should not spawn micro-spans
         ast_micro_spans = [
-            call for call in mock_trace_span.call_args_list
+            call
+            for call in mock_trace_span.call_args_list
             if call.args and call.args[0] == "fastexpr:ast_validation"
         ]
         assert len(ast_micro_spans) == 0
@@ -201,7 +224,8 @@ def test_ast_validation_and_dedupe_run_without_micro_spans():
     with patch.object(LangfuseTracer, "trace_span") as mock_trace_span:
         res_dd = _dedupe(lambda run_id, fp, *args, **kwargs: False)(state)
         dedupe_micro_spans = [
-            call for call in mock_trace_span.call_args_list
+            call
+            for call in mock_trace_span.call_args_list
             if call.args and call.args[0] == "dedupe:check"
         ]
         assert len(dedupe_micro_spans) == 0
@@ -279,6 +303,7 @@ def test_service_run_loop_generates_fresh_iteration_trace_context(tmp_path):
     with patch.object(service, "_run_once_impl", side_effect=mock_run_once_impl):
         # Trace iteration mock returns dummy obs with unique ids
         iter_counter = 0
+
         def fake_trace_iteration(run_id, iteration_id, metadata=None, settings=None):
             nonlocal iter_counter
             iter_counter += 1
@@ -290,7 +315,9 @@ def test_service_run_loop_generates_fresh_iteration_trace_context(tmp_path):
             cm.__exit__.return_value = None
             return cm
 
-        with patch.object(LangfuseTracer, "trace_iteration", side_effect=fake_trace_iteration):
+        with patch.object(
+            LangfuseTracer, "trace_iteration", side_effect=fake_trace_iteration
+        ):
             results = service.run_loop(run_id="run-loop-test", max_iterations=3)
 
     assert len(results) == 3

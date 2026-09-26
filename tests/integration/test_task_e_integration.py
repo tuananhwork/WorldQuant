@@ -34,7 +34,14 @@ def test_graph_decision_audit_contains_evidence_and_hashes_complete_payload():
 
 def test_compaction_keeps_evidence_and_unpaired_calibration_unclaimed():
     summary = compact_records(
-        [{"experiment_id": "exp-1", "lineage": ["cand-1"], "evidence_refs": ["sim-1"], "passed": None}],
+        [
+            {
+                "experiment_id": "exp-1",
+                "lineage": ["cand-1"],
+                "evidence_refs": ["sim-1"],
+                "passed": None,
+            }
+        ],
         summary_id="summary-integration",
     )
     assert summary.source_ids == ("exp-1",)
@@ -55,9 +62,17 @@ def test_workflow_calls_decision_audit_helper(monkeypatch):
         return original(**kwargs)
 
     import brain_research.graph.workflow as workflow
+
     monkeypatch.setattr(workflow, "make_decision_audit", recording_helper)
     model = GraphStateModel.from_state(initial_state(run_id="callsite-audit"))
-    _with_event(model, "research_decision", "DECISION_MADE", decision="CONTINUE", evidence_ids=["exp-1"], evidence_source="evaluation")
+    _with_event(
+        model,
+        "research_decision",
+        "DECISION_MADE",
+        decision="CONTINUE",
+        evidence_ids=["exp-1"],
+        evidence_source="evaluation",
+    )
     assert calls and calls[0]["evidence_source"] == "evaluation"
 
 
@@ -68,6 +83,7 @@ def test_prediction_outcome_helper_only_pairs_complete_observation():
     metrics.observe_prediction_outcome(0.7, 1.0)
     assert metrics.paired == 1
     assert metrics.as_dict()["calibrated"] is None
+
 
 def test_domain_repository_compact_memory_sqlite_roundtrip(tmp_path):
     engine = initialize_engine(f"sqlite:///{tmp_path / 'task-e.db'}")
@@ -105,9 +121,11 @@ def test_domain_repository_compact_memory_sqlite_roundtrip(tmp_path):
     assert "exp-parent" in payload["lineage_ids"]
     assert payload["evidence_ids"] == []
     with engine.connect() as connection:
-        assert connection.exec_driver_sql(
-            "SELECT COUNT(*) FROM experiments"
-        ).scalar_one() == 1
+        assert (
+            connection.exec_driver_sql("SELECT COUNT(*) FROM experiments").scalar_one()
+            == 1
+        )
+
 
 def test_domain_repository_persists_decision_evidence_audit_sqlite(tmp_path):
     engine = initialize_engine(f"sqlite:///{tmp_path / 'audit.db'}")

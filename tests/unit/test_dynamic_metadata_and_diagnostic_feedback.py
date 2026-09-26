@@ -30,7 +30,9 @@ def test_infer_field_frequency_classifies_quarterly_and_sentiment():
 
 def test_format_prompt_fields_includes_update_frequency_metadata():
     """Verify _format_prompt_fields includes update_frequency in formatted catalog field string for LLM prompts."""
-    formatted = _format_prompt_fields(None, ["actual_eps_value_quarterly", "snt_social_value_fast_d1"])
+    formatted = _format_prompt_fields(
+        None, ["actual_eps_value_quarterly", "snt_social_value_fast_d1"]
+    )
     assert "update_frequency=quarterly" in formatted
     assert "update_frequency=daily_high_noise" in formatted
 

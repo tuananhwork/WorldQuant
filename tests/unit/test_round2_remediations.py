@@ -38,6 +38,7 @@ from brain_research.persistence.runtime import DomainStateRepository
 
 # --- Tests 1, 2, 3: Persistence & Hydration ---
 
+
 def test_db_repository_roundtrip_reconstructs_historical_experiment():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
@@ -118,7 +119,9 @@ def test_service_restart_restores_experiment_history():
         statement="Test hypothesis statement",
         status=HypothesisStatus.ACTIVE,
     )
-    plan = planner.plan_next_experiment(hypothesis=hyp, prior_experiments=mem.experiments)
+    plan = planner.plan_next_experiment(
+        hypothesis=hyp, prior_experiments=mem.experiments
+    )
     assert plan is not None
 
 
@@ -136,6 +139,7 @@ def test_malformed_historical_record_explicit_diagnostic(caplog):
 
 
 # --- Tests 4, 5, 6, 7, 8: Transformations ---
+
 
 def test_volume_weighting_no_double_decay():
     lib = TransformationLibrary(default_catalog())
@@ -173,7 +177,10 @@ def test_group_neutralize_no_double_neutralize():
     assert res.count("group_neutralize") == 1
     val = compiler.validate(res)
     assert val.valid, f"Invalid: {val.errors}"
-    assert res == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert (
+        res
+        == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    )
 
 
 def test_transformation_reapply_idempotent():
@@ -195,15 +202,22 @@ def test_exact_transformed_expression_and_compiler_validity():
     expr = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
 
     t_vol = lib.apply_volume_weighting(expr, window=5)
-    assert t_vol == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert (
+        t_vol
+        == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    )
     assert compiler.validate(t_vol).valid is True
 
     t_norm = lib.apply_volatility_normalization(expr, window=20)
-    assert t_norm == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert (
+        t_norm
+        == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    )
     assert compiler.validate(t_norm).valid is True
 
 
 # --- Test 9: Signal Inversion ---
+
 
 def test_inversion_syntax_compiler_valid():
     compiler = ExpressionCompiler(default_catalog())
@@ -229,11 +243,14 @@ def test_inversion_syntax_compiler_valid():
 
 # --- Tests 10, 11: Catalog Filtering & Opportunities ---
 
+
 def test_custom_catalog_no_theme_overlap_no_empty_opportunity():
     class CustomCatalog:
         catalog_version = "custom-v1"
+
         def field_names(self):
             return {"custom_field_x", "custom_field_y"}
+
         @property
         def operator_map(self):
             return {"rank": None, "ts_rank": None}
@@ -253,8 +270,10 @@ def test_custom_catalog_no_theme_overlap_no_empty_opportunity():
 def test_catalog_filtered_opportunity_fields_non_empty_subset():
     class SubsetCatalog:
         catalog_version = "subset-v1"
+
         def field_names(self):
             return {"close", "volume"}
+
         @property
         def operator_map(self):
             return {"rank": None, "ts_rank": None}
@@ -271,6 +290,7 @@ def test_catalog_filtered_opportunity_fields_non_empty_subset():
 
 
 # --- Test 12: Pagination ---
+
 
 def test_repository_pagination():
     engine = create_engine("sqlite:///:memory:")
@@ -306,9 +326,11 @@ def test_repository_pagination():
 
 # --- Test 13: Real Mode Fail-Closed ---
 
+
 def test_real_mode_catalog_read_failure_fail_closed():
     class FailingCatalog:
         catalog_version = "failing-v1"
+
         def field_names(self):
             raise RuntimeError("Catalog store unavailable")
 
@@ -322,6 +344,7 @@ def test_real_mode_catalog_read_failure_fail_closed():
 
 
 # --- Test 14: Semantic Duplicate Hypothesis ---
+
 
 def test_semantic_duplicate_hypothesis_memory_layer():
     mem = ResearchMemory()
@@ -342,6 +365,7 @@ def test_semantic_duplicate_hypothesis_memory_layer():
 
 
 # --- Round 3 Cartography Hydration Tests ---
+
 
 def test_cartography_hydration_passed_evaluation(tmp_path):
     from brain_research.config import Settings
@@ -399,10 +423,9 @@ def test_cartography_hydration_passed_evaluation(tmp_path):
     theme_key = FactorTheme.FUNDAMENTAL_VALUATION.value
     assert mem.cartography.theme_success_counts.get(theme_key, 0) == 1
     assert mem.cartography.theme_experiment_counts.get(theme_key, 0) == 1
-    fail_count = (
-        mem.cartography.theme_experiment_counts.get(theme_key, 0)
-        - mem.cartography.theme_success_counts.get(theme_key, 0)
-    )
+    fail_count = mem.cartography.theme_experiment_counts.get(
+        theme_key, 0
+    ) - mem.cartography.theme_success_counts.get(theme_key, 0)
     assert fail_count == 0
 
 
@@ -462,10 +485,9 @@ def test_cartography_hydration_failed_evaluation(tmp_path):
     theme_key = FactorTheme.FUNDAMENTAL_VALUATION.value
     assert mem.cartography.theme_success_counts.get(theme_key, 0) == 0
     assert mem.cartography.theme_experiment_counts.get(theme_key, 0) == 1
-    fail_count = (
-        mem.cartography.theme_experiment_counts.get(theme_key, 0)
-        - mem.cartography.theme_success_counts.get(theme_key, 0)
-    )
+    fail_count = mem.cartography.theme_experiment_counts.get(
+        theme_key, 0
+    ) - mem.cartography.theme_success_counts.get(theme_key, 0)
     assert fail_count == 1
 
 
@@ -515,7 +537,9 @@ def test_cartography_hydration_missing_evaluation_non_conclusive(tmp_path):
     theme_key = FactorTheme.FUNDAMENTAL_VALUATION.value
     assert mem.cartography.theme_unknown_counts.get(theme_key, 0) == 1
     assert mem.cartography.theme_success_counts.get(theme_key, 0) == 0
-    assert mem.cartography.theme_experiment_counts.get(theme_key, 0) == 0  # Not counted as failed
+    assert (
+        mem.cartography.theme_experiment_counts.get(theme_key, 0) == 0
+    )  # Not counted as failed
 
 
 def test_cartography_hydration_multiple_evaluations_deterministic_latest(tmp_path):
@@ -627,33 +651,59 @@ def test_service_restart_end_to_end_preserves_theme_counts(tmp_path):
     # Initial run before restart
     mem_before = ResearchMemory()
 
-    cand1 = AlphaCandidate(candidate_id="cand-r1", expression="rank(pe / pb)", fingerprint="fp-r1")
+    cand1 = AlphaCandidate(
+        candidate_id="cand-r1", expression="rank(pe / pb)", fingerprint="fp-r1"
+    )
     repo.save_candidate(run_id="run-1", iteration_id="iter-1", candidate=cand1)
-    eval1 = EvaluationDecision(candidate_id=cand1.candidate_id, policy_version="v1", passed=True)
+    eval1 = EvaluationDecision(
+        candidate_id=cand1.candidate_id, policy_version="v1", passed=True
+    )
     repo.save_evaluation(candidate_id=cand1.candidate_id, decision=eval1)
     repo.save_experiment(
-        run_id="run-1", experiment_id="exp-r1", hypothesis_id="hyp-1",
-        candidate_id=cand1.candidate_id, experiment_type="INITIAL_ALPHA",
-        decision="PROMOTE", metrics={"sharpe": 1.8}, rejection_reasons=[]
+        run_id="run-1",
+        experiment_id="exp-r1",
+        hypothesis_id="hyp-1",
+        candidate_id=cand1.candidate_id,
+        experiment_type="INITIAL_ALPHA",
+        decision="PROMOTE",
+        metrics={"sharpe": 1.8},
+        rejection_reasons=[],
     )
-    mem_before.add_experiment({
-        "candidate": cand1.model_dump(), "evaluation": eval1.model_dump(),
-        "experiment_id": "exp-r1", "decision": "PROMOTE"
-    })
+    mem_before.add_experiment(
+        {
+            "candidate": cand1.model_dump(),
+            "evaluation": eval1.model_dump(),
+            "experiment_id": "exp-r1",
+            "decision": "PROMOTE",
+        }
+    )
 
-    cand2 = AlphaCandidate(candidate_id="cand-r2", expression="rank(pe / pb)", fingerprint="fp-r2")
+    cand2 = AlphaCandidate(
+        candidate_id="cand-r2", expression="rank(pe / pb)", fingerprint="fp-r2"
+    )
     repo.save_candidate(run_id="run-1", iteration_id="iter-1", candidate=cand2)
-    eval2 = EvaluationDecision(candidate_id=cand2.candidate_id, policy_version="v1", passed=False)
+    eval2 = EvaluationDecision(
+        candidate_id=cand2.candidate_id, policy_version="v1", passed=False
+    )
     repo.save_evaluation(candidate_id=cand2.candidate_id, decision=eval2)
     repo.save_experiment(
-        run_id="run-1", experiment_id="exp-r2", hypothesis_id="hyp-1",
-        candidate_id=cand2.candidate_id, experiment_type="INITIAL_ALPHA",
-        decision="ABANDON", metrics={"sharpe": 0.3}, rejection_reasons=["LOW_SHARPE"]
+        run_id="run-1",
+        experiment_id="exp-r2",
+        hypothesis_id="hyp-1",
+        candidate_id=cand2.candidate_id,
+        experiment_type="INITIAL_ALPHA",
+        decision="ABANDON",
+        metrics={"sharpe": 0.3},
+        rejection_reasons=["LOW_SHARPE"],
     )
-    mem_before.add_experiment({
-        "candidate": cand2.model_dump(), "evaluation": eval2.model_dump(),
-        "experiment_id": "exp-r2", "decision": "ABANDON"
-    })
+    mem_before.add_experiment(
+        {
+            "candidate": cand2.model_dump(),
+            "evaluation": eval2.model_dump(),
+            "experiment_id": "exp-r2",
+            "decision": "ABANDON",
+        }
+    )
 
     theme_key = FactorTheme.FUNDAMENTAL_VALUATION.value
     before_pass = mem_before.cartography.theme_success_counts.get(theme_key, 0)
@@ -681,7 +731,11 @@ def test_malformed_historical_row_logs_diagnostic_and_valid_rows_hydrate(caplog)
 
     valid_exp = {
         "experiment_id": "exp-valid-1",
-        "candidate": {"candidate_id": "cand-v1", "expression": "rank(close)", "fingerprint": "fp-v1"},
+        "candidate": {
+            "candidate_id": "cand-v1",
+            "expression": "rank(close)",
+            "fingerprint": "fp-v1",
+        },
         "passed": True,
         "decision": "PROMOTE",
     }
@@ -696,7 +750,11 @@ def test_malformed_historical_row_logs_diagnostic_and_valid_rows_hydrate(caplog)
         try:
             mem.add_experiment(exp_dict)
         except Exception as exc:
-            logging.warning("Failed to hydrate historical experiment %s: %s", exp_dict.get("experiment_id"), exc)
+            logging.warning(
+                "Failed to hydrate historical experiment %s: %s",
+                exp_dict.get("experiment_id"),
+                exc,
+            )
 
     assert len(mem.experiments) == 1
     assert mem.experiments[0].experiment_id == "exp-valid-1"

@@ -55,12 +55,16 @@ def test_correlation_feedback_ingestion_on_403():
     )
 
     req = MagicMock()
-    resp_201 = httpx.Response(201, headers={"Location": "/sims/123"}, json={}, request=req)
+    resp_201 = httpx.Response(
+        201, headers={"Location": "/sims/123"}, json={}, request=req
+    )
     resp_403 = httpx.Response(
         403,
         json={
             "is": {
-                "checks": [{"name": "SELF_CORRELATION", "result": "FAIL", "value": 0.85}],
+                "checks": [
+                    {"name": "SELF_CORRELATION", "result": "FAIL", "value": 0.85}
+                ],
                 "selfCorrelated": {
                     "records": [
                         [
@@ -85,7 +89,9 @@ def test_correlation_feedback_ingestion_on_403():
 
     with patch.object(adapter, "_api_post", side_effect=[resp_201, resp_403]):
         with patch.object(
-            adapter, "_fetch_alpha_details", return_value={"stage": "IS", "status": "UNSUBMITTED"}
+            adapter,
+            "_fetch_alpha_details",
+            return_value={"stage": "IS", "status": "UNSUBMITTED"},
         ):
             sub_req = SubmissionRequest(
                 operation_key="test-sub-corr",

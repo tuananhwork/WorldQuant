@@ -72,7 +72,8 @@ def _sample_packet(
         source_manifest=["manifest-1"],
         claims=claims,
         hypothesis=hypothesis,
-        mechanism=mechanism or "Accrual mispricing due to retail earnings fixation and delayed institutional response.",
+        mechanism=mechanism
+        or "Accrual mispricing due to retail earnings fixation and delayed institutional response.",
         expected_direction=ExpectedDirection.POSITIVE,
         horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
         created_at=datetime.now(timezone.utc),
@@ -129,22 +130,35 @@ def test_semantic_field_retrieval_bounded_and_excludes_unknown() -> None:
     assert len(selected) == len(set(selected))
 
     # Core relevant fields should be present
-    assert any(f in selected for f in ("cashflow_op", "net_income", "ebitda", "assets", "sales"))
+    assert any(
+        f in selected
+        for f in ("cashflow_op", "net_income", "ebitda", "assets", "sales")
+    )
 
     # Group classification fields must be preserved for valid group operators
     by_name = {f.name: f for f in cat.fields}
     assert any(
-        by_name[f].category == "CLASSIFICATION" or getattr(by_name[f], "data_type", "") == "group" or f in {"subindustry", "sector", "industry"}
+        by_name[f].category == "CLASSIFICATION"
+        or getattr(by_name[f], "data_type", "") == "group"
+        or f in {"subindustry", "sector", "industry"}
         for f in selected
     )
 
     # Add unknown fields to catalog and verify they are NOT injected when irrelevant
     custom_fields = list(cat.fields) + [
-        CatalogField(name="irrelevant_unknown_1", category="unknown", description="unknown"),
-        CatalogField(name="irrelevant_unknown_2", category="unknown", description="unknown"),
+        CatalogField(
+            name="irrelevant_unknown_1", category="unknown", description="unknown"
+        ),
+        CatalogField(
+            name="irrelevant_unknown_2", category="unknown", description="unknown"
+        ),
     ]
-    extended_cat = BrainCatalog(catalog_version="ext", fields=custom_fields, operators=cat.operators)
-    selected_ext = retrieve_semantic_fields(extended_cat, packet, min_fields=10, max_fields=20)
+    extended_cat = BrainCatalog(
+        catalog_version="ext", fields=custom_fields, operators=cat.operators
+    )
+    selected_ext = retrieve_semantic_fields(
+        extended_cat, packet, min_fields=10, max_fields=20
+    )
     assert "irrelevant_unknown_1" not in selected_ext
     assert "irrelevant_unknown_2" not in selected_ext
 
@@ -152,7 +166,9 @@ def test_semantic_field_retrieval_bounded_and_excludes_unknown() -> None:
 def test_operator_contract_context_includes_signatures_and_arities() -> None:
     """Requirement 3: Operator contracts provide compact signature and arity metadata by category."""
     cat = default_catalog()
-    rendered = compile_operator_contracts(cat, ["ts_rank", "group_rank", "if_else", "add"])
+    rendered = compile_operator_contracts(
+        cat, ["ts_rank", "group_rank", "if_else", "add"]
+    )
 
     assert "Allowed operators by Category:" in rendered
     assert "- Time Series:" in rendered
@@ -181,7 +197,11 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
 
     # Depth < 3 primitive wrapper is protected from negative skeleton bans
     primitive_records = [
-        {"expression": "group_neutralize(ts_decay_linear(close, 10), subindustry)", "correlated_alpha_id": "alpha_1", "max_correlation": 0.90},
+        {
+            "expression": "group_neutralize(ts_decay_linear(close, 10), subindustry)",
+            "correlated_alpha_id": "alpha_1",
+            "max_correlation": 0.90,
+        },
     ]
     fb_prim = compress_correlation_feedback(primitive_records)
     assert "Known High Self-Correlation Directives" in fb_prim
@@ -190,14 +210,21 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
 
     # Depth >= 3 compound pattern is included in decorrelation directives
     compound_records = [
-        {"expression": "group_neutralize(rank(ts_decay_linear(close, 10)), subindustry)", "correlated_alpha_id": "alpha_1", "max_correlation": 0.90},
+        {
+            "expression": "group_neutralize(rank(ts_decay_linear(close, 10)), subindustry)",
+            "correlated_alpha_id": "alpha_1",
+            "max_correlation": 0.90,
+        },
     ]
     fb = compress_correlation_feedback(compound_records)
     assert "Known High Self-Correlation Directives" in fb
     assert "Saturated Pattern:" in fb
     assert "group_neutralize(rank(ts_decay_linear(...)))" in fb
     assert "DECORRELATION DIRECTIVES:" in fb
-    assert "Decorrelate factor interactions and explore orthogonal structural topologies" in fb
+    assert (
+        "Decorrelate factor interactions and explore orthogonal structural topologies"
+        in fb
+    )
 
     # 2. When empty, guarantee NO dangling header
     assert compress_correlation_feedback(None) == ""
@@ -234,7 +261,9 @@ def test_dynamic_exploration_guidance_strict_to_catalog() -> None:
         ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
-    guidance_pure = build_dynamic_exploration_guidance(pure_price_fund_cat, ["close", "sales"])
+    guidance_pure = build_dynamic_exploration_guidance(
+        pure_price_fund_cat, ["close", "sales"]
+    )
     assert "OPTIONS" not in guidance_pure
     assert "NEWS_SENTIMENT" not in guidance_pure
     assert "ANALYST_ESTIMATES" not in guidance_pure
@@ -249,7 +278,9 @@ def test_dynamic_exploration_guidance_strict_to_catalog() -> None:
         ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
-    guidance_custom = build_dynamic_exploration_guidance(custom_cat, ["supply_chain_lead_time", "close"])
+    guidance_custom = build_dynamic_exploration_guidance(
+        custom_cat, ["supply_chain_lead_time", "close"]
+    )
     assert "SUPPLY_CHAIN" in guidance_custom
     assert "OPTIONS" not in guidance_custom
 
@@ -276,7 +307,11 @@ def test_alpha_generator_full_context_compiler_integration() -> None:
     generator = AlphaGenerator(client=mock_client, catalog=catalog)
 
     corr_data = [
-        {"expression": "group_neutralize(ts_decay_linear(close, 5), subindustry)", "correlated_alpha_id": "alpha_101", "max_correlation": 0.92}
+        {
+            "expression": "group_neutralize(ts_decay_linear(close, 5), subindustry)",
+            "correlated_alpha_id": "alpha_101",
+            "max_correlation": 0.92,
+        }
     ]
     packet = _sample_packet()
 
@@ -312,6 +347,7 @@ def test_alpha_generator_full_context_compiler_integration() -> None:
         "group_rank(divide(cashflow_op,add(abs(assets),0.0001)),subindustry)",
     )
 
+
 def test_subindustry_prioritized_over_country_exchange() -> None:
     """Requirement 1: Equity grouping hierarchy subindustry > industry > sector > country > exchange."""
     cat = default_catalog()
@@ -322,8 +358,10 @@ def test_subindustry_prioritized_over_country_exchange() -> None:
     by_name = {f.name: f for f in cat.fields}
 
     classification_selected = [
-        f for f in selected
-        if by_name[f].category == "CLASSIFICATION" or f in {"subindustry", "industry", "sector", "country", "exchange"}
+        f
+        for f in selected
+        if by_name[f].category == "CLASSIFICATION"
+        or f in {"subindustry", "industry", "sector", "country", "exchange"}
     ]
     # subindustry must be prioritized first
     assert "subindustry" in classification_selected
@@ -342,7 +380,9 @@ def test_subindustry_prioritized_over_country_exchange() -> None:
         fields=geo_only_fields,
         operators=[CatalogOperator(name="group_rank", min_args=2, max_args=2)],
     )
-    selected_geo = retrieve_semantic_fields(geo_cat, packet, min_fields=5, max_fields=10)
+    selected_geo = retrieve_semantic_fields(
+        geo_cat, packet, min_fields=5, max_fields=10
+    )
     assert "country" in selected_geo
     assert "exchange" in selected_geo
 
@@ -353,7 +393,15 @@ def test_evidence_provenance_unspecified_and_conflicting_handling() -> None:
     p_none = ResearchPacket(
         packet_id="pkt-none",
         source_manifest=["m1"],
-        claims=[ResearchClaim(claim_id="c1", text="Stock returns display momentum.", source_ids=["s1"], as_of=datetime.now(timezone.utc), leakage_checked=True)],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="Stock returns display momentum.",
+                source_ids=["s1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="Momentum",
         expected_direction=None,
         horizon=None,
@@ -427,12 +475,19 @@ def test_trade_when_correlation_fingerprint_payload_discrimination() -> None:
 
     # c) Verify correlation feedback formatting has no double dash
     corr_record = [
-        {"expression": e1, "correlated_alpha_id": "alpha_target", "max_correlation": 0.89}
+        {
+            "expression": e1,
+            "correlated_alpha_id": "alpha_target",
+            "max_correlation": 0.89,
+        }
     ]
     fb = compress_correlation_feedback(corr_record)
     assert "- Saturated Pattern:" in fb
     assert "trade_when(signal: group_rank(divide(...)))" in fb
-    assert "Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: trade_when(signal: group_rank(divide(...)))." in fb
+    assert (
+        "Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: trade_when(signal: group_rank(divide(...)))."
+        in fb
+    )
 
 
 def test_clean_evidence_no_midword_truncation() -> None:
@@ -444,11 +499,18 @@ def test_clean_evidence_no_midword_truncation() -> None:
     )
     packet = _sample_packet(claims_text=[long_sentence])
     compressed = compress_research_evidence(packet)
-    assert "spot equit\n" not in compressed and "spot equit " not in compressed and not compressed.endswith("spot equit")
-    assert "spot equity" in compressed or "expensive." in compressed or "out-of-the-money" in compressed
+    assert (
+        "spot equit\n" not in compressed
+        and "spot equit " not in compressed
+        and not compressed.endswith("spot equit")
+    )
+    assert (
+        "spot equity" in compressed
+        or "expensive." in compressed
+        or "out-of-the-money" in compressed
+    )
     for line in compressed.split("\n"):
         if line.startswith("- Empirical Claim:"):
             claim_body = line.replace("- Empirical Claim:", "").strip()
             assert claim_body.endswith((".", "!", "?"))
             assert not claim_body.endswith(" equit")
-

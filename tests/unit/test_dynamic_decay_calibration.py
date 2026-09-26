@@ -17,10 +17,17 @@ def test_diagnostic_near_miss_fitness_detection():
     engine = AlphaDiagnosticEngine()
 
     # Near-miss case: high Sharpe, moderate fitness, elevated turnover
-    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
-        expression="group_neutralize(ts_decay_linear(rank(close), 8), industry)",
-        metrics={"sharpe": 1.38, "fitness": 0.92, "turnover": 0.0724, "drawdown": 0.08},
-        failure_modes=["LOW_FITNESS"],
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = (
+        engine.attribute_faults(
+            expression="group_neutralize(ts_decay_linear(rank(close), 8), industry)",
+            metrics={
+                "sharpe": 1.38,
+                "fitness": 0.92,
+                "turnover": 0.0724,
+                "drawdown": 0.08,
+            },
+            failure_modes=["LOW_FITNESS"],
+        )
     )
 
     assert fault_culprit == "NEAR_MISS_FITNESS_TURNOVER_CHURN"
@@ -42,7 +49,13 @@ def test_alpha_agent_refinement_prompt_injects_near_miss_fitness_directive():
         candidate_id="cand-near-1",
         execution_mode="REAL",
         status=ExternalOperationStatus.SUCCEEDED,
-        metrics={"sharpe": 1.38, "fitness": 0.92, "turnover": 0.0724, "drawdown": 0.08, "pnl": 2000000.0},
+        metrics={
+            "sharpe": 1.38,
+            "fitness": 0.92,
+            "turnover": 0.0724,
+            "drawdown": 0.08,
+            "pnl": 2000000.0,
+        },
     )
     evaluation = CandidateEvaluation(
         candidate_id="cand-near-1",

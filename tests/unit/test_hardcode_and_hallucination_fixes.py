@@ -24,8 +24,12 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import TransformationLibrary
 
 
-def _make_experiment(exp_id: str, expression: str, rejection_reasons: list[str] | None = None) -> CandidateExperiment:
-    cand = AlphaCandidate(candidate_id=f"cand-{exp_id}", expression=expression, fingerprint=f"fp-{exp_id}")
+def _make_experiment(
+    exp_id: str, expression: str, rejection_reasons: list[str] | None = None
+) -> CandidateExperiment:
+    cand = AlphaCandidate(
+        candidate_id=f"cand-{exp_id}", expression=expression, fingerprint=f"fp-{exp_id}"
+    )
     sim = SimulationResult(
         operation_key=f"op-{exp_id}",
         candidate_id=cand.candidate_id,
@@ -55,7 +59,9 @@ def test_estimate_turnover_risk_extracts_nested_decay_windows() -> None:
     """estimate_turnover_risk correctly parses decay/mean windows in nested expressions."""
     assert estimate_turnover_risk("ts_decay_linear(rank(close), 10)") == "LOW"
     assert (
-        estimate_turnover_risk("ts_decay_linear(group_neutralize(close, subindustry), 15)")
+        estimate_turnover_risk(
+            "ts_decay_linear(group_neutralize(close, subindustry), 15)"
+        )
         == "LOW"
     )
     assert estimate_turnover_risk("ts_mean(close, 20)") == "LOW"
@@ -73,7 +79,9 @@ def test_pairing_engine_has_no_cap_denominator() -> None:
         "divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001))",
         "ts_decay_linear(group_rank(est_eps, subindustry), 10)",
     ]
-    exprs = CrossDatasetPairingEngine.generate_paired_expressions(catalog, expressions=test_exprs)
+    exprs = CrossDatasetPairingEngine.generate_paired_expressions(
+        catalog, expressions=test_exprs
+    )
     assert exprs == test_exprs
     for expr in exprs:
         assert "/ cap" not in expr.lower()
@@ -122,7 +130,9 @@ def test_planner_fallback_handles_empty_target_expr() -> None:
         title="Test",
         statement="Test hypothesis",
     )
-    plan = planner.plan_next_experiment(hypothesis=hyp, prior_experiments=[], base_expression="")
+    plan = planner.plan_next_experiment(
+        hypothesis=hyp, prior_experiments=[], base_expression=""
+    )
     assert plan.proposed_expression != ""
     assert plan.proposed_expression != "rank()"
     assert plan.proposed_expression != "zscore()"
@@ -131,7 +141,9 @@ def test_planner_fallback_handles_empty_target_expr() -> None:
 def test_memory_retrieval_does_not_zero_out_same_domain_cross_theme() -> None:
     """Memory retriever preserves items in same thematic domain (e.g. Fundamental) with soft discount."""
     mem = ResearchMemory()
-    exp = _make_experiment("f1", "divide(pe, pb)", rejection_reasons=["VALUATION_REASON"])
+    exp = _make_experiment(
+        "f1", "divide(pe, pb)", rejection_reasons=["VALUATION_REASON"]
+    )
     mem.add_experiment(exp)
 
     feedback = mem.query_relevant_feedback(

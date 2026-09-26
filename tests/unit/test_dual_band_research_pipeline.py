@@ -63,7 +63,9 @@ def test_current_run_metrics_take_precedence_over_persisted_memory() -> None:
     assert "9.99" not in feedback
 
 
-def _sample_packet(packet_id: str = "pkt-test-1", hypothesis: str = "Momentum with liquidity filter") -> ResearchPacket:
+def _sample_packet(
+    packet_id: str = "pkt-test-1", hypothesis: str = "Momentum with liquidity filter"
+) -> ResearchPacket:
     return ResearchPacket(
         packet_id=packet_id,
         source_manifest=["source-manifest-1"],
@@ -101,7 +103,9 @@ def _sample_experiment(
         candidate_id=cand.candidate_id,
         execution_mode=ExecutionMode.SIMULATED,
         expression=expression,
-        status=ExternalOperationStatus.SUCCEEDED if passed else ExternalOperationStatus.FAILED,
+        status=ExternalOperationStatus.SUCCEEDED
+        if passed
+        else ExternalOperationStatus.FAILED,
         metrics={
             "sharpe": sharpe,
             "turnover": turnover,
@@ -164,7 +168,9 @@ def test_band1_exploration_mode_includes_compact_metric_feedback() -> None:
         captured_prompts["user"] = str(kwargs.get("user", ""))
         captured_prompts["temperature"] = kwargs.get("temperature")
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Novel orthogonal mechanism", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Novel orthogonal mechanism", expressions=["rank(close)"]
+        )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
 
@@ -231,7 +237,9 @@ def test_band2_exploitation_mode_injects_parent_lineage_telemetry() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Mutated decay and group neutralization",
-            expressions=["group_neutralize(ts_decay_linear(rank(volume / adv20), 20), subindustry)"],
+            expressions=[
+                "group_neutralize(ts_decay_linear(rank(volume / adv20), 20), subindustry)"
+            ],
         )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
@@ -282,7 +290,9 @@ def test_autonomous_graph_switches_band1_and_band2() -> None:
 
     # Case A: Initial alpha / No parent experiment -> Band 1 Exploration
     state_exploration = initial_state(run_id="run-band1-test")
-    state_exploration["research_packet"] = _sample_packet("pkt-init").model_dump(mode="json")
+    state_exploration["research_packet"] = _sample_packet("pkt-init").model_dump(
+        mode="json"
+    )
     state_exploration["experiment_plan"] = ExperimentPlan(
         plan_id="plan-init",
         hypothesis_id="hyp-1",
@@ -299,9 +309,13 @@ def test_autonomous_graph_switches_band1_and_band2() -> None:
     mock_generator.reset_mock()
 
     # Case B: Robustness / Mutation search with parent experiment -> Band 2 Exploitation
-    parent_exp = _sample_experiment("parent-1", "rank(open / close)", sharpe=1.30, turnover=0.50, fitness=1.0)
+    parent_exp = _sample_experiment(
+        "parent-1", "rank(open / close)", sharpe=1.30, turnover=0.50, fitness=1.0
+    )
     state_exploitation = initial_state(run_id="run-band2-test")
-    state_exploitation["research_packet"] = _sample_packet("pkt-mutate").model_dump(mode="json")
+    state_exploitation["research_packet"] = _sample_packet("pkt-mutate").model_dump(
+        mode="json"
+    )
     state_exploitation["current_experiment"] = parent_exp.model_dump(mode="json")
     state_exploitation["experiment_plan"] = ExperimentPlan(
         plan_id="plan-mutate",
@@ -317,6 +331,7 @@ def test_autonomous_graph_switches_band1_and_band2() -> None:
     assert call_kwargs_b.get("mode") == "exploitation"
     assert call_kwargs_b.get("parent_candidate") is not None
 
+
 def test_band1_default_mode_and_orthogonal_types() -> None:
     """AlphaGenerator defaults to exploration when mode is omitted, and autonomous router handles jump types."""
     catalog = default_catalog()
@@ -330,7 +345,9 @@ def test_band1_default_mode_and_orthogonal_types() -> None:
         captured_prompts["user"] = str(kwargs.get("user", ""))
         captured_prompts["temperature"] = kwargs.get("temperature")
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Default mode hypothesis", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Default mode hypothesis", expressions=["rank(close)"]
+        )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
 
@@ -342,7 +359,11 @@ def test_band1_default_mode_and_orthogonal_types() -> None:
     # Router check: ORTHOGONAL_JUMP -> exploration
     mock_gen = MagicMock()
     mock_gen.generate.return_value = MagicMock(
-        candidates=[AlphaCandidate(candidate_id="c1", expression="rank(open)", fingerprint="fp1")],
+        candidates=[
+            AlphaCandidate(
+                candidate_id="c1", expression="rank(open)", fingerprint="fp1"
+            )
+        ],
         prompt_version="v1",
         model_name="m",
         prompt_hash="h" * 64,
@@ -363,7 +384,9 @@ def test_band1_default_mode_and_orthogonal_types() -> None:
 
     # Router check: MUTATION_SEARCH with parent experiment -> exploitation
     mock_gen.reset_mock()
-    parent_exp = _sample_experiment("p-mut", "rank(open)", sharpe=1.2, turnover=0.4, fitness=0.9)
+    parent_exp = _sample_experiment(
+        "p-mut", "rank(open)", sharpe=1.2, turnover=0.4, fitness=0.9
+    )
     state_mut = initial_state(run_id="run-mut")
     state_mut["research_packet"] = packet.model_dump(mode="json")
     state_mut["current_experiment"] = parent_exp.model_dump(mode="json")
@@ -398,7 +421,9 @@ def test_band2_auto_derives_mutation_goals_when_none_provided() -> None:
     def mock_complete_json(*args: object, **kwargs: object) -> object:
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Hyp", expressions=["ts_decay_linear(rank(close), 10)"])
+        return model_cls(
+            hypothesis="Hyp", expressions=["ts_decay_linear(rank(close), 10)"]
+        )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
 
@@ -419,7 +444,11 @@ def test_alpha_agent_forwards_mode_and_telemetry() -> None:
     """AlphaAgent correctly forwards mode and parent candidate telemetry to the generator."""
     mock_gen = MagicMock()
     mock_gen.generate.return_value = MagicMock(
-        candidates=[AlphaCandidate(candidate_id="c-ag", expression="rank(volume)", fingerprint="fp-ag")],
+        candidates=[
+            AlphaCandidate(
+                candidate_id="c-ag", expression="rank(volume)", fingerprint="fp-ag"
+            )
+        ],
         prompt_version="v1",
         model_name="m",
         prompt_hash="h" * 64,
@@ -428,7 +457,9 @@ def test_alpha_agent_forwards_mode_and_telemetry() -> None:
     )
     agent = AlphaAgent(generator=mock_gen, catalog=default_catalog())
     packet = _sample_packet("pkt-ag", "Alpha agent forwarding check")
-    parent_exp = _sample_experiment("parent-ag", "rank(volume)", sharpe=1.4, turnover=0.5, fitness=1.1)
+    parent_exp = _sample_experiment(
+        "parent-ag", "rank(volume)", sharpe=1.4, turnover=0.5, fitness=1.1
+    )
 
     agent.generate(
         packet,

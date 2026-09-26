@@ -91,12 +91,19 @@ def test_alpha_agent_injects_grouping_fields_into_available_catalog_context():
         economic_diagnosis="Need subindustry grouping",
         chosen_decision=StrategicDecisionType.DEEP_REFINE,
         target_candidate_id="c-test-1",
-        strategic_directives=[StrategicDirective(action="Neutralize on subindustry", intended_improvement="Concentration")],
+        strategic_directives=[
+            StrategicDirective(
+                action="Neutralize on subindustry", intended_improvement="Concentration"
+            )
+        ],
     )
     agent.refine_with_strategic_directive(decision=decision, target_candidate=cand)
     refine_user_data = json.loads(client.last_user_prompt)
     assert "grouping_fields" in refine_user_data["available_catalog_context"]
-    assert "subindustry" in refine_user_data["available_catalog_context"]["grouping_fields"]
+    assert (
+        "subindustry"
+        in refine_user_data["available_catalog_context"]["grouping_fields"]
+    )
 
 
 def test_system_prompts_contain_fastexpr_grammar_standards():
@@ -116,7 +123,10 @@ def test_system_prompts_contain_fastexpr_grammar_standards():
     sys_prompt, _ = agent._build_refinement_prompt(
         candidate=cand,
     )
-    assert "Functional Formulation" in sys_prompt or "functional operator" in sys_prompt.lower()
+    assert (
+        "Functional Formulation" in sys_prompt
+        or "functional operator" in sys_prompt.lower()
+    )
     assert "Safe Denominator" in sys_prompt or "denominator" in sys_prompt.lower()
     assert "Grouping Field" in sys_prompt or "grouping_fields" in sys_prompt.lower()
 
@@ -126,7 +136,9 @@ def test_extract_failed_checks_and_cues_concentrated_weight_objective_diagnostic
     scorecard = {"max_weight": 0.1656}
     rejection_reasons = ["CONCENTRATED_WEIGHT"]
 
-    cues = _extract_failed_checks_and_cues(scorecard=scorecard, rejection_reasons=rejection_reasons)
+    cues = _extract_failed_checks_and_cues(
+        scorecard=scorecard, rejection_reasons=rejection_reasons
+    )
     assert len(cues) == 1
     cue = cues[0]
     assert cue["check_name"] == "CONCENTRATED_WEIGHT"
@@ -141,7 +153,9 @@ def test_dynamic_theme_templates_no_exchange_keyword():
     for theme, variants in engine.DYNAMIC_THEME_TEMPLATES.items():
         for variant in variants:
             keywords = [k.lower() for k in variant.get("target_keywords", [])]
-            assert "exchange" not in keywords, f"Found 'exchange' in theme {theme} variant {variant.get('title')}"
+            assert "exchange" not in keywords, (
+                f"Found 'exchange' in theme {theme} variant {variant.get('title')}"
+            )
 
 
 def test_multi_horizon_dynamics_guidance_present():

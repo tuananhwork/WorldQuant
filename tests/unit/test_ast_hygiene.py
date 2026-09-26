@@ -45,7 +45,9 @@ def test_unwrap_ts_decay_linear_and_sync_window() -> None:
     assert res_settings["decay"] == 10
 
     # Test with settings=None
-    clean_none, res_settings_none = sanitize_ast_root_wrappers("ts_decay_linear(close, 15)", None)
+    clean_none, res_settings_none = sanitize_ast_root_wrappers(
+        "ts_decay_linear(close, 15)", None
+    )
     assert clean_none == "close"
     assert res_settings_none["decay"] == 15
 
@@ -74,7 +76,9 @@ def test_nested_root_unwrapping() -> None:
 
     # Multiple nested decay linear wrappers: outer window updated first, then inner takes precedence
     expr_multi_decay = "ts_decay_linear(ts_decay_linear(X, 5), 10)"
-    clean_multi, res_settings_multi = sanitize_ast_root_wrappers(expr_multi_decay, {"decay": 1})
+    clean_multi, res_settings_multi = sanitize_ast_root_wrappers(
+        expr_multi_decay, {"decay": 1}
+    )
     assert clean_multi == "X"
     assert res_settings_multi["decay"] == 5
 
@@ -108,7 +112,9 @@ def test_strictly_preserve_inner_ts_decay_linear_subtrees() -> None:
     settings: dict[str, Any] = {"decay": 10}
     clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
     assert clean == expr
-    assert res_settings["decay"] == 10  # Decay must NOT be overwritten by inner subtree!
+    assert (
+        res_settings["decay"] == 10
+    )  # Decay must NOT be overwritten by inner subtree!
 
 
 def test_safe_fallback_on_invalid_or_empty() -> None:
@@ -123,7 +129,9 @@ def test_safe_fallback_on_invalid_or_empty() -> None:
     assert clean_ws == "   "
 
     # Syntax error / broken expression
-    clean_err, s_err = sanitize_ast_root_wrappers("group_neutralize(,", {"neutralization": "SUBINDUSTRY"})
+    clean_err, s_err = sanitize_ast_root_wrappers(
+        "group_neutralize(,", {"neutralization": "SUBINDUSTRY"}
+    )
     assert clean_err == "group_neutralize(,"
     assert s_err["neutralization"] == "SUBINDUSTRY"
 
@@ -143,6 +151,7 @@ def test_immutability_of_settings() -> None:
     assert new_settings["decay"] == 10
     assert orig_settings == copied_settings
     assert orig_settings["decay"] == 4
+
 
 def test_compile_plan_sanitizes_root_wrappers() -> None:
     """Test compile_plan unwraps redundant root wrappers prior to validation and compilation."""
@@ -174,7 +183,9 @@ def test_mutate_alpha_on_failure_smoothing_group_neutralize_hygiene() -> None:
     catalog = default_catalog()
     agent = AlphaAgent(generator=None, catalog=catalog)  # type: ignore[arg-type]
 
-    mutations = agent.mutate_expression("rank(close)", rejection_reasons=["HIGH_TURNOVER"], limit=30)
+    mutations = agent.mutate_expression(
+        "rank(close)", rejection_reasons=["HIGH_TURNOVER"], limit=30
+    )
     assert len(mutations) > 0
     for expr in mutations:
         assert "group_neutralize(ts_decay_linear(" not in expr
@@ -217,7 +228,9 @@ def test_autonomous_simulation_sanitizes_root_wrappers() -> None:
 
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
-    cand = compiler.compile(candidate_id="cand-1", expression="ts_decay_linear(rank(close), 15)")
+    cand = compiler.compile(
+        candidate_id="cand-1", expression="ts_decay_linear(rank(close), 15)"
+    )
 
     state_dict = GraphStateModel(
         run_id="run-1",
@@ -322,9 +335,9 @@ def test_robustness_service_sanitizes_before_simulation() -> None:
             f"Found double-decay (ts_decay_linear at root) in request: {req.expression!r}, "
             f"settings={req.settings}"
         )
-        assert not req.expression.startswith("group_neutralize(rank(close), subindustry)"), (
-            f"Found double-neutralization at root: {req.expression!r}"
-        )
+        assert not req.expression.startswith(
+            "group_neutralize(rank(close), subindustry)"
+        ), f"Found double-neutralization at root: {req.expression!r}"
 
 
 def test_robustness_service_decay_variant_settings_sync() -> None:
@@ -346,7 +359,9 @@ def test_robustness_service_decay_variant_settings_sync() -> None:
 
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
-    base_cand = compiler.compile(candidate_id="cand-decay-sync", expression="rank(close)")
+    base_cand = compiler.compile(
+        candidate_id="cand-decay-sync", expression="rank(close)"
+    )
 
     base_settings: dict[str, Any] = dict(DEFAULT_SIMULATION_SETTINGS)
     base_settings["decay"] = 10  # Base decay = 10
@@ -355,6 +370,7 @@ def test_robustness_service_decay_variant_settings_sync() -> None:
 
     def capture_and_return(req: object) -> SimulationResult:
         from brain_research.domain.models import SimulationResult
+
         settings = getattr(req, "settings", {})
         decay_val = settings.get("decay")
         if decay_val is not None:
@@ -429,6 +445,8 @@ def test_root_spine_decay_unwrapped_while_internal_decay_preserved() -> None:
     expr = "ts_decay_linear(multiply(group_rank(close, sector), ts_decay_linear(ts_zscore(returns, 20), 10)), 15)"
     settings: dict[str, Any] = {"decay": 5}
     clean, res_settings = sanitize_ast_root_wrappers(expr, settings)
-    assert clean == "multiply(group_rank(close, sector), ts_decay_linear(ts_zscore(returns, 20), 10))"
+    assert (
+        clean
+        == "multiply(group_rank(close, sector), ts_decay_linear(ts_zscore(returns, 20), 10))"
+    )
     assert res_settings["decay"] == 15
-

@@ -47,7 +47,8 @@ def test_hydrate_from_submitted_alphas_28_records(memory_db):
             turnover=0.08,
             returns=0.06,
             expression=expr,
-            self_correlation=0.55 + (i % 15) * 0.01,  # Ranges 0.55 to 0.69 (all < 0.70!)
+            self_correlation=0.55
+            + (i % 15) * 0.01,  # Ranges 0.55 to 0.69 (all < 0.70!)
             checks=[{"name": "LOW_SHARPE", "result": "PASS"}],
             date_submitted=datetime.now(timezone.utc),
         )
@@ -79,7 +80,9 @@ def test_hydrate_from_submitted_alphas_28_records(memory_db):
 
     # Verify that a completely distinct expression returns (False, None, None)
     distinct_expr = "ts_sum(open, 10)"
-    is_corr, max_corr, corr_id = memory.is_known_correlated(distinct_expr, threshold=0.70)
+    is_corr, max_corr, corr_id = memory.is_known_correlated(
+        distinct_expr, threshold=0.70
+    )
     assert is_corr is False
     assert max_corr is None
     assert corr_id is None
@@ -117,7 +120,9 @@ def test_ast_normalized_exact_match():
     )
 
     # Query with whitespace differences that normalize to the same AST
-    query_expr = "  group_neutralize( ts_decay_linear( rank( close ) , 5 ) , subindustry ) "
+    query_expr = (
+        "  group_neutralize( ts_decay_linear( rank( close ) , 5 ) , subindustry ) "
+    )
     is_corr, max_corr, corr_id = memory.is_known_correlated(query_expr, threshold=0.70)
     assert is_corr is True
     assert max_corr == 1.0
@@ -170,6 +175,7 @@ def test_memory_data_retention_alongside_hydration(memory_db):
     assert expr not in memory.promising_alphas
     assert len(memory.known_correlations) == 1
     assert memory.known_correlations[0]["correlated_alpha_id"] == "os_alpha_ret"
+
 
 def test_service_run_once_hydrates_submitted_alphas(tmp_path, monkeypatch):
     """Verify that AutonomousRunService._run_once hydrates submitted alphas into

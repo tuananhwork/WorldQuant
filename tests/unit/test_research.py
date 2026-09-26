@@ -259,9 +259,16 @@ def test_source_collector_respects_source_timeout_seconds(monkeypatch):
 
     monkeypatch.setattr(research_module.httpx, "Client", Client)
     monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
-    collector = SourceCollector(Settings(source_timeout_seconds=25.0), {"example.org"}, enable_cache=False)
+    collector = SourceCollector(
+        Settings(source_timeout_seconds=25.0), {"example.org"}, enable_cache=False
+    )
     collector.fetch(
-        SourceSpec(source_id="timeout-check", uri="https://example.org/data", tier="paper", allowlisted=True)
+        SourceSpec(
+            source_id="timeout-check",
+            uri="https://example.org/data",
+            tier="paper",
+            allowlisted=True,
+        )
     )
     assert captured_timeout == 25.0
 
@@ -273,6 +280,7 @@ def test_extract_formula_patterns_rejects_binary_junk():
     binary_junk = "%PDF-1.5\n10 0 obj\ni(\x7f\x15\x00R) j(\x05\x08!Anamg) w(H2x\x06)"
     patterns = _extract_formula_patterns(binary_junk)
     assert patterns == set()
+
 
 def test_source_collector_wraps_http_error_in_source_policy_error(monkeypatch):
     monkeypatch.setattr(research_module, "_host_resolves_private", lambda _host: False)
@@ -332,7 +340,9 @@ def test_default_sources_fallback_for_custom_allowed_hosts():
     assert sources == ["https://custom-source.org"]
 
 
-def test_research_agent_get_diverse_hypotheses_has_no_fixed_operator_or_field_prior() -> None:
+def test_research_agent_get_diverse_hypotheses_has_no_fixed_operator_or_field_prior() -> (
+    None
+):
     """Regression test proving default hypotheses output has no fixed operator/field/lookback prior."""
     from brain_research.agents.research_agent import ResearchAgent
 

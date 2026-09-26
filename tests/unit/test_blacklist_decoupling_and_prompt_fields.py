@@ -11,7 +11,9 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 
 
-def _make_sample_packet(hypothesis: str = "Test hypothesis on earnings quality") -> ResearchPacket:
+def _make_sample_packet(
+    hypothesis: str = "Test hypothesis on earnings quality",
+) -> ResearchPacket:
     return ResearchPacket(
         packet_id="packet-1",
         source_manifest=["test-src"],
@@ -29,7 +31,9 @@ def _make_sample_packet(hypothesis: str = "Test hypothesis on earnings quality")
     )
 
 
-def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_excluded_fields() -> None:
+def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_excluded_fields() -> (
+    None
+):
     mock_generator = MagicMock()
     mock_generator.temperature = 0.60
     catalog = default_catalog()
@@ -38,7 +42,10 @@ def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_
     raw_hypothesis = "Test hypothesis on earnings quality and capex efficiency"
     packet = _make_sample_packet(hypothesis=raw_hypothesis)
 
-    excluded = ["ts_decay_linear(anl4_capex_std, 5)", "ts_zscore(shares_sold_short, 10)"]
+    excluded = [
+        "ts_decay_linear(anl4_capex_std, 5)",
+        "ts_zscore(shares_sold_short, 10)",
+    ]
     agent.generate(
         packet,
         excluded_expressions=excluded,
@@ -59,12 +66,18 @@ def test_alpha_agent_keeps_hypothesis_clean_and_passes_negative_constraints_and_
     # 2. negative_constraints passed via kwargs
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
-    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in str(neg_constraints) or "Focus on novel orthogonal" in str(neg_constraints)
-    assert "Focus on novel orthogonal" in str(neg_constraints) or "CREATIVE FACTOR SYNTHESIS" in str(neg_constraints)
+    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in str(
+        neg_constraints
+    ) or "Focus on novel orthogonal" in str(neg_constraints)
+    assert "Focus on novel orthogonal" in str(
+        neg_constraints
+    ) or "CREATIVE FACTOR SYNTHESIS" in str(neg_constraints)
     assert "DIVERSITY EXPLORATION GUIDANCE:" in str(neg_constraints)
 
 
-def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields() -> None:
+def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields() -> (
+    None
+):
     catalog = default_catalog()
     mock_client = MagicMock()
     mock_client.current_model_name = "test-model-4o"
@@ -74,12 +87,16 @@ def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields()
         captured_prompts["system"] = str(kwargs.get("system", ""))
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Test output hypothesis", expressions=["rank(sales)"])
+        return model_cls(
+            hypothesis="Test output hypothesis", expressions=["rank(sales)"]
+        )
 
     mock_client.complete_json = mock_complete_json
     generator = AlphaGenerator(client=mock_client, catalog=catalog)
 
-    packet = _make_sample_packet(hypothesis="Explore short interest and volume indicators")
+    packet = _make_sample_packet(
+        hypothesis="Explore short interest and volume indicators"
+    )
 
     negative_constraints = (
         "STRICT NEGATIVE CONSTRAINTS (STRUCTURAL FINGERPRINTS ONLY):\n"
@@ -105,7 +122,9 @@ def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields()
 
     # Excluded fields must NOT be in the Allowed fields section of user_prompt
     assert "Allowed fields by Category:" in user_prompt
-    allowed_fields_part = user_prompt.split("Allowed fields by Category:")[1].split("Allowed operators by Category:")[0]
+    allowed_fields_part = user_prompt.split("Allowed fields by Category:")[1].split(
+        "Allowed operators by Category:"
+    )[0]
     assert "shares_sold_short" not in allowed_fields_part
     assert "short_interest" not in allowed_fields_part
     assert "shares_sold_short" not in result.selected_prompt_fields
@@ -130,7 +149,10 @@ def test_alpha_agent_extracts_all_fields_from_complex_formulas() -> None:
     neg_constraints = str(call_kwargs["negative_constraints"])
 
     # Structural fingerprints and motifs should be present in negative guidance
-    assert "CREATIVE FACTOR SYNTHESIS" in neg_constraints or "negative_constraints" in call_kwargs
+    assert (
+        "CREATIVE FACTOR SYNTHESIS" in neg_constraints
+        or "negative_constraints" in call_kwargs
+    )
     assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in neg_constraints
     assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in neg_constraints
 
@@ -147,5 +169,8 @@ def test_alpha_agent_without_catalog_falls_back_gracefully() -> None:
     call_args, call_kwargs = mock_generator.generate.call_args
     assert "negative_constraints" in call_kwargs
     neg_constraints = str(call_kwargs["negative_constraints"])
-    assert "CREATIVE FACTOR SYNTHESIS" in neg_constraints or "negative_constraints" in call_kwargs
+    assert (
+        "CREATIVE FACTOR SYNTHESIS" in neg_constraints
+        or "negative_constraints" in call_kwargs
+    )
     assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in neg_constraints

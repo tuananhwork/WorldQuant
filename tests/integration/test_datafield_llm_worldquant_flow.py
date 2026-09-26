@@ -91,7 +91,9 @@ def _packet(hypothesis: str = "Volume-confirmed momentum") -> ResearchPacket:
     )
 
 
-def _generator(monkeypatch: pytest.MonkeyPatch, captured: list[dict[str, str]]) -> AlphaGenerator:
+def _generator(
+    monkeypatch: pytest.MonkeyPatch, captured: list[dict[str, str]]
+) -> AlphaGenerator:
     client = OpenAICompatibleClient(Settings(_env_file=None, llm_api_key="fake-key"))
 
     def complete_json(*, system: str, user: str, **_: object) -> GeneratedAlphaBatch:
@@ -138,7 +140,9 @@ def test_catalog_metadata_and_feedback_reach_llm_without_raw_panel_data(
     body = json.dumps(captured[0], sort_keys=True)
 
     assert "Allowed fields by Category:" in body
-    allowed_fields = body.split("Allowed fields by Category:\\n", 1)[1].split("Allowed operators by Category:\\n", 1)[0]
+    allowed_fields = body.split("Allowed fields by Category:\\n", 1)[1].split(
+        "Allowed operators by Category:\\n", 1
+    )[0]
     assert all(f"{name} [" in allowed_fields for name in _catalog().field_names)
     assert "Closing price" in body
     assert "Volume confirms" in body
@@ -159,7 +163,9 @@ def test_llm_prompt_hash_is_stable_and_tracks_metadata_and_hypothesis(
     changed = generator.generate(_packet("Volume-confirmed reversal"))
     changed_catalog = _catalog().model_copy(deep=True)
     changed_catalog.fields[0].description = "Changed closing-price semantics"
-    other_client = OpenAICompatibleClient(Settings(_env_file=None, llm_api_key="fake-key"))
+    other_client = OpenAICompatibleClient(
+        Settings(_env_file=None, llm_api_key="fake-key")
+    )
     monkeypatch.setattr(
         other_client,
         "complete_json",
@@ -168,7 +174,9 @@ def test_llm_prompt_hash_is_stable_and_tracks_metadata_and_hypothesis(
             expressions=["ts_decay_linear(rank(close), 5)"],
         ),
     )
-    changed_metadata = AlphaGenerator(client=other_client, catalog=changed_catalog).generate(_packet())
+    changed_metadata = AlphaGenerator(
+        client=other_client, catalog=changed_catalog
+    ).generate(_packet())
 
     assert first.prompt_hash == second.prompt_hash
     assert first.prompt_hash != changed.prompt_hash
@@ -184,13 +192,20 @@ def test_final_compiler_rejects_out_of_catalog_field_before_simulation() -> None
         compiler.compile(candidate_id="rejected", expression="rank(secret_field)")
 
 
-def test_fallback_expression_uses_same_strict_compiler(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fallback_expression_uses_same_strict_compiler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     captured: list[dict[str, str]] = []
     generator = _generator(monkeypatch, captured)
     result = generator.generate(_packet())
     assert result.candidates
-    assert all("unknown_field" not in candidate.expression for candidate in result.candidates)
-    assert all(generator.compiler.validate(candidate.expression).valid for candidate in result.candidates)
+    assert all(
+        "unknown_field" not in candidate.expression for candidate in result.candidates
+    )
+    assert all(
+        generator.compiler.validate(candidate.expression).valid
+        for candidate in result.candidates
+    )
 
 
 def test_real_mode_catalog_failure_is_fail_closed_before_generation(
@@ -213,10 +228,16 @@ def test_real_mode_catalog_failure_is_fail_closed_before_generation(
         def read_catalog(self) -> BrainCatalog:
             raise RuntimeError("synthetic catalog unavailable")
 
-    monkeypatch.setattr(service, "_create_browser_adapter", lambda *args, **kwargs: FailingCatalogAdapter())
+    monkeypatch.setattr(
+        service,
+        "_create_browser_adapter",
+        lambda *args, **kwargs: FailingCatalogAdapter(),
+    )
     monkeypatch.setattr(service, "_build_research_packet", lambda _: _packet())
     try:
-        with pytest.raises(BrowserContractError, match="Verified catalog snapshot unavailable"):
+        with pytest.raises(
+            BrowserContractError, match="Verified catalog snapshot unavailable"
+        ):
             service.run_once(run_id="real-catalog-failure")
     finally:
         service.close()
@@ -232,7 +253,9 @@ def test_direct_api_simulation_body_contains_only_expression_and_normalized_sett
             body = json.loads(request.content)
             captured.append(body)
             return httpx.Response(201, json={"id": "sim-flow"})
-        if request.method == "GET" and request.url.path.endswith("/simulations/sim-flow"):
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-flow"
+        ):
             return httpx.Response(
                 200,
                 json={
@@ -325,7 +348,9 @@ def test_result_metrics_alpha_id_flow_into_evaluation_and_memory() -> None:
     assert "rank(close)" in memory.promising_alphas
 
 
-def test_enabled_tracing_boundary_receives_no_raw_panel_bait(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_enabled_tracing_boundary_receives_no_raw_panel_bait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     observed: list[object] = []
 
     class FakeObservation:

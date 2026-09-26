@@ -22,7 +22,11 @@ def test_find_unconstrained_denominators_detects_raw_divide() -> None:
     expr3 = "close / (high - low)"
     unconstrained3 = find_unconstrained_denominators(expr3)
     assert len(unconstrained3) == 1
-    assert "high - low" in unconstrained3[0] or "high-low" in unconstrained3[0] or "(high - low)" in unconstrained3[0]
+    assert (
+        "high - low" in unconstrained3[0]
+        or "high-low" in unconstrained3[0]
+        or "(high - low)" in unconstrained3[0]
+    )
 
     # Nested unprotected divide
     expr4 = "add(divide(close, open), divide(volume, turnover))"
@@ -74,4 +78,6 @@ def test_stabilize_unstable_denominators_is_passthrough() -> None:
 
     raw_expr2 = "subtract(group_rank(divide(cashflow, abs(working_capital)), sector), rank(alpha))"
     res2 = stabilize_unstable_denominators(raw_expr2)
-    assert res2 == raw_expr2, "Expression must remain 100% unmutated for LLM sovereignty"
+    assert res2 == raw_expr2, (
+        "Expression must remain 100% unmutated for LLM sovereignty"
+    )

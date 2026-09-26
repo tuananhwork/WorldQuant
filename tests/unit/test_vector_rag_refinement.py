@@ -79,8 +79,12 @@ def test_resolve_thematic_fields_hard_blacklisting(embedding_model):
 
     fields = _resolve_thematic_fields(
         catalog=cat,
-        hypothesis={"statement": "Capitalized R&D and intangible asset investment multiple asymmetry."},
-        reflection_directives=["Discard physical capex guidance fields and replace with explicit intangible capital proxies."],
+        hypothesis={
+            "statement": "Capitalized R&D and intangible asset investment multiple asymmetry."
+        },
+        reflection_directives=[
+            "Discard physical capex guidance fields and replace with explicit intangible capital proxies."
+        ],
         excluded_field_names=excluded,
         max_fields=30,
     )

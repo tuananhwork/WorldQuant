@@ -32,7 +32,9 @@ def test_issue05_truncate_at_sentence_boundary_word_fallback():
     assert len(res) <= 41
     assert res.endswith(".")
     words = res.rstrip(".").split()
-    assert "punctuation" not in words  # "punctuation" was at max_chars boundary and should not be sliced mid-word
+    assert (
+        "punctuation" not in words
+    )  # "punctuation" was at max_chars boundary and should not be sliced mid-word
     for w in words:
         assert w in text.split()
 
@@ -70,13 +72,19 @@ def test_issue08_hypothesis_agent_includes_findings_in_prompt():
     mock_client = MagicMock()
     mock_client.complete_json.return_value = None
 
-    with patch("brain_research.graph.autonomous.OpenAICompatibleClient", return_value=mock_client):
+    with patch(
+        "brain_research.graph.autonomous.OpenAICompatibleClient",
+        return_value=mock_client,
+    ):
         _hypothesis_agent(state)
 
     if mock_client.complete_json.called:
         call_kwargs = mock_client.complete_json.call_args.kwargs
         user_prompt = call_kwargs.get("user", "")
-        assert "High turnover caused by unnormalized ratio signal." in user_prompt or "Actual Research Findings" in user_prompt
+        assert (
+            "High turnover caused by unnormalized ratio signal." in user_prompt
+            or "Actual Research Findings" in user_prompt
+        )
 
 
 # ---------------------------------------------------------------------------

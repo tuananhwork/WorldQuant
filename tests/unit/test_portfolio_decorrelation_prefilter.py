@@ -71,19 +71,23 @@ def test_fast_pass_performance_boost_50_percent() -> None:
     portfolio_items: list[dict[str, object]] = []
     portfolio_returns_map: dict[str, list[float]] = {}
 
-    portfolio_items.append({
-        "candidate_id": "port_alpha_0",
-        "expression": "ts_rank(close, 10)",
-    })
+    portfolio_items.append(
+        {
+            "candidate_id": "port_alpha_0",
+            "expression": "ts_rank(close, 10)",
+        }
+    )
     portfolio_returns_map["port_alpha_0"] = list(np.random.randn(n_obs))
 
     for i in range(1, 100):
         aid = f"port_alpha_{i}"
         expr = f"ts_stddev(open_{i}, 20) + volume_{i}"
-        portfolio_items.append({
-            "candidate_id": aid,
-            "expression": expr,
-        })
+        portfolio_items.append(
+            {
+                "candidate_id": aid,
+                "expression": expr,
+            }
+        )
         portfolio_returns_map[aid] = list(np.random.randn(n_obs))
 
     # Warm-up / cache setup
@@ -112,7 +116,9 @@ def test_fast_pass_performance_boost_50_percent() -> None:
     t_fast = (time.perf_counter() - t0) / 5
 
     # Verify time reduction >= 50%
-    assert t_fast <= t_full * 0.50, f"Fast pass time {t_fast:.6f}s not <= 50% of full time {t_full:.6f}s"
+    assert t_fast <= t_full * 0.50, (
+        f"Fast pass time {t_fast:.6f}s not <= 50% of full time {t_full:.6f}s"
+    )
 
 
 @pytest.mark.unit
@@ -139,10 +145,12 @@ def test_detailed_pass_catches_true_violations_without_missing_any() -> None:
     port_expr = "volume / (ts_stddev(price, 30) + 1.0)"
     port_returns = list(base_returns + 0.05 * np.random.randn(n_obs))
 
-    portfolio = [{
-        "candidate_id": "port_alpha_corr",
-        "expression": port_expr,
-    }]
+    portfolio = [
+        {
+            "candidate_id": "port_alpha_corr",
+            "expression": port_expr,
+        }
+    ]
     returns_map = {"port_alpha_corr": port_returns}
 
     result = manager.check_decorrelation(
@@ -194,6 +202,8 @@ def test_portfolio_intelligence_service_integration() -> None:
     assert det.fast_pass_rejected is True
 
     # Vector returns caching
-    arr = intel.cache_returns("cand_intel", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0])
+    arr = intel.cache_returns(
+        "cand_intel", [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    )
     assert isinstance(arr, np.ndarray)
     assert len(arr) == 10

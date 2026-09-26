@@ -53,7 +53,10 @@ class TestResearchTextSanitizer:
         assert "safely connected" not in cleaned
         assert "Official website of the United States government" not in cleaned
         assert "Here's how you know" not in cleaned
-        assert "Our empirical findings show that rank(close - open) generates significant excess returns." in cleaned
+        assert (
+            "Our empirical findings show that rank(close - open) generates significant excess returns."
+            in cleaned
+        )
 
     def test_non_content_html_tags_and_boilerplate_stripped(self) -> None:
         """Non-content HTML elements (<header>, <nav>, <aside>, <footer>, <script>, <style>, <form>, <svg>) are stripped."""
@@ -86,7 +89,9 @@ class TestResearchTextSanitizer:
         assert "Alpha Factor Research" in cleaned
         assert "The signal is constructed via group_rank(pe, sector)." in cleaned
 
-    def test_research_excerpt_protects_clean_text_from_disclaimer_crowding(self) -> None:
+    def test_research_excerpt_protects_clean_text_from_disclaimer_crowding(
+        self,
+    ) -> None:
         """_research_excerpt does not waste excerpt quota on disclaimers and extracts valid patterns."""
         raw_html = (
             "<html><header><nav>SEC.gov | Home Skip to search field Secure .gov websites use HTTPS</nav></header>"

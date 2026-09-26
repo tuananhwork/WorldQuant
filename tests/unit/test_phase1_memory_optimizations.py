@@ -293,7 +293,9 @@ def populated_repo() -> DomainStateRepository:
     return repo
 
 
-def test_bounded_loading_strictly_enforces_limit(populated_repo: DomainStateRepository) -> None:
+def test_bounded_loading_strictly_enforces_limit(
+    populated_repo: DomainStateRepository,
+) -> None:
     """DomainStateRepository.load_research_memory strictly respects limit to prevent memory bloat."""
     limit = 4
     mem = populated_repo.load_research_memory(limit=limit)
@@ -305,7 +307,9 @@ def test_bounded_loading_strictly_enforces_limit(populated_repo: DomainStateRepo
     assert len(mem["contextual_patterns"]) <= limit
 
 
-def test_theme_filtered_loading_isolates_records(populated_repo: DomainStateRepository) -> None:
+def test_theme_filtered_loading_isolates_records(
+    populated_repo: DomainStateRepository,
+) -> None:
     """DomainStateRepository.load_research_memory filters by theme and respects limit."""
     limit = 5
     mem = populated_repo.load_research_memory(
@@ -330,7 +334,9 @@ def test_theme_filtered_loading_isolates_records(populated_repo: DomainStateRepo
         assert pat["theme"] == "PRICE_MOMENTUM_REVERSAL"
 
 
-def test_theme_filtering_with_factor_theme_enum(populated_repo: DomainStateRepository) -> None:
+def test_theme_filtering_with_factor_theme_enum(
+    populated_repo: DomainStateRepository,
+) -> None:
     """Theme filtering works seamlessly when passed FactorTheme enum instance."""
     mem = populated_repo.load_research_memory(
         theme=FactorTheme.FUNDAMENTAL_VALUATION,
@@ -341,7 +347,9 @@ def test_theme_filtering_with_factor_theme_enum(populated_repo: DomainStateRepos
         assert exp["theme"] == "FUNDAMENTAL_VALUATION"
 
 
-def test_snapshot_loading_theme_filter_and_limit(populated_repo: DomainStateRepository) -> None:
+def test_snapshot_loading_theme_filter_and_limit(
+    populated_repo: DomainStateRepository,
+) -> None:
     """load_latest_memory_snapshot filters patterns by theme and bounds by limit."""
     snap = populated_repo.load_latest_memory_snapshot(
         theme="PRICE_MOMENTUM_REVERSAL",

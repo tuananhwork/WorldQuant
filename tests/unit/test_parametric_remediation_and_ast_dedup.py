@@ -78,18 +78,27 @@ def test_calculate_hierarchical_similarity_against_submitted_pool():
     assert sim >= 0.85
 
     distinct_expr = "ts_rank(volume, 10)"
-    sim_distinct = calculate_hierarchical_similarity(distinct_expr, ["group_neutralize(close, subindustry)"])
+    sim_distinct = calculate_hierarchical_similarity(
+        distinct_expr, ["group_neutralize(close, subindustry)"]
+    )
     assert sim_distinct < 0.70
 
 
 def test_compress_evidence_filters_submitted_alpha_pool():
-    cand1 = {"expression": "group_neutralize(ts_decay_linear(close, 5), subindustry)", "sharpe": 1.50}
+    cand1 = {
+        "expression": "group_neutralize(ts_decay_linear(close, 5), subindustry)",
+        "sharpe": 1.50,
+    }
     cand2 = {"expression": "ts_rank(volume, 10)", "sharpe": 1.20}
 
     discovery_pool = [cand1, cand2]
     submitted_pool = ["group_neutralize(ts_decay_linear(close, 5), subindustry)"]
 
-    compressed = compress_evidence(discovery_pool, submitted_pool=submitted_pool, submitted_similarity_threshold=0.70)
+    compressed = compress_evidence(
+        discovery_pool,
+        submitted_pool=submitted_pool,
+        submitted_similarity_threshold=0.70,
+    )
 
     # cand1 has high similarity (>= 0.70) to submitted_pool and should be filtered out
     exprs = [item["expression"] for item in compressed]

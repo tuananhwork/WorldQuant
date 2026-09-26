@@ -84,7 +84,9 @@ def test_default_add_subtract_use_equal_known_units_without_price_contract():
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
-    assert compiler.validate("add(group_zscore(sales, subindustry), group_scale(returns, subindustry))").valid
+    assert compiler.validate(
+        "add(group_zscore(sales, subindustry), group_scale(returns, subindustry))"
+    ).valid
     # In FASTEXPR, scalar epsilon constants are allowed for safe math / denominator stabilization (ADR-98, ADR-102)
     price_epsilon = compiler.validate("add(close, 0.001)")
     assert price_epsilon.valid is True
@@ -108,8 +110,16 @@ def test_expression_compiler_accepts_explicit_dimensionless_addition_and_literal
         catalog_version="units-aware-green-1",
         fields=[CatalogField(name="close", category="price", unit="price")],
         operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2, output_unit="dimensionless", input_units=["dimensionless", "dimensionless"]),
-            CatalogOperator(name="rank", min_args=1, max_args=1, output_unit="dimensionless"),
+            CatalogOperator(
+                name="add",
+                min_args=2,
+                max_args=2,
+                output_unit="dimensionless",
+                input_units=["dimensionless", "dimensionless"],
+            ),
+            CatalogOperator(
+                name="rank", min_args=1, max_args=1, output_unit="dimensionless"
+            ),
         ],
     )
 
@@ -143,9 +153,13 @@ def test_expression_compiler_detects_static_division_by_zero():
     div_zero2 = compiler.validate("close / 0.0")
 
     assert div_zero1.valid is False
-    assert any("static division by zero detected" in err.lower() for err in div_zero1.errors)
+    assert any(
+        "static division by zero detected" in err.lower() for err in div_zero1.errors
+    )
     assert div_zero2.valid is False
-    assert any("static division by zero detected" in err.lower() for err in div_zero2.errors)
+    assert any(
+        "static division by zero detected" in err.lower() for err in div_zero2.errors
+    )
 
 
 def test_expression_compiler_accepts_official_group_rank_shape():
@@ -465,7 +479,9 @@ def test_catalog_fallback_preserves_all_required_intent_fields():
     )
 
     assert fallbacks
-    assert all(field in fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
+    assert all(
+        field in fallbacks[0] for field in ["sentiment_score", "momentum", "returns"]
+    )
 
 
 def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
@@ -478,11 +494,41 @@ def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
             for name in ["sentiment_score", "momentum", "returns"]
         ],
         operators=[
-            CatalogOperator(name="add", category="Arithmetic", min_args=2, max_args=2, signature="add(x, y)"),
-            CatalogOperator(name="multiply", category="Arithmetic", min_args=2, max_args=2, signature="multiply(x, y)"),
-            CatalogOperator(name="rank", category="Cross Sectional", min_args=1, max_args=1, signature="rank(x)"),
-            CatalogOperator(name="reverse", category="Transformational", min_args=1, max_args=1, signature="reverse(x)"),
-            CatalogOperator(name="zscore", category="Cross Sectional", min_args=1, max_args=1, signature="zscore(x)"),
+            CatalogOperator(
+                name="add",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="add(x, y)",
+            ),
+            CatalogOperator(
+                name="multiply",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="multiply(x, y)",
+            ),
+            CatalogOperator(
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            ),
+            CatalogOperator(
+                name="reverse",
+                category="Transformational",
+                min_args=1,
+                max_args=1,
+                signature="reverse(x)",
+            ),
+            CatalogOperator(
+                name="zscore",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="zscore(x)",
+            ),
         ],
     )
 
@@ -506,7 +552,10 @@ def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
         excluded_expressions=fallbacks,
     )
     assert next_fallbacks
-    assert all(field in next_fallbacks[0] for field in ["sentiment_score", "momentum", "returns"])
+    assert all(
+        field in next_fallbacks[0]
+        for field in ["sentiment_score", "momentum", "returns"]
+    )
 
 
 def test_catalog_fallback_multifield_novelty_survives_bounded_history():
@@ -515,25 +564,57 @@ def test_catalog_fallback_multifield_novelty_survives_bounded_history():
     catalog = BrainCatalog(
         catalog_version="bounded-multifield-novelty",
         fields=[
-            CatalogField(name="quality_signal", category="FUNDAMENTAL", data_type="matrix"),
-            CatalogField(name="growth_signal", category="FUNDAMENTAL", data_type="matrix"),
+            CatalogField(
+                name="quality_signal", category="FUNDAMENTAL", data_type="matrix"
+            ),
+            CatalogField(
+                name="growth_signal", category="FUNDAMENTAL", data_type="matrix"
+            ),
             CatalogField(name="sector", category="CLASSIFICATION", data_type="group"),
             CatalogField(name="industry", category="CLASSIFICATION", data_type="group"),
         ],
         operators=[
-            CatalogOperator(name="add", category="Arithmetic", min_args=2, max_args=2, signature="add(x, y)"),
             CatalogOperator(
-                name="multiply", category="Arithmetic", min_args=2, max_args=2, signature="multiply(x, y)"
+                name="add",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="add(x, y)",
             ),
             CatalogOperator(
-                name="subtract", category="Arithmetic", min_args=2, max_args=2, signature="subtract(x, y)"
+                name="multiply",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="multiply(x, y)",
             ),
-            CatalogOperator(name="rank", category="Cross Sectional", min_args=1, max_args=1, signature="rank(x)"),
             CatalogOperator(
-                name="zscore", category="Cross Sectional", min_args=1, max_args=1, signature="zscore(x)"
+                name="subtract",
+                category="Arithmetic",
+                min_args=2,
+                max_args=2,
+                signature="subtract(x, y)",
             ),
             CatalogOperator(
-                name="ts_mean", category="Time Series", min_args=2, max_args=2, signature="ts_mean(x, d)"
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            ),
+            CatalogOperator(
+                name="zscore",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="zscore(x)",
+            ),
+            CatalogOperator(
+                name="ts_mean",
+                category="Time Series",
+                min_args=2,
+                max_args=2,
+                signature="ts_mean(x, d)",
             ),
             CatalogOperator(
                 name="group_neutralize",
@@ -570,11 +651,15 @@ def test_catalog_fallback_multifield_novelty_survives_bounded_history():
     assert novel
     assert set(novel).isdisjoint(historical)
     assert all(compiler.validate(expression).valid for expression in novel)
-    assert all(all(field in expression for field in required_fields) for expression in novel)
+    assert all(
+        all(field in expression for field in required_fields) for expression in novel
+    )
     assert any("industry" in expression for expression in novel)
 
 
-def test_enforced_generation_admits_parsimonious_candidate_covering_partial_intent(monkeypatch):
+def test_enforced_generation_admits_parsimonious_candidate_covering_partial_intent(
+    monkeypatch,
+):
     from brain_research.application.pipeline_contracts import FieldIntentMapper
     from brain_research.domain.models import (
         CanonicalHypothesisCard,
@@ -677,7 +762,9 @@ def test_enforced_generation_admits_parsimonious_candidate_covering_partial_inte
     client.close()
 
 
-def test_enforced_generation_replaces_zero_intent_batch_with_semantic_fallback(monkeypatch):
+def test_enforced_generation_replaces_zero_intent_batch_with_semantic_fallback(
+    monkeypatch,
+):
     from brain_research.application.pipeline_contracts import FieldIntentMapper
     from brain_research.domain.models import (
         CanonicalHypothesisCard,
@@ -776,7 +863,10 @@ def test_enforced_generation_replaces_zero_intent_batch_with_semantic_fallback(m
     )
 
     assert result.candidates
-    assert all(field in result.candidates[0].expression for field in ["sentiment_score", "momentum", "returns"])
+    assert all(
+        field in result.candidates[0].expression
+        for field in ["sentiment_score", "momentum", "returns"]
+    )
     client.close()
 
 
@@ -967,7 +1057,11 @@ def test_settings_require_automation_and_submission_quota(monkeypatch):
     monkeypatch.setenv("WQB_DAILY_SUBMISSION_LIMIT", "0")
     monkeypatch.setenv("WQB_SUBMIT_CONTRACT_VERIFIED", "false")
     with pytest.raises(ValueError):
-        Settings(_env_file=None, wqb_autonomous_submit_enabled=True, wqb_browser_automation_enabled=False)
+        Settings(
+            _env_file=None,
+            wqb_autonomous_submit_enabled=True,
+            wqb_browser_automation_enabled=False,
+        )
 
 
 def test_httpx_is_available_for_live_compatible_client():
@@ -1033,7 +1127,11 @@ def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
     )
     assert len(fitness_exprs) > 0
     assert any(
-        "group_neutralize" in expr or "group_zscore" in expr or "ts_zscore" in expr or "volume" in expr or "vwap" in expr
+        "group_neutralize" in expr
+        or "group_zscore" in expr
+        or "ts_zscore" in expr
+        or "volume" in expr
+        or "vwap" in expr
         for expr in fitness_exprs
     )
 
@@ -1056,7 +1154,11 @@ def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
     )
     assert len(combined_exprs) > 0
     assert any(
-        ("ts_decay_linear" in expr or "ts_mean" in expr or "ts_decay_exp_window" in expr)
+        (
+            "ts_decay_linear" in expr
+            or "ts_mean" in expr
+            or "ts_decay_exp_window" in expr
+        )
         and ("volume" in expr or "ts_std_dev" in expr)
         for expr in combined_exprs
     )
@@ -1084,6 +1186,7 @@ def test_alpha_agent_mutate_expression_rejects_invalid_expression():
         rejection_reasons=["LOW_FITNESS"],
     )
     assert syntax_error_exprs == []
+
 
 def test_raw_expressions_validated_and_deduped_before_selecting_top_n(monkeypatch):
     settings = Settings(llm_api_key="test-key")
@@ -1116,7 +1219,9 @@ def test_raw_expressions_validated_and_deduped_before_selecting_top_n(monkeypatc
         created_at=datetime.now(timezone.utc),
     )
 
-    generator = AlphaGenerator(client=client, catalog=default_catalog(), max_candidates=4)
+    generator = AlphaGenerator(
+        client=client, catalog=default_catalog(), max_candidates=4
+    )
     result = generator.generate(packet)
 
     assert len(result.candidates) == 4

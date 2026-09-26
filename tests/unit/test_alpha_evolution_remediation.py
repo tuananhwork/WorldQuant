@@ -25,7 +25,9 @@ def test_winsorize_normalization_single_argument():
 
 
 def test_near_pass_high_sharpe_routes_to_optimize_agent():
-    cand = AlphaCandidate(candidate_id="cand-near-1", expression="rank(close)", fingerprint="fp-1")
+    cand = AlphaCandidate(
+        candidate_id="cand-near-1", expression="rank(close)", fingerprint="fp-1"
+    )
     sim = CandidateSimulation(
         operation_key="op-1",
         candidate_id="cand-near-1",
@@ -58,9 +60,16 @@ def test_near_pass_high_sharpe_routes_to_optimize_agent():
 def test_circuit_breaker_preserves_remaining_valid_queue():
 
     from brain_research.domain.models import CandidateExperiment
-    cand_curr = AlphaCandidate(candidate_id="cand-curr", expression="rank(close)", fingerprint="fp-curr")
-    cand_peak = AlphaCandidate(candidate_id="cand-peak", expression="rank(open)", fingerprint="fp-peak")
-    queued_cand = AlphaCandidate(candidate_id="cand-queue-2", expression="rank(volume)", fingerprint="fp-q2")
+
+    cand_curr = AlphaCandidate(
+        candidate_id="cand-curr", expression="rank(close)", fingerprint="fp-curr"
+    )
+    cand_peak = AlphaCandidate(
+        candidate_id="cand-peak", expression="rank(open)", fingerprint="fp-peak"
+    )
+    queued_cand = AlphaCandidate(
+        candidate_id="cand-queue-2", expression="rank(volume)", fingerprint="fp-q2"
+    )
 
     peak_exp = CandidateExperiment(
         candidate=cand_peak,
@@ -71,6 +80,7 @@ def test_circuit_breaker_preserves_remaining_valid_queue():
         CandidateSimulation,
         ExternalOperationStatus,
     )
+
     curr_sim = CandidateSimulation(
         operation_key="op-curr",
         candidate_id="cand-curr",
@@ -81,6 +91,7 @@ def test_circuit_breaker_preserves_remaining_valid_queue():
 
     class CustomAlphaAgent:
         client = object()
+
         def reflect_and_decide_strategy(self, **kwargs):
             return refl
 
@@ -107,10 +118,16 @@ def test_circuit_breaker_preserves_remaining_valid_queue():
 
     # ADR 106: Triggering peak rollback circuit breaker transitions directly to NEW_HYPOTHESIS
     assert out["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
-    assert "ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED" in out["research_decision_reason"]
+    assert (
+        "ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED"
+        in out["research_decision_reason"]
+    )
+
 
 def test_near_pass_not_shadowed_by_next_candidate_queued():
-    cand = AlphaCandidate(candidate_id="cand-near-queued", expression="rank(close)", fingerprint="fp-nq")
+    cand = AlphaCandidate(
+        candidate_id="cand-near-queued", expression="rank(close)", fingerprint="fp-nq"
+    )
     sim = CandidateSimulation(
         operation_key="op-nq",
         candidate_id="cand-near-queued",
@@ -140,6 +157,7 @@ def test_near_pass_not_shadowed_by_next_candidate_queued():
     route = _route_after_research_decision(state.to_state())
     assert route == "optimize_agent"
 
+
 def test_strategist_momentum_preservation_guard_near_pass():
     from brain_research.agents.alpha_agent import AlphaAgent
     from brain_research.domain.models import (
@@ -150,7 +168,11 @@ def test_strategist_momentum_preservation_guard_near_pass():
         SynthesisReflectionDecision,
     )
 
-    cand = AlphaCandidate(candidate_id="cand-near-pass", expression="multiply(group_rank(close, sector), signed_power(adv20, 0.5))", fingerprint="fp-np")
+    cand = AlphaCandidate(
+        candidate_id="cand-near-pass",
+        expression="multiply(group_rank(close, sector), signed_power(adv20, 0.5))",
+        fingerprint="fp-np",
+    )
     sim = CandidateSimulation(
         operation_key="op-np",
         candidate_id="cand-near-pass",
@@ -165,7 +187,9 @@ def test_strategist_momentum_preservation_guard_near_pass():
                 economic_diagnosis="Testing forbidden motif filtering for near-pass alpha",
                 chosen_decision="DEEP_REFINE",
                 confidence_score=0.90,
-                strategic_directives=[StrategicDirective(action="Refine", intended_improvement="Fitness")],
+                strategic_directives=[
+                    StrategicDirective(action="Refine", intended_improvement="Fitness")
+                ],
                 forbidden_motifs=["multiply", "signed_power", "random_wrapper"],
             )
 

@@ -11,7 +11,17 @@ from brain_research.domain.research import SourceArtifact
 
 
 def artifact() -> SourceArtifact:
-    return SourceArtifact(source_id="s1", uri="https://example.org/paper?b=2&a=1", tier="paper", retrieved_at=datetime(2025,1,2,tzinfo=timezone.utc), content_type="text/plain", sha256="a"*64, byte_size=4, text="Momentum mechanism evidence", evidence_quality=EvidenceQuality.CITED)
+    return SourceArtifact(
+        source_id="s1",
+        uri="https://example.org/paper?b=2&a=1",
+        tier="paper",
+        retrieved_at=datetime(2025, 1, 2, tzinfo=timezone.utc),
+        content_type="text/plain",
+        sha256="a" * 64,
+        byte_size=4,
+        text="Momentum mechanism evidence",
+        evidence_quality=EvidenceQuality.CITED,
+    )
 
 
 def test_packet_contains_canonical_source_mapping_and_locators():
@@ -29,4 +39,6 @@ def test_topic_objective_alignment_gate_fails_closed():
 
 def test_build_packet_rejects_misaligned_objective():
     with pytest.raises(ValueError, match="alignment"):
-        ResearchPacketBuilder().build([artifact()], "analyst sentiment", objective="profitability")
+        ResearchPacketBuilder().build(
+            [artifact()], "analyst sentiment", objective="profitability"
+        )

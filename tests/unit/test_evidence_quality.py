@@ -36,7 +36,9 @@ class _FailingCollector:
 def _fallback_packet() -> ResearchPacket:
     agent = ResearchAgent(Settings(), {"example.org"})
     agent.collector = _FailingCollector()
-    return agent.build_packet(["https://example.org/paper"], hypothesis="explore reversal")
+    return agent.build_packet(
+        ["https://example.org/paper"], hypothesis="explore reversal"
+    )
 
 
 def _passed_evaluation() -> EvaluationDecision:
@@ -78,7 +80,10 @@ def test_fallback_is_rejected_by_promotion_with_auditable_reason() -> None:
     )
     assert decision.stage is PromotionStage.REJECTED
     assert decision.promoted is False
-    assert "INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK" in decision.rejection_reasons
+    assert (
+        "INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK"
+        in decision.rejection_reasons
+    )
 
 
 def test_fallback_is_blocked_at_submit_preflight_and_audit_has_no_secrets() -> None:
@@ -111,7 +116,10 @@ def test_fallback_is_blocked_at_submit_preflight_and_audit_has_no_secrets() -> N
     assert result["status"] == "BLOCKED"
     event = result["audit_events"][-1]
     assert event["event_type"] == "SUBMISSION_BLOCKED"
-    assert event["payload"]["reason"] == "INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK"
+    assert (
+        event["payload"]["reason"]
+        == "INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK"
+    )
     assert event["payload"]["evidence_quality"] == "synthetic_fallback"
     assert "password" not in str(event).lower()
     assert "token" not in str(event).lower()
@@ -124,13 +132,19 @@ def test_fallback_cannot_claim_publication_or_fake_as_of() -> None:
     assert claim.evidence_quality is EvidenceQuality.SYNTHETIC_FALLBACK
     assert claim.published_at is None
     assert claim.as_of.tzinfo is not None
-    assert claim.as_of == claim.published_at if claim.published_at is not None else claim.as_of
+    assert (
+        claim.as_of == claim.published_at
+        if claim.published_at is not None
+        else claim.as_of
+    )
     assert packet.source_manifest == [packet.source_manifest[0]]
     assert packet.artifact_refs == []
     assert "synthetic://" not in packet.source_manifest[0]
 
 
-def test_real_source_provenance_remains_cited_and_unknown_legacy_is_explorable() -> None:
+def test_real_source_provenance_remains_cited_and_unknown_legacy_is_explorable() -> (
+    None
+):
     retrieved = datetime(2024, 1, 2, tzinfo=timezone.utc)
     artifact = SourceArtifact(
         source_id="paper-1",
@@ -155,9 +169,15 @@ def test_real_source_provenance_remains_cited_and_unknown_legacy_is_explorable()
     assert legacy.sufficient_for_promotion is True
 
 
-def test_promotion_rejects_missing_or_derived_holdout_even_with_passing_metrics() -> None:
-    candidate = AlphaCandidate(candidate_id="candidate-1", expression="rank(close)", fingerprint="fp-1")
-    decision = PromotionService().certify_candidate(candidate=candidate, evaluation=_passed_evaluation())
+def test_promotion_rejects_missing_or_derived_holdout_even_with_passing_metrics() -> (
+    None
+):
+    candidate = AlphaCandidate(
+        candidate_id="candidate-1", expression="rank(close)", fingerprint="fp-1"
+    )
+    decision = PromotionService().certify_candidate(
+        candidate=candidate, evaluation=_passed_evaluation()
+    )
     assert decision.promoted is False
     assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in decision.rejection_reasons
 
@@ -205,7 +225,9 @@ def _promotion_without_optional_gates(evaluation: EvaluationDecision):
 def test_strict_promotion_rejects_incomplete_or_non_authoritative_evidence(
     updates: dict[str, object],
 ) -> None:
-    decision = _promotion_without_optional_gates(_strict_promotion_evaluation(**updates))
+    decision = _promotion_without_optional_gates(
+        _strict_promotion_evaluation(**updates)
+    )
     assert decision.promoted is False
     assert decision.stage is PromotionStage.REJECTED
     assert "MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT" in decision.rejection_reasons

@@ -22,13 +22,29 @@ def sample_checkpoint_db(tmp_path: Path) -> Path:
         # Create worker thread with 5 checkpoints
         for i in range(5):
             saver.put(
-                {"configurable": {"thread_id": "worker-123:iteration-1", "checkpoint_ns": ""}},
-                {"v": 1, "id": f"cp-w-{i:03d}", "ts": f"2026-08-01T10:0{i}:00+00:00", "channel_values": {"step": i}},
+                {
+                    "configurable": {
+                        "thread_id": "worker-123:iteration-1",
+                        "checkpoint_ns": "",
+                    }
+                },
+                {
+                    "v": 1,
+                    "id": f"cp-w-{i:03d}",
+                    "ts": f"2026-08-01T10:0{i}:00+00:00",
+                    "channel_values": {"step": i},
+                },
                 {"source": "loop", "step": i},
                 {},
             )
             saver.put_writes(
-                {"configurable": {"thread_id": "worker-123:iteration-1", "checkpoint_ns": "", "checkpoint_id": f"cp-w-{i:03d}"}},
+                {
+                    "configurable": {
+                        "thread_id": "worker-123:iteration-1",
+                        "checkpoint_ns": "",
+                        "checkpoint_id": f"cp-w-{i:03d}",
+                    }
+                },
                 [("step", i)],
                 "task-1",
             )
@@ -36,13 +52,29 @@ def sample_checkpoint_db(tmp_path: Path) -> Path:
         # Create old run thread with 4 checkpoints
         for i in range(4):
             saver.put(
-                {"configurable": {"thread_id": "run-old:iteration-1", "checkpoint_ns": ""}},
-                {"v": 1, "id": f"cp-o-{i:03d}", "ts": f"2026-08-10T10:0{i}:00+00:00", "channel_values": {"step": i}},
+                {
+                    "configurable": {
+                        "thread_id": "run-old:iteration-1",
+                        "checkpoint_ns": "",
+                    }
+                },
+                {
+                    "v": 1,
+                    "id": f"cp-o-{i:03d}",
+                    "ts": f"2026-08-10T10:0{i}:00+00:00",
+                    "channel_values": {"step": i},
+                },
                 {"source": "loop", "step": i},
                 {},
             )
             saver.put_writes(
-                {"configurable": {"thread_id": "run-old:iteration-1", "checkpoint_ns": "", "checkpoint_id": f"cp-o-{i:03d}"}},
+                {
+                    "configurable": {
+                        "thread_id": "run-old:iteration-1",
+                        "checkpoint_ns": "",
+                        "checkpoint_id": f"cp-o-{i:03d}",
+                    }
+                },
                 [("step", i)],
                 "task-1",
             )
@@ -50,13 +82,29 @@ def sample_checkpoint_db(tmp_path: Path) -> Path:
         # Create active run thread with 3 checkpoints
         for i in range(3):
             saver.put(
-                {"configurable": {"thread_id": "run-active:iteration-1", "checkpoint_ns": ""}},
-                {"v": 1, "id": f"cp-a-{i:03d}", "ts": f"2026-09-02T10:0{i}:00+00:00", "channel_values": {"step": i}},
+                {
+                    "configurable": {
+                        "thread_id": "run-active:iteration-1",
+                        "checkpoint_ns": "",
+                    }
+                },
+                {
+                    "v": 1,
+                    "id": f"cp-a-{i:03d}",
+                    "ts": f"2026-09-02T10:0{i}:00+00:00",
+                    "channel_values": {"step": i},
+                },
                 {"source": "loop", "step": i},
                 {},
             )
             saver.put_writes(
-                {"configurable": {"thread_id": "run-active:iteration-1", "checkpoint_ns": "", "checkpoint_id": f"cp-a-{i:03d}"}},
+                {
+                    "configurable": {
+                        "thread_id": "run-active:iteration-1",
+                        "checkpoint_ns": "",
+                        "checkpoint_id": f"cp-a-{i:03d}",
+                    }
+                },
                 [("step", i)],
                 "task-1",
             )
@@ -80,7 +128,8 @@ def test_prune_worker_threads_only(sample_checkpoint_db: Path):
     # Verify worker thread was completely deleted
     conn = sqlite3.connect(sample_checkpoint_db)
     remaining_threads = [
-        r[0] for r in conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
+        r[0]
+        for r in conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
     ]
     conn.close()
     assert "worker-123:iteration-1" not in remaining_threads
@@ -112,11 +161,17 @@ def test_prune_older_than_days(sample_checkpoint_db: Path):
     )
 
     assert result.checkpoints_deleted == 9  # 5 + 4
-    assert set(result.threads_affected) == {"worker-123:iteration-1", "run-old:iteration-1"}
+    assert set(result.threads_affected) == {
+        "worker-123:iteration-1",
+        "run-old:iteration-1",
+    }
     assert result.total_checkpoints_after == 3
 
     conn = sqlite3.connect(sample_checkpoint_db)
-    remaining = [r[0] for r in conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()]
+    remaining = [
+        r[0]
+        for r in conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
+    ]
     conn.close()
     assert remaining == ["run-active:iteration-1"]
 
@@ -168,12 +223,23 @@ def test_clean_orphan_writes(tmp_path: Path):
     with sqlite_checkpointer(str(db_file)) as saver:
         saver.put(
             {"configurable": {"thread_id": "t-1", "checkpoint_ns": ""}},
-            {"v": 1, "id": "cp-1", "ts": "2026-09-01T00:00:00+00:00", "channel_values": {}},
+            {
+                "v": 1,
+                "id": "cp-1",
+                "ts": "2026-09-01T00:00:00+00:00",
+                "channel_values": {},
+            },
             {},
             {},
         )
         saver.put_writes(
-            {"configurable": {"thread_id": "t-1", "checkpoint_ns": "", "checkpoint_id": "cp-1"}},
+            {
+                "configurable": {
+                    "thread_id": "t-1",
+                    "checkpoint_ns": "",
+                    "checkpoint_id": "cp-1",
+                }
+            },
             [("c1", 10)],
             "task-1",
         )
@@ -191,7 +257,9 @@ def test_clean_orphan_writes(tmp_path: Path):
     assert result.writes_deleted == 1
 
     conn = sqlite3.connect(db_file)
-    orphan_exists = conn.execute("SELECT COUNT(*) FROM writes WHERE thread_id = 't-orphan'").fetchone()[0]
+    orphan_exists = conn.execute(
+        "SELECT COUNT(*) FROM writes WHERE thread_id = 't-orphan'"
+    ).fetchone()[0]
     conn.close()
     assert orphan_exists == 0
 
@@ -207,10 +275,13 @@ def test_cli_prune_checkpoints(sample_checkpoint_db: Path):
     from main import build_parser
 
     parser = build_parser()
-    args = parser.parse_args([
-        "prune-checkpoints",
-        "--db-path", str(sample_checkpoint_db),
-        "--worker-threads-only",
-        "--dry-run",
-    ])
+    args = parser.parse_args(
+        [
+            "prune-checkpoints",
+            "--db-path",
+            str(sample_checkpoint_db),
+            "--worker-threads-only",
+            "--dry-run",
+        ]
+    )
     assert args.handler(args) == 0

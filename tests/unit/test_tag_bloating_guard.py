@@ -49,7 +49,12 @@ def test_synthesis_reflection_truncates_and_cleans_100_tags():
 
 def test_synthesis_reflection_preserves_and_cleans_normal_tags():
     """Verify that normal valid tags (e.g. 3 tags) are preserved, cleaned, and deduplicated."""
-    tags = ["  Momentum Factor ", "volatility-shock!", "Momentum Factor", "HIGH_TURNOVER"]
+    tags = [
+        "  Momentum Factor ",
+        "volatility-shock!",
+        "Momentum Factor",
+        "HIGH_TURNOVER",
+    ]
     reflection = SynthesisReflection(
         conclusion="Sound economic rationale observed.",
         tags=tags,

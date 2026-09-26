@@ -34,7 +34,9 @@ def _sha256(text: str) -> str:
 def test_evidence_quality_degraded_when_academic_source_fails(tmp_path: Path) -> None:
     """AC-1: If academic paper fails and only macro/official sources succeed, quality is DEGRADED."""
     settings = Settings()
-    agent = ResearchAgent(settings, allowed_hosts={"fred.stlouisfed.org", "export.arxiv.org"})
+    agent = ResearchAgent(
+        settings, allowed_hosts={"fred.stlouisfed.org", "export.arxiv.org"}
+    )
 
     # Mock collector: arxiv fails, FRED succeeds
     def mock_fetch(spec: SourceSpec) -> SourceArtifact:
@@ -70,7 +72,9 @@ def test_evidence_quality_degraded_when_academic_source_fails(tmp_path: Path) ->
     assert packet.successful_sources_count == 1
 
 
-def test_evidence_quality_authoritative_only_when_all_official_sources_succeed() -> None:
+def test_evidence_quality_authoritative_only_when_all_official_sources_succeed() -> (
+    None
+):
     """AC-1: All requested official sources succeed -> AUTHORITATIVE."""
     builder = ResearchPacketBuilder()
     content = "observation_date,T10Y2Y\n2025-09-09,0.4"
@@ -101,7 +105,7 @@ def test_evidence_quality_authoritative_only_when_all_official_sources_succeed()
 def test_evidence_quality_partial_cited_when_non_academic_source_dropped() -> None:
     """AC-1: Partial retrieval when minor source drops -> PARTIAL_CITED."""
     builder = ResearchPacketBuilder()
-    content = "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>Momentum Alpha</title><summary>Momentum works.</summary></entry></feed>"
+    content = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Momentum Alpha</title><summary>Momentum works.</summary></entry></feed>'
     artifact_academic = SourceArtifact(
         source_id="source-1",
         uri="https://export.arxiv.org/api/query?search_query=cat:q-fin.PM",
@@ -130,14 +134,20 @@ def test_no_hardcoded_sec_single_company_in_thematic_sources() -> None:
     for theme in FactorTheme:
         sources = build_thematic_sources(theme)
         for s in sources:
-            assert "CIK0000789019" not in s, f"Hardcoded Microsoft CIK found in theme {theme}"
-            assert "CIK0000320193" not in s, f"Hardcoded Apple CIK found in theme {theme}"
-            assert "data.sec.gov" not in s, f"data.sec.gov single-company concept found in theme {theme}"
+            assert "CIK0000789019" not in s, (
+                f"Hardcoded Microsoft CIK found in theme {theme}"
+            )
+            assert "CIK0000320193" not in s, (
+                f"Hardcoded Apple CIK found in theme {theme}"
+            )
+            assert "data.sec.gov" not in s, (
+                f"data.sec.gov single-company concept found in theme {theme}"
+            )
 
 
 def test_sec_parser_extracts_point_in_time_filed_date() -> None:
     """AC-4: SEC EDGAR parser extracts filed date and extract_thematic_evidence uses it as pub_date."""
-    concept_json = '''{
+    concept_json = """{
         "entityName": "GENERAL MOTORS CO",
         "tag": "Revenues",
         "units": {
@@ -145,12 +155,14 @@ def test_sec_parser_extracts_point_in_time_filed_date() -> None:
                 {"form": "10-Q", "fy": 2025, "val": 42000000000, "filed": "2025-07-25", "frame": "CY2025Q2"}
             ]
         }
-    }'''
+    }"""
     facts = parse_sec_facts(concept_json)
     assert facts.get("filed") == "2025-07-25"
     assert facts.get("val") == 42000000000
 
-    evidence_text, _, pub_date = extract_thematic_evidence(concept_json, uri="https://data.sec.gov/dummy")
+    evidence_text, _, pub_date = extract_thematic_evidence(
+        concept_json, uri="https://data.sec.gov/dummy"
+    )
     assert pub_date is not None
     assert pub_date.year == 2025
     assert pub_date.month == 7

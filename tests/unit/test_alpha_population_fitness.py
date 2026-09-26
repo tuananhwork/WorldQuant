@@ -28,8 +28,12 @@ def _metrics(**overrides: float) -> dict[str, float]:
 
 def test_holdout_metrics_dominate_train_metrics() -> None:
     """A stronger holdout result outranks a stronger training-only result."""
-    strong_train = _metrics(train_sharpe=3.0, train_fitness=3.0, test_sharpe=0.5, test_fitness=0.4)
-    strong_test = _metrics(train_sharpe=0.1, train_fitness=0.1, test_sharpe=1.5, test_fitness=1.4)
+    strong_train = _metrics(
+        train_sharpe=3.0, train_fitness=3.0, test_sharpe=0.5, test_fitness=0.4
+    )
+    strong_test = _metrics(
+        train_sharpe=0.1, train_fitness=0.1, test_sharpe=1.5, test_fitness=1.4
+    )
 
     low_test_score, _, _, _ = compute_multi_objective_fitness(strong_train)
     high_test_score, _, _, _ = compute_multi_objective_fitness(strong_test)
@@ -43,8 +47,12 @@ def test_missing_metrics_penalize_exploration_and_fail_closed_promotion() -> Non
     del incomplete["test_fitness"]
     del incomplete["self_correlation"]
 
-    complete_score, _, complete_eligible, complete_missing = compute_multi_objective_fitness(complete)
-    incomplete_score, _, incomplete_eligible, incomplete_missing = compute_multi_objective_fitness(incomplete)
+    complete_score, _, complete_eligible, complete_missing = (
+        compute_multi_objective_fitness(complete)
+    )
+    incomplete_score, _, incomplete_eligible, incomplete_missing = (
+        compute_multi_objective_fitness(incomplete)
+    )
 
     assert complete_eligible is True
     assert complete_missing == []
@@ -73,17 +81,24 @@ def test_risk_and_complexity_penalties_reduce_score() -> None:
     assert components["complexity_penalty"] == 1.8
 
 
-def test_population_ranking_is_deterministic_and_promotion_filters_missing_data() -> None:
+def test_population_ranking_is_deterministic_and_promotion_filters_missing_data() -> (
+    None
+):
     population = AlphaPopulation()
     population.add_individual("alpha_a", _metrics(test_sharpe=1.5), candidate_id="z-id")
     population.add_individual("alpha_b", _metrics(test_sharpe=1.5), candidate_id="a-id")
-    population.add_individual("alpha_incomplete", {"test_sharpe": 2.0}, candidate_id="missing-id")
+    population.add_individual(
+        "alpha_incomplete", {"test_sharpe": 2.0}, candidate_id="missing-id"
+    )
 
     assert [item.candidate_id for item in population.ranked_individuals()] == [
         "a-id",
         "z-id",
         "missing-id",
     ]
-    assert [item.candidate_id for item in population.promotion_candidates()] == ["a-id", "z-id"]
+    assert [item.candidate_id for item in population.promotion_candidates()] == [
+        "a-id",
+        "z-id",
+    ]
     assert population.get_best_individual() is not None
     assert population.get_best_individual().candidate_id == "a-id"

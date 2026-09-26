@@ -23,7 +23,9 @@ def test_sub_universe_stabilizer_methods():
 
     # Test generate_stabilized_variants with explicit candidates
     explicit = [f"group_neutralize(group_rank({expr}, subindustry), subindustry)"]
-    variants = stabilizer.generate_stabilized_variants(expr, explicit_candidates=explicit)
+    variants = stabilizer.generate_stabilized_variants(
+        expr, explicit_candidates=explicit
+    )
     assert len(variants) > 0
     for v in variants:
         val = stabilizer.compiler.validate(v)

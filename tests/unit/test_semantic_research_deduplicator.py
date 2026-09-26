@@ -45,7 +45,9 @@ def test_semantic_deduplicator_detects_collision() -> None:
     )
 
     res = deduplicator.check_similarity(colliding_idea)
-    assert not res.is_unique, f"Colliding idea should be rejected as non-unique, got max_sim={res.max_similarity}"
+    assert not res.is_unique, (
+        f"Colliding idea should be rejected as non-unique, got max_sim={res.max_similarity}"
+    )
     assert res.max_similarity > 0.75
     assert res.feedback_payload is not None
     assert "Operating Cash Flow" in res.feedback_payload.matched_anomaly_name
@@ -58,13 +60,18 @@ def test_semantic_deduplicator_detects_collision() -> None:
         market_mechanism="OPTIONS_MARKET_INFORMED_FLOW",
         expected_direction="NEGATIVE",
         target_categories=["OPTIONS"],
-        target_field_keywords=["implied_volatility_put_30", "implied_volatility_call_30"],
+        target_field_keywords=[
+            "implied_volatility_put_30",
+            "implied_volatility_call_30",
+        ],
         target_data_descriptions=["put implied volatility", "call implied volatility"],
         holding_horizon_days=5,
     )
 
     res_ortho = deduplicator.check_similarity(orthogonal_idea)
-    assert res_ortho.is_unique, f"Orthogonal idea should be unique, got similarity {res_ortho.max_similarity}"
+    assert res_ortho.is_unique, (
+        f"Orthogonal idea should be unique, got similarity {res_ortho.max_similarity}"
+    )
     assert res_ortho.max_similarity < 0.75
 
 
@@ -110,7 +117,9 @@ def test_orthogonal_loop_retries_until_unique() -> None:
     # First call returns colliding idea, second call returns unique idea
     mock_generator.generate_idea.side_effect = [colliding_idea, unique_idea]
 
-    deduplicator = SemanticResearchDeduplicator(memory=memory, threshold=0.78, max_retries=3)
+    deduplicator = SemanticResearchDeduplicator(
+        memory=memory, threshold=0.78, max_retries=3
+    )
     final_idea, dedup_res = deduplicator.generate_orthogonal_idea(
         generator=mock_generator,
         theme="Multi-Timeframe Trend & Momentum",

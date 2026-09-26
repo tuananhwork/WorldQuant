@@ -68,7 +68,10 @@ def test_detect_stagnation_filters_dummy_experiments():
         Experiment(candidate=cand3, metrics={}),
         Experiment(candidate=cand3, metrics={"sharpe": 0.92}),
     ]
-    assert detect_stagnation(improving_exps, min_generations=3, min_improvement=0.05) is False
+    assert (
+        detect_stagnation(improving_exps, min_generations=3, min_improvement=0.05)
+        is False
+    )
 
 
 def test_sub_universe_stabilizer_generates_variants_without_explicit_candidates():
@@ -80,7 +83,9 @@ def test_sub_universe_stabilizer_generates_variants_without_explicit_candidates(
 
     expr = "rank(close / open)"
     variants = stabilizer.generate_stabilized_variants(expr, explicit_candidates=None)
-    assert variants == [], "Deterministic code must not fabricate hardcoded formula templates"
+    assert variants == [], (
+        "Deterministic code must not fabricate hardcoded formula templates"
+    )
 
     # Explicit candidates provided by LLM are validated and retained
     explicit = ["group_neutralize(rank(close / open), subindustry)"]
@@ -126,7 +131,9 @@ def test_remediate_raw_fundamental_fields():
     remediated = remediate_raw_fundamental_fields(expr, catalog=catalog)
     val = compiler.validate(remediated)
     assert val.valid is True
-    assert "divide(" in remediated and ("market_cap" in remediated or "assets" in remediated or "cap" in remediated)
+    assert "divide(" in remediated and (
+        "market_cap" in remediated or "assets" in remediated or "cap" in remediated
+    )
 
 
 def test_remediate_sentiment_buzz_fields():
@@ -158,7 +165,10 @@ def test_dynamic_mutation_depth_allows_structural_mutation():
     # Calling mutate with structural reason at depth 2 (lineage has 2 mutation-hop items)
     mutations = agent.mutate(
         candidate,
-        rejection_reasons=["WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE", "STRUCTURAL_CHANGE"],
+        rejection_reasons=[
+            "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+            "STRUCTURAL_CHANGE",
+        ],
         max_mutation_depth=2,
     )
     assert len(mutations) > 0, "Structural mutation should not be blocked at depth 2"
@@ -226,7 +236,10 @@ def test_decision_nodes_preserves_candidate_queue_on_high_pnl():
 
     out = research_decision_node(state)
     # Candidate queue should not be completely wiped out
-    assert len(out.get("candidate_queue", [])) > 0 or out.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
+    assert (
+        len(out.get("candidate_queue", [])) > 0
+        or out.get("research_decision") == ExperimentDecision.MUTATE_CANDIDATE.value
+    )
 
 
 def test_decision_nodes_breaks_settings_mutation_trap():

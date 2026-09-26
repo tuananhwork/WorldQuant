@@ -62,7 +62,15 @@ class MockLLMClient:
         self.last_user = ""
         self.call_count = 0
 
-    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.5, **kwargs: object):
+    def complete_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        response_model: type,
+        temperature: float = 0.5,
+        **kwargs: object,
+    ):
         self.call_count += 1
         self.last_system = system
         self.last_user = user
@@ -79,17 +87,23 @@ def test_build_thematic_sources_pagination():
     arxiv_url_start = next(s for s in sources_start if "export.arxiv.org" in s)
     assert "start=6" in arxiv_url_start
 
-    sources_start_idx = build_thematic_sources(FactorTheme.PRICE_MOMENTUM_REVERSAL, start_index=12)
+    sources_start_idx = build_thematic_sources(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, start_index=12
+    )
     arxiv_url_start_idx = next(s for s in sources_start_idx if "export.arxiv.org" in s)
     assert "start=12" in arxiv_url_start_idx
 
     # iteration_index 4 -> (4 * 3) % 30 = 12
-    sources_iter = build_thematic_sources(FactorTheme.PRICE_MOMENTUM_REVERSAL, iteration_index=4)
+    sources_iter = build_thematic_sources(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, iteration_index=4
+    )
     arxiv_url_iter = next(s for s in sources_iter if "export.arxiv.org" in s)
     assert "start=12" in arxiv_url_iter
 
     # Bounded start parameter
-    sources_capped = build_thematic_sources(FactorTheme.PRICE_MOMENTUM_REVERSAL, start=100)
+    sources_capped = build_thematic_sources(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, start=100
+    )
     arxiv_url_capped = next(s for s in sources_capped if "export.arxiv.org" in s)
     assert "start=100" in arxiv_url_capped
 
@@ -122,15 +136,28 @@ def test_paper_rotation_and_seen_filtering():
 
     # Filter out paper 1 by seen_titles -> automatically rotates to paper 2
     seen_titles = ["Paper 1: Operating Profitability and Asset Growth"]
-    payload_rotated = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_titles=seen_titles, selected_index=0)
+    payload_rotated = extract_economic_hypothesis(
+        MULTI_PAPER_ARXIV_XML, seen_titles=seen_titles, selected_index=0
+    )
     assert payload_rotated is not None
-    assert payload_rotated.anomaly_name == "Paper 2: Microstructure and Order Flow Imbalance"
+    assert (
+        payload_rotated.anomaly_name
+        == "Paper 2: Microstructure and Order Flow Imbalance"
+    )
 
     # Filter out paper 1 and 2 by seen_ids -> rotates to paper 3
-    seen_ids = ["http://arxiv.org/abs/2301.00001v1", "http://arxiv.org/abs/2301.00002v1"]
-    payload_rotated_3 = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_ids=seen_ids)
+    seen_ids = [
+        "http://arxiv.org/abs/2301.00001v1",
+        "http://arxiv.org/abs/2301.00002v1",
+    ]
+    payload_rotated_3 = extract_economic_hypothesis(
+        MULTI_PAPER_ARXIV_XML, seen_ids=seen_ids
+    )
     assert payload_rotated_3 is not None
-    assert payload_rotated_3.anomaly_name == "Paper 3: Analyst Recommendation Revisions and Earnings Surprises"
+    assert (
+        payload_rotated_3.anomaly_name
+        == "Paper 3: Analyst Recommendation Revisions and Earnings Surprises"
+    )
 
     # If all papers seen, fallback gracefully without crash
     all_seen = [
@@ -138,9 +165,14 @@ def test_paper_rotation_and_seen_filtering():
         "Paper 2: Microstructure and Order Flow Imbalance",
         "Paper 3: Analyst Recommendation Revisions and Earnings Surprises",
     ]
-    payload_all_seen = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, seen_titles=all_seen, selected_index=0)
+    payload_all_seen = extract_economic_hypothesis(
+        MULTI_PAPER_ARXIV_XML, seen_titles=all_seen, selected_index=0
+    )
     assert payload_all_seen is not None
-    assert payload_all_seen.anomaly_name == "Paper 1: Operating Profitability and Asset Growth"
+    assert (
+        payload_all_seen.anomaly_name
+        == "Paper 1: Operating Profitability and Asset Growth"
+    )
 
 
 def test_fetch_arxiv_papers_with_seen_filter():
@@ -148,7 +180,10 @@ def test_fetch_arxiv_papers_with_seen_filter():
     seen = ["Paper 1: Operating Profitability and Asset Growth"]
     papers = fetch_arxiv_papers(xml_text=MULTI_PAPER_ARXIV_XML, seen_titles=seen)
     assert len(papers) == 2
-    assert all(p["title"] != "Paper 1: Operating Profitability and Asset Growth" for p in papers)
+    assert all(
+        p["title"] != "Paper 1: Operating Profitability and Asset Growth"
+        for p in papers
+    )
 
 
 def test_extract_economic_hypothesis_horizon_and_proxy_diversity():
@@ -159,21 +194,30 @@ def test_extract_economic_hypothesis_horizon_and_proxy_diversity():
     assert payload_hft.horizon.value == 1
     assert payload_hft.horizon.unit == HorizonUnit.DAYS
     assert payload_hft.expected_direction == ExpectedDirection.NEGATIVE
-    assert "order_flow_imbalance" in payload_hft.target_proxies or "bid_ask_spread" in payload_hft.target_proxies
+    assert (
+        "order_flow_imbalance" in payload_hft.target_proxies
+        or "bid_ask_spread" in payload_hft.target_proxies
+    )
 
     # Analyst revisions -> 5 day horizon
     payload_rev = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, selected_index=2)
     assert payload_rev is not None
     assert payload_rev.horizon.value == 5
     assert payload_rev.horizon.unit == HorizonUnit.DAYS
-    assert "analyst_revisions" in payload_rev.target_proxies or "earnings_surprise" in payload_rev.target_proxies
+    assert (
+        "analyst_revisions" in payload_rev.target_proxies
+        or "earnings_surprise" in payload_rev.target_proxies
+    )
 
     # Capital efficiency -> 60 day horizon
     payload_long = extract_economic_hypothesis(MULTI_PAPER_ARXIV_XML, selected_index=0)
     assert payload_long is not None
     assert payload_long.horizon.value == 60
     assert payload_long.horizon.unit == HorizonUnit.DAYS
-    assert "capital_efficiency" in payload_long.target_proxies or "operating_profitability" in payload_long.target_proxies
+    assert (
+        "capital_efficiency" in payload_long.target_proxies
+        or "operating_profitability" in payload_long.target_proxies
+    )
 
 
 def test_hypothesis_agent_prompts_prior_hypotheses_and_orthogonal_constraint():
@@ -187,8 +231,18 @@ def test_hypothesis_agent_prompts_prior_hypotheses_and_orthogonal_constraint():
         holding_horizon_days=1,
         falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
         falsification_thresholds=[
-            FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25, rationale="Sharpe too low"),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70, rationale="Turnover too high"),
+            FalsificationMetricThreshold(
+                metric="sharpe",
+                operator="<",
+                threshold=1.25,
+                rationale="Sharpe too low",
+            ),
+            FalsificationMetricThreshold(
+                metric="turnover",
+                operator=">",
+                threshold=0.70,
+                rationale="Turnover too high",
+            ),
         ],
         supporting_claim_ids=["claim-1"],
     )
@@ -223,10 +277,20 @@ def test_hypothesis_agent_prompts_prior_hypotheses_and_orthogonal_constraint():
 
     assert client.call_count == 1
     # Check that system prompt contains orthogonal / distinct instruction
-    assert "distinct and orthogonal" in client.last_system.lower() or "orthogonal" in client.last_system.lower()
+    assert (
+        "distinct and orthogonal" in client.last_system.lower()
+        or "orthogonal" in client.last_system.lower()
+    )
     # Check that user prompt contains prior hypothesis information
-    assert "prior / existing hypotheses" in client.last_user.lower() or "prior hypotheses" in client.last_user.lower() or "previous hypothesis" in client.last_user.lower()
-    assert "Operating Profitability Anomaly" in client.last_user or "High operating cash flows" in client.last_user
+    assert (
+        "prior / existing hypotheses" in client.last_user.lower()
+        or "prior hypotheses" in client.last_user.lower()
+        or "previous hypothesis" in client.last_user.lower()
+    )
+    assert (
+        "Operating Profitability Anomaly" in client.last_user
+        or "High operating cash flows" in client.last_user
+    )
 
     hyp = output["current_hypothesis"]
     assert hyp["status"] == "ACTIVE"

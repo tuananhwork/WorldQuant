@@ -7,7 +7,14 @@ from brain_research.application.tracing import traced_graph_node
 
 
 def test_safe_value_redacts_credentials_but_preserves_research_text() -> None:
-    value = safe_value({"prompt": "research access_token=abc", "password": "secret", "Authorization": "Bearer xyz", "candidate": {"expression": "rank(signal)"}})
+    value = safe_value(
+        {
+            "prompt": "research access_token=abc",
+            "password": "secret",
+            "Authorization": "Bearer xyz",
+            "candidate": {"expression": "rank(signal)"},
+        }
+    )
     assert value["password"] == "[REDACTED]"
     assert value["Authorization"] == "[REDACTED]"
     assert value["candidate"]["expression"] == "rank(signal)"
@@ -18,7 +25,11 @@ def test_safe_value_redacts_credentials_but_preserves_research_text() -> None:
 def test_run_log_writes_jsonl_with_safe_filename(monkeypatch, tmp_path) -> None:
     import brain_research.application.run_logging as module
 
-    monkeypatch.setattr(module.Path, "resolve", lambda self: tmp_path / "src" / "brain_research" / "run_logging.py")
+    monkeypatch.setattr(
+        module.Path,
+        "resolve",
+        lambda self: tmp_path / "src" / "brain_research" / "run_logging.py",
+    )
     log = RunLog("trace/id", "run", "iteration")
     log.write("sample", content={"api_key": "secret", "value": "raw"})
     assert log.path is not None
@@ -31,14 +42,20 @@ def test_run_log_writes_jsonl_with_safe_filename(monkeypatch, tmp_path) -> None:
 def test_traced_node_logs_full_input_and_merged_output(monkeypatch, tmp_path) -> None:
     import brain_research.application.run_logging as module
 
-    monkeypatch.setattr(module.Path, "resolve", lambda self: tmp_path / "src" / "brain_research" / "run_logging.py")
+    monkeypatch.setattr(
+        module.Path,
+        "resolve",
+        lambda self: tmp_path / "src" / "brain_research" / "run_logging.py",
+    )
     from brain_research.application.run_logging import activate_run_log, reset_run_log
 
     log = RunLog("trace-1", "run-1", "iter-1")
     token = activate_run_log(log)
     try:
         node = traced_graph_node("sample")(lambda state: {"new_value": "result"})
-        result = node({"run_id": "run-1", "iteration_id": "iter-1", "existing": "input"})
+        result = node(
+            {"run_id": "run-1", "iteration_id": "iter-1", "existing": "input"}
+        )
     finally:
         reset_run_log(token)
     rows = [json.loads(line) for line in log.path.read_text().splitlines()]
@@ -54,16 +71,29 @@ def test_trace_iteration_logs_without_langfuse(monkeypatch, tmp_path) -> None:
     import brain_research.application.run_logging as logging_module
     from brain_research.application.tracing import LangfuseTracer
 
-    monkeypatch.setattr(logging_module.Path, "resolve", lambda self: tmp_path / "src" / "brain_research" / "run_logging.py")
-    monkeypatch.setattr(LangfuseTracer, "get_client", classmethod(lambda cls, settings=None: None))
+    monkeypatch.setattr(
+        logging_module.Path,
+        "resolve",
+        lambda self: tmp_path / "src" / "brain_research" / "run_logging.py",
+    )
+    monkeypatch.setattr(
+        LangfuseTracer, "get_client", classmethod(lambda cls, settings=None: None)
+    )
     with LangfuseTracer.trace_iteration("run-x", "iter-x"):
         active = logging_module.active_run_log()
         assert active is not None
         active.write("research_event", payload={"result": "full"})
     assert logging_module.active_run_log() is None
     log_paths = list((tmp_path.parent / "logs").glob("*.log"))
-    rows_by_file = [[json.loads(line) for line in path.read_text().splitlines()] for path in log_paths]
-    rows = next(items for items in rows_by_file if any(row.get("run_id") == "run-x" for row in items))
+    rows_by_file = [
+        [json.loads(line) for line in path.read_text().splitlines()]
+        for path in log_paths
+    ]
+    rows = next(
+        items
+        for items in rows_by_file
+        if any(row.get("run_id") == "run-x" for row in items)
+    )
     event_names = [row["event"] for row in rows]
     assert event_names[0] == "iteration_start"
     assert "iteration_context" in event_names

@@ -35,13 +35,62 @@ def test_settings_default_llm_max_retries_is_five() -> None:
 def test_compute_llm_exponential_backoff_values() -> None:
     """Verify exponential backoff grows as 2^attempt and caps at max_backoff."""
     # Without jitter for deterministic test
-    b0 = compute_llm_exponential_backoff(0, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
-    b1 = compute_llm_exponential_backoff(1, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
-    b2 = compute_llm_exponential_backoff(2, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
-    b3 = compute_llm_exponential_backoff(3, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
-    b4 = compute_llm_exponential_backoff(4, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
-    b5 = compute_llm_exponential_backoff(5, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
-    b6 = compute_llm_exponential_backoff(6, initial_backoff=1.0, factor=2.0, max_backoff=32.0, jitter=False, fast_test=False)
+    b0 = compute_llm_exponential_backoff(
+        0,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
+    b1 = compute_llm_exponential_backoff(
+        1,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
+    b2 = compute_llm_exponential_backoff(
+        2,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
+    b3 = compute_llm_exponential_backoff(
+        3,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
+    b4 = compute_llm_exponential_backoff(
+        4,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
+    b5 = compute_llm_exponential_backoff(
+        5,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
+    b6 = compute_llm_exponential_backoff(
+        6,
+        initial_backoff=1.0,
+        factor=2.0,
+        max_backoff=32.0,
+        jitter=False,
+        fast_test=False,
+    )
 
     assert b0 == 1.0
     assert b1 == 2.0
@@ -329,7 +378,9 @@ def test_generator_nodes_inherit_unified_retry() -> None:
 
     client._client.post = mock_post  # type: ignore[method-assign]
 
-    gen = PureLLMResearchGenerator(client=client, settings=settings, catalog=default_catalog())
+    gen = PureLLMResearchGenerator(
+        client=client, settings=settings, catalog=default_catalog()
+    )
     idea = gen.generate_idea(theme="MOMENTUM")
 
     assert attempts == 4

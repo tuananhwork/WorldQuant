@@ -47,7 +47,12 @@ def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():
     agent = AlphaAgent(client=mock_llm)
 
     cands = [
-        AlphaCandidate(candidate_id=f"cand-batch-{i}", expression=f"rank(field_{i})", fingerprint=f"fp-batch-{i}", hypothesis_id="hyp-1")
+        AlphaCandidate(
+            candidate_id=f"cand-batch-{i}",
+            expression=f"rank(field_{i})",
+            fingerprint=f"fp-batch-{i}",
+            hypothesis_id="hyp-1",
+        )
         for i in range(1, 4)
     ]
     sims = [
@@ -56,7 +61,11 @@ def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():
             candidate_id=f"cand-batch-{i}",
             execution_mode="REAL",
             status=ExternalOperationStatus.SUCCEEDED,
-            metrics={"sharpe": 1.69 if i == 1 else (1.55 if i == 2 else 0.85), "fitness": 1.26 if i == 1 else (1.15 if i == 2 else 0.40), "turnover": 0.06 if i < 3 else 0.45},
+            metrics={
+                "sharpe": 1.69 if i == 1 else (1.55 if i == 2 else 0.85),
+                "fitness": 1.26 if i == 1 else (1.15 if i == 2 else 0.40),
+                "turnover": 0.06 if i < 3 else 0.45,
+            },
         )
         for i in range(1, 4)
     ]
@@ -70,9 +79,15 @@ def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():
 
     assert decision.chosen_decision == StrategicDecisionType.PROMOTE
     assert len(decision.batch_dispositions) == 3
-    assert decision.batch_dispositions[0].disposition == CandidateDispositionType.PROMOTE
-    assert decision.batch_dispositions[1].disposition == CandidateDispositionType.PROMOTE
-    assert decision.batch_dispositions[2].disposition == CandidateDispositionType.DISCARD
+    assert (
+        decision.batch_dispositions[0].disposition == CandidateDispositionType.PROMOTE
+    )
+    assert (
+        decision.batch_dispositions[1].disposition == CandidateDispositionType.PROMOTE
+    )
+    assert (
+        decision.batch_dispositions[2].disposition == CandidateDispositionType.DISCARD
+    )
 
     # Verify LLM received telemetry for all 3 candidates in batch
     call_args = mock_llm.complete_json.call_args
@@ -80,7 +95,11 @@ def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():
     user_payload = json.loads(user_prompt_str)
     batch_candidates = user_payload.get("current_batch_candidates", [])
     assert len(batch_candidates) == 3
-    assert {bc["candidate_id"] for bc in batch_candidates} == {"cand-batch-1", "cand-batch-2", "cand-batch-3"}
+    assert {bc["candidate_id"] for bc in batch_candidates} == {
+        "cand-batch-1",
+        "cand-batch-2",
+        "cand-batch-3",
+    }
 
 
 def test_decision_node_enqueues_all_promoted_candidates_from_batch():
@@ -91,15 +110,29 @@ def test_decision_node_enqueues_all_promoted_candidates_from_batch():
         chosen_decision=StrategicDecisionType.PROMOTE,
         target_candidate_id="cand-batch-1",
         batch_dispositions=[
-            CandidateBatchDisposition(candidate_id="cand-batch-1", disposition=CandidateDispositionType.PROMOTE),
-            CandidateBatchDisposition(candidate_id="cand-batch-2", disposition=CandidateDispositionType.PROMOTE),
-            CandidateBatchDisposition(candidate_id="cand-batch-3", disposition=CandidateDispositionType.DISCARD),
+            CandidateBatchDisposition(
+                candidate_id="cand-batch-1",
+                disposition=CandidateDispositionType.PROMOTE,
+            ),
+            CandidateBatchDisposition(
+                candidate_id="cand-batch-2",
+                disposition=CandidateDispositionType.PROMOTE,
+            ),
+            CandidateBatchDisposition(
+                candidate_id="cand-batch-3",
+                disposition=CandidateDispositionType.DISCARD,
+            ),
         ],
     )
     mock_agent.reflect_and_decide_strategy.return_value = mock_decision
 
     cands = [
-        AlphaCandidate(candidate_id=f"cand-batch-{i}", expression=f"rank(field_{i})", fingerprint=f"fp-batch-{i}", hypothesis_id="hyp-1")
+        AlphaCandidate(
+            candidate_id=f"cand-batch-{i}",
+            expression=f"rank(field_{i})",
+            fingerprint=f"fp-batch-{i}",
+            hypothesis_id="hyp-1",
+        )
         for i in range(1, 4)
     ]
     sims = [
@@ -172,6 +205,7 @@ def test_evaluate_node_preserves_batch_for_downstream_decision():
     )
     state["simulation_batch"] = [s.model_dump(mode="json") for s in sims]
     from brain_research.domain.alpha import default_catalog
+
     state["catalog"] = default_catalog().model_dump(mode="json")
 
     res = _evaluate(state)

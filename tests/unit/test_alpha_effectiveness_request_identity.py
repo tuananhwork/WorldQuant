@@ -24,9 +24,7 @@ def test_identity_is_stable_for_ast_and_setting_equivalents() -> None:
 
     assert canonical_simulation_request_identity(
         "rank(close)", baseline_settings
-    ) == canonical_simulation_request_identity(
-        "rank( close )", equivalent_settings
-    )
+    ) == canonical_simulation_request_identity("rank( close )", equivalent_settings)
 
 
 def test_matching_root_wrappers_are_detected_as_noop() -> None:

@@ -50,7 +50,9 @@ class DummyLLMClient:
         return mock_response
 
 
-def test_graph_state_model_includes_reflection_directives_and_diagnostic_culprits() -> None:
+def test_graph_state_model_includes_reflection_directives_and_diagnostic_culprits() -> (
+    None
+):
     """Test that GraphStateModel has reflection_directives and diagnostic_culprits with safe round-trip."""
     state_model = GraphStateModel(run_id="run-gap2-test")
     assert hasattr(state_model, "reflection_directives")
@@ -107,15 +109,25 @@ def test_build_remediation_feedback_formatting() -> None:
     assert feedback == expected
 
     # Test when only directives provided
-    feedback_directives_only = build_remediation_feedback(reflection_directives=directives)
-    assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in feedback_directives_only
+    feedback_directives_only = build_remediation_feedback(
+        reflection_directives=directives
+    )
+    assert (
+        "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:"
+        in feedback_directives_only
+    )
     assert "- Remediation Directives:" in feedback_directives_only
-    assert "- Diagnostic Culprits to Avoid or Constrain:" not in feedback_directives_only
+    assert (
+        "- Diagnostic Culprits to Avoid or Constrain:" not in feedback_directives_only
+    )
     assert "Use these observations as diagnostic context" in feedback_directives_only
 
     # Test when only culprits provided
     feedback_culprits_only = build_remediation_feedback(diagnostic_culprits=culprits)
-    assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in feedback_culprits_only
+    assert (
+        "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:"
+        in feedback_culprits_only
+    )
     assert "- Remediation Directives:" not in feedback_culprits_only
     assert "- Diagnostic Culprits to Avoid or Constrain:" in feedback_culprits_only
     assert "Use these observations as diagnostic context" in feedback_culprits_only
@@ -162,11 +174,17 @@ def test_alpha_generator_injects_remediation_directives_into_prompt() -> None:
     user_prompt = client.last_user
     assert "STRUCTURAL REMEDIATION DIRECTIVES FROM PRIOR EXPERIMENTS:" in user_prompt
     assert "- Remediation Directives:" in user_prompt
-    assert "* signed_power with unconstrained denominator causes weight concentration" in user_prompt
+    assert (
+        "* signed_power with unconstrained denominator causes weight concentration"
+        in user_prompt
+    )
     assert "* cap or winsorize unsystematic risk ratios" in user_prompt
     assert "- Diagnostic Culprits to Avoid or Constrain:" in user_prompt
     assert "* signed_power with unconstrained denominator" in user_prompt
-    assert "Use these observations as diagnostic context; select any catalog-valid structure" in user_prompt
+    assert (
+        "Use these observations as diagnostic context; select any catalog-valid structure"
+        in user_prompt
+    )
 
 
 def test_remediation_directives_100_percent_english() -> None:
@@ -214,7 +232,9 @@ def test_expression_agent_forwards_active_evaluation_policy() -> None:
 
     mock_generator = MagicMock()
     mock_generator.generate.return_value = MagicMock(
-        batch=MagicMock(candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]),
+        batch=MagicMock(
+            candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]
+        ),
         prompt_hash="dummy-hash",
         prompt_model_version="dummy-v1",
         selected_prompt_fields=[],
@@ -276,8 +296,7 @@ def test_analyze_extracts_reflection_directives_and_diagnostic_culprits() -> Non
         in output["reflection_directives"]
     )
     assert (
-        "cap or winsorize unsystematic risk ratios"
-        in output["reflection_directives"]
+        "cap or winsorize unsystematic risk ratios" in output["reflection_directives"]
     )
 
 
@@ -307,7 +326,9 @@ def test_expression_agent_forwards_reflection_directives_and_culprits() -> None:
 
     mock_generator = MagicMock()
     mock_generator.generate.return_value = MagicMock(
-        batch=MagicMock(candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]),
+        batch=MagicMock(
+            candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]
+        ),
         prompt_hash="dummy-hash",
         prompt_model_version="dummy-v1",
         selected_prompt_fields=[],
@@ -353,7 +374,9 @@ def test_expression_agent_falls_back_to_latest_finding_when_directives_empty() -
 
     mock_generator = MagicMock()
     mock_generator.generate.return_value = MagicMock(
-        batch=MagicMock(candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]),
+        batch=MagicMock(
+            candidates=[MagicMock(expression="rank(close)", candidate_id="cand-1")]
+        ),
         prompt_hash="dummy-hash",
         prompt_model_version="dummy-v1",
         selected_prompt_fields=[],
@@ -367,9 +390,7 @@ def test_expression_agent_falls_back_to_latest_finding_when_directives_empty() -
     assert call_kwargs.get("reflection_directives") == [
         "cap or winsorize unsystematic risk ratios"
     ]
-    assert call_kwargs.get("diagnostic_culprits") == [
-        "signed_power unconstrained"
-    ]
+    assert call_kwargs.get("diagnostic_culprits") == ["signed_power unconstrained"]
 
 
 def test_planner_adapts_to_reflection_directives_and_culprits() -> None:
@@ -398,7 +419,9 @@ def test_planner_adapts_to_reflection_directives_and_culprits() -> None:
         rejection_reasons=["SUB_CRITERIA_UNMET"],
     )
 
-    culprits = ["signed_power with unconstrained denominator causes weight concentration"]
+    culprits = [
+        "signed_power with unconstrained denominator causes weight concentration"
+    ]
     directives = ["cap or winsorize unsystematic risk ratios"]
 
     plan = planner.plan_next_experiment(
@@ -413,4 +436,8 @@ def test_planner_adapts_to_reflection_directives_and_culprits() -> None:
     assert plan is not None
     # Because weight concentration was in culprits/directives, the planner targets concentration risk mitigation
     assert plan.proposed_expression is not None
-    assert "group_" in plan.proposed_expression or "winsorize" in plan.proposed_expression or "subindustry" in plan.proposed_expression
+    assert (
+        "group_" in plan.proposed_expression
+        or "winsorize" in plan.proposed_expression
+        or "subindustry" in plan.proposed_expression
+    )

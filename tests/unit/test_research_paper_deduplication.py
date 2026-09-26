@@ -22,11 +22,14 @@ SAMPLE_ARXIV_ATOM_FEED = """<?xml version="1.0" encoding="UTF-8"?>
 </feed>
 """
 
+
 def test_extract_economic_hypothesis_rotates_by_selected_index():
     """Verify that selected_index rotates through paper pool safely using modulo arithmetic."""
     payload_0 = extract_economic_hypothesis(SAMPLE_ARXIV_ATOM_FEED, selected_index=0)
     payload_1 = extract_economic_hypothesis(SAMPLE_ARXIV_ATOM_FEED, selected_index=1)
-    payload_3 = extract_economic_hypothesis(SAMPLE_ARXIV_ATOM_FEED, selected_index=3)  # 3 % 2 = 1
+    payload_3 = extract_economic_hypothesis(
+        SAMPLE_ARXIV_ATOM_FEED, selected_index=3
+    )  # 3 % 2 = 1
 
     assert payload_0 is not None
     assert payload_1 is not None
@@ -41,7 +44,9 @@ def test_extract_economic_hypothesis_skips_truncated_seen_titles():
     """Verify that paper matching a truncated seen_titles entry (e.g. 60 chars) is correctly skipped."""
     truncated_title = "Large Language Model-Driven Small-Capitalization Trading: In"
     seen_titles = {truncated_title}
-    payload = extract_economic_hypothesis(SAMPLE_ARXIV_ATOM_FEED, seen_titles=seen_titles, selected_index=0)
+    payload = extract_economic_hypothesis(
+        SAMPLE_ARXIV_ATOM_FEED, seen_titles=seen_titles, selected_index=0
+    )
 
     assert payload is not None
     assert "Paper 2" in payload.anomaly_name

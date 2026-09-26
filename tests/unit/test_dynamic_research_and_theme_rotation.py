@@ -95,9 +95,18 @@ def test_stateful_cross_run_theme_rotation(tmp_path: Path):
         # iter 0 (iteration-1): (13 + 0) % 7 = 6 -> PRICE_MOMENTUM_REVERSAL
         # iter 1 (iteration-2): (13 + 1) % 7 = 0 -> ANALYST_SENTIMENT
         # iter 2 (iteration-3): (13 + 2) % 7 = 1 -> QUALITY_PROFITABILITY
-        assert service._resolve_theme_cross_run(iteration_id="iteration-1") == FactorTheme.PRICE_MOMENTUM_REVERSAL
-        assert service._resolve_theme_cross_run(iteration_id="iteration-2") == FactorTheme.ANALYST_SENTIMENT
-        assert service._resolve_theme_cross_run(iteration_id="iteration-3") == FactorTheme.QUALITY_PROFITABILITY
+        assert (
+            service._resolve_theme_cross_run(iteration_id="iteration-1")
+            == FactorTheme.PRICE_MOMENTUM_REVERSAL
+        )
+        assert (
+            service._resolve_theme_cross_run(iteration_id="iteration-2")
+            == FactorTheme.ANALYST_SENTIMENT
+        )
+        assert (
+            service._resolve_theme_cross_run(iteration_id="iteration-3")
+            == FactorTheme.QUALITY_PROFITABILITY
+        )
     finally:
         service.close()
 
@@ -156,7 +165,9 @@ def test_dynamic_arxiv_offset_calculation():
     )
     arxiv_urls_1 = [s for s in sources_1 if "export.arxiv.org" in s]
     assert arxiv_urls_1, "Expected an arXiv query URL"
-    assert "start=0" not in arxiv_urls_1[0], f"URL unexpectedly contains start=0: {arxiv_urls_1[0]}"
+    assert "start=0" not in arxiv_urls_1[0], (
+        f"URL unexpectedly contains start=0: {arxiv_urls_1[0]}"
+    )
 
     sources_2 = build_thematic_sources(
         theme=FactorTheme.ANALYST_SENTIMENT,
@@ -165,7 +176,9 @@ def test_dynamic_arxiv_offset_calculation():
     )
     arxiv_urls_2 = [s for s in sources_2 if "export.arxiv.org" in s]
     assert arxiv_urls_2, "Expected an arXiv query URL"
-    assert arxiv_urls_1[0] != arxiv_urls_2[0], "Consecutive runs should produce distinct arXiv query URLs"
+    assert arxiv_urls_1[0] != arxiv_urls_2[0], (
+        "Consecutive runs should produce distinct arXiv query URLs"
+    )
 
 
 def test_extract_thematic_evidence_filters_seen_titles():
@@ -187,8 +200,14 @@ def test_extract_thematic_evidence_filters_seen_titles():
     assert "High Frequency Order Flow" not in evidence_text
 
     # Paper 3 must be extracted as the novel paper
-    assert "Post-Earnings Announcement Drift and Machine Learning Forecasts" in evidence_text
-    assert "Paper 1: 'Post-Earnings Announcement Drift and Machine Learning Forecasts'" in evidence_text
+    assert (
+        "Post-Earnings Announcement Drift and Machine Learning Forecasts"
+        in evidence_text
+    )
+    assert (
+        "Paper 1: 'Post-Earnings Announcement Drift and Machine Learning Forecasts'"
+        in evidence_text
+    )
     assert pub_date is not None
 
     # Case 2: Pass seen_ids containing Paper 3
@@ -239,7 +258,10 @@ def test_source_collector_http2_and_rate_limit(monkeypatch, tmp_path: Path):
             return MockResponse()
 
     monkeypatch.setattr("httpx.Client", MockClient)
-    monkeypatch.setattr("brain_research.application.research._host_resolves_private", lambda _host: False)
+    monkeypatch.setattr(
+        "brain_research.application.research._host_resolves_private",
+        lambda _host: False,
+    )
 
     # Reset class timestamp before testing
     SourceCollector._last_arxiv_fetch_timestamp = 0.0
@@ -247,8 +269,12 @@ def test_source_collector_http2_and_rate_limit(monkeypatch, tmp_path: Path):
     sleep_calls: list[float] = []
     monkeypatch.setattr("time.sleep", lambda s: sleep_calls.append(s))
 
-    settings = Settings(artifact_root=str(tmp_path / "artifacts"), research_cache_enabled=False)
-    collector = SourceCollector(settings, allowed_hosts={"export.arxiv.org"}, enable_cache=False)
+    settings = Settings(
+        artifact_root=str(tmp_path / "artifacts"), research_cache_enabled=False
+    )
+    collector = SourceCollector(
+        settings, allowed_hosts={"export.arxiv.org"}, enable_cache=False
+    )
 
     spec = SourceSpec(
         source_id="arxiv-query-1",
@@ -281,7 +307,9 @@ def test_theme_rotation_mab_strategy(tmp_path: Path):
         # Record 5 experiments in ANALYST_SENTIMENT and QUALITY_PROFITABILITY
         for _ in range(5):
             cartography.record_experiment(FactorTheme.ANALYST_SENTIMENT, passed=True)
-            cartography.record_experiment(FactorTheme.QUALITY_PROFITABILITY, passed=False)
+            cartography.record_experiment(
+                FactorTheme.QUALITY_PROFITABILITY, passed=False
+            )
 
         # MAB should select one of the unexplored themes (not ANALYST_SENTIMENT or QUALITY_PROFITABILITY)
         picked_theme = service._resolve_theme_cross_run(
@@ -289,7 +317,10 @@ def test_theme_rotation_mab_strategy(tmp_path: Path):
             strategy="mab",
             iteration_id="iteration-1",
         )
-        assert picked_theme not in {FactorTheme.ANALYST_SENTIMENT, FactorTheme.QUALITY_PROFITABILITY}
+        assert picked_theme not in {
+            FactorTheme.ANALYST_SENTIMENT,
+            FactorTheme.QUALITY_PROFITABILITY,
+        }
     finally:
         service.close()
 
@@ -330,7 +361,9 @@ def test_source_collector_backoff_and_retry_on_406(monkeypatch, tmp_path: Path):
 
         def raise_for_status(self):
             request = httpx.Request("GET", "https://export.arxiv.org/api/query")
-            raise httpx.HTTPStatusError("406 Not Acceptable", request=request, response=self)
+            raise httpx.HTTPStatusError(
+                "406 Not Acceptable", request=request, response=self
+            )
 
     class MockSuccessResponse:
         content = SAMPLE_ARXIV_ATOM_XML.encode("utf-8")
@@ -364,7 +397,9 @@ def test_source_collector_backoff_and_retry_on_406(monkeypatch, tmp_path: Path):
     sleep_calls = []
     monkeypatch.setattr("time.sleep", lambda s: sleep_calls.append(s))
 
-    settings = Settings(artifact_root=str(tmp_path / "artifacts"), research_cache_enabled=False)
+    settings = Settings(
+        artifact_root=str(tmp_path / "artifacts"), research_cache_enabled=False
+    )
     collector = SourceCollector(
         settings,
         allowed_hosts={"export.arxiv.org"},

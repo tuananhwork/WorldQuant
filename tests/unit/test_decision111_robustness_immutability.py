@@ -24,7 +24,9 @@ def test_robustness_agent_preserves_already_passed_candidate() -> None:
     catalog = default_catalog()
     browser = MagicMock()
 
-    base_expr = "group_rank(ts_decay_linear(multiply(rank(close), rank(volume)), 2), sector)"
+    base_expr = (
+        "group_rank(ts_decay_linear(multiply(rank(close), rank(volume)), 2), sector)"
+    )
     candidate = AlphaCandidate(
         candidate_id="cand-opt-1",
         expression=base_expr,
@@ -87,13 +89,14 @@ def test_robustness_agent_preserves_already_passed_candidate() -> None:
         metrics={"sharpe": 1.70, "fitness": 1.20, "turnover": 0.25},
     )
 
-
     mock_rob_service.generate_full_suite.return_value = [perturbed_cand]
     mock_rob_service.evaluate_results.return_value = mock_report
     mock_rob_service.early_stop_on_first_failure = False
     browser.simulate.return_value = perturbed_sim
 
-    node = _robustness_agent(browser, robustness_service=mock_rob_service, catalog=catalog)
+    node = _robustness_agent(
+        browser, robustness_service=mock_rob_service, catalog=catalog
+    )
     output = node(state)
 
     # The candidate in output MUST be preserved as the original base_expr, NOT the perturbed wrapper
@@ -124,7 +127,10 @@ def test_submission_service_uses_dynamic_max_self_correlation() -> None:
     )
 
     from unittest.mock import patch
-    with patch("brain_research.domain.portfolio.check_signal_correlation") as mock_check:
+
+    with patch(
+        "brain_research.domain.portfolio.check_signal_correlation"
+    ) as mock_check:
         mock_check.return_value = MagicMock(is_decorrelated=True)
         service.submit(request, candidate_returns=[0.01, 0.02, 0.03])
 
@@ -206,7 +212,9 @@ def test_robustness_agent_rescues_unpassed_candidate_when_variant_passes() -> No
     mock_rob_service.early_stop_on_first_failure = False
     browser.simulate.return_value = passing_variant_sim
 
-    node = _robustness_agent(browser, robustness_service=mock_rob_service, catalog=catalog)
+    node = _robustness_agent(
+        browser, robustness_service=mock_rob_service, catalog=catalog
+    )
     output = node(state)
 
     # Since base candidate did NOT pass, it should be updated to the passing robust variant
@@ -217,6 +225,7 @@ def test_robustness_agent_rescues_unpassed_candidate_when_variant_passes() -> No
 def test_browser_submit_reads_dynamic_jaccard_similarity() -> None:
     """_browser_submit node must pass dynamic policy/settings max_jaccard_similarity to check_in_memory_decorrelation."""
     from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+
     store = MagicMock()
     rec = SubmissionRecord(
         operation_key="op-sub-1",
@@ -259,8 +268,12 @@ def test_browser_submit_reads_dynamic_jaccard_similarity() -> None:
     }
 
     from unittest.mock import patch
-    with patch("brain_research.graph.nodes.decision_promotion.check_in_memory_decorrelation") as mock_decorr:
+
+    with patch(
+        "brain_research.graph.nodes.decision_promotion.check_in_memory_decorrelation"
+    ) as mock_decorr:
         from brain_research.domain.models import DecorrelationPreCheckResult
+
         mock_decorr.return_value = DecorrelationPreCheckResult(
             passed=True,
             max_jaccard_similarity=0.0,

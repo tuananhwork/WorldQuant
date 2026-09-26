@@ -47,7 +47,15 @@ class DummyLLMClient:
         self._formulation = formulation
         self.call_count = 0
 
-    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.0, **kwargs: object):
+    def complete_json(
+        self,
+        *,
+        system: str,
+        user: str,
+        response_model: type,
+        temperature: float = 0.0,
+        **kwargs: object,
+    ):
         self.call_count += 1
         return self._formulation
 
@@ -87,8 +95,12 @@ def _make_packet(
         expected_direction=ExpectedDirection.POSITIVE,
         horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
         falsification_criteria=[
-            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="in-sample"),
-            FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="in-sample"),
+            FalsificationCriterion(
+                metric="sharpe", operator="<", threshold=1.25, window="in-sample"
+            ),
+            FalsificationCriterion(
+                metric="turnover", operator=">", threshold=0.70, window="in-sample"
+            ),
         ],
     )
 
@@ -104,8 +116,15 @@ def test_hypothesis_agent_outputs_research_packet_in_state_dict_update():
         holding_horizon_days=15,
         falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
         falsification_thresholds=[
-            FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25, rationale="Low Sharpe"),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70, rationale="High turnover"),
+            FalsificationMetricThreshold(
+                metric="sharpe", operator="<", threshold=1.25, rationale="Low Sharpe"
+            ),
+            FalsificationMetricThreshold(
+                metric="turnover",
+                operator=">",
+                threshold=0.70,
+                rationale="High turnover",
+            ),
         ],
         supporting_claim_ids=["claim-1"],
     )
@@ -172,17 +191,25 @@ def test_pivot_branch_synchronizes_and_outputs_research_packet():
     assert output["current_hypothesis"]["tags"] == ["pivoted_hypothesis"]
     # Synchronized fields check
     assert out_packet["mechanism"] == output["current_hypothesis"]["mechanism"]
-    assert out_packet["expected_direction"] == output["current_hypothesis"]["expected_direction"]
+    assert (
+        out_packet["expected_direction"]
+        == output["current_hypothesis"]["expected_direction"]
+    )
     assert out_packet["horizon"] == output["current_hypothesis"]["horizon"]
     assert out_packet["conditioning"] == output["current_hypothesis"]["conditioning"]
-    assert out_packet["falsification_criteria"] == output["current_hypothesis"]["falsification_criteria"]
+    assert (
+        out_packet["falsification_criteria"]
+        == output["current_hypothesis"]["falsification_criteria"]
+    )
     assert out_packet["hypothesis_id"] == output["current_hypothesis"]["hypothesis_id"]
     assert out_packet["lineage_id"] == output["current_hypothesis"]["lineage_id"]
 
 
 def test_pivot_branch_with_string_pivot_decision():
     """Requirement 1b: String 'PIVOT' decision also triggers pivot branch synchronization."""
-    pivoted_claim = "String Pivot Claim: Capital expenditure deceleration indicates margin recovery"
+    pivoted_claim = (
+        "String Pivot Claim: Capital expenditure deceleration indicates margin recovery"
+    )
     packet = _make_packet(
         hypothesis="Initial Topic Hypothesis",
         claims=["Claim A", pivoted_claim],
@@ -250,7 +277,10 @@ def test_generation_agent_uses_hypothesis_synchronized_research_packet():
     assert mock_generator.generate.called
     called_packet = mock_generator.generate.call_args[0][0]
     assert isinstance(called_packet, ResearchPacket)
-    assert called_packet.hypothesis == "Operating Profitability Spread across Liquid Equities"
+    assert (
+        called_packet.hypothesis
+        == "Operating Profitability Spread across Liquid Equities"
+    )
     assert called_packet.mechanism == "Cashflow superiority over accruals"
     assert list(called_packet.conditioning) == ["cashflow_op", "assets"]
 
@@ -258,21 +288,51 @@ def test_generation_agent_uses_hypothesis_synchronized_research_packet():
 def test_compile_alpha_generation_context_includes_target_proxies_from_conditioning():
     """Requirement 2a: Conditioning target proxies must be queried and prioritized."""
     fields = [
-        CatalogField(name="subindustry", category="CLASSIFICATION", description="GICS subindustry group", data_type="group"),
-        CatalogField(name="exchange", category="CLASSIFICATION", description="Exchange code", data_type="group"),
-        CatalogField(name="analyst_target_spread", category="ANALYST_ESTIMATES", description="Analyst revisions and target consensus spread"),
-        CatalogField(name="valuation_multiple_pe", category="FUNDAMENTAL_BASIC", description="Valuation multiples price to earnings ratio"),
-        CatalogField(name="generic_random_field_1", category="FUNDAMENTAL_BASIC", description="General unspecified metric"),
-        CatalogField(name="generic_random_field_2", category="FUNDAMENTAL_BASIC", description="General unspecified metric 2"),
+        CatalogField(
+            name="subindustry",
+            category="CLASSIFICATION",
+            description="GICS subindustry group",
+            data_type="group",
+        ),
+        CatalogField(
+            name="exchange",
+            category="CLASSIFICATION",
+            description="Exchange code",
+            data_type="group",
+        ),
+        CatalogField(
+            name="analyst_target_spread",
+            category="ANALYST_ESTIMATES",
+            description="Analyst revisions and target consensus spread",
+        ),
+        CatalogField(
+            name="valuation_multiple_pe",
+            category="FUNDAMENTAL_BASIC",
+            description="Valuation multiples price to earnings ratio",
+        ),
+        CatalogField(
+            name="generic_random_field_1",
+            category="FUNDAMENTAL_BASIC",
+            description="General unspecified metric",
+        ),
+        CatalogField(
+            name="generic_random_field_2",
+            category="FUNDAMENTAL_BASIC",
+            description="General unspecified metric 2",
+        ),
     ]
-    catalog = BrainCatalog(catalog_version="v1", fields=fields, operators=default_catalog().operators)
+    catalog = BrainCatalog(
+        catalog_version="v1", fields=fields, operators=default_catalog().operators
+    )
     packet = _make_packet(
         hypothesis="General Equity Market Dynamics",
         mechanism="Market spread dynamics",
         conditioning=["analyst_target_spread", "valuation_multiple_pe"],
     )
 
-    selected = compile_alpha_generation_context(catalog, packet, min_fields=3, max_fields=4)
+    selected = compile_alpha_generation_context(
+        catalog, packet, min_fields=3, max_fields=4
+    )
 
     assert "analyst_target_spread" in selected
     assert "valuation_multiple_pe" in selected
@@ -288,11 +348,24 @@ def test_compile_alpha_generation_context_filters_stopwords():
     assert "for" in COMMON_STOPWORDS
 
     fields = [
-        CatalogField(name="subindustry", category="CLASSIFICATION", description="GICS subindustry", data_type="group"),
-        CatalogField(name="close", category="PRICE_VOLUME", description="Daily closing price"),
-        CatalogField(name="sales", category="FUNDAMENTAL_BASIC", description="Gross revenue and sales volume"),
+        CatalogField(
+            name="subindustry",
+            category="CLASSIFICATION",
+            description="GICS subindustry",
+            data_type="group",
+        ),
+        CatalogField(
+            name="close", category="PRICE_VOLUME", description="Daily closing price"
+        ),
+        CatalogField(
+            name="sales",
+            category="FUNDAMENTAL_BASIC",
+            description="Gross revenue and sales volume",
+        ),
     ]
-    catalog = BrainCatalog(catalog_version="v1", fields=fields, operators=default_catalog().operators)
+    catalog = BrainCatalog(
+        catalog_version="v1", fields=fields, operators=default_catalog().operators
+    )
 
     # Hypothesis composed almost entirely of stopwords + one signal token "sales"
     packet = _make_packet(
@@ -309,20 +382,67 @@ def test_compile_alpha_generation_context_limits_metric_stem_family_duplicates()
     """Requirement 2c: Variants of the exact same metric stem must not crowd out the shortlist."""
     # Create multiple stem variants of accrued_liabilities_total plus diverse alternative metrics
     fields = [
-        CatalogField(name="subindustry", category="CLASSIFICATION", description="Subindustry group", data_type="group"),
-        CatalogField(name="accrued_liabilities_total", category="FUNDAMENTAL_BASIC", description="Accrued liabilities total liabilities"),
-        CatalogField(name="accrued_liabilities_total_2", category="FUNDAMENTAL_BASIC", description="Accrued liabilities total 2"),
-        CatalogField(name="accrued_liabilities_total_a", category="FUNDAMENTAL_BASIC", description="Accrued liabilities total annual"),
-        CatalogField(name="accrued_liabilities_total_q", category="FUNDAMENTAL_BASIC", description="Accrued liabilities total quarterly"),
-        CatalogField(name="operating_profitability", category="FUNDAMENTAL_BASIC", description="Operating profitability ratio"),
-        CatalogField(name="cashflow_op", category="FUNDAMENTAL_BASIC", description="Operating cash flow"),
-        CatalogField(name="sales", category="FUNDAMENTAL_BASIC", description="Revenues and sales"),
-        CatalogField(name="net_income", category="FUNDAMENTAL_BASIC", description="Reported net income"),
-        CatalogField(name="ebitda", category="FUNDAMENTAL_BASIC", description="EBITDA margin"),
-        CatalogField(name="assets", category="FUNDAMENTAL_BASIC", description="Total assets balance sheet"),
-        CatalogField(name="debt", category="FUNDAMENTAL_BASIC", description="Total debt outstanding"),
+        CatalogField(
+            name="subindustry",
+            category="CLASSIFICATION",
+            description="Subindustry group",
+            data_type="group",
+        ),
+        CatalogField(
+            name="accrued_liabilities_total",
+            category="FUNDAMENTAL_BASIC",
+            description="Accrued liabilities total liabilities",
+        ),
+        CatalogField(
+            name="accrued_liabilities_total_2",
+            category="FUNDAMENTAL_BASIC",
+            description="Accrued liabilities total 2",
+        ),
+        CatalogField(
+            name="accrued_liabilities_total_a",
+            category="FUNDAMENTAL_BASIC",
+            description="Accrued liabilities total annual",
+        ),
+        CatalogField(
+            name="accrued_liabilities_total_q",
+            category="FUNDAMENTAL_BASIC",
+            description="Accrued liabilities total quarterly",
+        ),
+        CatalogField(
+            name="operating_profitability",
+            category="FUNDAMENTAL_BASIC",
+            description="Operating profitability ratio",
+        ),
+        CatalogField(
+            name="cashflow_op",
+            category="FUNDAMENTAL_BASIC",
+            description="Operating cash flow",
+        ),
+        CatalogField(
+            name="sales", category="FUNDAMENTAL_BASIC", description="Revenues and sales"
+        ),
+        CatalogField(
+            name="net_income",
+            category="FUNDAMENTAL_BASIC",
+            description="Reported net income",
+        ),
+        CatalogField(
+            name="ebitda", category="FUNDAMENTAL_BASIC", description="EBITDA margin"
+        ),
+        CatalogField(
+            name="assets",
+            category="FUNDAMENTAL_BASIC",
+            description="Total assets balance sheet",
+        ),
+        CatalogField(
+            name="debt",
+            category="FUNDAMENTAL_BASIC",
+            description="Total debt outstanding",
+        ),
     ]
-    catalog = BrainCatalog(catalog_version="v1", fields=fields, operators=default_catalog().operators)
+    catalog = BrainCatalog(
+        catalog_version="v1", fields=fields, operators=default_catalog().operators
+    )
 
     packet = _make_packet(
         hypothesis="Accrued liabilities and operating profitability accruals",
@@ -331,19 +451,33 @@ def test_compile_alpha_generation_context_limits_metric_stem_family_duplicates()
     )
 
     # Request 8 fields
-    selected = compile_alpha_generation_context(catalog, packet, min_fields=5, max_fields=8)
+    selected = compile_alpha_generation_context(
+        catalog, packet, min_fields=5, max_fields=8
+    )
 
     # Stem check: accrued_liabilities_total variants should NOT take 4 slots
     accrued_variants = [
-        f for f in selected
-        if _metric_stem(f) == "accrued_liabilities_total"
+        f for f in selected if _metric_stem(f) == "accrued_liabilities_total"
     ]
-    assert len(accrued_variants) <= 2, f"Expected at most 2 stem variants, got {accrued_variants}"
+    assert len(accrued_variants) <= 2, (
+        f"Expected at most 2 stem variants, got {accrued_variants}"
+    )
     # Ensure other diverse metrics were selected into the shortlist
-    assert any(f in selected for f in ("operating_profitability", "cashflow_op", "sales", "net_income", "assets"))
+    assert any(
+        f in selected
+        for f in (
+            "operating_profitability",
+            "cashflow_op",
+            "sales",
+            "net_income",
+            "assets",
+        )
+    )
 
 
-def test_hypothesis_agent_syncs_target_categories_and_keywords_to_packet_and_state() -> None:
+def test_hypothesis_agent_syncs_target_categories_and_keywords_to_packet_and_state() -> (
+    None
+):
     """Requirement 3: Verify _hypothesis_agent syncs target_categories and target_field_keywords into updated_packet and state."""
     from brain_research.graph.autonomous import _hypothesis_agent
     from brain_research.graph.state import GraphStateModel
@@ -381,6 +515,14 @@ def test_hypothesis_agent_syncs_target_categories_and_keywords_to_packet_and_sta
     out_hyp = out["current_hypothesis"]
 
     assert out_packet.get("target_categories") == ["ANALYST_ESTIMATES", "OPTIONS"]
-    assert out_packet.get("target_field_keywords") == ["target_price", "iv_skew", "recommendation"]
+    assert out_packet.get("target_field_keywords") == [
+        "target_price",
+        "iv_skew",
+        "recommendation",
+    ]
     assert out_hyp.get("target_categories") == ["ANALYST_ESTIMATES", "OPTIONS"]
-    assert out_hyp.get("target_field_keywords") == ["target_price", "iv_skew", "recommendation"]
+    assert out_hyp.get("target_field_keywords") == [
+        "target_price",
+        "iv_skew",
+        "recommendation",
+    ]

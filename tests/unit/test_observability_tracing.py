@@ -118,7 +118,10 @@ def test_evaluate_node_extracts_scorecard_and_records_scores() -> None:
         "iteration_id": "iter-001",
         "trace_context": {"trace_id": "trace-eval-test", "parent_span_id": "root-span"},
         "candidate": {"candidate_id": "cand-001", "expression": "ts_rank(close, 10)"},
-        "simulation": {"status": "SUCCESS", "metrics": {"sharpe": 1.75, "fitness": 1.25}},
+        "simulation": {
+            "status": "SUCCESS",
+            "metrics": {"sharpe": 1.75, "fitness": 1.25},
+        },
     }
 
     with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
@@ -325,7 +328,10 @@ def test_telemetry_matrix_nodes() -> None:
         "hypothesis_agent",
         {
             "research_topic": "momentum",
-            "research_packet": {"packet_id": "pkt-1", "hypothesis": "Mean reversion after 5d"},
+            "research_packet": {
+                "packet_id": "pkt-1",
+                "hypothesis": "Mean reversion after 5d",
+            },
         },  # type: ignore[arg-type]
     )
     assert inp == {
@@ -416,7 +422,10 @@ def test_telemetry_matrix_nodes() -> None:
     inp = _extract_node_input_summary(
         "expression_agent",
         {
-            "experiment_plan": {"plan_id": "plan-1", "experiment_type": "INITIAL_ALPHA"},
+            "experiment_plan": {
+                "plan_id": "plan-1",
+                "experiment_type": "INITIAL_ALPHA",
+            },
             "current_hypothesis": {"hypothesis_id": "hyp-10"},
         },  # type: ignore[arg-type]
     )
@@ -702,9 +711,13 @@ def test_safe_fallbacks_on_empty_or_malformed_state() -> None:
     assert out["sharpe"] is None
 
     # Completely unknown node
-    unknown_inp = _extract_node_input_summary("unknown_custom_node", {"status": "CUSTOM", "iteration_id": "iter-x"})
+    unknown_inp = _extract_node_input_summary(
+        "unknown_custom_node", {"status": "CUSTOM", "iteration_id": "iter-x"}
+    )
     assert unknown_inp == {"status": "CUSTOM", "iteration_id": "iter-x"}
-    unknown_out = _extract_node_output_summary("unknown_custom_node", {"status": "CUSTOM_OUT"})
+    unknown_out = _extract_node_output_summary(
+        "unknown_custom_node", {"status": "CUSTOM_OUT"}
+    )
     assert unknown_out == {"status": "CUSTOM_OUT"}
 
 

@@ -25,4 +25,6 @@ def test_research_allowed_hosts_includes_all_required_domains() -> None:
     ]
 
     for domain in required_domains:
-        assert domain in allowed, f"Domain {domain} missing from research_allowed_hosts!"
+        assert domain in allowed, (
+            f"Domain {domain} missing from research_allowed_hosts!"
+        )

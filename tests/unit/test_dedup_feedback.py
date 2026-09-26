@@ -136,6 +136,9 @@ def test_alpha_agent_injects_negative_constraints_and_temperature() -> None:
     # Negative constraints are passed via kwargs
     assert "negative_constraints" in call_kwargs
     neg_constraints = call_kwargs["negative_constraints"]
-    assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in str(neg_constraints) or "negative_constraints" in call_kwargs
+    assert (
+        "CREATIVE FACTOR SYNTHESIS GUIDANCE" in str(neg_constraints)
+        or "negative_constraints" in call_kwargs
+    )
     assert "CREATIVE FACTOR SYNTHESIS GUIDANCE" in str(neg_constraints)
     assert "DIVERSITY EXPLORATION GUIDANCE" in str(neg_constraints)

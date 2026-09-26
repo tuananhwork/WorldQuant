@@ -32,7 +32,9 @@ def test_options_fields_in_catalog() -> None:
     }
     for field in expected_fields:
         assert field in field_names, f"Missing {field} in default_catalog()"
-        assert field in EXTENDED_DATASET_FIELDS, f"Missing {field} in EXTENDED_DATASET_FIELDS"
+        assert field in EXTENDED_DATASET_FIELDS, (
+            f"Missing {field} in EXTENDED_DATASET_FIELDS"
+        )
         assert field in CORE_PROMPT_FIELDS, f"Missing {field} in CORE_PROMPT_FIELDS"
 
     # Verify category metadata
@@ -68,7 +70,9 @@ def test_select_prompt_fields_includes_options() -> None:
     cat = default_catalog()
     settings = Settings()
     agent = ResearchAgent(settings, allowed_hosts=set())
-    packet = agent.build_packet([], hypothesis="Volatility risk anomalies and options skew")
+    packet = agent.build_packet(
+        [], hypothesis="Volatility risk anomalies and options skew"
+    )
 
     selected = _select_prompt_fields(cat, packet, max_fields=60)
     assert len(selected) > 0
@@ -77,7 +81,9 @@ def test_select_prompt_fields_includes_options() -> None:
     categories = {by_name.get(f) for f in selected}
     assert DatasetCategory.OPTIONS.value in categories
 
-    options_selected = [f for f in selected if by_name.get(f) == DatasetCategory.OPTIONS.value]
+    options_selected = [
+        f for f in selected if by_name.get(f) == DatasetCategory.OPTIONS.value
+    ]
     assert len(options_selected) >= 1
 
 
@@ -114,10 +120,14 @@ def test_prompt_expression_neutrality() -> None:
 
     settings = Settings()
     agent = ResearchAgent(settings, allowed_hosts=set())
-    packet = agent.build_packet([], hypothesis="Volatility risk anomalies and options skew")
+    packet = agent.build_packet(
+        [], hypothesis="Volatility risk anomalies and options skew"
+    )
 
     # Capture complete_json arguments
-    mock_client.complete_json.return_value = MagicMock(hypothesis="test", expressions=["rank(returns)"])
+    mock_client.complete_json.return_value = MagicMock(
+        hypothesis="test", expressions=["rank(returns)"]
+    )
     generator.generate(packet)
 
     call_args = mock_client.complete_json.call_args

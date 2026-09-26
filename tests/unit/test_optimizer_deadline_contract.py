@@ -120,13 +120,13 @@ def test_optimize_node_returns_bounded_terminal_state_when_deadline_expired() ->
     assert browser.simulate.call_count == 0
     assert output["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
     assert output["graph_status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-    assert output["optimization_report"]["termination_reason"] == (
-        "DEADLINE_EXCEEDED"
-    )
+    assert output["optimization_report"]["termination_reason"] == ("DEADLINE_EXCEEDED")
     assert output["terminal_summary"]["terminal_gate"] == "optimize_agent"
     assert output["terminal_summary"]["terminal_reason"] == (
         "OPTIMIZER_DEADLINE_EXCEEDED"
     )
     assert output["terminal_summary"]["queue_remaining"] == 1
     assert output["terminal_summary"]["resumable"] is True
-    assert _route_after_optimize(cast(GraphState, {**state, **output})) == "persist_memory"
+    assert (
+        _route_after_optimize(cast(GraphState, {**state, **output})) == "persist_memory"
+    )

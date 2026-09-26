@@ -22,7 +22,10 @@ class DummyLLMClient(OpenAICompatibleClient):
     def __init__(self) -> None:
         self.last_system: str | None = None
         self.last_user: str | None = None
-        self._last_usage: dict[str, float] = {"prompt_tokens": 120.0, "completion_tokens": 80.0}
+        self._last_usage: dict[str, float] = {
+            "prompt_tokens": 120.0,
+            "completion_tokens": 80.0,
+        }
 
     @property
     def current_model_name(self) -> str:
@@ -130,9 +133,16 @@ def test_select_prompt_fields_with_topic() -> None:
     )
 
     fields_sentiment = _select_prompt_fields(catalog, packet, topic="analyst_sentiment")
-    assert "target_price" in fields_sentiment or "eps_estimate" in fields_sentiment or "est_eps" in fields_sentiment or "scl12_sentiment" in fields_sentiment
+    assert (
+        "target_price" in fields_sentiment
+        or "eps_estimate" in fields_sentiment
+        or "est_eps" in fields_sentiment
+        or "scl12_sentiment" in fields_sentiment
+    )
 
-    fields_fundamental = _select_prompt_fields(catalog, packet, topic="fundamental_ratios")
+    fields_fundamental = _select_prompt_fields(
+        catalog, packet, topic="fundamental_ratios"
+    )
     assert "assets" in fields_fundamental or "ebitda" in fields_fundamental
 
 
@@ -151,18 +161,25 @@ def test_select_prompt_fields_is_strict_for_custom_catalog_and_topics() -> None:
     packet = ResearchPacket(
         packet_id="pkt-strict-catalog",
         source_manifest=["s1"],
-        claims=[ResearchClaim(
-            claim_id="c1",
-            text="close volume free_cash_flow target_price",
-            source_ids=["s1"],
-            as_of=datetime.now(timezone.utc),
-            leakage_checked=True,
-        )],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="close volume free_cash_flow target_price",
+                source_ids=["s1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="Analyst sentiment and price volume",
         created_at=datetime.now(timezone.utc),
     )
 
-    for topic in ("price_volume", "fundamental_ratios", "analyst_sentiment", "unknown-topic"):
+    for topic in (
+        "price_volume",
+        "fundamental_ratios",
+        "analyst_sentiment",
+        "unknown-topic",
+    ):
         selected = _select_prompt_fields(catalog, packet, topic=topic)
         assert set(selected) <= catalog.field_names
         assert selected == sorted(selected)
@@ -183,13 +200,15 @@ def test_select_prompt_fields_uses_regular_input_gate() -> None:
     packet = ResearchPacket(
         packet_id="pkt-regular-prompt",
         source_manifest=["s1"],
-        claims=[ResearchClaim(
-            claim_id="c1",
-            text="Event news and fundamental signal",
-            source_ids=["s1"],
-            as_of=datetime.now(timezone.utc),
-            leakage_checked=True,
-        )],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="Event news and fundamental signal",
+                source_ids=["s1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="Regular cross-sectional signal",
         created_at=datetime.now(timezone.utc),
     )
@@ -214,13 +233,15 @@ def test_select_prompt_fields_only_uses_alias_when_target_is_live() -> None:
     packet = ResearchPacket(
         packet_id="pkt-alias-catalog",
         source_manifest=["s1"],
-        claims=[ResearchClaim(
-            claim_id="c1",
-            text="free_cash_flow",
-            source_ids=["s1"],
-            as_of=datetime.now(timezone.utc),
-            leakage_checked=True,
-        )],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="free_cash_flow",
+                source_ids=["s1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="Free cash flow",
         created_at=datetime.now(timezone.utc),
     )
@@ -270,5 +291,7 @@ def test_alpha_generator_prompt_tokens_under_limit_and_json_structure() -> None:
     estimated_tokens = word_count * 1.3
 
     # CRITICAL ACCEPTANCE REQUIREMENT: Prompt tokens MUST be < 5,000 tokens
-    assert estimated_tokens < 5000, f"Prompt token count estimated at {estimated_tokens}, expected < 5000"
+    assert estimated_tokens < 5000, (
+        f"Prompt token count estimated at {estimated_tokens}, expected < 5000"
+    )
     assert result.usage.get("prompt_tokens_est", 0.0) < 5000.0

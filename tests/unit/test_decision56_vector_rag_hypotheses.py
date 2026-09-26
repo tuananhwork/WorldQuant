@@ -22,7 +22,11 @@ def setup_indexed_vector_store(tmp_path_factory):
         tmp_path_factory.mktemp("qdrant-hypotheses")
     )
     patch = MonkeyPatch()
-    patch.setattr(vector_store, "get_vector_store_client", lambda path="data/qdrant_datafield_catalog": client)
+    patch.setattr(
+        vector_store,
+        "get_vector_store_client",
+        lambda path="data/qdrant_datafield_catalog": client,
+    )
     index_count = index_catalog_datafields(
         catalog=catalog, collection_name="wq_datafields", client=client
     )
@@ -32,7 +36,14 @@ def setup_indexed_vector_store(tmp_path_factory):
     client.close()
 
 
-def _make_packet(hypothesis_id: str, hypothesis: str, mechanism: str, topic: str, categories: list[str], keywords: list[str]) -> ResearchPacket:
+def _make_packet(
+    hypothesis_id: str,
+    hypothesis: str,
+    mechanism: str,
+    topic: str,
+    categories: list[str],
+    keywords: list[str],
+) -> ResearchPacket:
     now = datetime.now(timezone.utc)
     claim = ResearchClaim(
         claim_id=f"claim-{hypothesis_id}",
@@ -62,7 +73,13 @@ HYPOTHESES_TEST_CASES = [
         "mechanism": "Capital efficiency metrics like ROIC reflect true economic returns unfiltered by accounting accruals.",
         "topic": "Quality & Capital Efficiency",
         "categories": ["Fundamental", "Ratio"],
-        "keywords": ["roic", "roa", "operating_income", "accruals", "capital_efficiency"],
+        "keywords": [
+            "roic",
+            "roa",
+            "operating_income",
+            "accruals",
+            "capital_efficiency",
+        ],
         "expected_field_substrings": ["roic", "roa", "income", "asset", "equity"],
     },
     {
@@ -92,7 +109,12 @@ HYPOTHESES_TEST_CASES = [
         "mechanism": "Unstructured news and social sentiment capture consumer sentiment prior to quarterly earnings disclosures.",
         "topic": "Sentiment & News Flow",
         "categories": ["News", "Social Media"],
-        "keywords": ["news_sentiment", "sent_sentiment_score", "sentiment", "social_media"],
+        "keywords": [
+            "news_sentiment",
+            "sent_sentiment_score",
+            "sentiment",
+            "social_media",
+        ],
         "expected_field_substrings": ["sent", "news", "social"],
     },
     {
@@ -152,8 +174,19 @@ HYPOTHESES_TEST_CASES = [
         "mechanism": "Solvent balance sheets with low debt leverage prevent distress selling during macro credit contractions.",
         "topic": "Capital Structure & Leverage",
         "categories": ["Fundamental", "Ratio"],
-        "keywords": ["debt_equity", "current_ratio", "interest_coverage", "liabilities"],
-        "expected_field_substrings": ["debt", "equity", "liabilities", "asset", "ratio"],
+        "keywords": [
+            "debt_equity",
+            "current_ratio",
+            "interest_coverage",
+            "liabilities",
+        ],
+        "expected_field_substrings": [
+            "debt",
+            "equity",
+            "liabilities",
+            "asset",
+            "ratio",
+        ],
     },
 ]
 
@@ -188,25 +221,31 @@ def test_decision56_vector_rag_hypothesis_retrieval(case: dict) -> None:
     group_fields = {"subindustry", "industry", "sector", "country", "exchange"}
     selected_lowers = [f.lower() for f in selected_fields]
     has_group = any(g in selected_lowers for g in group_fields)
-    assert has_group, f"Case {case['id']} ({case['title']}) failed Group Gate protection!"
+    assert has_group, (
+        f"Case {case['id']} ({case['title']}) failed Group Gate protection!"
+    )
 
     # 3. Stem Deduplication Gate: No single metric stem should appear > 2 times
     def _stem(f: str) -> str:
         s = f.lower()
         for p in ["fnd_", "fn_", "anl_", "nws_", "pv_", "opt_", "snt_", "ts_"]:
             if s.startswith(p):
-                s = s[len(p):]
+                s = s[len(p) :]
         return s.split("_")[0]
 
     stem_counts: dict[str, int] = {}
     for f in selected_fields:
         st = _stem(f)
         stem_counts[st] = stem_counts.get(st, 0) + 1
-        assert stem_counts[st] <= 3, f"Case {case['id']} exceeded stem duplication count for stem '{st}'"
+        assert stem_counts[st] <= 3, (
+            f"Case {case['id']} exceeded stem duplication count for stem '{st}'"
+        )
 
     # 4. Semantic Relevance Check: At least one expected field substring should be present
     has_expected_match = any(
         any(exp_sub in f_low for exp_sub in case["expected_field_substrings"])
         for f_low in selected_lowers
     )
-    assert has_expected_match, f"Case {case['id']} ({case['title']}) did not match expected field substrings: {case['expected_field_substrings']}"
+    assert has_expected_match, (
+        f"Case {case['id']} ({case['title']}) did not match expected field substrings: {case['expected_field_substrings']}"
+    )

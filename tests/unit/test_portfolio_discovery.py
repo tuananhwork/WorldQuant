@@ -167,7 +167,9 @@ def test_portfolio_saturation_detection() -> None:
     theme = FactorTheme.PRICE_MOMENTUM_REVERSAL
 
     for i in range(20):
-        cartography.record_promoted_alpha(theme, f"ts_decay_linear(rank(close), {i + 1})")
+        cartography.record_promoted_alpha(
+            theme, f"ts_decay_linear(rank(close), {i + 1})"
+        )
 
     assert cartography.is_theme_saturated(theme) is True
     assert cartography.get_theme_saturation_score(theme) >= 0.60
@@ -217,7 +219,11 @@ def test_diversification_scoring_uncorrelated_candidate() -> None:
 
 def test_diversification_cannot_bypass_failed_robustness() -> None:
     """Adversarial check: High diversification NEVER bypasses a failed robustness test."""
-    policy = AlphaPromotionPolicy(min_sharpe=1.0, allow_diversifying_promotion=True, require_authoritative_holdout=False)
+    policy = AlphaPromotionPolicy(
+        min_sharpe=1.0,
+        allow_diversifying_promotion=True,
+        require_authoritative_holdout=False,
+    )
     service = PromotionService(policy)
 
     cand = _make_candidate("group_rank(roe, subindustry)", cid="c_fragile")

@@ -61,7 +61,9 @@ def test_select_optimal_universe_least_crowded_selection() -> None:
         {"settings": {"universe": "TOP1000"}},
     ]
     # TOP3000: 2, TOP1000: 1, TOP500: 0 -> TOP500 chosen
-    chosen = select_optimal_universe(matrix, submitted_records=submitted, mode="least_crowded")
+    chosen = select_optimal_universe(
+        matrix, submitted_records=submitted, mode="least_crowded"
+    )
     assert chosen["universe"] == "TOP500"
 
 
@@ -71,9 +73,18 @@ def test_select_optimal_universe_round_robin() -> None:
         {"region": "USA", "universe": "TOP3000"},
         {"region": "USA", "universe": "TOP500"},
     ]
-    assert select_optimal_universe(matrix, mode="round_robin", step_index=0)["universe"] == "TOP3000"
-    assert select_optimal_universe(matrix, mode="round_robin", step_index=1)["universe"] == "TOP500"
-    assert select_optimal_universe(matrix, mode="round_robin", step_index=2)["universe"] == "TOP3000"
+    assert (
+        select_optimal_universe(matrix, mode="round_robin", step_index=0)["universe"]
+        == "TOP3000"
+    )
+    assert (
+        select_optimal_universe(matrix, mode="round_robin", step_index=1)["universe"]
+        == "TOP500"
+    )
+    assert (
+        select_optimal_universe(matrix, mode="round_robin", step_index=2)["universe"]
+        == "TOP3000"
+    )
 
 
 def test_research_agent_propagates_simulation_settings_to_goal() -> None:
@@ -101,7 +112,11 @@ def test_expression_agent_uses_experiment_plan_universe() -> None:
     packet = _make_sample_packet()
     mock_agent = MagicMock()
     mock_agent.generate.return_value = MagicMock(
-        candidates=[AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1")],
+        candidates=[
+            AlphaCandidate(
+                candidate_id="c1", expression="rank(close)", fingerprint="fp1"
+            )
+        ],
         prompt_version="v1",
         model_name="test",
         prompt_hash="hash1",

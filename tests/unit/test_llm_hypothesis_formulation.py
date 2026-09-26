@@ -19,12 +19,21 @@ from brain_research.graph.state import initial_state
 
 def test_hypothesis_formulation_bounds_large_payloads():
     import pytest
+
     with pytest.raises(Exception):
-        HypothesisFormulation(title="t", statement="s", rationale="r", target_proxies=["x"] * 33)
+        HypothesisFormulation(
+            title="t", statement="s", rationale="r", target_proxies=["x"] * 33
+        )
 
 
 def test_hypothesis_formulation_carries_lineage_identity():
-    formulation = HypothesisFormulation(title="t", statement="s", rationale="r", lineage_id="line-1", context_snapshot_hash="a" * 64)
+    formulation = HypothesisFormulation(
+        title="t",
+        statement="s",
+        rationale="r",
+        lineage_id="line-1",
+        context_snapshot_hash="a" * 64,
+    )
     assert formulation.lineage_id == "line-1"
     assert formulation.context_snapshot_hash == "a" * 64
 
@@ -38,14 +47,18 @@ class DummyLLMClient:
         self.last_system = ""
         self.last_user = ""
 
-    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.0):
+    def complete_json(
+        self, *, system: str, user: str, response_model: type, temperature: float = 0.0
+    ):
         self.call_count += 1
         self.last_system = system
         self.last_user = user
         return self._formulation
 
 
-def _make_artifact(text: str = "Capital allocation and asset growth dynamics") -> SourceArtifact:
+def _make_artifact(
+    text: str = "Capital allocation and asset growth dynamics",
+) -> SourceArtifact:
     return SourceArtifact(
         source_id="source-arxiv-1",
         uri="https://arxiv.org/abs/2609.12345",
@@ -116,13 +129,25 @@ def test_hypothesis_agent_with_llm_generates_active_hypothesis():
             "Turnover > 0.70",
         ],
         falsification_thresholds=[
-            FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25, rationale="Sharpe too low"),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70, rationale="Turnover too high"),
+            FalsificationMetricThreshold(
+                metric="sharpe",
+                operator="<",
+                threshold=1.25,
+                rationale="Sharpe too low",
+            ),
+            FalsificationMetricThreshold(
+                metric="turnover",
+                operator=">",
+                threshold=0.70,
+                rationale="Turnover too high",
+            ),
         ],
         supporting_claim_ids=["claim-1"],
     )
     client = DummyLLMClient(formulation)
-    packet = ResearchPacketBuilder().build([_make_artifact()], "Initial seed hypothesis")
+    packet = ResearchPacketBuilder().build(
+        [_make_artifact()], "Initial seed hypothesis"
+    )
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 
@@ -144,7 +169,9 @@ def test_hypothesis_agent_fallback_on_llm_failure():
             raise RuntimeError("LLM connection timeout")
 
     client = FailingLLMClient()
-    packet = ResearchPacketBuilder().build([_make_artifact()], "Fallback seed hypothesis")
+    packet = ResearchPacketBuilder().build(
+        [_make_artifact()], "Fallback seed hypothesis"
+    )
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 
@@ -153,6 +180,7 @@ def test_hypothesis_agent_fallback_on_llm_failure():
     hyp = output["current_hypothesis"]
     assert hyp["status"] in ("ACTIVE", "EXPLORATION_ONLY")
     assert hyp["hypothesis_id"].startswith("hyp-")
+
 
 def test_system_prompt_debiasing_no_field_examples():
     """Verify AC-1: System prompt is generic and does not contain hardcoded field examples."""
@@ -166,7 +194,9 @@ def test_system_prompt_debiasing_no_field_examples():
         falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
         falsification_thresholds=[
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
+            FalsificationMetricThreshold(
+                metric="turnover", operator=">", threshold=0.70
+            ),
         ],
     )
     client = DummyLLMClient(formulation)
@@ -181,7 +211,10 @@ def test_system_prompt_debiasing_no_field_examples():
     assert "eps_forecast" not in client.last_system
     assert "analyst_dispersion" not in client.last_system
     assert "target_price" not in client.last_system
-    assert "field selection must be resolved later through the active catalog" in client.last_system
+    assert (
+        "field selection must be resolved later through the active catalog"
+        in client.last_system
+    )
 
 
 def test_hypothesis_fallback_dynamic_policy_thresholds():
@@ -205,7 +238,9 @@ def test_hypothesis_fallback_dynamic_policy_thresholds():
         falsification_criteria=[],
         falsification_thresholds=[],
     )
-    packet = ResearchPacketBuilder().build([_make_artifact()], "Fallback test hypothesis")
+    packet = ResearchPacketBuilder().build(
+        [_make_artifact()], "Fallback test hypothesis"
+    )
 
     hyp, updated_packet = _build_hypothesis_from_formulation(
         formulation,
@@ -223,6 +258,7 @@ def test_hypothesis_fallback_dynamic_policy_thresholds():
     assert sharpe_crit.threshold == 1.65
     assert turnover_crit.threshold == 0.35
 
+
 def test_hypothesis_agent_filters_macro_indicators_from_candidate_proxies():
     """Verify AC-1: Macro proxies (e.g. macro_yield_curve, macro_regime, T10Y2Y) are filtered out from equity candidate target proxies."""
     formulation = HypothesisFormulation(
@@ -235,7 +271,9 @@ def test_hypothesis_agent_filters_macro_indicators_from_candidate_proxies():
         falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
         falsification_thresholds=[
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
+            FalsificationMetricThreshold(
+                metric="turnover", operator=">", threshold=0.70
+            ),
         ],
     )
     client = DummyLLMClient(formulation)
@@ -246,13 +284,20 @@ def test_hypothesis_agent_filters_macro_indicators_from_candidate_proxies():
         HorizonUnit,
         ResearchHypothesisPayload,
     )
+
     packet = packet.model_copy(
         update={
             "hypothesis_payload": ResearchHypothesisPayload(
                 anomaly_name="Macro Anomaly Test",
                 economic_mechanism="Macro regime conditioning test.",
                 horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
-                target_proxies=["macro_yield_curve", "macro_regime", "sales", "T10Y2Y", "operating_profitability"],
+                target_proxies=[
+                    "macro_yield_curve",
+                    "macro_regime",
+                    "sales",
+                    "T10Y2Y",
+                    "operating_profitability",
+                ],
             )
         }
     )
@@ -266,7 +311,10 @@ def test_hypothesis_agent_filters_macro_indicators_from_candidate_proxies():
     assert "macro_yield_curve" not in client.last_user
     assert "macro_regime" not in client.last_user
     assert "T10Y2Y" not in client.last_user
-    assert "analyst_estimates" in client.last_user.lower() or "fundamental_basic" in client.last_user.lower()
+    assert (
+        "analyst_estimates" in client.last_user.lower()
+        or "fundamental_basic" in client.last_user.lower()
+    )
 
 
 def test_hypothesis_provider_prose_is_normalized_to_domain_direction_and_intents():

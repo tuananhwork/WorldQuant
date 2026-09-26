@@ -34,10 +34,13 @@ def sample_catalog():
             cat_data = json.load(f)
         return BrainCatalog.model_validate(cat_data)
     from brain_research.domain.alpha import default_catalog
+
     return default_catalog()
 
 
-def _make_packet(packet_id: str = "pkt-1", hypothesis: str = "Test hypothesis") -> ResearchPacket:
+def _make_packet(
+    packet_id: str = "pkt-1", hypothesis: str = "Test hypothesis"
+) -> ResearchPacket:
     return ResearchPacket(
         packet_id=packet_id,
         source_manifest=["source1.pdf"],
@@ -155,7 +158,9 @@ def test_ac2_preserve_llm_ranking_order(sample_catalog):
         expressions=raw_exprs,
     )
 
-    generator = AlphaGenerator(client=mock_client, catalog=sample_catalog, max_candidates=4)
+    generator = AlphaGenerator(
+        client=mock_client, catalog=sample_catalog, max_candidates=4
+    )
     packet = _make_packet("pkt-2", "Test momentum effect")
 
     res = generator.generate(packet)

@@ -32,7 +32,9 @@ def test_operator_perturbation_uses_catalog_without_named_family_prior() -> None
             CatalogOperator(name="custom_second", min_args=1, max_args=1),
         ],
     )
-    assert ast_operator_perturbation("custom_first(signal)", catalog=catalog) == ["custom_second(signal)"]
+    assert ast_operator_perturbation("custom_first(signal)", catalog=catalog) == [
+        "custom_second(signal)"
+    ]
 
 
 def test_suggest_transformations_low_fitness():
@@ -59,7 +61,9 @@ def test_suggest_transformations_handles_near_pass_prefixed_fitness_failure():
         ],
     )
     assert suggestions
-    assert any(item.transformation_name == "VOLATILITY_NORMALIZATION" for item in suggestions)
+    assert any(
+        item.transformation_name == "VOLATILITY_NORMALIZATION" for item in suggestions
+    )
 
 
 def test_exact_decay_replacement_whitespace_and_nested():
@@ -106,6 +110,7 @@ def test_all_transformations_compiler_valid():
         res = fn(expr)
         val = compiler.validate(res)
         assert val.valid, f"Transformed expression {res} was invalid: {val.errors}"
+
 
 def test_apply_volume_weighting_plain_expression_returns_normalized_unchanged():
     lib = TransformationLibrary(default_catalog())
@@ -160,13 +165,19 @@ def test_apply_volume_weighting_preserves_explicit_and_detected_calls():
     # Detected existing group call with smoothing
     expr_group_smooth = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
     res_gs = lib.apply_volume_weighting(expr_group_smooth, window=5)
-    assert res_gs == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert (
+        res_gs
+        == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    )
     assert compiler.validate(res_gs).valid
 
     # Detected existing group call without smoothing
     expr_group = "group_neutralize(close, subindustry)"
     res_g = lib.apply_volume_weighting(expr_group, window=5)
-    assert res_g == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert (
+        res_g
+        == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    )
     assert compiler.validate(res_g).valid
 
     # Detected existing smoothing call
@@ -179,11 +190,16 @@ def test_apply_volume_weighting_preserves_explicit_and_detected_calls():
     res_s_g = lib.apply_volume_weighting(
         expr_smooth, window=5, group_op="group_neutralize", group="subindustry"
     )
-    assert res_s_g == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    assert (
+        res_s_g
+        == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),5),subindustry)"
+    )
     assert compiler.validate(res_s_g).valid
 
     # Plain expression with explicit smoothing configuration
-    res_exp_s = lib.apply_volume_weighting("close", window=5, smoothing_op="ts_decay_linear", decay=10)
+    res_exp_s = lib.apply_volume_weighting(
+        "close", window=5, smoothing_op="ts_decay_linear", decay=10
+    )
     assert res_exp_s == "ts_decay_linear(multiply(close,ts_rank(volume,5)),10)"
     assert compiler.validate(res_exp_s).valid
 
@@ -191,7 +207,9 @@ def test_apply_volume_weighting_preserves_explicit_and_detected_calls():
     res_exp_g = lib.apply_volume_weighting(
         "close", window=5, group_op="group_neutralize", group="subindustry"
     )
-    assert res_exp_g == "group_neutralize(multiply(close,ts_rank(volume,5)),subindustry)"
+    assert (
+        res_exp_g == "group_neutralize(multiply(close,ts_rank(volume,5)),subindustry)"
+    )
     assert compiler.validate(res_exp_g).valid
 
     # Plain expression with both explicit group and explicit smoothing
@@ -203,7 +221,10 @@ def test_apply_volume_weighting_preserves_explicit_and_detected_calls():
         smoothing_op="ts_decay_linear",
         decay=8,
     )
-    assert res_exp_both == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),8),subindustry)"
+    assert (
+        res_exp_both
+        == "group_neutralize(ts_decay_linear(multiply(close,ts_rank(volume,5)),8),subindustry)"
+    )
     assert compiler.validate(res_exp_both).valid
 
 
@@ -214,13 +235,19 @@ def test_apply_volatility_normalization_preserves_explicit_and_detected_calls():
     # Detected existing group call with smoothing
     expr_group_smooth = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
     res_gs = lib.apply_volatility_normalization(expr_group_smooth, window=20)
-    assert res_gs == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert (
+        res_gs
+        == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    )
     assert compiler.validate(res_gs).valid
 
     # Detected existing group call without smoothing
     expr_group = "group_neutralize(close, subindustry)"
     res_g = lib.apply_volatility_normalization(expr_group, window=20)
-    assert res_g == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert (
+        res_g
+        == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    )
     assert compiler.validate(res_g).valid
 
     # Detected existing smoothing call
@@ -233,7 +260,10 @@ def test_apply_volatility_normalization_preserves_explicit_and_detected_calls():
     res_s_g = lib.apply_volatility_normalization(
         expr_smooth, window=20, group_op="group_neutralize", group="subindustry"
     )
-    assert res_s_g == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    assert (
+        res_s_g
+        == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),5),subindustry)"
+    )
     assert compiler.validate(res_s_g).valid
 
     # Plain expression with explicit smoothing configuration
@@ -247,7 +277,10 @@ def test_apply_volatility_normalization_preserves_explicit_and_detected_calls():
     res_exp_g = lib.apply_volatility_normalization(
         "close", window=20, group_op="group_neutralize", group="subindustry"
     )
-    assert res_exp_g == "group_neutralize(divide(close,ts_std_dev(returns,20)),subindustry)"
+    assert (
+        res_exp_g
+        == "group_neutralize(divide(close,ts_std_dev(returns,20)),subindustry)"
+    )
     assert compiler.validate(res_exp_g).valid
 
     # Plain expression with both explicit group and explicit smoothing
@@ -259,8 +292,12 @@ def test_apply_volatility_normalization_preserves_explicit_and_detected_calls():
         smoothing_op="ts_decay_linear",
         decay=8,
     )
-    assert res_exp_both == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),8),subindustry)"
+    assert (
+        res_exp_both
+        == "group_neutralize(ts_decay_linear(divide(close,ts_std_dev(returns,20)),8),subindustry)"
+    )
     assert compiler.validate(res_exp_both).valid
+
 
 def test_exploration_jump_deterministic_first_unused_no_named_preference():
     cat = default_catalog()
@@ -295,7 +332,9 @@ def test_exploration_jump_exhausted_fields_and_no_compatible_ops():
         fields=[CatalogField(name="close", category="price", field_name="close")],
         operators=[
             CatalogOperator(name="add", min_args=2, max_args=2, category="Math"),
-            CatalogOperator(name="ts_step", min_args=1, max_args=1, category="Time Series"),
+            CatalogOperator(
+                name="ts_step", min_args=1, max_args=1, category="Time Series"
+            ),
         ],
     )
     lib_small = TransformationLibrary(cat_small)

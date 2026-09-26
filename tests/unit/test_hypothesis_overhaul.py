@@ -129,7 +129,10 @@ def test_theme_rotation_avoids_recent_themes() -> None:
 
     recent = ["analyst_consensus", "short_interest"]
     chosen = engine.select_next_theme(recent)
-    assert chosen not in {InvestmentThemeEnum.ANALYST_CONSENSUS, InvestmentThemeEnum.SHORT_INTEREST}
+    assert chosen not in {
+        InvestmentThemeEnum.ANALYST_CONSENSUS,
+        InvestmentThemeEnum.SHORT_INTEREST,
+    }
 
     recent2 = [chosen.value, "institutional_flow"]
     chosen2 = engine.select_next_theme(recent2)
@@ -147,7 +150,9 @@ def test_research_memory_supports_bandit_and_queue() -> None:
     assert mem.hypothesis_queue[0]["title"] == "Queued Hyp"
 
 
-def test_hypothesis_agent_initial_formulation_assigns_theme_tag_and_persists_state() -> None:
+def test_hypothesis_agent_initial_formulation_assigns_theme_tag_and_persists_state() -> (
+    None
+):
     """Test _hypothesis_agent assigns active_theme.value to tags and persists bandit state."""
     formulation = HypothesisFormulation(
         title="Institutional Flow Momentum",
@@ -159,11 +164,13 @@ def test_hypothesis_agent_initial_formulation_assigns_theme_tag_and_persists_sta
         falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
         falsification_thresholds=[
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
+            FalsificationMetricThreshold(
+                metric="turnover", operator=">", threshold=0.70
+            ),
         ],
-            target_categories=["holding"],
-            target_field_keywords=["insider", "institution"],
-            supporting_claim_ids=["claim-1"],
+        target_categories=["holding"],
+        target_field_keywords=["insider", "institution"],
+        supporting_claim_ids=["claim-1"],
     )
     client = MockLLMClient(formulation)
     state = initial_state()
@@ -225,11 +232,13 @@ def test_hypothesis_agent_pivot_calls_llm_with_prior_falsification_reflection() 
         falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
         falsification_thresholds=[
             FalsificationMetricThreshold(metric="sharpe", operator="<", threshold=1.25),
-            FalsificationMetricThreshold(metric="turnover", operator=">", threshold=0.70),
+            FalsificationMetricThreshold(
+                metric="turnover", operator=">", threshold=0.70
+            ),
         ],
-            target_categories=["pv"],
-            target_field_keywords=["spread", "order_flow"],
-            supporting_claim_ids=["claim-1"],
+        target_categories=["pv"],
+        target_field_keywords=["spread", "order_flow"],
+        supporting_claim_ids=["claim-1"],
     )
     client = MockLLMClient(pivoted_formulation)
 
@@ -241,7 +250,9 @@ def test_hypothesis_agent_pivot_calls_llm_with_prior_falsification_reflection() 
 
     # Give prior bandit state so analyst_consensus was tried
     initial_bandit = ThemeBanditEngine()
-    initial_bandit.record_result(InvestmentThemeEnum.ANALYST_CONSENSUS, success=False, reward=0.0)
+    initial_bandit.record_result(
+        InvestmentThemeEnum.ANALYST_CONSENSUS, success=False, reward=0.0
+    )
     state["research_memory"] = {"theme_bandit_state": initial_bandit.to_dict()}
 
     output = _hypothesis_agent(state, llm_client=client)
@@ -271,7 +282,9 @@ def test_fetch_arxiv_papers_handles_rate_exceeded_and_invalid_feed_safely() -> N
     assert res == []
 
     # When xml_text is non-XML HTML error without <feed
-    res2 = fetch_arxiv_papers(xml_text="<html><body>503 Service Temporarily Unavailable</body></html>")
+    res2 = fetch_arxiv_papers(
+        xml_text="<html><body>503 Service Temporarily Unavailable</body></html>"
+    )
     assert res2 == []
 
     # When HTTP response returns 'Rate exceeded'

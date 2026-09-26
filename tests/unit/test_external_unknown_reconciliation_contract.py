@@ -47,7 +47,10 @@ def test_unknown_simulation_reconciles_to_needs_review_with_terminal_contract() 
     summary = result["terminal_summary"]
     assert summary["terminal_gate"] == "reconcile"
     assert summary["terminal_reason"] == "SIMULATION_EXTERNAL_RESULT_UNKNOWN"
-    assert summary["simulation_status"] == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value
+    assert (
+        summary["simulation_status"]
+        == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value
+    )
     assert summary["submission_status"] == "NOT_SUBMITTED"
     assert summary["queue_remaining"] == 2
     assert summary["resumable"] is True

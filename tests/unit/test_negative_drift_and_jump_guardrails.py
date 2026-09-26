@@ -71,7 +71,9 @@ def test_compact_feedback_severe_negative_drift() -> None:
         min_sharpe=1.25,
         min_fitness=1.0,
     )
-    assert "[FAILED - Severe Negative Return Drift (Sharpe: -0.50)]" in feedback_boundary
+    assert (
+        "[FAILED - Severe Negative Return Drift (Sharpe: -0.50)]" in feedback_boundary
+    )
 
     # Non-negative / mild sub-threshold sharpe: must NOT produce Severe Negative Drift
     feedback_regular = _format_compact_experiment_feedback(
@@ -124,8 +126,14 @@ def test_compact_feedback_concentrated_weight_data_sparsity() -> None:
         min_fitness=1.0,
     )
     assert "[FAILED - Concentrated Weight (Sharpe: 0.30, Fitness: 0.20)]" in feedback
-    assert "Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage)." in feedback
-    assert "The utilized dataset fields may have high sparsity across the target universe." in feedback
+    assert (
+        "Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage)."
+        in feedback
+    )
+    assert (
+        "The utilized dataset fields may have high sparsity across the target universe."
+        in feedback
+    )
     assert (
         "Consider combining with broad-coverage fundamental or price-volume indicators."
         in feedback
@@ -135,10 +143,22 @@ def test_compact_feedback_concentrated_weight_data_sparsity() -> None:
 def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() -> None:
     """AC-3: System prompt for hypothesis formulation includes dual economic forces directive."""
     source = inspect.getsource(_hypothesis_agent)
-    assert "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces:" in source
-    assert "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus" in source
-    assert "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)." in source
-    assert "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon." in source
+    assert (
+        "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces:"
+        in source
+    )
+    assert (
+        "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus"
+        in source
+    )
+    assert (
+        "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)."
+        in source
+    )
+    assert (
+        "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon."
+        in source
+    )
 
     # Also verify via runtime complete_json capture
     mock_client = MagicMock()
@@ -198,9 +218,18 @@ def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() ->
     kwargs = mock_client.complete_json.call_args.kwargs
     system_prompt = kwargs.get("system", "")
 
-    assert "Informed Directional Pressure (fundamental decay where high metric predicts underperformance)" in system_prompt
-    assert "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)" in system_prompt
-    assert "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon" in system_prompt
+    assert (
+        "Informed Directional Pressure (fundamental decay where high metric predicts underperformance)"
+        in system_prompt
+    )
+    assert (
+        "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)"
+        in system_prompt
+    )
+    assert (
+        "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon"
+        in system_prompt
+    )
 
 
 def test_research_decision_prevents_jump_on_severe_negative_sharpe() -> None:
@@ -283,6 +312,10 @@ def test_research_decision_prevents_jump_on_severe_negative_sharpe() -> None:
     audit_events = out.get("audit_events", [])
     assert any(
         isinstance(e, dict)
-        and e.get("payload", {}).get("reason") in ("SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS", "SEVERE_NEGATIVE_SHARPE_EARLY_PRUNING")
+        and e.get("payload", {}).get("reason")
+        in (
+            "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
+            "SEVERE_NEGATIVE_SHARPE_EARLY_PRUNING",
+        )
         for e in audit_events
     )

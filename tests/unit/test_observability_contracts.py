@@ -10,10 +10,18 @@ from brain_research.domain.observability import (
 
 
 def test_compaction_retains_source_and_lineage():
-    summary = compact_records([
-        {"experiment_id": "e1", "lineage": ["c0"], "evidence_refs": ["sim-1"], "passed": True},
-        {"finding_id": "f1", "lineage": ["e1"], "passed": None},
-    ], summary_id="s1")
+    summary = compact_records(
+        [
+            {
+                "experiment_id": "e1",
+                "lineage": ["c0"],
+                "evidence_refs": ["sim-1"],
+                "passed": True,
+            },
+            {"finding_id": "f1", "lineage": ["e1"], "passed": None},
+        ],
+        summary_id="s1",
+    )
     assert summary.source_ids == ("e1", "f1")
     assert summary.lineage_ids == ("c0", "e1")
     assert summary.evidence_ids == ("sim-1",)
@@ -34,7 +42,12 @@ def test_calibration_counters_do_not_claim_without_outcomes():
 
 
 def test_decision_audit_requires_source_and_ids_and_is_complete():
-    audit = make_decision_audit(node="research_decision", decision="PROMOTE", evidence_source="evaluation", evidence_ids=["e1", "e1", "eval-1"])
+    audit = make_decision_audit(
+        node="research_decision",
+        decision="PROMOTE",
+        evidence_source="evaluation",
+        evidence_ids=["e1", "e1", "eval-1"],
+    )
     data = audit.as_dict()
     assert data["evidence_source"] == "evaluation"
     assert data["evidence_ids"] == ["e1", "eval-1"]

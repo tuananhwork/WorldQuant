@@ -55,7 +55,9 @@ class ScriptedScenarioBrowserAdapter(BrowserAdapter):
         if matched is None and request.settings:
             decay = str(request.settings.get("decay", "0"))
             if decay and decay != "0":
-                reconstructed = f"ts_decay_linear({request.expression.replace(' ', '')},{decay})"
+                reconstructed = (
+                    f"ts_decay_linear({request.expression.replace(' ', '')},{decay})"
+                )
                 matched = self.responses.get(reconstructed)
         if matched is None:
             # Default to failing metrics if not explicitly specified

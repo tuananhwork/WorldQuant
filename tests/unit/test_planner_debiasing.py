@@ -136,7 +136,9 @@ def test_planner_portfolio_saturation_orthogonal_operators():
         assert op in planner.catalog.operator_map
         observed_ops.add(op)
 
-    assert len(observed_ops) >= 2, f"Expected diversity in saturation operators, got {observed_ops}"
+    assert len(observed_ops) >= 2, (
+        f"Expected diversity in saturation operators, got {observed_ops}"
+    )
 
 
 def test_planner_high_turnover_failure_diverse_smoothing():
@@ -170,7 +172,9 @@ def test_planner_high_turnover_failure_diverse_smoothing():
         assert plan.parameters.get("window") in (3, 5, 8, 10, 15, 20)
         observed_ops.add(op)
 
-    assert len(observed_ops) >= 2, f"Expected smoothing diversity on high turnover, got {observed_ops}"
+    assert len(observed_ops) >= 2, (
+        f"Expected smoothing diversity on high turnover, got {observed_ops}"
+    )
 
 
 def test_planner_concentrated_weight_diverse_group_operators():
@@ -202,8 +206,12 @@ def test_planner_concentrated_weight_diverse_group_operators():
         assert op in planner.catalog.operator_map
         observed_ops.add(op)
 
-    assert len(observed_ops) >= 1, f"Expected group operator on concentrated weight, got {observed_ops}"
-    assert any(op in ("group_neutralize", "group_rank", "group_zscore") for op in observed_ops)
+    assert len(observed_ops) >= 1, (
+        f"Expected group operator on concentrated weight, got {observed_ops}"
+    )
+    assert any(
+        op in ("group_neutralize", "group_rank", "group_zscore") for op in observed_ops
+    )
 
 
 def test_planner_low_sharpe_diverse_interactions():
@@ -229,7 +237,10 @@ def test_planner_low_sharpe_diverse_interactions():
             hypothesis=hyp,
             prior_experiments=[prior_exp],
         )
-        assert plan.experiment_type in (ExperimentType.MUTATION, ExperimentType.NEUTRALIZATION)
+        assert plan.experiment_type in (
+            ExperimentType.MUTATION,
+            ExperimentType.NEUTRALIZATION,
+        )
         val = compiler.validate(plan.proposed_expression)
         assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
         assert "volume" not in plan.proposed_expression
@@ -246,7 +257,9 @@ def test_planner_low_sharpe_diverse_interactions():
         observed_interactions.add(interaction)
 
     assert "volume_weighting" not in observed_interactions
-    assert len(observed_interactions) >= 2, f"Expected diverse interactions on low sharpe, got {observed_interactions}"
+    assert len(observed_interactions) >= 2, (
+        f"Expected diverse interactions on low sharpe, got {observed_interactions}"
+    )
 
 
 def test_planner_plain_ranked_expression_gets_no_volume_injection():
@@ -286,7 +299,9 @@ def test_planner_plain_ranked_expression_gets_no_volume_injection():
                 )
                 assert plan.proposed_expression is not None
                 val = compiler.validate(plan.proposed_expression)
-                assert val.valid, f"Expression {plan.proposed_expression} invalid: {val.errors}"
+                assert val.valid, (
+                    f"Expression {plan.proposed_expression} invalid: {val.errors}"
+                )
                 assert "volume" not in plan.proposed_expression.lower()
                 interaction = plan.parameters.get("interaction")
                 assert interaction != "volume_weighting"
@@ -327,7 +342,9 @@ def test_planner_fallback_structural_variant_with_catalog_fallbacks():
     assert plan.proposed_expression != "rank()"
     assert plan.proposed_expression != "zscore()"
     val = compiler.validate(plan.proposed_expression)
-    assert val.valid, f"Fallback expression {plan.proposed_expression} invalid: {val.errors}"
+    assert val.valid, (
+        f"Fallback expression {plan.proposed_expression} invalid: {val.errors}"
+    )
 
     # Non-empty target expression fallback
     plan2 = planner.plan_next_experiment(
@@ -337,4 +354,6 @@ def test_planner_fallback_structural_variant_with_catalog_fallbacks():
     )
     assert plan2.proposed_expression is not None
     val2 = compiler.validate(plan2.proposed_expression)
-    assert val2.valid, f"Fallback expression {plan2.proposed_expression} invalid: {val2.errors}"
+    assert val2.valid, (
+        f"Fallback expression {plan2.proposed_expression} invalid: {val2.errors}"
+    )

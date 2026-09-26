@@ -10,7 +10,10 @@ def test_is_denominator_stabilized_flexible_epsilon():
     assert is_denominator_stabilized("add(abs(risk), 0.02)") is True
     assert is_denominator_stabilized("add(risk, 1.0)") is True
     assert is_denominator_stabilized("max(risk, 0.005)") is True
-    assert is_denominator_stabilized("max(group_rank(unsystematic_risk, industry), 0.05)") is True
+    assert (
+        is_denominator_stabilized("max(group_rank(unsystematic_risk, industry), 0.05)")
+        is True
+    )
 
     # Negative / unconstrained must remain False
     assert is_denominator_stabilized("raw_unbounded_field") is False
@@ -25,8 +28,12 @@ def test_circuit_breaker_rollback_ceiling_defaults():
         compute_adaptive_rollback_ceiling,
     )
 
-    cand = AlphaCandidate(candidate_id="c-test", expression="rank(close)", fingerprint="fp-test")
-    exp = CandidateExperiment(candidate=cand, metrics={"sharpe": 0.70, "pnl": 1_200_000.0})
+    cand = AlphaCandidate(
+        candidate_id="c-test", expression="rank(close)", fingerprint="fp-test"
+    )
+    exp = CandidateExperiment(
+        candidate=cand, metrics={"sharpe": 0.70, "pnl": 1_200_000.0}
+    )
 
     # Default moderate ceiling is 5
     default_settings = Settings()
@@ -42,10 +49,12 @@ def test_analysis_does_not_mark_root_expression_as_denominator():
     engine = AlphaDiagnosticEngine()
     expr = "group_neutralize(ts_decay_linear(divide(close, max(abs(returns), 0.001)), 10), industry)"
     metrics = {"sharpe": -0.5, "turnover": 0.15, "drawdown": 0.40}
-    attributions, fault_culprit, fault_reason, root_cause, prescription = engine.attribute_faults(
-        expression=expr,
-        metrics=metrics,
-        failure_modes=["HIGH_DRAWDOWN"],
+    attributions, fault_culprit, fault_reason, root_cause, prescription = (
+        engine.attribute_faults(
+            expression=expr,
+            metrics=metrics,
+            failure_modes=["HIGH_DRAWDOWN"],
+        )
     )
     # The fault culprit must NOT be the root group_neutralize expression!
     assert "group_neutralize" not in (fault_culprit or "")
@@ -70,7 +79,9 @@ def test_manager_dynamic_theme_templates_use_only_standard_wq_categories():
         for variant in variants:
             cats = variant.get("target_categories", [])
             for c in cats:
-                assert c in allowed_categories, f"Invalid category '{c}' in theme {theme}"
+                assert c in allowed_categories, (
+                    f"Invalid category '{c}' in theme {theme}"
+                )
 
 
 def test_syntax_repair_response_schema():
@@ -115,4 +126,7 @@ def test_deduplicate_failed_checks_and_cues():
     # No items with "FAIL" as observed_value
     for c in cues:
         assert c["observed_value"] != "FAIL"
-        assert any(term in c["check_name"] for term in ("SHARPE", "FITNESS", "CONCENTRATED_WEIGHT", "TURNOVER"))
+        assert any(
+            term in c["check_name"]
+            for term in ("SHARPE", "FITNESS", "CONCENTRATED_WEIGHT", "TURNOVER")
+        )

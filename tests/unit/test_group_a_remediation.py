@@ -30,7 +30,9 @@ from brain_research.graph.state import initial_state
 
 def test_issue_01_planner_agent_handles_pending_generation() -> None:
     """ISSUE-01: Planner agent must handle 'PENDING_GENERATION' without raising AST errors."""
-    state = initial_state(run_id="run-issue-01", workflow_mode="autonomous", adapter_mode="direct_api")
+    state = initial_state(
+        run_id="run-issue-01", workflow_mode="autonomous", adapter_mode="direct_api"
+    )
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-issue-01",
         goal_id="goal-01",
@@ -59,7 +61,9 @@ def test_issue_01_planner_agent_handles_pending_generation() -> None:
 
     # Should succeed without throwing ValueError / AST parse error
     assert result is not None
-    assert "experiment_plan" in result or result.get("status") != RunStatus.BLOCKED.value
+    assert (
+        "experiment_plan" in result or result.get("status") != RunStatus.BLOCKED.value
+    )
 
 
 def test_issue_02_route_after_persist_blocked_candidate() -> None:
@@ -81,7 +85,9 @@ def test_issue_02_route_after_persist_blocked_candidate() -> None:
         }
     )
     route_empty = _route_after_persist(state_empty)
-    assert route_empty == "expression_agent", f"Expected expression_agent, got {route_empty}"
+    assert route_empty == "expression_agent", (
+        f"Expected expression_agent, got {route_empty}"
+    )
 
     # 2. Queue has candidates -> route to static_validate
     state_queued = initial_state(run_id="run-issue-02-queue")
@@ -99,7 +105,9 @@ def test_issue_02_route_after_persist_blocked_candidate() -> None:
         }
     )
     route_queued = _route_after_persist(state_queued)
-    assert route_queued == "static_validate", f"Expected static_validate, got {route_queued}"
+    assert route_queued == "static_validate", (
+        f"Expected static_validate, got {route_queued}"
+    )
 
 
 def test_issue_03_hypothesis_agent_preserves_diagnostic_feedback() -> None:
@@ -147,7 +155,9 @@ def test_issue_03_hypothesis_agent_preserves_diagnostic_feedback() -> None:
 
 def test_issue_06_candidate_experiment_initialization_has_decision() -> None:
     """ISSUE-06: CandidateExperiment initialized with decision=decision retains decision attribute."""
-    cand = AlphaCandidate(candidate_id="c-06", expression="ts_rank(close, 5)", fingerprint="fp-06")
+    cand = AlphaCandidate(
+        candidate_id="c-06", expression="ts_rank(close, 5)", fingerprint="fp-06"
+    )
     sim = SimulationResult(
         operation_key="op-06",
         candidate_id="c-06",

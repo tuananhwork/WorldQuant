@@ -38,7 +38,9 @@ def test_safety_guard_blocks_production_database_in_pytest() -> None:
         create_runtime_engine(settings)
 
 
-def test_safety_guard_allows_with_override_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_safety_guard_allows_with_override_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Safety guard allows brain-research.db if ALLOW_PROD_DB_IN_TEST=true."""
     monkeypatch.setenv("ALLOW_PROD_DB_IN_TEST", "true")
     # Point to a temporary db with the name brain-research.db to avoid touching real db
@@ -80,11 +82,14 @@ def test_langfuse_trace_run_metadata_includes_environment() -> None:
     LangfuseTracer.reset()
     mock_client = MagicMock()
     run_obs = MagicMock()
-    mock_client.start_as_current_observation.return_value.__enter__.return_value = run_obs
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = (
+        run_obs
+    )
 
     settings = Settings(environment="production-sim")
-    with patch("langfuse.propagate_attributes") as mock_prop, patch.object(
-        LangfuseTracer, "get_client", return_value=mock_client
+    with (
+        patch("langfuse.propagate_attributes") as mock_prop,
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
     ):
         mock_prop.return_value.__enter__ = MagicMock()
         mock_prop.return_value.__exit__ = MagicMock()

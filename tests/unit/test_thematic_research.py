@@ -40,33 +40,51 @@ SAMPLE_FRED_CSV = """observation_date,T10Y2Y
 2026-09-04,0.41
 """
 
-SAMPLE_SEC_JSON = json.dumps({
-    "cik": 320193,
-    "entityName": "Apple Inc.",
-    "facts": {
-        "us-gaap": {
-            "Revenues": {
-                "units": {
-                    "USD": [
-                        {"end": "2024-09-28", "val": 391035000000, "fy": 2024, "fp": "FY", "form": "10-K", "filed": "2024-11-01"}
-                    ]
-                }
-            },
-            "NetIncomeLoss": {
-                "units": {
-                    "USD": [
-                        {"end": "2024-09-28", "val": 93736000000, "fy": 2024, "fp": "FY", "form": "10-K", "filed": "2024-11-01"}
-                    ]
-                }
+SAMPLE_SEC_JSON = json.dumps(
+    {
+        "cik": 320193,
+        "entityName": "Apple Inc.",
+        "facts": {
+            "us-gaap": {
+                "Revenues": {
+                    "units": {
+                        "USD": [
+                            {
+                                "end": "2024-09-28",
+                                "val": 391035000000,
+                                "fy": 2024,
+                                "fp": "FY",
+                                "form": "10-K",
+                                "filed": "2024-11-01",
+                            }
+                        ]
+                    }
+                },
+                "NetIncomeLoss": {
+                    "units": {
+                        "USD": [
+                            {
+                                "end": "2024-09-28",
+                                "val": 93736000000,
+                                "fy": 2024,
+                                "fp": "FY",
+                                "form": "10-K",
+                                "filed": "2024-11-01",
+                            }
+                        ]
+                    }
+                },
             }
-        }
+        },
     }
-})
+)
 
 
 def test_build_thematic_sources_momentum():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
-    sources = build_thematic_sources(FactorTheme.PRICE_MOMENTUM_REVERSAL, allowed_hosts=hosts)
+    sources = build_thematic_sources(
+        FactorTheme.PRICE_MOMENTUM_REVERSAL, allowed_hosts=hosts
+    )
     assert len(sources) >= 1
     assert any("export.arxiv.org" in s and "momentum" in s for s in sources)
     assert any("fred.stlouisfed.org" in s for s in sources)
@@ -74,7 +92,9 @@ def test_build_thematic_sources_momentum():
 
 def test_build_thematic_sources_valuation():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
-    sources = build_thematic_sources(FactorTheme.FUNDAMENTAL_VALUATION, allowed_hosts=hosts)
+    sources = build_thematic_sources(
+        FactorTheme.FUNDAMENTAL_VALUATION, allowed_hosts=hosts
+    )
     assert any("export.arxiv.org" in s and "valuation" in s for s in sources)
     assert any("fred.stlouisfed.org" in s for s in sources)
 
@@ -105,7 +125,9 @@ def test_parse_sec_facts():
 
 
 def test_extract_thematic_evidence_arxiv():
-    text, patterns, pub_date = extract_thematic_evidence(SAMPLE_ARXIV_XML, uri="http://export.arxiv.org/api/query?...")
+    text, patterns, pub_date = extract_thematic_evidence(
+        SAMPLE_ARXIV_XML, uri="http://export.arxiv.org/api/query?..."
+    )
     assert "Network Momentum across Asset Classes" in text
     assert "ts_decay_linear" in text
     assert pub_date is not None
@@ -113,7 +135,9 @@ def test_extract_thematic_evidence_arxiv():
 
 
 def test_extract_thematic_evidence_fred():
-    text, patterns, pub_date = extract_thematic_evidence(SAMPLE_FRED_CSV, uri="https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y")
+    text, patterns, pub_date = extract_thematic_evidence(
+        SAMPLE_FRED_CSV, uri="https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y"
+    )
     assert "FRED Macro" in text
     assert "0.41" in text
     assert pub_date is not None
@@ -138,7 +162,9 @@ def test_extract_economic_hypothesis_arxiv():
 
 
 def test_extract_economic_hypothesis_fred():
-    payload = extract_economic_hypothesis(SAMPLE_FRED_CSV, uri="https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y")
+    payload = extract_economic_hypothesis(
+        SAMPLE_FRED_CSV, uri="https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y"
+    )
     assert payload is not None
     assert "T10Y2Y" in payload.anomaly_name
     assert payload.expected_direction == ExpectedDirection.POSITIVE
@@ -159,10 +185,15 @@ def test_packet_builder_with_thematic_artifact():
         text=SAMPLE_ARXIV_XML,
         evidence_quality=EvidenceQuality.CITED,
     )
-    packet = ResearchPacketBuilder().build([artifact], hypothesis="Momentum spillover across assets")
+    packet = ResearchPacketBuilder().build(
+        [artifact], hypothesis="Momentum spillover across assets"
+    )
     assert len(packet.claims) == 1
     assert "Network Momentum across Asset Classes" in packet.claims[0].text
     assert packet.evidence_quality == EvidenceQuality.CITED
     assert packet.hypothesis_payload is not None
-    assert packet.hypothesis_payload.anomaly_name == "Network Momentum across Asset Classes"
+    assert (
+        packet.hypothesis_payload.anomaly_name
+        == "Network Momentum across Asset Classes"
+    )
     assert packet.expected_direction == ExpectedDirection.POSITIVE

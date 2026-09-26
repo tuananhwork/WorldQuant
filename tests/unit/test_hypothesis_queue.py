@@ -155,7 +155,9 @@ def test_hypothesis_agent_consumes_hypothesis_queue():
     out = _hypothesis_agent(st)
 
     # Active hypothesis should be hyp1
-    expected_scoped_id = f"hyp-{hashlib.sha256(b'run-consume-test:iteration-1:hyp-q1').hexdigest()[:24]}"
+    expected_scoped_id = (
+        f"hyp-{hashlib.sha256(b'run-consume-test:iteration-1:hyp-q1').hexdigest()[:24]}"
+    )
     assert out["current_hypothesis"]["hypothesis_id"] == expected_scoped_id
     assert out["current_hypothesis"]["statement"] == hyp1.statement
     assert out["current_hypothesis"]["lineage_id"] == expected_scoped_id
@@ -256,13 +258,15 @@ def test_candidate_queue_resumes_on_simulation_failure() -> None:
     from brain_research.graph.state import GraphStateModel, initial_state
 
     cand1 = AlphaCandidate(
-        candidate_id="cand-fail-1", fingerprint="fp1",
+        candidate_id="cand-fail-1",
+        fingerprint="fp1",
         hypothesis_id="hyp-1",
         expression="rank(close)",
         status=CandidateStatus.REJECTED_EARLY,
     )
     cand2 = AlphaCandidate(
-        candidate_id="cand-queued-2", fingerprint="fp2",
+        candidate_id="cand-queued-2",
+        fingerprint="fp2",
         hypothesis_id="hyp-1",
         expression="rank(open)",
         status=CandidateStatus.GENERATED,
@@ -291,6 +295,7 @@ def test_candidate_queue_resumes_on_simulation_failure() -> None:
     assert output["next_candidate_queued"] is True
     assert output["candidate_queue"] == []
     assert output["simulation"] is None
+
 
 def test_hypothesis_queue_pop_populates_supporting_claim_ids():
     """Verify hypothesis popped from queue with empty claim IDs gets claim lineage from packet."""
@@ -354,7 +359,14 @@ def test_expression_agent_queue_recovery_on_generation_blocked():
 
     class DummyFailingGenerator:
         def generate(self, *args, **kwargs):
-            return GenerationResult(candidates=[], prompt_version="v1", model_name="mock", prompt_hash="a" * 64, generated_at=datetime.now(timezone.utc), fallback_telemetry={"selected_count": 0, "pool_size": 0})
+            return GenerationResult(
+                candidates=[],
+                prompt_version="v1",
+                model_name="mock",
+                prompt_hash="a" * 64,
+                generated_at=datetime.now(timezone.utc),
+                fallback_telemetry={"selected_count": 0, "pool_size": 0},
+            )
 
     # Invoke node with a generator that returns 0 candidates
     node_fn = _expression_agent(generator=DummyFailingGenerator())
@@ -412,7 +424,12 @@ def test_research_agent_cross_run_memory_deduplication():
         load_memory_on_init=False,
     )
 
-    assert "past anomaly paper title" in agent._seen_titles or "earnings surprise drift" in agent._seen_titles
-    assert "historical finding statement" in agent._seen_titles or "price momentum anomaly evidence" in agent._seen_titles
+    assert (
+        "past anomaly paper title" in agent._seen_titles
+        or "earnings surprise drift" in agent._seen_titles
+    )
+    assert (
+        "historical finding statement" in agent._seen_titles
+        or "price momentum anomaly evidence" in agent._seen_titles
+    )
     assert "https://arxiv.org/abs/2301.99999" in agent._seen_uris
-

@@ -1,6 +1,5 @@
 """Unit tests for cross-run deduplication and deduplication against submitted alphas."""
 
-
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -148,31 +147,43 @@ def test_cross_run_dedupe_against_earlier_run_candidate(memory_db):
     assert saved is True
 
     # Cross-run check from Run 2 with cross_run=True (default): must detect duplicate!
-    assert repository.candidate_fingerprint_exists(
-        run_id="run_2",
-        fingerprint="fp_cand_1",
-    ) is True
+    assert (
+        repository.candidate_fingerprint_exists(
+            run_id="run_2",
+            fingerprint="fp_cand_1",
+        )
+        is True
+    )
 
     # Cross-run check with expression passed
-    assert repository.candidate_fingerprint_exists(
-        run_id="run_2",
-        fingerprint="fp_cand_1",
-        expression="ts_decay_linear(open, 5)",
-    ) is True
+    assert (
+        repository.candidate_fingerprint_exists(
+            run_id="run_2",
+            fingerprint="fp_cand_1",
+            expression="ts_decay_linear(open, 5)",
+        )
+        is True
+    )
 
     # When cross_run=False, Run 2 should NOT find it in its own run_id scope
-    assert repository.candidate_fingerprint_exists(
-        run_id="run_2",
-        fingerprint="fp_cand_1",
-        cross_run=False,
-    ) is False
+    assert (
+        repository.candidate_fingerprint_exists(
+            run_id="run_2",
+            fingerprint="fp_cand_1",
+            cross_run=False,
+        )
+        is False
+    )
 
     # Within Run 1 scope with cross_run=False, it should still find it
-    assert repository.candidate_fingerprint_exists(
-        run_id="run_1",
-        fingerprint="fp_cand_1",
-        cross_run=False,
-    ) is True
+    assert (
+        repository.candidate_fingerprint_exists(
+            run_id="run_1",
+            fingerprint="fp_cand_1",
+            cross_run=False,
+        )
+        is True
+    )
 
 
 def test_cross_run_dedupe_by_expression_match(memory_db):
@@ -206,20 +217,26 @@ def test_cross_run_dedupe_by_expression_match(memory_db):
     )
 
     # In Run 2, compiler produced a different fingerprint but identical expression
-    assert repository.candidate_fingerprint_exists(
-        run_id="run_2",
-        fingerprint="fp_v2_hash",
-        expression="group_rank(returns, sector)",
-        cross_run=True,
-    ) is True
+    assert (
+        repository.candidate_fingerprint_exists(
+            run_id="run_2",
+            fingerprint="fp_v2_hash",
+            expression="group_rank(returns, sector)",
+            cross_run=True,
+        )
+        is True
+    )
 
     # With cross_run=False from Run 2, it is not found
-    assert repository.candidate_fingerprint_exists(
-        run_id="run_2",
-        fingerprint="fp_v2_hash",
-        expression="group_rank(returns, sector)",
-        cross_run=False,
-    ) is False
+    assert (
+        repository.candidate_fingerprint_exists(
+            run_id="run_2",
+            fingerprint="fp_v2_hash",
+            expression="group_rank(returns, sector)",
+            cross_run=False,
+        )
+        is False
+    )
 
 
 def test_autonomous_dedupe_node_with_repository_duplicate_check(memory_db):
@@ -300,6 +317,7 @@ def test_autonomous_dedupe_node_with_repository_duplicate_check(memory_db):
 
 def test_autonomous_dedupe_node_legacy_2_arg_check():
     """Verify that _dedupe still works with legacy 2-argument duplicate_check callables."""
+
     def legacy_dup_check(run_id: str, fp: str) -> bool:
         return fp == "fp_legacy_dup"
 
@@ -336,6 +354,7 @@ def test_autonomous_dedupe_node_legacy_2_arg_check():
     events = [e["event_type"] for e in res2["audit_events"]]
     assert "CANDIDATE_UNIQUE" in events
 
+
 def test_batch_dedupe_does_not_block_subsequent_queued_candidates_from_same_batch():
     """Verify that candidate_queue items are not blocked as duplicates of the batch they originated from."""
     from brain_research.graph.autonomous import _static_validate
@@ -369,8 +388,15 @@ def test_batch_dedupe_does_not_block_subsequent_queued_candidates_from_same_batc
         run_id="run_batch_dedupe",
         candidate=cand1,
     )
-    state1["candidate_batch"] = [cand1.model_dump(mode="json"), cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
-    state1["candidate_queue"] = [cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
+    state1["candidate_batch"] = [
+        cand1.model_dump(mode="json"),
+        cand2.model_dump(mode="json"),
+        cand3.model_dump(mode="json"),
+    ]
+    state1["candidate_queue"] = [
+        cand2.model_dump(mode="json"),
+        cand3.model_dump(mode="json"),
+    ]
 
     res1 = dedupe_node(state1)
     assert res1["candidate"]["candidate_id"] == "cand_b1"

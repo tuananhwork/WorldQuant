@@ -191,14 +191,19 @@ def test_load_research_memory_no_warnings_for_orphaned_candidates(test_engine, c
 
     # Verify no WARNING logs emitted for missing candidate join
     warning_records = [
-        rec for rec in caplog.records
-        if rec.levelno >= logging.WARNING and "Missing candidate join" in rec.getMessage()
+        rec
+        for rec in caplog.records
+        if rec.levelno >= logging.WARNING
+        and "Missing candidate join" in rec.getMessage()
     ]
-    assert len(warning_records) == 0, f"Expected 0 warning logs, found: {warning_records}"
+    assert len(warning_records) == 0, (
+        f"Expected 0 warning logs, found: {warning_records}"
+    )
 
     # Verify debug logs were emitted
     debug_records = [
-        rec for rec in caplog.records
+        rec
+        for rec in caplog.records
         if rec.levelno == logging.DEBUG and "Missing candidate join" in rec.getMessage()
     ]
     assert len(debug_records) == 2
@@ -212,7 +217,11 @@ def test_load_research_memory_no_warnings_for_orphaned_candidates(test_engine, c
     assert valid_exps[0]["candidate"]["is_orphaned"] is False
     assert valid_exps[0]["candidate"]["expression"] == "rank(close)"
 
-    orphan_exps = [e for e in experiments if e["experiment_id"] in {"exp-orphan-01", "exp-orphan-02"}]
+    orphan_exps = [
+        e
+        for e in experiments
+        if e["experiment_id"] in {"exp-orphan-01", "exp-orphan-02"}
+    ]
     assert len(orphan_exps) == 2
     for oe in orphan_exps:
         assert oe["candidate"]["is_orphaned"] is True
@@ -234,11 +243,19 @@ def test_purge_orphaned_experiments_deletes_only_orphans(test_engine):
 
     with Session(test_engine) as session:
         # Valid candidate still exists
-        cand = session.scalar(select(CandidateRecord).where(CandidateRecord.candidate_id == "cand-valid-01"))
+        cand = session.scalar(
+            select(CandidateRecord).where(
+                CandidateRecord.candidate_id == "cand-valid-01"
+            )
+        )
         assert cand is not None
 
         # Valid experiment still exists
-        exp = session.scalar(select(ExperimentRecord).where(ExperimentRecord.experiment_id == "exp-valid-01"))
+        exp = session.scalar(
+            select(ExperimentRecord).where(
+                ExperimentRecord.experiment_id == "exp-valid-01"
+            )
+        )
         assert exp is not None
 
         # Orphaned experiments are gone
@@ -257,7 +274,9 @@ def test_purge_orphaned_experiments_deletes_only_orphans(test_engine):
         assert "led-orphan-01" not in ledger_ids
 
 
-def test_prune_orphaned_experiments_cli_dry_run_and_confirm(test_engine, capsys, monkeypatch):
+def test_prune_orphaned_experiments_cli_dry_run_and_confirm(
+    test_engine, capsys, monkeypatch
+):
     """CLI prune-orphaned-experiments works in both dry-run and --confirm modes."""
     _seed_sample_data(test_engine)
 
@@ -273,9 +292,13 @@ def test_prune_orphaned_experiments_cli_dry_run_and_confirm(test_engine, capsys,
         def close(self):
             pass
 
-    monkeypatch.setattr("brain_research.application.service.AutonomousRunService", DummyService)
+    monkeypatch.setattr(
+        "brain_research.application.service.AutonomousRunService", DummyService
+    )
     monkeypatch.setattr("main.AutonomousRunService", DummyService, raising=False)
-    monkeypatch.setattr("main.load_settings", lambda: Settings(database_url="sqlite:///:memory:"))
+    monkeypatch.setattr(
+        "main.load_settings", lambda: Settings(database_url="sqlite:///:memory:")
+    )
 
     parser = build_parser()
 
@@ -294,7 +317,9 @@ def test_prune_orphaned_experiments_cli_dry_run_and_confirm(test_engine, capsys,
         orphan_count = len(
             session.scalars(
                 select(ExperimentRecord).where(
-                    ExperimentRecord.experiment_id.in_(["exp-orphan-01", "exp-orphan-02"])
+                    ExperimentRecord.experiment_id.in_(
+                        ["exp-orphan-01", "exp-orphan-02"]
+                    )
                 )
             ).all()
         )
@@ -314,7 +339,9 @@ def test_prune_orphaned_experiments_cli_dry_run_and_confirm(test_engine, capsys,
         orphan_count = len(
             session.scalars(
                 select(ExperimentRecord).where(
-                    ExperimentRecord.experiment_id.in_(["exp-orphan-01", "exp-orphan-02"])
+                    ExperimentRecord.experiment_id.in_(
+                        ["exp-orphan-01", "exp-orphan-02"]
+                    )
                 )
             ).all()
         )

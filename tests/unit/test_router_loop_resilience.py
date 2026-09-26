@@ -54,11 +54,15 @@ def test_safe_candidate_id_length_bound() -> None:
     curr_id = "cand-863eaf0e-4eb2-4171-9c6d-88954a4c547c-1"
     for i in range(25):
         curr_id = safe_candidate_id(curr_id, action="jump", extra=f"plan-{i}")
-        assert len(curr_id) <= 48, f"Failed at iteration {i}: {curr_id} has length {len(curr_id)}"
+        assert len(curr_id) <= 48, (
+            f"Failed at iteration {i}: {curr_id} has length {len(curr_id)}"
+        )
 
     # Test diverse action tags
     for action in ("opt", "plan", "cross", "cr1", "rob", "jump"):
-        generated = safe_candidate_id(curr_id, action=action, extra="some-very-long-extra-descriptor-payload")
+        generated = safe_candidate_id(
+            curr_id, action=action, extra="some-very-long-extra-descriptor-payload"
+        )
         assert len(generated) <= 48
 
 
@@ -104,9 +108,15 @@ def test_evaluate_status_running_on_threshold_failure() -> None:
 
 def test_evaluate_preserves_candidate_queue() -> None:
     """_evaluate must not purge candidate_queue when evaluating current candidate."""
-    cand0 = AlphaCandidate(candidate_id="cand-0", expression="rank(close)", fingerprint="fp-0")
-    cand1 = AlphaCandidate(candidate_id="cand-1", expression="rank(volume)", fingerprint="fp-1")
-    cand2 = AlphaCandidate(candidate_id="cand-2", expression="rank(vwap)", fingerprint="fp-2")
+    cand0 = AlphaCandidate(
+        candidate_id="cand-0", expression="rank(close)", fingerprint="fp-0"
+    )
+    cand1 = AlphaCandidate(
+        candidate_id="cand-1", expression="rank(volume)", fingerprint="fp-1"
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="cand-2", expression="rank(vwap)", fingerprint="fp-2"
+    )
 
     sim0 = SimulationResult(
         operation_key="op-0",
@@ -119,7 +129,10 @@ def test_evaluate_preserves_candidate_queue() -> None:
     state: GraphState = {
         "run_id": "run-test-1",
         "candidate": cand0.model_dump(mode="json"),
-        "candidate_queue": [cand1.model_dump(mode="json"), cand2.model_dump(mode="json")],
+        "candidate_queue": [
+            cand1.model_dump(mode="json"),
+            cand2.model_dump(mode="json"),
+        ],
         "candidate_batch": [],
         "simulation": sim0.model_dump(mode="json"),
         "experiments": [],
@@ -230,7 +243,15 @@ def test_expression_agent_distributes_batch_to_queue() -> None:
     state["research_packet"] = ResearchPacket(
         packet_id="pkt-1",
         source_manifest=["s1"],
-        claims=[ResearchClaim(claim_id="cl1", text="test", source_ids=["s1"], as_of=datetime.now(timezone.utc), leakage_checked=True)],
+        claims=[
+            ResearchClaim(
+                claim_id="cl1",
+                text="test",
+                source_ids=["s1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="test hyp",
         created_at=datetime.now(timezone.utc),
     ).model_dump(mode="json")
@@ -333,7 +354,9 @@ def test_research_decision_stagnation_jump_circuit_breaker() -> None:
             metrics={"sharpe": 0.80},
             hypothesis_id="hyp-1",
             experiment_type=ExperimentType.INITIAL_ALPHA,
-            evaluation=EvaluationDecision(candidate_id="c-base", policy_version="p1", passed=False),
+            evaluation=EvaluationDecision(
+                candidate_id="c-base", policy_version="p1", passed=False
+            ),
         )
         for i in range(4)
     ]
@@ -343,7 +366,9 @@ def test_research_decision_stagnation_jump_circuit_breaker() -> None:
         candidate=base_cand,
         candidate_queue=[],
         experiments=exps,
-        evaluation=EvaluationDecision(candidate_id="c-base", policy_version="p1", passed=False),
+        evaluation=EvaluationDecision(
+            candidate_id="c-base", policy_version="p1", passed=False
+        ),
         consecutive_jump_failures=3,
         current_hypothesis=ResearchHypothesis(
             hypothesis_id="hyp-1",
@@ -366,7 +391,9 @@ def test_research_decision_stagnation_jump_circuit_breaker() -> None:
 
 def test_dedupe_tracks_consecutive_duplicates() -> None:
     """_dedupe increments consecutive_duplicates on duplicate and resets on unique."""
-    c1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp-dup")
+    c1 = AlphaCandidate(
+        candidate_id="c1", expression="rank(close)", fingerprint="fp-dup"
+    )
     state = GraphStateModel(
         run_id="run-dup-count",
         candidate=c1,
@@ -393,7 +420,12 @@ def test_dedupe_tracks_consecutive_duplicates() -> None:
 
 def test_persist_memory_preserves_transient_research_decision() -> None:
     """Transient decisions like EXPLORATION_JUMP or CONTINUE_HYPOTHESIS are preserved in _persist_memory for router."""
-    c1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1", status=CandidateStatus.EVALUATED)
+    c1 = AlphaCandidate(
+        candidate_id="c1",
+        expression="rank(close)",
+        fingerprint="fp1",
+        status=CandidateStatus.EVALUATED,
+    )
     state = GraphStateModel(
         run_id="run-persist-reset",
         candidate=c1,
@@ -406,7 +438,12 @@ def test_persist_memory_preserves_transient_research_decision() -> None:
 
 def test_persist_memory_preserves_terminal_promotion_decision() -> None:
     """Terminal decision PROMOTE is preserved in _persist_memory for termination routing."""
-    c1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1", status=CandidateStatus.EVALUATED)
+    c1 = AlphaCandidate(
+        candidate_id="c1",
+        expression="rank(close)",
+        fingerprint="fp1",
+        status=CandidateStatus.EVALUATED,
+    )
     state = GraphStateModel(
         run_id="run-persist-promote",
         candidate=c1,

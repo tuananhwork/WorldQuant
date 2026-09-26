@@ -31,7 +31,9 @@ def test_issue_04_dynamic_diagnostic_thresholds() -> None:
         max_concentration=0.05,
     )
     scorecard = {"sharpe": 1.2, "turnover": 0.50, "fitness": 0.8, "weight": 0.08}
-    diagnostics = build_simulation_diagnostics(checks=[], scorecard=scorecard, policy=custom_policy)
+    diagnostics = build_simulation_diagnostics(
+        checks=[], scorecard=scorecard, policy=custom_policy
+    )
 
     assert len(diagnostics) > 0
     formatted = format_diagnostic_cues_for_prompt(diagnostics)
@@ -100,11 +102,15 @@ def test_issue_12_dynamic_paper_keyword_mapping() -> None:
     assert "orderflow" in sources[0]
 
     # Test dynamic keywords override
-    sources_kw = build_thematic_sources(theme=None, dynamic_keywords=["cashflow", "accruals"])
+    sources_kw = build_thematic_sources(
+        theme=None, dynamic_keywords=["cashflow", "accruals"]
+    )
     assert "cashflow" in sources_kw[0] and "accruals" in sources_kw[0]
 
     # Test dynamic hypothesis keyword extraction
-    sources_hyp = build_thematic_sources(theme=None, hypothesis="Corporate governance and board diversity anomaly")
+    sources_hyp = build_thematic_sources(
+        theme=None, hypothesis="Corporate governance and board diversity anomaly"
+    )
     assert "governance" in sources_hyp[0] or "diversity" in sources_hyp[0]
 
 
@@ -121,8 +127,15 @@ def test_issue_12_extract_economic_hypothesis_custom_keywords() -> None:
 
     res = extract_economic_hypothesis(
         text=arxiv_xml,
-        custom_keyword_map={"governance": "governance_score", "diversity": "board_diversity"},
+        custom_keyword_map={
+            "governance": "governance_score",
+            "diversity": "board_diversity",
+        },
         dynamic_keywords=["esg"],
     )
     assert res is not None
-    assert "governance_score" in res.target_proxies or "board_diversity" in res.target_proxies or "esg" in res.target_proxies
+    assert (
+        "governance_score" in res.target_proxies
+        or "board_diversity" in res.target_proxies
+        or "esg" in res.target_proxies
+    )

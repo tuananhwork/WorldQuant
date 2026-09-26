@@ -58,10 +58,25 @@ def _generate_66_raw_operators() -> list[dict[str, Any]]:
         ("ts_max", "Time Series", "ts_max(x, d)", "Rolling maximum"),
         ("ts_argmin", "Time Series", "ts_argmin(x, d)", "Day of minimum value"),
         ("ts_argmax", "Time Series", "ts_argmax(x, d)", "Day of maximum value"),
-        ("ts_decay_linear", "Time Series", "ts_decay_linear(x, d, dense=false)", "Linear decay"),
-        ("ts_decay_exp_window", "Time Series", "ts_decay_exp_window(x, d, factor=2)", "Exponential decay"),
+        (
+            "ts_decay_linear",
+            "Time Series",
+            "ts_decay_linear(x, d, dense=false)",
+            "Linear decay",
+        ),
+        (
+            "ts_decay_exp_window",
+            "Time Series",
+            "ts_decay_exp_window(x, d, factor=2)",
+            "Exponential decay",
+        ),
         ("ts_corr", "Time Series", "ts_corr(x, y, d)", "Correlation over window"),
-        ("ts_covariance", "Time Series", "ts_covariance(x, y, d)", "Covariance over window"),
+        (
+            "ts_covariance",
+            "Time Series",
+            "ts_covariance(x, y, d)",
+            "Covariance over window",
+        ),
         ("ts_product", "Time Series", "ts_product(x, d)", "Rolling product"),
         ("ts_zscore", "Time Series", "ts_zscore(x, d)", "Rolling z-score"),
         ("ts_kurtosis", "Time Series", "ts_kurtosis(x, d)", "Rolling kurtosis"),
@@ -69,20 +84,45 @@ def _generate_66_raw_operators() -> list[dict[str, Any]]:
         ("ts_av_diff", "Time Series", "ts_av_diff(x, d)", "Average difference"),
         ("ts_step", "Time Series", "ts_step(d)", "Time step series"),
         ("ts_theilsen", "Time Series", "ts_theilsen(x, y, d)", "Theil-Sen regression"),
-        ("ts_regression", "Time Series", "ts_regression(y, x, d, lag=0)", "Linear regression"),
+        (
+            "ts_regression",
+            "Time Series",
+            "ts_regression(y, x, d, lag=0)",
+            "Linear regression",
+        ),
         # Cross Sectional (9)
         ("rank", "Cross Sectional", "rank(x)", "Cross-sectional rank"),
-        ("scale", "Cross Sectional", "scale(x, scale_factor=1.0)", "Cross-sectional scale"),
+        (
+            "scale",
+            "Cross Sectional",
+            "scale(x, scale_factor=1.0)",
+            "Cross-sectional scale",
+        ),
         ("zscore", "Cross Sectional", "zscore(x)", "Cross-sectional z-score"),
         ("quantile", "Cross Sectional", "quantile(x, buckets=10)", "Quantile bucket"),
         ("normalize", "Cross Sectional", "normalize(x)", "Normalize mean to zero"),
-        ("winsorize", "Cross Sectional", "winsorize(x, std_dev_limit=3)", "Winsorize outliers"),
-        ("truncate", "Cross Sectional", "truncate(x, max_percent=0.05)", "Truncate extreme weights"),
+        (
+            "winsorize",
+            "Cross Sectional",
+            "winsorize(x, std_dev_limit=3)",
+            "Winsorize outliers",
+        ),
+        (
+            "truncate",
+            "Cross Sectional",
+            "truncate(x, max_percent=0.05)",
+            "Truncate extreme weights",
+        ),
         ("top", "Cross Sectional", "top(x, n)", "Top n values"),
         ("bottom", "Cross Sectional", "bottom(x, n)", "Bottom n values"),
         # Group (10)
         ("group_rank", "Group", "group_rank(x, group)", "Rank within group"),
-        ("group_neutralize", "Group", "group_neutralize(x, group)", "Neutralize by group"),
+        (
+            "group_neutralize",
+            "Group",
+            "group_neutralize(x, group)",
+            "Neutralize by group",
+        ),
         ("group_mean", "Group", "group_mean(x, group)", "Mean within group"),
         ("group_median", "Group", "group_median(x, group)", "Median within group"),
         ("group_std_dev", "Group", "group_std_dev(x, group)", "Std dev within group"),
@@ -141,9 +181,13 @@ def test_parse_signature_arity_conservative():
     # Strict matching
     assert _parse_signature_arity("ts_rank", "ts_rank(x, d)") == (2, 2)
     assert _parse_signature_arity("rank", "rank(x)") == (1, 1)
-    assert _parse_signature_arity("ts_decay_linear", "ts_decay_linear(x, d, dense=false)") == (2, 3)
+    assert _parse_signature_arity(
+        "ts_decay_linear", "ts_decay_linear(x, d, dense=false)"
+    ) == (2, 3)
     assert _parse_signature_arity("clip", "clip(x, low, high)") == (3, 3)
-    assert _parse_signature_arity("ts_regression", "ts_regression(y, x, d, lag=0, rettype=0)") == (3, 5)
+    assert _parse_signature_arity(
+        "ts_regression", "ts_regression(y, x, d, lag=0, rettype=0)"
+    ) == (3, 5)
 
     # Empty args
     assert _parse_signature_arity("op_zero", "op_zero()") == (0, 0)
@@ -438,7 +482,10 @@ def test_sync_rich_catalog_uses_cached_operators_without_api_call(tmp_path: Path
     assert len(cat.operators) == 66
     assert len(cat.fields) == 1
 
-def test_main_cli_catalog_sync_operators_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+
+def test_main_cli_catalog_sync_operators_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
     import argparse
 
     import main
@@ -469,7 +516,9 @@ def test_main_cli_catalog_sync_operators_only(tmp_path: Path, monkeypatch: pytes
     assert snapshot_path.is_file()
 
 
-def test_main_cli_catalog_check_with_operators(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+def test_main_cli_catalog_check_with_operators(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
     import argparse
 
     import main

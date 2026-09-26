@@ -162,7 +162,9 @@ def test_mutation_empty_preserves_non_turnover_reflection_feedback():
     assert mutation_events[-1]["payload"]["reflection_feedback"]
     assert received_kwargs["reflection_feedback"]
     assert received_kwargs["diagnostic_culprits"] == ["rank(close) is too reactive"]
-    assert received_kwargs["reflection_directives"] == ["Use a slower, orthogonal construction."]
+    assert received_kwargs["reflection_directives"] == [
+        "Use a slower, orthogonal construction."
+    ]
 
 
 def test_research_decision_forwards_analyze_feedback_to_mutation_and_audit():
@@ -217,7 +219,9 @@ def test_research_decision_forwards_analyze_feedback_to_mutation_and_audit():
     assert len(call["reflection_directives"][0]) <= 256
 
     empty_event = next(
-        event for event in output["audit_events"] if event.get("event_type") == "MUTATION_EMPTY"
+        event
+        for event in output["audit_events"]
+        if event.get("event_type") == "MUTATION_EMPTY"
     )
     feedback_payload = empty_event["payload"]["mutation_feedback"]
     assert len(feedback_payload["reflection_feedback"]) <= 2048

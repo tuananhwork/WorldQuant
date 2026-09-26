@@ -95,8 +95,7 @@ def _live_allocation_contract_state(
     catalog = BrainCatalog(
         catalog_version="live-rich-2026-09-10-test",
         fields=[
-            CatalogField(name=name, category="FUNDAMENTAL")
-            for name in resolved_fields
+            CatalogField(name=name, category="FUNDAMENTAL") for name in resolved_fields
         ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
@@ -238,7 +237,10 @@ def test_expression_node_keeps_prompt_fields_separate_from_allocation_fields() -
 
     assert output["selected_prompt_fields"] == ["close"]
     assert output["allocation_contract"]["allocation_candidate_fields"] == ["cash_flow"]
-    assert output["selected_prompt_fields"] != output["allocation_contract"]["allocation_candidate_fields"]
+    assert (
+        output["selected_prompt_fields"]
+        != output["allocation_contract"]["allocation_candidate_fields"]
+    )
     event_payload = output["audit_events"][-1]["payload"]
     assert event_payload["selected_prompt_fields"] == ["close"]
     assert event_payload["allocation_candidate_fields"] == ["cash_flow"]
@@ -255,7 +257,10 @@ def test_generation_block_event_forwards_bounded_diagnostics() -> None:
         generated_at=datetime.now(timezone.utc),
         candidates=[],
         rejected_expressions=[f"expr-{index}" for index in range(20)],
-        rejection_reasons={"semantic_fallback_rejection": 20, "fallback_unavailable": 1},
+        rejection_reasons={
+            "semantic_fallback_rejection": 20,
+            "fallback_unavailable": 1,
+        },
         rejection_diagnostics=[
             {"reason": "semantic_fallback_rejection", "expression": f"expr-{index}"}
             for index in range(20)
@@ -303,7 +308,9 @@ def test_generation_block_event_forwards_bounded_diagnostics() -> None:
     assert event_payload["fallback_telemetry"] == generated.fallback_telemetry
 
 
-def test_generation_scope_block_event_preserves_incompatible_and_allocation_telemetry() -> None:
+def test_generation_scope_block_event_preserves_incompatible_and_allocation_telemetry() -> (
+    None
+):
     state = _lineage_state().model_copy(
         update={"excluded_field_names": ["excluded_signal"]}
     )
@@ -332,16 +339,16 @@ def test_generation_scope_block_event_preserves_incompatible_and_allocation_tele
 
 
 def test_allocation_reconciliation_ignores_unresolved_live_payload_hints() -> None:
-    state = _live_allocation_contract_state(
-        ["sales", "working_capital", "ebitda"]
-    )
+    state = _live_allocation_contract_state(["sales", "working_capital", "ebitda"])
 
     mismatches = _allocation_contract_mismatches(state)
 
     assert mismatches == []
 
 
-def test_allocation_reconciliation_remains_fail_closed_for_resolved_field_loss() -> None:
+def test_allocation_reconciliation_remains_fail_closed_for_resolved_field_loss() -> (
+    None
+):
     state = _live_allocation_contract_state(["sales", "working_capital"])
 
     mismatches = _allocation_contract_mismatches(state)

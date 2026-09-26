@@ -65,7 +65,9 @@ def test_db_schema_verification(test_engine):
 
     # 1. New tables
     assert "known_correlations" in table_names, "known_correlations table missing"
-    assert "research_memory_snapshots" in table_names, "research_memory_snapshots table missing"
+    assert "research_memory_snapshots" in table_names, (
+        "research_memory_snapshots table missing"
+    )
 
     # 2. Columns in known_correlations
     kc_cols = {col["name"]: col for col in inspector.get_columns("known_correlations")}
@@ -80,7 +82,9 @@ def test_db_schema_verification(test_engine):
     assert "created_at" in kc_cols
 
     # 3. Columns in research_memory_snapshots
-    snap_cols = {col["name"]: col for col in inspector.get_columns("research_memory_snapshots")}
+    snap_cols = {
+        col["name"]: col for col in inspector.get_columns("research_memory_snapshots")
+    }
     assert "snapshot_id" in snap_cols
     assert "run_id" in snap_cols
     assert "cartography_json" in snap_cols
@@ -91,13 +95,23 @@ def test_db_schema_verification(test_engine):
     exp_cols = {col["name"]: col for col in inspector.get_columns("experiments")}
     assert "theme" in exp_cols, "theme column missing from experiments"
 
-    finding_cols = {col["name"]: col for col in inspector.get_columns("research_findings")}
+    finding_cols = {
+        col["name"]: col for col in inspector.get_columns("research_findings")
+    }
     assert "theme" in finding_cols, "theme column missing from research_findings"
-    assert "failure_mode" in finding_cols, "failure_mode column missing from research_findings"
-    assert "target_fields" in finding_cols, "target_fields column missing from research_findings"
+    assert "failure_mode" in finding_cols, (
+        "failure_mode column missing from research_findings"
+    )
+    assert "target_fields" in finding_cols, (
+        "target_fields column missing from research_findings"
+    )
 
-    sub_cols = {col["name"]: col for col in inspector.get_columns("submission_operations")}
-    assert "pnl_series" in sub_cols, "pnl_series column missing from submission_operations"
+    sub_cols = {
+        col["name"]: col for col in inspector.get_columns("submission_operations")
+    }
+    assert "pnl_series" in sub_cols, (
+        "pnl_series column missing from submission_operations"
+    )
 
 
 def test_repository_crud_operations(test_engine):
@@ -146,7 +160,10 @@ def test_repository_crud_operations(test_engine):
         session.commit()
 
     cart_data = {
-        "theme_experiment_counts": {"PRICE_MOMENTUM_REVERSAL": 5, "VOLUME_LIQUIDITY": 2},
+        "theme_experiment_counts": {
+            "PRICE_MOMENTUM_REVERSAL": 5,
+            "VOLUME_LIQUIDITY": 2,
+        },
         "theme_success_counts": {"PRICE_MOMENTUM_REVERSAL": 1, "VOLUME_LIQUIDITY": 2},
     }
     pat_data = [
@@ -169,8 +186,18 @@ def test_repository_crud_operations(test_engine):
     latest_snap = repo.load_latest_memory_snapshot()
     assert latest_snap is not None
     assert latest_snap["snapshot_id"] == "snap-probe-1"
-    assert latest_snap["cartography_json"]["theme_experiment_counts"]["PRICE_MOMENTUM_REVERSAL"] == 5
-    assert latest_snap["cartography_json"]["theme_success_counts"]["PRICE_MOMENTUM_REVERSAL"] == 1
+    assert (
+        latest_snap["cartography_json"]["theme_experiment_counts"][
+            "PRICE_MOMENTUM_REVERSAL"
+        ]
+        == 5
+    )
+    assert (
+        latest_snap["cartography_json"]["theme_success_counts"][
+            "PRICE_MOMENTUM_REVERSAL"
+        ]
+        == 1
+    )
     assert len(latest_snap["patterns_json"]) == 1
     assert latest_snap["patterns_json"][0]["pattern_id"] == "pat-1"
 
@@ -199,7 +226,9 @@ def test_repository_crud_operations(test_engine):
 
     with Session(test_engine) as session:
         exp_row = session.execute(
-            select(ExperimentRecord).where(ExperimentRecord.experiment_id == "exp-probe-1")
+            select(ExperimentRecord).where(
+                ExperimentRecord.experiment_id == "exp-probe-1"
+            )
         ).scalar_one()
         assert exp_row.theme == "PRICE_MOMENTUM_REVERSAL"
 
@@ -219,7 +248,9 @@ def test_repository_crud_operations(test_engine):
 
     with Session(test_engine) as session:
         find_row = session.execute(
-            select(ResearchFindingRecord).where(ResearchFindingRecord.finding_id == "find-probe-1")
+            select(ResearchFindingRecord).where(
+                ResearchFindingRecord.finding_id == "find-probe-1"
+            )
         ).scalar_one()
         assert find_row.theme == "VOLUME_LIQUIDITY"
         assert find_row.failure_mode == "HIGH_TURNOVER"
@@ -309,8 +340,14 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         run_id=run1_id,
         snapshot_id=f"snap-{run1_id}-final",
         cartography_json={
-            "theme_experiment_counts": {"PRICE_MOMENTUM_REVERSAL": 4, "FUNDAMENTAL_VALUATION": 2},
-            "theme_success_counts": {"PRICE_MOMENTUM_REVERSAL": 1, "FUNDAMENTAL_VALUATION": 1},
+            "theme_experiment_counts": {
+                "PRICE_MOMENTUM_REVERSAL": 4,
+                "FUNDAMENTAL_VALUATION": 2,
+            },
+            "theme_success_counts": {
+                "PRICE_MOMENTUM_REVERSAL": 1,
+                "FUNDAMENTAL_VALUATION": 1,
+            },
         },
         patterns_json=[
             {
@@ -327,7 +364,10 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     loaded_mem_dict = repo.load_research_memory()
 
     assert len(loaded_mem_dict["known_correlations"]) >= 1
-    assert loaded_mem_dict["known_correlations"][0]["expression"] == "divide(operating_income, cap)"
+    assert (
+        loaded_mem_dict["known_correlations"][0]["expression"]
+        == "divide(operating_income, cap)"
+    )
     assert loaded_mem_dict["known_correlations"][0]["correlated_alpha_id"] == "P07K2WdL"
     assert loaded_mem_dict["known_correlations"][0]["toxic_denominators"] == ["cap"]
 
@@ -338,10 +378,12 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     # Reconstruct ResearchMemory domain object as done in AutonomousRunService
     memory = ResearchMemory(
         findings=[
-            ResearchFinding.model_validate(f) for f in loaded_mem_dict.get("findings", [])
+            ResearchFinding.model_validate(f)
+            for f in loaded_mem_dict.get("findings", [])
         ],
         hypotheses=[
-            ResearchHypothesis.model_validate(h) for h in loaded_mem_dict.get("hypotheses", [])
+            ResearchHypothesis.model_validate(h)
+            for h in loaded_mem_dict.get("hypotheses", [])
         ],
         known_correlations=loaded_mem_dict.get("known_correlations", []),
         cartography=FactorCartography.model_validate(cart_loaded),
@@ -356,9 +398,17 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
     assert "divide(...)" in corr_feedback
     assert "P07K2WdL" in corr_feedback
     assert "Saturated denominator tokens to avoid: cap" in corr_feedback
-    assert "choose any other catalog-valid scaling approach independently" in corr_feedback
-    assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" not in corr_feedback
-    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" not in corr_feedback
+    assert (
+        "choose any other catalog-valid scaling approach independently" in corr_feedback
+    )
+    assert (
+        "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')"
+        not in corr_feedback
+    )
+    assert (
+        "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')"
+        not in corr_feedback
+    )
 
     # 3b. Prior Experiment Metric Feedback (High Turnover remediation warning)
     prior_feedback = _build_prior_feedback(
@@ -369,14 +419,24 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         memory=memory,
     )
     assert "Prior Simulation Telemetry" in prior_feedback
-    assert "Turnover" in prior_feedback or "HIGH_TURNOVER" in prior_feedback or "ts_decay_linear" in prior_feedback
+    assert (
+        "Turnover" in prior_feedback
+        or "HIGH_TURNOVER" in prior_feedback
+        or "ts_decay_linear" in prior_feedback
+    )
 
     # 4. Decorrelator has no implicit formula/field substitutions.
     from brain_research.agents.alpha_agent import ASTDecorrelator
-    decorrelated_variants = ASTDecorrelator.decorrelate_expression("divide(operating_income, cap)")
+
+    decorrelated_variants = ASTDecorrelator.decorrelate_expression(
+        "divide(operating_income, cap)"
+    )
     assert decorrelated_variants == []
 
-def test_alembic_migration_0003_upgrade_downgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+
+def test_alembic_migration_0003_upgrade_downgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """Empirical verification of Alembic migration 0003 upgrade and downgrade."""
     from alembic import command
     from alembic.config import Config
@@ -533,7 +593,9 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
     exp_cols_after = {c["name"] for c in insp_after.get_columns("experiments")}
     assert "theme" in exp_cols_after
 
-    sub_cols_after = {c["name"] for c in insp_after.get_columns("submission_operations")}
+    sub_cols_after = {
+        c["name"] for c in insp_after.get_columns("submission_operations")
+    }
     assert "pnl_series" in sub_cols_after
 
     # 3. Perform CRUD using DomainStateRepository and Session without OperationalError: no such column
@@ -552,7 +614,9 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
 
     with Session(raw_engine) as session:
         row = session.execute(
-            select(ResearchFindingRecord).where(ResearchFindingRecord.finding_id == "find-legacy-1")
+            select(ResearchFindingRecord).where(
+                ResearchFindingRecord.finding_id == "find-legacy-1"
+            )
         ).scalar_one()
         assert row.theme == "VOLATILITY_BREAKOUT"
         assert row.failure_mode == "LOW_SHARPE"
@@ -565,4 +629,3 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
     assert findings[0]["failure_mode"] == "LOW_SHARPE"
     assert findings[0]["target_fields"] == ["close", "high", "low"]
     raw_engine.dispose()
-

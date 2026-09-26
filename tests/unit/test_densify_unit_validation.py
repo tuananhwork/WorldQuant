@@ -71,10 +71,19 @@ def test_densify_with_group_fields_passes_validation() -> None:
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
 
-    for group_field in ["subindustry", "sector", "industry", "exchange", "market", "country"]:
+    for group_field in [
+        "subindustry",
+        "sector",
+        "industry",
+        "exchange",
+        "market",
+        "country",
+    ]:
         expr = f"densify({group_field})"
         val = compiler.validate(expr)
-        assert val.valid is True, f"Expected {expr} to pass validation, got errors: {val.errors}"
+        assert val.valid is True, (
+            f"Expected {expr} to pass validation, got errors: {val.errors}"
+        )
         assert len(val.error_details) == 0
 
         # Also verify unit validation facade
@@ -94,7 +103,9 @@ def test_densify_with_pe_fails_ast_validation() -> None:
     assert detail.rule_code == "SEMANTIC_DENSIFY_UNIT_MISMATCH"
     assert detail.operator == "densify"
     assert detail.field == "pe"
-    assert "Group unit" in detail.message or "group classification field" in detail.message
+    assert (
+        "Group unit" in detail.message or "group classification field" in detail.message
+    )
     assert "continuous" in detail.message or "matrix" in detail.message
 
 
@@ -146,7 +157,9 @@ def test_generation_prompt_guidance_contains_densify_and_backfill_rules() -> Non
     catalog = default_catalog()
     client = OpenAICompatibleClient(Settings())
     generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
-    packet = _sample_packet("pkt-test-01", "Testing densify prompt guidance in AlphaGenerator")
+    packet = _sample_packet(
+        "pkt-test-01", "Testing densify prompt guidance in AlphaGenerator"
+    )
 
     captured_prompts: dict[str, str] = {}
 
@@ -176,7 +189,10 @@ def test_ast_validator_module_interface() -> None:
 
     invalid_res = validate_ast_expression("densify(pe)", catalog)
     assert invalid_res.valid is False
-    assert any(err.rule_code == "SEMANTIC_DENSIFY_UNIT_MISMATCH" for err in invalid_res.error_details)
+    assert any(
+        err.rule_code == "SEMANTIC_DENSIFY_UNIT_MISMATCH"
+        for err in invalid_res.error_details
+    )
 
     # validate_densify_units direct helper check
     is_valid, err_msg = validate_densify_units("subindustry", catalog)

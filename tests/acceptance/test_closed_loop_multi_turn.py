@@ -35,7 +35,9 @@ class DynamicMultiTurnBrowserAdapter(BrowserAdapter):
 
         # If expression is raw without decay smoothing, fail with HIGH_TURNOVER
         decay = int(request.settings.get("decay", 0)) if request.settings else 0
-        has_decay = "ts_decay_linear" in expr or (decay > 0 and request.candidate_id != "cand-raw-1")
+        has_decay = "ts_decay_linear" in expr or (
+            decay > 0 and request.candidate_id != "cand-raw-1"
+        )
         if not has_decay:
             return SimulationResult(
                 operation_key=request.operation_key,

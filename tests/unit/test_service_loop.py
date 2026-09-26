@@ -39,7 +39,14 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
     settings_seen: list[dict[str, str]] = []
 
     def fake_run_once(
-        *, source_uris, run_id, iteration_id, simulation_settings, started_at, theme=None, **kwargs
+        *,
+        source_uris,
+        run_id,
+        iteration_id,
+        simulation_settings,
+        started_at,
+        theme=None,
+        **kwargs,
     ):
         calls.append(iteration_id)
         settings_seen.append(simulation_settings)
@@ -93,7 +100,14 @@ def test_run_loop_does_not_overwrite_completed_without_submission(
     calls: list[str] = []
 
     def fake_run_once(
-        *, source_uris, run_id, iteration_id, simulation_settings, started_at, theme=None, **kwargs
+        *,
+        source_uris,
+        run_id,
+        iteration_id,
+        simulation_settings,
+        started_at,
+        theme=None,
+        **kwargs,
     ):
         calls.append(iteration_id)
         return GraphStateModel(
@@ -337,7 +351,10 @@ def test_tolerant_source_fetching_fallback_synthetic_packet(monkeypatch):
 
 # --- Round 3 Real Catalog Fail-Closed Contract Test ---
 
-def test_real_mode_missing_catalog_snapshot_fails_closed_before_generation(tmp_path, monkeypatch):
+
+def test_real_mode_missing_catalog_snapshot_fails_closed_before_generation(
+    tmp_path, monkeypatch
+):
     from brain_research.application.contracts import BrowserContractError
     from brain_research.application.service import AutonomousRunService
 
@@ -355,16 +372,25 @@ def test_real_mode_missing_catalog_snapshot_fails_closed_before_generation(tmp_p
         def read_catalog(self):
             raise RuntimeError("Catalog store snapshot missing")
 
-    monkeypatch.setattr(service, "_create_browser_adapter", lambda *args, **kwargs: FailingBrowserAdapter())
+    monkeypatch.setattr(
+        service,
+        "_create_browser_adapter",
+        lambda *args, **kwargs: FailingBrowserAdapter(),
+    )
 
     try:
-        with pytest.raises(BrowserContractError, match="Verified catalog snapshot unavailable for real execution mode"):
+        with pytest.raises(
+            BrowserContractError,
+            match="Verified catalog snapshot unavailable for real execution mode",
+        ):
             service.run_once(run_id="test-cat-fail")
     finally:
         service.close()
 
 
-def test_real_mode_no_read_catalog_method_fails_closed_before_generation(tmp_path, monkeypatch):
+def test_real_mode_no_read_catalog_method_fails_closed_before_generation(
+    tmp_path, monkeypatch
+):
     from brain_research.application.contracts import BrowserContractError
     from brain_research.application.service import AutonomousRunService
 
@@ -381,10 +407,17 @@ def test_real_mode_no_read_catalog_method_fails_closed_before_generation(tmp_pat
     class NoCatalogBrowserAdapter:
         pass
 
-    monkeypatch.setattr(service, "_create_browser_adapter", lambda *args, **kwargs: NoCatalogBrowserAdapter())
+    monkeypatch.setattr(
+        service,
+        "_create_browser_adapter",
+        lambda *args, **kwargs: NoCatalogBrowserAdapter(),
+    )
 
     try:
-        with pytest.raises(BrowserContractError, match="Browser adapter does not expose read_catalog for real execution mode"):
+        with pytest.raises(
+            BrowserContractError,
+            match="Browser adapter does not expose read_catalog for real execution mode",
+        ):
             service.run_once(run_id="test-cat-nocat")
     finally:
         service.close()

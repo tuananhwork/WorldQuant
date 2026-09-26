@@ -120,7 +120,10 @@ def test_finding_synthesizer_populates_theme() -> None:
     finding = synthesizer.synthesize(hyp_with_theme, [exp])
     assert finding is not None
     assert finding.theme is not None
-    assert "MOMENTUM" in str(finding.theme).upper() or "REVERSAL" in str(finding.theme).upper()
+    assert (
+        "MOMENTUM" in str(finding.theme).upper()
+        or "REVERSAL" in str(finding.theme).upper()
+    )
 
 
 # ============================================================================
@@ -167,7 +170,9 @@ def test_research_memory_topic_scaffolded_filtering() -> None:
     returned_ids = {f.finding_id for f in all_returned}
     assert "f-val-01" in returned_ids
     assert "f-val-02" in returned_ids
-    assert "f-vol-01" not in returned_ids, "Cross-theme finding must NOT leak into filtered memory"
+    assert "f-vol-01" not in returned_ids, (
+        "Cross-theme finding must NOT leak into filtered memory"
+    )
 
 
 def test_research_memory_hypothesis_deduplication() -> None:
@@ -226,7 +231,9 @@ def test_research_memory_positive_and_negative_partitioning() -> None:
     )
 
     exp_pos = Experiment(
-        candidate=AlphaCandidate(candidate_id="c-p", expression="rank(gross_margin)", fingerprint="fp-p"),
+        candidate=AlphaCandidate(
+            candidate_id="c-p", expression="rank(gross_margin)", fingerprint="fp-p"
+        ),
         simulation=SimulationResult(
             operation_key="op-p",
             candidate_id="c-p",
@@ -238,7 +245,9 @@ def test_research_memory_positive_and_negative_partitioning() -> None:
         experiment_type=ExperimentType.INITIAL_ALPHA,
     )
     exp_neg = Experiment(
-        candidate=AlphaCandidate(candidate_id="c-n", expression="rank(asset_growth)", fingerprint="fp-n"),
+        candidate=AlphaCandidate(
+            candidate_id="c-n", expression="rank(asset_growth)", fingerprint="fp-n"
+        ),
         simulation=SimulationResult(
             operation_key="op-n",
             candidate_id="c-n",
@@ -277,7 +286,9 @@ def test_hypothesis_prompt_contains_full_conclusion_without_truncation() -> None
         "allowing portfolio turnover to remain bounded under 25% annualized friction when combined with liquidity filters. "
         "The economic foundation relies on under-reaction by institutional investors to cash flow surprises."
     )
-    assert len(long_conclusion) > 250, "Test conclusion must exceed legacy 250-char truncation boundary"
+    assert len(long_conclusion) > 250, (
+        "Test conclusion must exceed legacy 250-char truncation boundary"
+    )
 
     f = ResearchFinding(
         finding_id="f-long-01",
@@ -324,10 +335,14 @@ def test_hypothesis_prompt_contains_full_conclusion_without_truncation() -> None
 
     assert mock_client.complete_json.called
     call_args = mock_client.complete_json.call_args
-    user_prompt = call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
+    user_prompt = (
+        call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
+    )
 
     # Nguyên văn long_conclusion phải xuất hiện trọn vẹn trong prompt
-    assert long_conclusion in user_prompt, "Full conclusion must be present in prompt without truncation"
+    assert long_conclusion in user_prompt, (
+        "Full conclusion must be present in prompt without truncation"
+    )
     assert "..." not in user_prompt or long_conclusion in user_prompt
 
 
@@ -352,10 +367,17 @@ def test_hypothesis_prompt_sections_separation() -> None:
     )
 
     exp_pos = Experiment(
-        candidate=AlphaCandidate(candidate_id="c-p", expression="rank(delta(operating_margin, 60))", fingerprint="fp-p"),
+        candidate=AlphaCandidate(
+            candidate_id="c-p",
+            expression="rank(delta(operating_margin, 60))",
+            fingerprint="fp-p",
+        ),
         simulation=SimulationResult(
-            operation_key="op-p", candidate_id="c-p", status=ExternalOperationStatus.SUCCEEDED,
-            execution_mode=ExecutionMode.REAL, metrics={"sharpe": 1.55, "turnover": 0.15},
+            operation_key="op-p",
+            candidate_id="c-p",
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            metrics={"sharpe": 1.55, "turnover": 0.15},
         ),
         hypothesis_id="hyp-pos-sec",
         experiment_type=ExperimentType.INITIAL_ALPHA,
@@ -400,7 +422,9 @@ def test_hypothesis_prompt_sections_separation() -> None:
 
     assert mock_client.complete_json.called
     call_args = mock_client.complete_json.call_args
-    user_prompt = call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
+    user_prompt = (
+        call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
+    )
 
     assert "PROVEN PROMISING DIRECTIONS" in user_prompt
     assert "FALSIFIED MECHANISMS" in user_prompt
@@ -455,7 +479,9 @@ def test_hypothesis_prompt_theme_isolation() -> None:
 
     assert mock_client.complete_json.called
     call_args = mock_client.complete_json.call_args
-    user_prompt = call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
+    user_prompt = (
+        call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
+    )
 
     assert "Options 30-day implied skew" not in user_prompt
     assert "hyp-diff-skew" not in user_prompt

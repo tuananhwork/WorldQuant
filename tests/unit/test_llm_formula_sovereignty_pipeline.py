@@ -74,7 +74,9 @@ def test_llm_refinement_self_repairs_unconstrained_denominator() -> None:
         else:
             # Verify that diagnostic feedback was passed into user prompt
             user_prompt = kwargs.get("user", "")
-            assert "UNCONSTRAINED" in user_prompt or "denominator" in user_prompt.lower()
+            assert (
+                "UNCONSTRAINED" in user_prompt or "denominator" in user_prompt.lower()
+            )
             return model_cls(
                 economic_analysis="Repaired asset turnover with safe denominator",
                 refined_candidates=[
@@ -103,7 +105,10 @@ def test_llm_refinement_self_repairs_unconstrained_denominator() -> None:
     )
 
     assert len(results) >= 1
-    assert results[0].expression == "divide(sales,add(abs(assets),0.001))" or results[0].expression == "divide(sales, add(abs(assets), 0.001))"
+    assert (
+        results[0].expression == "divide(sales,add(abs(assets),0.001))"
+        or results[0].expression == "divide(sales, add(abs(assets), 0.001))"
+    )
     assert call_count >= 2
 
 

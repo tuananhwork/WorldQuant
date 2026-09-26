@@ -58,7 +58,9 @@ class MockLLMClient:
         self.last_user: str | None = None
         self.response = response
 
-    def complete_json(self, *, system: str, user: str, response_model: type, temperature: float = 0.7) -> Any:
+    def complete_json(
+        self, *, system: str, user: str, response_model: type, temperature: float = 0.7
+    ) -> Any:
         self.last_system = system
         self.last_user = user
         if self.response is not None:
@@ -182,8 +184,14 @@ def test_infer_field_nature_classification() -> None:
     assert infer_field_nature("adv20") == "MARKET_DAILY"
 
     # Options & Volatility
-    assert infer_field_nature("implied_volatility_call_30") in ("OPTIONS_IMPLIED_VOLATILITY", "OPTIONS_MARKET")
-    assert infer_field_nature("options_skew") in ("OPTIONS_IMPLIED_VOLATILITY", "OPTIONS_MARKET")
+    assert infer_field_nature("implied_volatility_call_30") in (
+        "OPTIONS_IMPLIED_VOLATILITY",
+        "OPTIONS_MARKET",
+    )
+    assert infer_field_nature("options_skew") in (
+        "OPTIONS_IMPLIED_VOLATILITY",
+        "OPTIONS_MARKET",
+    )
 
     # Analyst estimates
     assert infer_field_nature("eps_estimate") == "POINT_IN_TIME_ESTIMATE"
@@ -199,18 +207,28 @@ def test_infer_field_nature_classification() -> None:
 
 def test_infer_field_handling_hints() -> None:
     """Verify infer_field_handling_hint provides safe preprocessing advice."""
-    hint_flow = infer_field_handling_hint("sales", "FUNDAMENTAL_BASIC", "FLOW_QUARTERLY")
+    hint_flow = infer_field_handling_hint(
+        "sales", "FUNDAMENTAL_BASIC", "FLOW_QUARTERLY"
+    )
     assert "ts_backfill" in hint_flow
     assert "denominator" in hint_flow or "max(abs(" in hint_flow
 
-    hint_stock = infer_field_handling_hint("assets", "FUNDAMENTAL_BASIC", "POINT_IN_TIME_STOCK")
+    hint_stock = infer_field_handling_hint(
+        "assets", "FUNDAMENTAL_BASIC", "POINT_IN_TIME_STOCK"
+    )
     assert "ts_backfill" in hint_stock
     assert "max(abs(" in hint_stock or "denominator" in hint_stock
 
     hint_market = infer_field_handling_hint("close", "PRICE_VOLUME", "MARKET_DAILY")
-    assert "ts_decay_linear" in hint_market or "ts_mean" in hint_market or "rank" in hint_market
+    assert (
+        "ts_decay_linear" in hint_market
+        or "ts_mean" in hint_market
+        or "rank" in hint_market
+    )
 
-    hint_group = infer_field_handling_hint("sector", "CLASSIFICATION", "GROUP_CLASSIFICATION")
+    hint_group = infer_field_handling_hint(
+        "sector", "CLASSIFICATION", "GROUP_CLASSIFICATION"
+    )
     assert "group" in hint_group.lower()
 
 
@@ -227,7 +245,10 @@ def test_format_prompt_fields_includes_enriched_nature_and_handling_hints() -> N
     formatted = _format_prompt_fields(catalog, fields)
 
     assert "Allowed fields by Category:" in formatted
-    assert "nature=FLOW_QUARTERLY" in formatted or "nature=POINT_IN_TIME_STOCK" in formatted
+    assert (
+        "nature=FLOW_QUARTERLY" in formatted
+        or "nature=POINT_IN_TIME_STOCK" in formatted
+    )
     assert "handling_hint=" in formatted
     assert "max(abs(" in formatted or "ts_backfill" in formatted
     assert "sector [category=CLASSIFICATION" in formatted
@@ -266,7 +287,12 @@ def _create_mock_experiments(count: int = 25) -> list[CandidateExperiment]:
             candidate_id=f"cand-{i:03d}",
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode=ExecutionMode.REAL,
-            metrics={"sharpe": sharpe, "fitness": sharpe * 0.8, "turnover": 0.35, "pnl": sharpe * 100000},
+            metrics={
+                "sharpe": sharpe,
+                "fitness": sharpe * 0.8,
+                "turnover": 0.35,
+                "pnl": sharpe * 100000,
+            },
             checks=[],
         )
         eval_dec = EvaluationDecision(
@@ -288,7 +314,9 @@ def _create_mock_experiments(count: int = 25) -> list[CandidateExperiment]:
 def test_compact_historical_experiments_limits_to_top_sharpe_and_failures() -> None:
     """Verify compact_historical_experiments prunes 25 experiments to at most 5 top Sharpe + 3 failure summaries."""
     raw_experiments = _create_mock_experiments(count=25)
-    compacted = compact_historical_experiments(raw_experiments, top_k_sharpe=5, top_k_failures=3)
+    compacted = compact_historical_experiments(
+        raw_experiments, top_k_sharpe=5, top_k_failures=3
+    )
 
     # Must be bounded to at most 8 items total
     assert len(compacted) <= 8
@@ -342,7 +370,9 @@ def test_reflect_and_decide_strategy_context_bounded_in_late_iterations() -> Non
     assert client.last_user is not None
     # User prompt must not explode: must be well below 25 KB / 6,000 tokens
     prompt_bytes = len(client.last_user.encode("utf-8"))
-    assert prompt_bytes < 25_000, f"Prompt size {prompt_bytes} bytes exceeded 25 KB limit"
+    assert prompt_bytes < 25_000, (
+        f"Prompt size {prompt_bytes} bytes exceeded 25 KB limit"
+    )
 
     # Lineage experiment history inside user prompt should contain <= 8 items
     user_data = json.loads(client.last_user)

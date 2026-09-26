@@ -89,7 +89,9 @@ def _card() -> CanonicalHypothesisCard:
     )
 
 
-def _candidate(catalog: BrainCatalog, expression: str, candidate_id: str) -> AlphaCandidate:
+def _candidate(
+    catalog: BrainCatalog, expression: str, candidate_id: str
+) -> AlphaCandidate:
     return ExpressionCompiler(catalog).compile(
         candidate_id=candidate_id,
         expression=expression,
@@ -107,7 +109,9 @@ def test_excluded_exact_match_rotates_to_allowed_authoritative_proxy() -> None:
     assert result.bindings[0].selected_fields == ["roa"]
 
 
-def test_workflow_simulation_forwards_exclusion_snapshot_and_persists_remapped_map() -> None:
+def test_workflow_simulation_forwards_exclusion_snapshot_and_persists_remapped_map() -> (
+    None
+):
     catalog = _catalog()
     state = GraphStateModel(
         run_id="run-workflow-field-feedback",
@@ -134,7 +138,9 @@ def test_empty_authoritative_pool_blocks_workflow_without_external_simulation() 
         adapter_mode="fixture",
         workflow_mode="fixture",
         catalog=catalog,
-        candidate=_candidate(catalog, "rank(capital_efficiency)", "candidate-empty-field-pool"),
+        candidate=_candidate(
+            catalog, "rank(capital_efficiency)", "candidate-empty-field-pool"
+        ),
         hypothesis_card=_card(),
         excluded_field_names=["capital_efficiency", "roa"],
     )
@@ -156,7 +162,9 @@ def _stale_map_blocked_state(catalog: BrainCatalog) -> GraphStateModel:
         adapter_mode="fixture",
         workflow_mode="fixture",
         catalog=catalog,
-        candidate=_candidate(catalog, "rank(capital_efficiency)", "candidate-stale-blocked-map"),
+        candidate=_candidate(
+            catalog, "rank(capital_efficiency)", "candidate-stale-blocked-map"
+        ),
         hypothesis_card=card,
         field_intent_map=FieldIntentMapper(catalog, mode="enforced").map(card),
         excluded_field_names=["capital_efficiency", "roa"],
@@ -167,9 +175,7 @@ def test_autonomous_screening_block_persists_exclusion_aware_intent_map() -> Non
     catalog = _catalog()
     browser = FixtureBrowserAdapter()
 
-    output = _screening_simulate(browser)(
-        _stale_map_blocked_state(catalog).to_state()
-    )
+    output = _screening_simulate(browser)(_stale_map_blocked_state(catalog).to_state())
 
     assert output["status"] == "RUNNING"
     assert output["field_intent_map"]["status"] == "UNSUPPORTED"
@@ -248,7 +254,10 @@ def test_blocked_autonomous_outputs_round_trip_checkpoint_lineage(
     assert output["status"] == "RUNNING"
     assert checkpoint.field_intent_map is not None
     assert checkpoint.field_intent_map.status.value == "UNSUPPORTED"
-    assert checkpoint.field_intent_map.model_dump(mode="json") == output["field_intent_map"]
+    assert (
+        checkpoint.field_intent_map.model_dump(mode="json")
+        == output["field_intent_map"]
+    )
     assert checkpoint.field_intent_map.hypothesis_id == card.hypothesis_id
     assert checkpoint.field_intent_map.card_hash == card.card_hash
     assert not any(
@@ -294,7 +303,9 @@ def test_exploration_jump_persists_remapped_field_intent_map() -> None:
         )
         for index in range(3)
     ]
-    current_candidate = _candidate(catalog, "rank(capital_efficiency)", "candidate-jump")
+    current_candidate = _candidate(
+        catalog, "rank(capital_efficiency)", "candidate-jump"
+    )
     initial_map = FieldIntentMapper(catalog, mode="enforced").map(card)
 
     class JumpPlanner:

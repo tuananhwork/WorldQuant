@@ -46,7 +46,9 @@ def test_dossier_unknown_provider_citation_falls_back_to_dossier_claims():
         supporting_claim_ids=["claim-unknown"],
     )
 
-    normalized = normalize_hypothesis_formulation(formulation, build_evidence_dossier(packet))
+    normalized = normalize_hypothesis_formulation(
+        formulation, build_evidence_dossier(packet)
+    )
     assert normalized.supporting_claim_ids == ["claim-1"]
     assert "claim-unknown" in normalized.assumptions
 
@@ -67,7 +69,9 @@ def test_dossier_redacts_formula_patterns_and_rejects_non_english_claim_text():
 
     non_english = packet.model_copy(
         update={
-            "claims": [packet.claims[0].model_copy(update={"text": "Tăng trưởng thanh khoản."})]
+            "claims": [
+                packet.claims[0].model_copy(update={"text": "Tăng trưởng thanh khoản."})
+            ]
         }
     )
     assert build_evidence_dossier(non_english).claims == []
@@ -100,7 +104,9 @@ def test_normalizer_falls_back_when_no_cited_dossier_claim():
         holding_horizon_days=21,
     )
 
-    normalized = normalize_hypothesis_formulation(formulation, build_evidence_dossier(_packet()))
+    normalized = normalize_hypothesis_formulation(
+        formulation, build_evidence_dossier(_packet())
+    )
     assert normalized.supporting_claim_ids == ["claim-1"]
 
 

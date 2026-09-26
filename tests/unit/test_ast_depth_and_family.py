@@ -23,7 +23,10 @@ def test_get_ast_depth_expressions() -> None:
     assert get_ast_depth("ts_decay_linear(rank(close), 10)") == 3
 
     # group_neutralize(ts_decay_linear(rank(close), 10), subindustry): depth 4
-    assert get_ast_depth("group_neutralize(ts_decay_linear(rank(close), 10), subindustry)") == 4
+    assert (
+        get_ast_depth("group_neutralize(ts_decay_linear(rank(close), 10), subindustry)")
+        == 4
+    )
 
     # Binary op: rank(close) + volume: depth 3
     assert get_ast_depth("rank(close) + volume") == 3

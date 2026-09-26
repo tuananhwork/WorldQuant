@@ -75,10 +75,12 @@ def test_theme_bandit_engine_prioritizes_unexplored_and_high_reward() -> None:
             engine.record_result(theme, success=True)
 
     # When avoiding the last 2 themes, unexplored ESG_ALTERNATIVE should be chosen
-    selected = engine.select_next_theme([
-        InvestmentThemeEnum.ANALYST_CONSENSUS.value,
-        InvestmentThemeEnum.SHORT_INTEREST.value,
-    ])
+    selected = engine.select_next_theme(
+        [
+            InvestmentThemeEnum.ANALYST_CONSENSUS.value,
+            InvestmentThemeEnum.SHORT_INTEREST.value,
+        ]
+    )
     assert selected == InvestmentThemeEnum.ESG_ALTERNATIVE
 
     # Now explore ESG_ALTERNATIVE with a failure
@@ -94,10 +96,12 @@ def test_theme_bandit_engine_prioritizes_unexplored_and_high_reward() -> None:
                 engine.record_result(theme, success=False)
 
     # Footnotes (win rate 1.0, equal trial count) should have strictly higher score
-    selected_high_reward = engine.select_next_theme([
-        InvestmentThemeEnum.ANALYST_CONSENSUS.value,
-        InvestmentThemeEnum.SHORT_INTEREST.value,
-    ])
+    selected_high_reward = engine.select_next_theme(
+        [
+            InvestmentThemeEnum.ANALYST_CONSENSUS.value,
+            InvestmentThemeEnum.SHORT_INTEREST.value,
+        ]
+    )
     assert selected_high_reward == InvestmentThemeEnum.FOOTNOTES_CONSERVATISM
 
 
@@ -115,12 +119,20 @@ def test_theme_bandit_guidance() -> None:
 
     analyst_guide = engine.get_theme_guidance(InvestmentThemeEnum.ANALYST_CONSENSUS)
     assert any(cat.lower() == "analyst" for cat in analyst_guide["target_categories"])
-    assert any("eps" in kw or "target_price" in kw for kw in analyst_guide["target_keywords"])
+    assert any(
+        "eps" in kw or "target_price" in kw for kw in analyst_guide["target_keywords"]
+    )
     assert "Exploit information asymmetry" in analyst_guide["description"]
 
     short_guide = engine.get_theme_guidance(InvestmentThemeEnum.SHORT_INTEREST)
-    assert any(cat.lower() in ["model", "option", "price volume"] for cat in short_guide["target_categories"])
-    assert any("short_interest" in kw or "borrow_fee" in kw for kw in short_guide["target_keywords"])
+    assert any(
+        cat.lower() in ["model", "option", "price volume"]
+        for cat in short_guide["target_categories"]
+    )
+    assert any(
+        "short_interest" in kw or "borrow_fee" in kw
+        for kw in short_guide["target_keywords"]
+    )
     assert "short selling pressure" in short_guide["description"]
 
     # Verify all categories strictly belong to the 7 official WorldQuant Brain categories
@@ -136,13 +148,17 @@ def test_theme_bandit_guidance() -> None:
     for theme in InvestmentThemeEnum:
         guide = engine.get_theme_guidance(theme)
         for cat in guide["target_categories"]:
-            assert cat.lower() in valid_brain_categories, f"Invalid category '{cat}' found in theme {theme}"
+            assert cat.lower() in valid_brain_categories, (
+                f"Invalid category '{cat}' found in theme {theme}"
+            )
 
     # Verify 100% pure English standardization (zero non-ASCII / Vietnamese characters)
     for theme in InvestmentThemeEnum:
         guide = engine.get_theme_guidance(theme)
         desc = guide["description"]
-        assert desc.isascii(), f"Theme {theme} description contains non-ASCII characters: {desc}"
+        assert desc.isascii(), (
+            f"Theme {theme} description contains non-ASCII characters: {desc}"
+        )
 
 
 def test_check_in_memory_decorrelation_high_overlap_rejected() -> None:
@@ -159,7 +175,9 @@ def test_check_in_memory_decorrelation_high_overlap_rejected() -> None:
         },
     ]
 
-    result = check_in_memory_decorrelation(candidate_fields, submitted_alphas, max_allowed_jaccard=0.60)
+    result = check_in_memory_decorrelation(
+        candidate_fields, submitted_alphas, max_allowed_jaccard=0.60
+    )
     assert isinstance(result, DecorrelationPreCheckResult)
     assert result.passed is False
     assert result.max_jaccard_similarity == 1.0
@@ -182,7 +200,9 @@ def test_check_in_memory_decorrelation_novel_fields_passed() -> None:
         },
     ]
 
-    result = check_in_memory_decorrelation(candidate_fields, submitted_alphas, max_allowed_jaccard=0.60)
+    result = check_in_memory_decorrelation(
+        candidate_fields, submitted_alphas, max_allowed_jaccard=0.60
+    )
     assert isinstance(result, DecorrelationPreCheckResult)
     assert result.passed is True
     assert result.max_jaccard_similarity == 0.0
@@ -201,11 +221,15 @@ def test_check_in_memory_decorrelation_partial_overlap_threshold() -> None:
     ]
     # Union: {sales, equity, volume, close} = 4. Intersection: {sales, equity} = 2. Jaccard = 2/4 = 0.50
 
-    pass_result = check_in_memory_decorrelation(candidate_fields, submitted_alphas, max_allowed_jaccard=0.60)
+    pass_result = check_in_memory_decorrelation(
+        candidate_fields, submitted_alphas, max_allowed_jaccard=0.60
+    )
     assert pass_result.passed is True
     assert pass_result.max_jaccard_similarity == pytest.approx(0.50, abs=1e-4)
 
-    fail_result = check_in_memory_decorrelation(candidate_fields, submitted_alphas, max_allowed_jaccard=0.40)
+    fail_result = check_in_memory_decorrelation(
+        candidate_fields, submitted_alphas, max_allowed_jaccard=0.40
+    )
     assert fail_result.passed is False
     assert fail_result.max_jaccard_similarity == pytest.approx(0.50, abs=1e-4)
     assert fail_result.correlated_alpha_id == "alpha_partial"
@@ -216,13 +240,29 @@ def test_check_in_memory_decorrelation_empty_inputs() -> None:
     """Empty candidate fields or empty submitted alphas safely pass."""
     assert check_in_memory_decorrelation([], []).passed is True
     assert check_in_memory_decorrelation(["sales"], []).passed is True
-    assert check_in_memory_decorrelation([], [{"alpha_id": "a1", "fields": ["sales"]}]).passed is True
+    assert (
+        check_in_memory_decorrelation(
+            [], [{"alpha_id": "a1", "fields": ["sales"]}]
+        ).passed
+        is True
+    )
+
+
 def test_normalize_theme_edge_cases() -> None:
     """Test theme normalization with enum, name, value, whitespace, and invalid strings."""
     engine = ThemeBanditEngine()
-    assert engine.normalize_theme("ANALYST_CONSENSUS") == InvestmentThemeEnum.ANALYST_CONSENSUS
-    assert engine.normalize_theme("  analyst_consensus  ") == InvestmentThemeEnum.ANALYST_CONSENSUS
-    assert engine.normalize_theme(InvestmentThemeEnum.ESG_ALTERNATIVE) == InvestmentThemeEnum.ESG_ALTERNATIVE
+    assert (
+        engine.normalize_theme("ANALYST_CONSENSUS")
+        == InvestmentThemeEnum.ANALYST_CONSENSUS
+    )
+    assert (
+        engine.normalize_theme("  analyst_consensus  ")
+        == InvestmentThemeEnum.ANALYST_CONSENSUS
+    )
+    assert (
+        engine.normalize_theme(InvestmentThemeEnum.ESG_ALTERNATIVE)
+        == InvestmentThemeEnum.ESG_ALTERNATIVE
+    )
 
     with pytest.raises(ValueError, match="Unknown investment theme"):
         engine.normalize_theme("NON_EXISTENT_THEME")
@@ -249,7 +289,9 @@ def test_check_in_memory_decorrelation_alternate_keys() -> None:
         {"candidate_id": "s2", "used_fields": ["cashflow"]},
         {"alpha_id": "s3", "data_fields": ["assets"]},
     ]
-    res = check_in_memory_decorrelation(candidate_fields, submitted, max_allowed_jaccard=0.50)
+    res = check_in_memory_decorrelation(
+        candidate_fields, submitted, max_allowed_jaccard=0.50
+    )
     assert res.passed is False
     assert res.correlated_alpha_id == "s1"
     assert res.max_jaccard_similarity == 1.0

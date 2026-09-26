@@ -103,7 +103,9 @@ class _FakeClient:
             "required_intents": [intent],
             "target_categories": ["equity"],
             "supporting_claim_ids": ["claim-1"],
-            "testable_predictions": ["The effect persists over the proposed holding horizon."],
+            "testable_predictions": [
+                "The effect persists over the proposed holding horizon."
+            ],
             "falsifiers": ["The effect disappears in a clean holdout period."],
             "novelty_axis": title,
             "assumptions": ["The data is available at the declared delay."],

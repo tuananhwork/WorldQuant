@@ -83,17 +83,24 @@ class MockMultiFidelityBrowser(BrowserAdapter):
         if is_screening:
             self.screening_calls += 1
             metrics = self.screening_metrics.get(
-                expr, {"sharpe": self.default_screening_sharpe, "turnover": 0.40, "fitness": 0.5}
+                expr,
+                {
+                    "sharpe": self.default_screening_sharpe,
+                    "turnover": 0.40,
+                    "fitness": 0.5,
+                },
             )
         elif is_robustness:
             self.robustness_calls += 1
             metrics = self.full_metrics.get(
-                expr, {"sharpe": self.default_full_sharpe, "turnover": 0.30, "fitness": 1.2}
+                expr,
+                {"sharpe": self.default_full_sharpe, "turnover": 0.30, "fitness": 1.2},
             )
         else:
             self.full_calls += 1
             metrics = self.full_metrics.get(
-                expr, {"sharpe": self.default_full_sharpe, "turnover": 0.30, "fitness": 1.2}
+                expr,
+                {"sharpe": self.default_full_sharpe, "turnover": 0.30, "fitness": 1.2},
             )
 
         checks = [{"name": "PASS", "result": "PASS"}]
@@ -203,7 +210,9 @@ def test_screening_filter_stops_junk_alpha_immediately():
         workflow_mode="multi_fidelity",
     )
 
-    result = workflow.invoke(state, {"configurable": {"thread_id": "thread-screen-junk"}})
+    result = workflow.invoke(
+        state, {"configurable": {"thread_id": "thread-screen-junk"}}
+    )
 
     # 1. Candidate must be flagged as REJECTED_EARLY
     assert result["candidate"]["status"] == CandidateStatus.REJECTED_EARLY.value
@@ -249,7 +258,9 @@ def test_screening_filter_passes_promising_candidate_to_full_simulation():
         workflow_mode="multi_fidelity",
     )
 
-    result = workflow.invoke(state, {"configurable": {"thread_id": "thread-screen-pass"}})
+    result = workflow.invoke(
+        state, {"configurable": {"thread_id": "thread-screen-pass"}}
+    )
 
     # Both screening and full simulation were called in order
     assert browser.screening_calls >= 1
@@ -267,7 +278,9 @@ def test_robustness_early_stops_on_universe_overfitting():
     """If Universe test drops Sharpe by > 50%, halts immediately as OVERFITTED_UNIVERSE."""
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
-    candidate = compiler.compile(candidate_id="c-univ-drop", expression="ts_decay_linear(close, 5)")
+    candidate = compiler.compile(
+        candidate_id="c-univ-drop", expression="ts_decay_linear(close, 5)"
+    )
 
     # Simulate: Universe test drops Sharpe from 1.60 to 0.60 (62.5% drop > 50%)
     browser = MagicMock()
@@ -331,7 +344,9 @@ def test_robustness_continues_when_universe_test_passes():
     """When Universe test passes, continues to subsequent variants with early stopping."""
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
-    candidate = compiler.compile(candidate_id="c-univ-pass", expression="ts_decay_linear(rank(close), 5)")
+    candidate = compiler.compile(
+        candidate_id="c-univ-pass", expression="ts_decay_linear(rank(close), 5)"
+    )
 
     browser = MagicMock()
 
@@ -458,4 +473,6 @@ def test_quota_savings_exceeds_50_percent_vs_traditional_full_pipeline():
     # Traditional heavy: 22 full simulations.
     # Multi-fidelity heavy: 9 full simulations.
     heavy_reduction = (traditional_requests - mf_heavy_requests) / traditional_requests
-    assert heavy_reduction >= 0.50, f"Expected >= 50% heavy compute reduction, got {heavy_reduction:.1%}"
+    assert heavy_reduction >= 0.50, (
+        f"Expected >= 50% heavy compute reduction, got {heavy_reduction:.1%}"
+    )

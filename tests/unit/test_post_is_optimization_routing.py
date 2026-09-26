@@ -49,7 +49,9 @@ def passed_evaluation(base_candidate):
     )
 
 
-def test_route_passed_candidate_to_optimize_agent_first(base_candidate, passed_simulation, passed_evaluation):
+def test_route_passed_candidate_to_optimize_agent_first(
+    base_candidate, passed_simulation, passed_evaluation
+):
     """AC-1: Candidate with evaluation.passed=True routes to optimize_agent when optimization has not run."""
     state = GraphStateModel(
         run_id="run-opt-01",
@@ -65,7 +67,9 @@ def test_route_passed_candidate_to_optimize_agent_first(base_candidate, passed_s
     assert route == "optimize_agent"
 
 
-def test_route_passed_candidate_to_submit_preflight_after_optimization(base_candidate, passed_simulation, passed_evaluation):
+def test_route_passed_candidate_to_submit_preflight_after_optimization(
+    base_candidate, passed_simulation, passed_evaluation
+):
     """AC-2: Candidate with evaluation.passed=True routes to submit_preflight after optimization completes."""
     state = GraphStateModel(
         run_id="run-opt-01",
@@ -85,7 +89,9 @@ def test_route_passed_candidate_to_submit_preflight_after_optimization(base_cand
     assert route == "submit_preflight"
 
 
-def test_route_passed_candidate_with_disabled_optimization_eager_submits(base_candidate, passed_simulation, passed_evaluation, monkeypatch):
+def test_route_passed_candidate_with_disabled_optimization_eager_submits(
+    base_candidate, passed_simulation, passed_evaluation, monkeypatch
+):
     """AC-3: When enable_post_is_optimization is False, passed candidate routes directly to submit_preflight."""
     state = GraphStateModel(
         run_id="run-opt-01",

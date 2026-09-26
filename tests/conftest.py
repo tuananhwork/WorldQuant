@@ -54,6 +54,7 @@ def isolate_test_database() -> Generator[None, None, None]:
         else:
             os.environ.pop("DATABASE_URL", None)
 
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 

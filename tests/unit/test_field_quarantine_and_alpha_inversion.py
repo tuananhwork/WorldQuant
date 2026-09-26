@@ -50,15 +50,23 @@ from brain_research.graph.state import GraphStateModel, initial_state
 def test_graph_state_has_quarantined_fields() -> None:
     """GraphState and GraphStateModel must support quarantined_fields defaulting to []."""
     state = initial_state()
-    assert "quarantined_fields" in state or hasattr(GraphStateModel.from_state(state), "quarantined_fields")
+    assert "quarantined_fields" in state or hasattr(
+        GraphStateModel.from_state(state), "quarantined_fields"
+    )
     model = GraphStateModel.from_state(state)
     assert model.quarantined_fields == []
 
     # Verify custom quarantined_fields roundtrip
     custom_state = initial_state()
-    custom_state["quarantined_fields"] = ["analyst_revision_rank_derivative", "bad_field"]
+    custom_state["quarantined_fields"] = [
+        "analyst_revision_rank_derivative",
+        "bad_field",
+    ]
     custom_model = GraphStateModel.from_state(custom_state)
-    assert custom_model.quarantined_fields == ["analyst_revision_rank_derivative", "bad_field"]
+    assert custom_model.quarantined_fields == [
+        "analyst_revision_rank_derivative",
+        "bad_field",
+    ]
     dumped = custom_model.to_state()
     assert "quarantined_fields" in dumped
     assert "analyst_revision_rank_derivative" in dumped["quarantined_fields"]
@@ -127,9 +135,23 @@ def test_auto_quarantine_on_concentrated_weight_in_decision() -> None:
 
     # Check that FIELD_QUARANTINED audit event was recorded
     events = out.get("audit_events", [])
-    quarantine_events = [e for e in events if (e.get("event_type") if isinstance(e, dict) else getattr(e, "event_type", None)) == "FIELD_QUARANTINED"]
+    quarantine_events = [
+        e
+        for e in events
+        if (
+            e.get("event_type")
+            if isinstance(e, dict)
+            else getattr(e, "event_type", None)
+        )
+        == "FIELD_QUARANTINED"
+    ]
     assert len(quarantine_events) >= 1
-    assert quarantine_events[0].get("quarantined_field") == "analyst_revision_rank_derivative" or quarantine_events[0].get("payload", {}).get("quarantined_field") == "analyst_revision_rank_derivative"
+    assert (
+        quarantine_events[0].get("quarantined_field")
+        == "analyst_revision_rank_derivative"
+        or quarantine_events[0].get("payload", {}).get("quarantined_field")
+        == "analyst_revision_rank_derivative"
+    )
 
 
 def test_auto_quarantine_on_zero_division_nan_in_decision() -> None:
@@ -180,7 +202,11 @@ def test_select_prompt_fields_excludes_quarantined_fields() -> None:
             CatalogField(name="open", data_type="float", category="price"),
             CatalogField(name="close", data_type="float", category="price"),
             CatalogField(name="volume", data_type="float", category="volume"),
-            CatalogField(name="analyst_revision_rank_derivative", data_type="float", category="analyst"),
+            CatalogField(
+                name="analyst_revision_rank_derivative",
+                data_type="float",
+                category="analyst",
+            ),
             CatalogField(name="roe", data_type="float", category="fundamental"),
             CatalogField(name="fcf", data_type="float", category="fundamental"),
         ],
@@ -228,16 +254,34 @@ def test_ast_validator_blocks_direct_derivative_zscore() -> None:
     custom_catalog = BrainCatalog(
         catalog_version="v1",
         operators=base_cat.operators,
-        fields=list(base_cat.fields) + [
-            CatalogField(name="analyst_revision_rank_derivative", data_type="float", category="analyst", unit="dimensionless"),
-            CatalogField(name="price_diff", data_type="float", category="price", unit="dimensionless"),
-            CatalogField(name="fcf_change", data_type="float", category="fundamental", unit="dimensionless"),
+        fields=list(base_cat.fields)
+        + [
+            CatalogField(
+                name="analyst_revision_rank_derivative",
+                data_type="float",
+                category="analyst",
+                unit="dimensionless",
+            ),
+            CatalogField(
+                name="price_diff",
+                data_type="float",
+                category="price",
+                unit="dimensionless",
+            ),
+            CatalogField(
+                name="fcf_change",
+                data_type="float",
+                category="fundamental",
+                unit="dimensionless",
+            ),
         ],
     )
     validator = StrictAstPreflightValidator(custom_catalog)
 
     # Direct ts_zscore over derivative / diff / change fields MUST fail
-    valid1, errs1 = validator.validate_expression("ts_zscore(analyst_revision_rank_derivative, 20)")
+    valid1, errs1 = validator.validate_expression(
+        "ts_zscore(analyst_revision_rank_derivative, 20)"
+    )
     assert not valid1
     assert any("SPARSE_DERIVATIVE_ZSCORE" in e for e in errs1)
 
@@ -250,13 +294,19 @@ def test_ast_validator_blocks_direct_derivative_zscore() -> None:
     assert any("SPARSE_DERIVATIVE_ZSCORE" in e for e in errs3)
 
     # Safe transformations (ts_rank, smoothing with ts_decay_linear, regularized add) MUST pass
-    valid4, errs4 = validator.validate_expression("ts_rank(analyst_revision_rank_derivative, 20)")
+    valid4, errs4 = validator.validate_expression(
+        "ts_rank(analyst_revision_rank_derivative, 20)"
+    )
     assert valid4, f"Unexpected failure: {errs4}"
 
-    valid5, errs5 = validator.validate_expression("ts_zscore(ts_decay_linear(analyst_revision_rank_derivative, 5), 20)")
+    valid5, errs5 = validator.validate_expression(
+        "ts_zscore(ts_decay_linear(analyst_revision_rank_derivative, 5), 20)"
+    )
     assert valid5, f"Unexpected failure: {errs5}"
 
-    valid6, errs6 = validator.validate_expression("ts_zscore(add(analyst_revision_rank_derivative, 0.001), 20)")
+    valid6, errs6 = validator.validate_expression(
+        "ts_zscore(add(analyst_revision_rank_derivative, 0.001), 20)"
+    )
     assert valid6, f"Unexpected failure: {errs6}"
 
     # Normal continuous field MUST pass
@@ -269,7 +319,9 @@ def test_ast_validator_blocks_direct_derivative_zscore() -> None:
 # =========================================================================
 
 
-def test_automated_alpha_inversion_triggers_on_deep_negative_sharpe_and_broad_coverage() -> None:
+def test_automated_alpha_inversion_triggers_on_deep_negative_sharpe_and_broad_coverage() -> (
+    None
+):
     """AC-8: Candidate with Sharpe <= -0.75, longCount >= 300, shortCount >= 300, turnover <= 0.70 triggers Inversion."""
     candidate = AlphaCandidate(
         candidate_id="cand-neg-broad",

@@ -72,7 +72,9 @@ def test_check_catalog_delta_detects_new_fields(tmp_path: Path):
     settings = _mock_settings(tmp_path)
     snapshot = BrainCatalog(
         catalog_version="test-v1",
-        fields=[CatalogField(name="close", category="price", description="Closing price")],
+        fields=[
+            CatalogField(name="close", category="price", description="Closing price")
+        ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
     cache_path = settings.artifact_root / "catalog_snapshot.json"
@@ -81,7 +83,9 @@ def test_check_catalog_delta_detects_new_fields(tmp_path: Path):
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/data-fields/summary"):
-            return httpx.Response(200, json=[{"id": "close"}, {"id": "sales"}, {"id": "assets"}])
+            return httpx.Response(
+                200, json=[{"id": "close"}, {"id": "sales"}, {"id": "assets"}]
+            )
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(mock_handler))
@@ -95,7 +99,9 @@ def test_check_catalog_delta_detects_new_fields(tmp_path: Path):
 
 
 def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr("brain_research.adapters.catalog_sync.time.sleep", lambda _: None)
+    monkeypatch.setattr(
+        "brain_research.adapters.catalog_sync.time.sleep", lambda _: None
+    )
     settings = _mock_settings(tmp_path)
     call_counts = {"page1": 0}
 
@@ -126,7 +132,10 @@ def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path, monkeypatch):
                             {
                                 "id": "accrued_liabilities",
                                 "description": "Accrued liabilities",
-                                "category": {"id": "fundamental", "name": "Fundamental"},
+                                "category": {
+                                    "id": "fundamental",
+                                    "name": "Fundamental",
+                                },
                                 "type": "MATRIX",
                             },
                             {
@@ -189,17 +198,23 @@ def test_sync_rich_catalog_pagination_and_backoff(tmp_path: Path, monkeypatch):
 def test_sync_rich_catalog_honors_retry_after_header(tmp_path: Path, monkeypatch):
     settings = _mock_settings(tmp_path)
     sleeps: list[float] = []
-    monkeypatch.setattr("brain_research.adapters.catalog_sync.time.sleep", sleeps.append)
+    monkeypatch.setattr(
+        "brain_research.adapters.catalog_sync.time.sleep", sleeps.append
+    )
     field_calls = 0
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         nonlocal field_calls
         if request.url.path.endswith("/operators"):
-            return httpx.Response(200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}])
+            return httpx.Response(
+                200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}]
+            )
         if request.url.path.endswith("/data-fields"):
             field_calls += 1
             if field_calls == 1:
-                return httpx.Response(429, headers={"Retry-After": "7"}, json={"message": "rate limit"})
+                return httpx.Response(
+                    429, headers={"Retry-After": "7"}, json={"message": "rate limit"}
+                )
             return httpx.Response(
                 200,
                 json={
@@ -257,21 +272,30 @@ def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):
                             "id": "event_sentiment_score",
                             "description": "Sentiment score for a news event",
                             "category": {"name": "News"},
-                            "dataset": {"id": "ravenpack", "name": "Ravenpack News Data"},
+                            "dataset": {
+                                "id": "ravenpack",
+                                "name": "Ravenpack News Data",
+                            },
                             "type": "VECTOR",
                         },
                         {
                             "id": "mean_composite_sentiment_score",
                             "description": "Average composite sentiment for news stories",
                             "category": {"name": "News"},
-                            "dataset": {"id": "ravenpack", "name": "Ravenpack News Data"},
+                            "dataset": {
+                                "id": "ravenpack",
+                                "name": "Ravenpack News Data",
+                            },
                             "type": "MATRIX",
                         },
                         {
                             "id": "systematic_risk_last_360_days",
                             "description": "Systematic risk estimate",
                             "category": {"name": "Model"},
-                            "dataset": {"id": "systematic-risk", "name": "Systematic Risk Metrics"},
+                            "dataset": {
+                                "id": "systematic-risk",
+                                "name": "Systematic Risk Metrics",
+                            },
                             "type": "MATRIX",
                         },
                     ],
@@ -283,8 +307,12 @@ def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):
     catalog = sync_rich_catalog(settings, http_client=client, delay_seconds=0.0)
 
     event_field = next(f for f in catalog.fields if f.name == "event_sentiment_score")
-    news_matrix = next(f for f in catalog.fields if f.name == "mean_composite_sentiment_score")
-    risk_field = next(f for f in catalog.fields if f.name == "systematic_risk_last_360_days")
+    news_matrix = next(
+        f for f in catalog.fields if f.name == "mean_composite_sentiment_score"
+    )
+    risk_field = next(
+        f for f in catalog.fields if f.name == "systematic_risk_last_360_days"
+    )
     assert event_field.is_event is True
     assert news_matrix.is_event is True
     assert risk_field.is_event is False
@@ -385,7 +413,11 @@ def test_direct_api_refreshes_weak_cache_from_rich_catalog(tmp_path: Path):
                 data_type="matrix",
             ),
         ],
-        operators=[CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional")],
+        operators=[
+            CatalogOperator(
+                name="rank", min_args=1, max_args=1, category="Cross Sectional"
+            )
+        ],
     )
     cache_path = settings.artifact_root / "catalog_snapshot.json"
     cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -395,7 +427,9 @@ def test_direct_api_refreshes_weak_cache_from_rich_catalog(tmp_path: Path):
     def mock_handler(request: httpx.Request) -> httpx.Response:
         requested_paths.append(request.url.path)
         if request.url.path.endswith("/operators"):
-            return httpx.Response(200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}])
+            return httpx.Response(
+                200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}]
+            )
         if request.url.path.endswith("/data-fields"):
             return httpx.Response(
                 200,
@@ -427,7 +461,9 @@ def test_direct_api_enriches_bare_fields_when_no_rich_cache(tmp_path: Path):
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/operators"):
-            return httpx.Response(200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}])
+            return httpx.Response(
+                200, json=[{"name": "rank", "minArgs": 1, "maxArgs": 1}]
+            )
         if request.url.path.endswith("/data-fields"):
             return httpx.Response(
                 200,
@@ -470,11 +506,14 @@ def test_direct_api_enriches_bare_fields_when_no_rich_cache(tmp_path: Path):
     assert unk_f.category != "unknown"
     assert bool(unk_f.description)
 
+
 def test_check_catalog_delta_detects_new_operators(tmp_path: Path):
     settings = _mock_settings(tmp_path)
     snapshot = BrainCatalog(
         catalog_version="test-v1",
-        fields=[CatalogField(name="close", category="price", description="Closing price")],
+        fields=[
+            CatalogField(name="close", category="price", description="Closing price")
+        ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
     cache_path = settings.artifact_root / "catalog_snapshot.json"

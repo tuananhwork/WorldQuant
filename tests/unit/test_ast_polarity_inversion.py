@@ -17,10 +17,17 @@ def test_diagnostic_engine_detects_inverse_predictability():
     engine = AlphaDiagnosticEngine()
 
     # Deep negative Sharpe case
-    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
-        expression="subtract(rank(implied_volatility_put_30), rank(implied_volatility_call_30))",
-        metrics={"sharpe": -2.08, "fitness": -0.80, "turnover": 0.4094, "drawdown": 0.33},
-        failure_modes=["LOW_SHARPE"],
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = (
+        engine.attribute_faults(
+            expression="subtract(rank(implied_volatility_put_30), rank(implied_volatility_call_30))",
+            metrics={
+                "sharpe": -2.08,
+                "fitness": -0.80,
+                "turnover": 0.4094,
+                "drawdown": 0.33,
+            },
+            failure_modes=["LOW_SHARPE"],
+        )
     )
 
     assert fault_culprit == "STRONG_INVERSE_PREDICTABILITY"
@@ -43,7 +50,13 @@ def test_alpha_agent_refinement_prompt_injects_inverse_predictability_directive(
         candidate_id="cand-neg-1",
         execution_mode="REAL",
         status=ExternalOperationStatus.SUCCEEDED,
-        metrics={"sharpe": -2.08, "fitness": -0.80, "turnover": 0.4094, "drawdown": 0.33, "pnl": -3000000.0},
+        metrics={
+            "sharpe": -2.08,
+            "fitness": -0.80,
+            "turnover": 0.4094,
+            "drawdown": 0.33,
+            "pnl": -3000000.0,
+        },
     )
     evaluation = CandidateEvaluation(
         candidate_id="cand-neg-1",

@@ -74,7 +74,11 @@ def test_dynamic_diagnostics_uses_central_config(monkeypatch: pytest.MonkeyPatch
     )
     # Since turnover 0.32 is below extreme 0.40, sharpe 1.45 >= 1.40, and margin 8 bps >= 4.5 bps, no churn flag
     churn_diag = next(
-        (d for d in diagnostics if d.category == DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN),
+        (
+            d
+            for d in diagnostics
+            if d.category == DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN
+        ),
         None,
     )
     assert churn_diag is None

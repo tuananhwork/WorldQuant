@@ -156,5 +156,8 @@ def test_closed_loop_cross_run_memory_and_planner_execution(tmp_path: Path):
     # Verifies that planner PROACTIVELY used memory to design a smoothing plan
     assert plan.experiment_type == ExperimentType.SMOOTHING
     assert plan.proposed_expression is not None
-    assert any(op in plan.proposed_expression for op in ("ts_decay_linear", "ts_decay_exp_window", "ts_mean"))
+    assert any(
+        op in plan.proposed_expression
+        for op in ("ts_decay_linear", "ts_decay_exp_window", "ts_mean")
+    )
     assert plan.parameters.get("source") == "cross_run_memory"

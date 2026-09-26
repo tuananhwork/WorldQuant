@@ -67,7 +67,9 @@ def _repository_with_candidates() -> DomainStateRepository:
     return repository
 
 
-def test_recent_candidate_expression_query_is_cross_run_newest_first_and_bounded() -> None:
+def test_recent_candidate_expression_query_is_cross_run_newest_first_and_bounded() -> (
+    None
+):
     repository = _repository_with_candidates()
 
     expressions = repository.list_recent_candidate_expressions(limit=2)

@@ -116,7 +116,10 @@ def test_detect_sub_universe_risk_fail_checks_trigger_risk() -> None:
     assert summary_both.has_risk is True
     assert summary_both.concentrated_weight is True
     assert summary_both.low_sub_universe_sharpe is True
-    assert set(summary_both.risk_reasons) == {"CONCENTRATED_WEIGHT", "LOW_SUB_UNIVERSE_SHARPE"}
+    assert set(summary_both.risk_reasons) == {
+        "CONCENTRATED_WEIGHT",
+        "LOW_SUB_UNIVERSE_SHARPE",
+    }
 
 
 def test_detect_sub_universe_risk_metric_threshold_breach_triggers_risk() -> None:
@@ -132,10 +135,15 @@ def test_detect_sub_universe_risk_metric_threshold_breach_triggers_risk() -> Non
     assert summary.has_risk is True
     assert summary.low_sub_universe_sharpe is True
     assert summary.concentrated_weight is True
-    assert set(summary.risk_reasons) == {"LOW_SUB_UNIVERSE_SHARPE", "CONCENTRATED_WEIGHT"}
+    assert set(summary.risk_reasons) == {
+        "LOW_SUB_UNIVERSE_SHARPE",
+        "CONCENTRATED_WEIGHT",
+    }
 
 
-def test_evaluation_agent_extracts_concentrated_weight_and_sub_universe_separately() -> None:
+def test_evaluation_agent_extracts_concentrated_weight_and_sub_universe_separately() -> (
+    None
+):
     """Test that evaluation agent separates SUB_UNIVERSE risk from CONCENTRATED_WEIGHT."""
     agent = EvaluationAgent(policy=EvaluationPolicy(version="v1"))
 

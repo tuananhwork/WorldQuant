@@ -68,7 +68,9 @@ def _card(required_intents: list[str]) -> CanonicalHypothesisCard:
 
 def test_analyst_sentiment_allocation_seeds_both_catalog_backed_intents() -> None:
     catalog = _catalog(
-        _field(name="broker_revision_signal", role="analyst_estimates", category="Analyst"),
+        _field(
+            name="broker_revision_signal", role="analyst_estimates", category="Analyst"
+        ),
         _field(name="news_tone_signal", role="sentiment_score", category="News"),
     )
 
@@ -85,7 +87,9 @@ def test_analyst_sentiment_allocation_seeds_both_catalog_backed_intents() -> Non
 
 def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
     catalog = _catalog(
-        _field(name="broker_revision_signal", role="analyst_estimates", category="Analyst"),
+        _field(
+            name="broker_revision_signal", role="analyst_estimates", category="Analyst"
+        ),
         _field(name="news_volume_signal", role="news_volume", category="News"),
     )
 
@@ -107,8 +111,14 @@ def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
 
 def test_analyst_sentiment_normalizes_news_sentiment_category_alias() -> None:
     catalog = _catalog(
-        _field(name="broker_revision_signal", role="analyst_estimates", category="ANALYST_ESTIMATES"),
-        _field(name="news_tone_signal", role="sentiment_score", category="NEWS_SENTIMENT"),
+        _field(
+            name="broker_revision_signal",
+            role="analyst_estimates",
+            category="ANALYST_ESTIMATES",
+        ),
+        _field(
+            name="news_tone_signal", role="sentiment_score", category="NEWS_SENTIMENT"
+        ),
     )
 
     aligned = _align_hypothesis_to_allocation(

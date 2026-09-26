@@ -36,11 +36,14 @@ def _sample_packet(packet_id: str, hypothesis: str) -> ResearchPacket:
     )
 
 
-def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constraints() -> None:
+def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constraints() -> (
+    None
+):
     """Verify system prompt has NO fixed formula examples, NO fixed named operator lists,
     and builds instructions dynamically from catalog metadata and dynamic safety/schema constraints.
     """
     import re
+
     catalog = default_catalog()
     client = OpenAICompatibleClient(Settings())
     generator = AlphaGenerator(client=client, catalog=catalog)
@@ -53,7 +56,9 @@ def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constra
         captured_prompts["system"] = str(kwargs.get("system", ""))
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Hypothesis without formula bias", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Hypothesis without formula bias", expressions=["rank(close)"]
+        )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
     generator.generate(packet)
@@ -69,12 +74,15 @@ def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constra
         "add(group_zscore(divide(sales, add(assets, 0.001)), subindustry), group_scale(subtract(close, group_mean(close, subindustry)), subindustry))",
     ]
     for formula in prior_archetype_formulas:
-        assert formula not in system_prompt, f"Formula example '{formula}' must NOT be in system prompt"
+        assert formula not in system_prompt, (
+            f"Formula example '{formula}' must NOT be in system prompt"
+        )
 
     # Generic check: no formula expressions with field arguments in system prompt
-    assert not re.search(r"\b[a-z_][a-z0-9_]*\s*\([^)]*\b(close|open|volume|sales|returns|assets)\b[^)]*\)", system_prompt), (
-        "System prompt must not contain formula examples with data fields"
-    )
+    assert not re.search(
+        r"\b[a-z_][a-z0-9_]*\s*\([^)]*\b(close|open|volume|sales|returns|assets)\b[^)]*\)",
+        system_prompt,
+    ), "System prompt must not contain formula examples with data fields"
 
     # 2. Prove prompt has NO fixed named operator lists
     assert "ECONOMIC INTUITIONS & DIVERSE ALPHA ARCHETYPES:" not in system_prompt
@@ -89,7 +97,10 @@ def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constra
     assert "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:" in system_prompt
     assert "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:" in system_prompt
     assert "EXPLORATION AND DIVERSITY GUIDANCE:" in system_prompt
-    assert f"Return 1 to {generator.max_candidates} valid, distinct FASTEXPR expressions." in system_prompt
+    assert (
+        f"Return 1 to {generator.max_candidates} valid, distinct FASTEXPR expressions."
+        in system_prompt
+    )
 
 
 def test_expression_priority_does_not_favor_named_operators() -> None:
@@ -156,13 +167,17 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
     packet = _sample_packet("pkt-debias-2", "Debiased ranking")
 
     # Two identical expressions except smoothing operator: ts_decay_linear vs ts_mean
-    expr_decay = "ts_decay_linear(group_neutralize(multiply(sales, volume), subindustry), 10)"
+    expr_decay = (
+        "ts_decay_linear(group_neutralize(multiply(sales, volume), subindustry), 10)"
+    )
     expr_mean = "ts_mean(group_neutralize(multiply(sales, volume), subindustry), 10)"
 
     # We mock client to return both expressions
     def mock_complete_json(*args: object, **kwargs: object) -> object:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Priority testing", expressions=[expr_decay, expr_mean])
+        return model_cls(
+            hypothesis="Priority testing", expressions=[expr_decay, expr_mean]
+        )
 
     generator_2 = AlphaGenerator(client=client, catalog=catalog, max_candidates=2)
     client.complete_json = mock_complete_json  # type: ignore[assignment]
@@ -178,12 +193,18 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
 
     # Multi-family expressions spanning 3+ families should rank competitively with AST Novelty
     archetype_trigger = "trade_when(greater(volume, ts_mean(volume, 20)), if_else(less(close, open), group_rank(sales, subindustry), subtract(0, group_rank(liabilities, subindustry))), -1)"
-    archetype_dispersion = "add(group_zscore(sales, subindustry), group_zscore(returns, subindustry))"
+    archetype_dispersion = (
+        "add(group_zscore(sales, subindustry), group_zscore(returns, subindustry))"
+    )
 
     generator_3 = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
+
     def mock_archetypes(*args: object, **kwargs: object) -> object:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Archetype testing", expressions=[archetype_trigger, expr_decay, archetype_dispersion])
+        return model_cls(
+            hypothesis="Archetype testing",
+            expressions=[archetype_trigger, expr_decay, archetype_dispersion],
+        )
 
     client.complete_json = mock_archetypes  # type: ignore[assignment]
     res_archetypes = generator_3.generate(packet)
@@ -191,7 +212,10 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
 
     assert len(ranked_archetypes) == 3
     # Trigger archetype has 4 distinct families + novelty + smoothing, should rank top
-    assert ranked_archetypes[0] == compiler.validate(archetype_trigger).normalized_expression
+    assert (
+        ranked_archetypes[0]
+        == compiler.validate(archetype_trigger).normalized_expression
+    )
 
 
 def test_taxonomy_expressions_diversity_and_validity() -> None:
@@ -210,13 +234,21 @@ def test_taxonomy_expressions_diversity_and_validity() -> None:
     assert len(exprs) == 3
     for expr in exprs:
         val = compiler.validate(expr)
-        assert val.valid, f"Taxonomy expression '{expr}' failed validation: {val.errors}"
+        assert val.valid, (
+            f"Taxonomy expression '{expr}' failed validation: {val.errors}"
+        )
     assert "invalid_op(close, 10)" not in exprs
 
 
 def test_catalog_sync_recommended_operators_diversity() -> None:
     """Coarse metadata produces no unverified operator preference."""
-    for data_type, category in (("matrix", "analyst"), ("matrix", "fundamental"), ("matrix", "sentiment"), ("matrix", "price"), ("vector", "market")):
+    for data_type, category in (
+        ("matrix", "analyst"),
+        ("matrix", "fundamental"),
+        ("matrix", "sentiment"),
+        ("matrix", "price"),
+        ("vector", "market"),
+    ):
         assert _map_recommended_operators(data_type, category) == []
 
 
@@ -228,24 +260,37 @@ def test_transformation_engines_extended_operator_mutations() -> None:
 
     # 1. ASTGeneticEngine operator perturbation covers high-order moments and robust transforms
     variants_skew = genetic_engine.operator_perturbation("ts_skewness(returns, 20)")
-    assert any("ts_kurtosis" in v for v in variants_skew), f"Expected ts_kurtosis variant from ts_skewness: {variants_skew}"
+    assert any("ts_kurtosis" in v for v in variants_skew), (
+        f"Expected ts_kurtosis variant from ts_skewness: {variants_skew}"
+    )
 
     variants_corr = genetic_engine.operator_perturbation("ts_corr(close, volume, 20)")
-    assert any("ts_covariance" in v for v in variants_corr), f"Expected ts_covariance variant from ts_corr: {variants_corr}"
+    assert any("ts_covariance" in v for v in variants_corr), (
+        f"Expected ts_covariance variant from ts_corr: {variants_corr}"
+    )
 
-    variants_group = genetic_engine.operator_perturbation("group_rank(sales, subindustry)")
+    variants_group = genetic_engine.operator_perturbation(
+        "group_rank(sales, subindustry)"
+    )
     assert any("group_scale" in v or "group_zscore" in v for v in variants_group), (
         f"Expected group_scale or group_zscore variant: {variants_group}"
     )
 
     # 2. MCTSMutationEngine generates step mutations across expanded operators
-    mutations = mcts_engine.generate_step_mutations("group_neutralize(sales, subindustry)", step=1)
-    assert any("group_zscore" in m for m in mutations), f"Expected group_zscore in mutations: {mutations}"
-
-    step3_mutations = mcts_engine.generate_step_mutations("group_rank(sales, subindustry)", step=3)
-    assert any("winsorize" in m or "ts_decay_exp_window" in m for m in step3_mutations), (
-        f"Expected winsorize or ts_decay_exp_window in step 3: {step3_mutations}"
+    mutations = mcts_engine.generate_step_mutations(
+        "group_neutralize(sales, subindustry)", step=1
     )
+    assert any("group_zscore" in m for m in mutations), (
+        f"Expected group_zscore in mutations: {mutations}"
+    )
+
+    step3_mutations = mcts_engine.generate_step_mutations(
+        "group_rank(sales, subindustry)", step=3
+    )
+    assert any(
+        "winsorize" in m or "ts_decay_exp_window" in m for m in step3_mutations
+    ), f"Expected winsorize or ts_decay_exp_window in step 3: {step3_mutations}"
+
 
 def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
     """Verify CrossDatasetPairingEngine fails closed by default and validates explicit expressions."""
@@ -288,9 +333,17 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
     # Verify presence of multiple mathematical archetypes in catalog expressions
     joined_cat = " ".join(paired_with_cat)
     # Archetype 1: Smoothing / Decay
-    assert "ts_decay_linear" in joined_cat or "ts_mean" in joined_cat or "ts_decay_exp_window" in joined_cat
+    assert (
+        "ts_decay_linear" in joined_cat
+        or "ts_mean" in joined_cat
+        or "ts_decay_exp_window" in joined_cat
+    )
     # Archetype 2: Additive / Dispersion
-    assert "add(" in joined_cat and "group_zscore(" in joined_cat and "group_scale(" in joined_cat
+    assert (
+        "add(" in joined_cat
+        and "group_zscore(" in joined_cat
+        and "group_scale(" in joined_cat
+    )
     # Archetype 3: Robust bounding
     assert "clip(" in joined_cat and "winsorize(" in joined_cat
     # Archetype 4: Conditional trigger
@@ -305,7 +358,9 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
     assert paired_none == explicit_exprs
     for expr in paired_none:
         val = compiler.validate(expr)
-        assert val.valid, f"None-catalog expression '{expr}' failed validation: {val.errors}"
+        assert val.valid, (
+            f"None-catalog expression '{expr}' failed validation: {val.errors}"
+        )
         assert "/ cap" not in expr.lower()
         assert ", cap)" not in expr.lower()
 
@@ -329,7 +384,9 @@ def test_catalog_fallback_expressions_diversity() -> None:
 
     for expr in fallbacks:
         val = compiler.validate(expr)
-        assert val.valid, f"Fallback expression '{expr}' failed validation: {val.errors}"
+        assert val.valid, (
+            f"Fallback expression '{expr}' failed validation: {val.errors}"
+        )
 
     joined = " ".join(fallbacks)
     # Check representation across required operator families
@@ -469,7 +526,9 @@ def test_catalog_fallback_respects_explicit_scope_and_required_fields() -> None:
             CatalogField(name="required_signal", category="analyst"),
             CatalogField(name="outside_signal", category="price"),
             CatalogField(name="sector", category="classification", data_type="group"),
-            CatalogField(name="outside_group", category="classification", data_type="group"),
+            CatalogField(
+                name="outside_group", category="classification", data_type="group"
+            ),
         ],
         operators=[
             CatalogOperator(name="rank", min_args=1, max_args=1),
@@ -532,9 +591,19 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
         SimulationResult,
     )
 
-    def _make_exp(cid: str, expr: str, sharpe: float, turnover: float, fitness: float, passed: bool, reasons: list[str]) -> CandidateExperiment:
+    def _make_exp(
+        cid: str,
+        expr: str,
+        sharpe: float,
+        turnover: float,
+        fitness: float,
+        passed: bool,
+        reasons: list[str],
+    ) -> CandidateExperiment:
         return CandidateExperiment(
-            candidate=AlphaCandidate(candidate_id=cid, expression=expr, fingerprint=f"fp-{cid}"),
+            candidate=AlphaCandidate(
+                candidate_id=cid, expression=expr, fingerprint=f"fp-{cid}"
+            ),
             simulation=SimulationResult(
                 operation_key=f"op-{cid}",
                 candidate_id=cid,
@@ -552,43 +621,99 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
         )
 
     # Test positive item
-    pos_exp = _make_exp("pos-1", "ts_decay_linear(rank(close), 10)", sharpe=1.6, turnover=0.35, fitness=1.5, passed=True, reasons=[])
+    pos_exp = _make_exp(
+        "pos-1",
+        "ts_decay_linear(rank(close), 10)",
+        sharpe=1.6,
+        turnover=0.35,
+        fitness=1.5,
+        passed=True,
+        reasons=[],
+    )
     fb_pos = _build_prior_feedback([pos_exp])
     assert "Positive Pattern: Keep this structural pattern." not in fb_pos
-    assert "Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations" in fb_pos
+    assert (
+        "Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations"
+        in fb_pos
+    )
 
     import re
-    vie_pattern = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]")
+
+    vie_pattern = re.compile(
+        r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđĐ]"
+    )
 
     # Test Turnover failure lesson
-    to_exp = _make_exp("to-1", "rank(close)", sharpe=1.3, turnover=0.85, fitness=1.0, passed=False, reasons=["HIGH_TURNOVER"])
+    to_exp = _make_exp(
+        "to-1",
+        "rank(close)",
+        sharpe=1.3,
+        turnover=0.85,
+        fitness=1.0,
+        passed=False,
+        reasons=["HIGH_TURNOVER"],
+    )
     fb_to = _build_prior_feedback([to_exp])
     assert "High Turnover" in fb_to
     assert "temporal smoothing" in fb_to
     assert "ts_decay_linear" not in fb_to
-    assert not vie_pattern.search(fb_to), "fb_to must not contain any Vietnamese characters"
+    assert not vie_pattern.search(fb_to), (
+        "fb_to must not contain any Vietnamese characters"
+    )
 
     # Test Concentrated Weight failure lesson
-    cw_exp = _make_exp("cw-1", "ts_decay_linear(close, 10)", sharpe=1.4, turnover=0.4, fitness=1.0, passed=False, reasons=["CONCENTRATED_WEIGHT"])
+    cw_exp = _make_exp(
+        "cw-1",
+        "ts_decay_linear(close, 10)",
+        sharpe=1.4,
+        turnover=0.4,
+        fitness=1.0,
+        passed=False,
+        reasons=["CONCENTRATED_WEIGHT"],
+    )
     fb_cw = _build_prior_feedback([cw_exp])
     assert "Diagnostic Analysis" in fb_cw
     assert "CONCENTRATED_WEIGHT limits" in fb_cw
-    assert not vie_pattern.search(fb_cw), "fb_cw must not contain any Vietnamese characters"
+    assert not vie_pattern.search(fb_cw), (
+        "fb_cw must not contain any Vietnamese characters"
+    )
 
     # Test Low Sharpe failure lesson
-    ls_exp = _make_exp("ls-1", "close", sharpe=0.8, turnover=0.2, fitness=0.5, passed=False, reasons=["LOW_SHARPE"])
+    ls_exp = _make_exp(
+        "ls-1",
+        "close",
+        sharpe=0.8,
+        turnover=0.2,
+        fitness=0.5,
+        passed=False,
+        reasons=["LOW_SHARPE"],
+    )
     fb_ls = _build_prior_feedback([ls_exp])
     assert "Combine with ts_rank or ts_zscore." not in fb_ls
     assert "sub-threshold Sharpe" in fb_ls
-    assert not vie_pattern.search(fb_ls), "fb_ls must not contain any Vietnamese characters"
+    assert not vie_pattern.search(fb_ls), (
+        "fb_ls must not contain any Vietnamese characters"
+    )
     assert "ts_rank" not in fb_ls and "ts_zscore" not in fb_ls
 
     # Test Low Fitness failure lesson
-    fit_exp = _make_exp("fit-1", "close", sharpe=1.3, turnover=0.3, fitness=0.7, passed=False, reasons=["LOW_FITNESS"])
+    fit_exp = _make_exp(
+        "fit-1",
+        "close",
+        sharpe=1.3,
+        turnover=0.3,
+        fitness=0.7,
+        passed=False,
+        reasons=["LOW_FITNESS"],
+    )
     fb_fit = _build_prior_feedback([fit_exp])
     assert "Switch to fundamentals" not in fb_fit
     assert "ebitda" not in fb_fit
-    assert "active policy requirement" in fb_fit or "policy requirement" in fb_fit or "policy threshold" in fb_fit
+    assert (
+        "active policy requirement" in fb_fit
+        or "policy requirement" in fb_fit
+        or "policy threshold" in fb_fit
+    )
 
 
 def test_correlation_feedback_capping_and_balanced_guidance() -> None:
@@ -597,7 +722,11 @@ def test_correlation_feedback_capping_and_balanced_guidance() -> None:
 
     # Provide 10 correlated expressions
     many_corrs = [
-        {"expression": f"divide(close_{i}, cap)", "correlated_alpha_id": f"alpha_{i}", "max_correlation": 0.85}
+        {
+            "expression": f"divide(close_{i}, cap)",
+            "correlated_alpha_id": f"alpha_{i}",
+            "max_correlation": 0.85,
+        }
         for i in range(10)
     ]
     fb = _build_correlation_feedback(many_corrs)
@@ -611,15 +740,26 @@ def test_correlation_feedback_capping_and_balanced_guidance() -> None:
     # suggest named replacement fields/operators.
     assert "Saturated factor themes identified:" not in fb
     assert "Saturated denominator tokens to avoid: cap" not in fb
-    assert "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead." not in fb
-    assert "MUST consider additive combination 'add(group_rank(...), group_rank(...))' instead of purely multiplicative 'multiply(...)'." not in fb
+    assert (
+        "MUST use 'equity', 'assets', or 'liabilities' as fundamental scaling denominators instead."
+        not in fb
+    )
+    assert (
+        "MUST consider additive combination 'add(group_rank(...), group_rank(...))' instead of purely multiplicative 'multiply(...)'."
+        not in fb
+    )
     assert "add(group_rank" not in fb
     assert "if_else" not in fb
-    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" not in fb
+    assert (
+        "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')"
+        not in fb
+    )
     assert "Encourage orthogonal operator combinations" not in fb
 
 
-def test_default_fields_do_not_inject_named_operator_recommendations(monkeypatch) -> None:
+def test_default_fields_do_not_inject_named_operator_recommendations(
+    monkeypatch,
+) -> None:
     """Verify default fields and missing catalog recommendations do not inject named operator recommendations."""
     from brain_research.domain.alpha import CatalogField, _default_catalog_base
 
@@ -634,7 +774,9 @@ def test_default_fields_do_not_inject_named_operator_recommendations(monkeypatch
     test_field_data = [
         {"name": "test_signal", "category": "custom", "description": "Test signal"}
     ]
-    monkeypatch.setattr("brain_research.domain.catalog_data.BRAIN_FIELDS_CATALOG", test_field_data)
+    monkeypatch.setattr(
+        "brain_research.domain.catalog_data.BRAIN_FIELDS_CATALOG", test_field_data
+    )
     _default_catalog_base.cache_clear()
     try:
         catalog = _default_catalog_base()
@@ -661,14 +803,42 @@ def test_mutate_expression_uses_catalog_derived_candidates() -> None:
 
     # Create restricted catalog without ts_decay_linear, rank, group_neutralize, volume, subindustry
     custom_ops = [
-        CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series", output_unit="propagate"),
-        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group", output_unit="dimensionless"),
+        CatalogOperator(
+            name="ts_mean",
+            min_args=2,
+            max_args=2,
+            category="Time Series",
+            output_unit="propagate",
+        ),
+        CatalogOperator(
+            name="group_scale",
+            min_args=2,
+            max_args=2,
+            category="Group",
+            output_unit="dimensionless",
+        ),
         CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
         CatalogOperator(name="abs", min_args=1, max_args=1, category="Arithmetic"),
-        CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic", input_units=["same", "same"], output_unit="propagate"),
-        CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic", input_units=["same", "same"], output_unit="propagate"),
+        CatalogOperator(
+            name="subtract",
+            min_args=2,
+            max_args=2,
+            category="Arithmetic",
+            input_units=["same", "same"],
+            output_unit="propagate",
+        ),
+        CatalogOperator(
+            name="add",
+            min_args=2,
+            max_args=2,
+            category="Arithmetic",
+            input_units=["same", "same"],
+            output_unit="propagate",
+        ),
         CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
+        CatalogOperator(
+            name="ts_std_dev", min_args=2, max_args=2, category="Time Series"
+        ),
     ]
     custom_fields = [
         CatalogField(name="close", category="price", unit="price"),
@@ -676,7 +846,9 @@ def test_mutate_expression_uses_catalog_derived_candidates() -> None:
         CatalogField(name="adv20", category="liquidity"),
         CatalogField(name="sector", category="group"),
     ]
-    catalog = BrainCatalog(catalog_version="custom-v1", operators=custom_ops, fields=custom_fields)
+    catalog = BrainCatalog(
+        catalog_version="custom-v1", operators=custom_ops, fields=custom_fields
+    )
     compiler = ExpressionCompiler(catalog)
 
     class DummyGen:
@@ -686,8 +858,12 @@ def test_mutate_expression_uses_catalog_derived_candidates() -> None:
     expr = "subtract(close, ts_mean(close, 10))"
 
     # High turnover remediation
-    mutations_to = agent.mutate_expression(expr, rejection_reasons=["HIGH_TURNOVER"], limit=3)
-    assert len(mutations_to) > 0, "Must produce mutations using catalog-derived operators"
+    mutations_to = agent.mutate_expression(
+        expr, rejection_reasons=["HIGH_TURNOVER"], limit=3
+    )
+    assert len(mutations_to) > 0, (
+        "Must produce mutations using catalog-derived operators"
+    )
     for m in mutations_to:
         val = compiler.validate(m)
         assert val.valid, f"Mutation '{m}' invalid under custom catalog: {val.errors}"
@@ -700,7 +876,9 @@ def test_mutate_expression_uses_catalog_derived_candidates() -> None:
     assert any("ts_mean" in m for m in mutations_to)
 
     # Concentrated weight remediation
-    mutations_cw = agent.mutate_expression(expr, rejection_reasons=["CONCENTRATED_WEIGHT"], limit=3)
+    mutations_cw = agent.mutate_expression(
+        expr, rejection_reasons=["CONCENTRATED_WEIGHT"], limit=3
+    )
     assert len(mutations_cw) > 0
     for m in mutations_cw:
         val = compiler.validate(m)
@@ -727,16 +905,22 @@ def test_catalog_fallback_expressions_generic_operator_coverage() -> None:
     # Catalog containing non-standard subset: ts_decay_exp_window, group_scale, clip
     # and NO ts_decay_linear, NO ts_zscore, NO rank, NO winsorize
     custom_ops = [
-        CatalogOperator(name="ts_decay_exp_window", min_args=3, max_args=3, category="Time Series"),
+        CatalogOperator(
+            name="ts_decay_exp_window", min_args=3, max_args=3, category="Time Series"
+        ),
         CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group"),
         CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
-        CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
+        CatalogOperator(
+            name="ts_std_dev", min_args=2, max_args=2, category="Time Series"
+        ),
     ]
     custom_fields = [
         CatalogField(name="sales", category="fundamental"),
         CatalogField(name="sector", category="group"),
     ]
-    catalog = BrainCatalog(catalog_version="alt-fallback-v1", operators=custom_ops, fields=custom_fields)
+    catalog = BrainCatalog(
+        catalog_version="alt-fallback-v1", operators=custom_ops, fields=custom_fields
+    )
     compiler = ExpressionCompiler(catalog)
 
     fallbacks = _catalog_fallback_expressions(catalog, limit=4)
@@ -748,7 +932,10 @@ def test_catalog_fallback_expressions_generic_operator_coverage() -> None:
 
     # Must contain operator-based candidates using catalog-available ops
     joined = " ".join(fallbacks)
-    assert any(op in joined for op in ("ts_decay_exp_window", "group_scale", "clip", "ts_std_dev"))
+    assert any(
+        op in joined
+        for op in ("ts_decay_exp_window", "group_scale", "clip", "ts_std_dev")
+    )
 
 
 def test_taxonomy_expressions_respects_custom_catalog() -> None:
@@ -764,13 +951,21 @@ def test_taxonomy_expressions_respects_custom_catalog() -> None:
     # Catalog with sector only (no subindustry) and group_scale, ts_mean
     custom_ops = [
         CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series"),
-        CatalogOperator(name="group_scale", min_args=2, max_args=2, category="Group", output_unit="dimensionless"),
+        CatalogOperator(
+            name="group_scale",
+            min_args=2,
+            max_args=2,
+            category="Group",
+            output_unit="dimensionless",
+        ),
         CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="multiply", min_args=2, max_args=2, category="Arithmetic"),
         CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
-        CatalogOperator(name="ts_std_dev", min_args=2, max_args=2, category="Time Series"),
+        CatalogOperator(
+            name="ts_std_dev", min_args=2, max_args=2, category="Time Series"
+        ),
     ]
     custom_fields = [
         CatalogField(name="liabilities", category="fundamental"),
@@ -782,7 +977,9 @@ def test_taxonomy_expressions_respects_custom_catalog() -> None:
         CatalogField(name="returns", category="price"),
         CatalogField(name="sector", category="group"),
     ]
-    catalog = BrainCatalog(catalog_version="tax-custom-v1", operators=custom_ops, fields=custom_fields)
+    catalog = BrainCatalog(
+        catalog_version="tax-custom-v1", operators=custom_ops, fields=custom_fields
+    )
     compiler = ExpressionCompiler(catalog)
 
     assert generate_taxonomy_expressions(catalog) == []
@@ -797,7 +994,9 @@ def test_taxonomy_expressions_respects_custom_catalog() -> None:
     for e in exprs:
         val = compiler.validate(e)
         assert val.valid, f"Taxonomy expression '{e}' invalid: {val.errors}"
-        assert "subindustry" not in e, f"Custom catalog with sector must not use subindustry: {e}"
+        assert "subindustry" not in e, (
+            f"Custom catalog with sector must not use subindustry: {e}"
+        )
 
 
 def test_generation_technical_drivers_explicit_api() -> None:
@@ -810,10 +1009,20 @@ def test_generation_technical_drivers_explicit_api() -> None:
 
     explicit = ["ts_corr(close, volume, 10)", "divide(close, open)"]
     assert generate_technical_drivers(signals=explicit) == explicit
-    assert generate_technical_drivers(signals=["close", "close", "returns"]) == ["close", "returns"]
+    assert generate_technical_drivers(signals=["close", "close", "returns"]) == [
+        "close",
+        "returns",
+    ]
 
-    mixed = ["ts_corr(close, volume, 10)", "invalid_op_xyz(close)", "divide(close, open)"]
-    assert generate_technical_drivers(signals=mixed, catalog=catalog) == ["ts_corr(close, volume, 10)", "divide(close, open)"]
+    mixed = [
+        "ts_corr(close, volume, 10)",
+        "invalid_op_xyz(close)",
+        "divide(close, open)",
+    ]
+    assert generate_technical_drivers(signals=mixed, catalog=catalog) == [
+        "ts_corr(close, volume, 10)",
+        "divide(close, open)",
+    ]
 
 
 def test_generation_taxonomy_expressions_explicit_api() -> None:
@@ -852,7 +1061,9 @@ def test_prompt_includes_recommended_operator_metadata() -> None:
         category="custom",
         recommended_operators=["secret_preferred_operator"],
     )
-    formatted = _format_prompt_fields(type("Catalog", (), {"fields": [field]})(), ["custom_signal"])
+    formatted = _format_prompt_fields(
+        type("Catalog", (), {"fields": [field]})(), ["custom_signal"]
+    )
     assert "recommended_operators" not in formatted
     assert "operators=secret_preferred_operator" in formatted
     assert "custom_signal" in formatted
@@ -932,12 +1143,23 @@ def test_system_prompt_complete_debiasing_no_named_operators() -> None:
         "ts_mean",
     ]
     for op in forbidden_ops:
-        assert op not in system_prompt, f"Operator '{op}' must NOT appear in system prompt"
+        assert op not in system_prompt, (
+            f"Operator '{op}' must NOT appear in system prompt"
+        )
 
     # Verify abstract guards
-    assert "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures)." in system_prompt
-    assert "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing." in system_prompt
-    assert "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing." in system_prompt
+    assert (
+        "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures)."
+        in system_prompt
+    )
+    assert (
+        "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing."
+        in system_prompt
+    )
+    assert (
+        "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing."
+        in system_prompt
+    )
 
 
 def test_prior_feedback_masks_passed_expression() -> None:
@@ -954,7 +1176,9 @@ def test_prior_feedback_masks_passed_expression() -> None:
 
     raw_passed_expr = "ts_decay_linear(group_rank(close / open, sector), 10)"
     exp = CandidateExperiment(
-        candidate=AlphaCandidate(candidate_id="p-1", expression=raw_passed_expr, fingerprint="fp-p1"),
+        candidate=AlphaCandidate(
+            candidate_id="p-1", expression=raw_passed_expr, fingerprint="fp-p1"
+        ),
         simulation=SimulationResult(
             operation_key="op-p1",
             candidate_id="p-1",
@@ -1000,7 +1224,9 @@ def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:
         "group_rank(net_income, subindustry)",
     ]
     for expr in fundamentals:
-        assert estimate_turnover_risk(expr) == "LOW", f"Expected LOW for fundamental '{expr}', got {estimate_turnover_risk(expr)}"
+        assert estimate_turnover_risk(expr) == "LOW", (
+            f"Expected LOW for fundamental '{expr}', got {estimate_turnover_risk(expr)}"
+        )
 
     # 2. Time-series operators with lookback window >= 20 -> LOW
     ts_long = [
@@ -1010,7 +1236,9 @@ def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:
         "ts_delta(close, 20)",
     ]
     for expr in ts_long:
-        assert estimate_turnover_risk(expr) == "LOW", f"Expected LOW for long lookback '{expr}', got {estimate_turnover_risk(expr)}"
+        assert estimate_turnover_risk(expr) == "LOW", (
+            f"Expected LOW for long lookback '{expr}', got {estimate_turnover_risk(expr)}"
+        )
 
     # 3. Only raw daily price differences without smoothing -> HIGH
     assert estimate_turnover_risk("subtract(close, open)") == "HIGH"
@@ -1036,9 +1264,13 @@ def test_query_relevant_feedback_debiased_advice() -> None:
 
     memory = ResearchMemory()
 
-    def make_exp(cid: str, expr: str, sharpe: float, turnover: float, reasons: list[str]) -> CandidateExperiment:
+    def make_exp(
+        cid: str, expr: str, sharpe: float, turnover: float, reasons: list[str]
+    ) -> CandidateExperiment:
         return CandidateExperiment(
-            candidate=AlphaCandidate(candidate_id=cid, expression=expr, fingerprint=f"fp-{cid}"),
+            candidate=AlphaCandidate(
+                candidate_id=cid, expression=expr, fingerprint=f"fp-{cid}"
+            ),
             simulation=SimulationResult(
                 operation_key=f"op-{cid}",
                 candidate_id=cid,
@@ -1056,7 +1288,9 @@ def test_query_relevant_feedback_debiased_advice() -> None:
         )
 
     memory.add_experiment(make_exp("e1", "rank(close)", 1.2, 0.85, ["HIGH_TURNOVER"]))
-    memory.add_experiment(make_exp("e2", "group_rank(close, sector)", 1.1, 0.45, ["CONCENTRATED_WEIGHT"]))
+    memory.add_experiment(
+        make_exp("e2", "group_rank(close, sector)", 1.1, 0.45, ["CONCENTRATED_WEIGHT"])
+    )
     memory.add_experiment(make_exp("e3", "close", 0.5, 0.20, ["LOW_SHARPE"]))
 
     items = memory.query_relevant_feedback(
@@ -1068,9 +1302,18 @@ def test_query_relevant_feedback_debiased_advice() -> None:
     summaries = " ".join(item.summary for item in items)
 
     # Check for open quantitative advice
-    assert "Reduce trading churn via multi-period lookbacks, threshold triggers, or allow simulator decay settings to handle execution smoothing." in summaries
-    assert "Diversify cross-sectional weights via categorical grouping, robust scaling, or non-linear compression." in summaries
-    assert "Re-examine fundamental hypothesis, test interaction terms, or reduce signal noise via statistical moments." in summaries
+    assert (
+        "Reduce trading churn via multi-period lookbacks, threshold triggers, or allow simulator decay settings to handle execution smoothing."
+        in summaries
+    )
+    assert (
+        "Diversify cross-sectional weights via categorical grouping, robust scaling, or non-linear compression."
+        in summaries
+    )
+    assert (
+        "Re-examine fundamental hypothesis, test interaction terms, or reduce signal noise via statistical moments."
+        in summaries
+    )
 
     # Must NOT have operator lists in fixes
     assert "ts_decay_linear, ts_mean" not in summaries
@@ -1109,11 +1352,21 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     from brain_research.domain.alpha import CatalogField
 
     custom_ops = [
-        CatalogOperator(name="custom_trade", definition="trade_when(cond, val, exit)", category="Logical"),
-        CatalogOperator(name="custom_spower", definition="signed_power(x, exp)", category="Math"),
-        CatalogOperator(name="unary_custom", min_args=1, max_args=1, category="Transformational"),
+        CatalogOperator(
+            name="custom_trade",
+            definition="trade_when(cond, val, exit)",
+            category="Logical",
+        ),
+        CatalogOperator(
+            name="custom_spower", definition="signed_power(x, exp)", category="Math"
+        ),
+        CatalogOperator(
+            name="unary_custom", min_args=1, max_args=1, category="Transformational"
+        ),
         CatalogOperator(name="binary_custom", min_args=2, max_args=2, category="Math"),
-        CatalogOperator(name="variadic_custom", min_args=1, max_args=4, category="Logical"),
+        CatalogOperator(
+            name="variadic_custom", min_args=1, max_args=4, category="Logical"
+        ),
     ]
     custom_cat = BrainCatalog(
         catalog_version="custom-test",
@@ -1122,13 +1375,22 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     )
     formatted_custom = _format_prompt_operators(
         custom_cat,
-        ["custom_trade", "custom_spower", "unary_custom", "binary_custom", "variadic_custom"],
+        [
+            "custom_trade",
+            "custom_spower",
+            "unary_custom",
+            "binary_custom",
+            "variadic_custom",
+        ],
     )
     assert "trade_when(cond, val, exit)" in formatted_custom
     assert "signed_power(x, exp)" in formatted_custom
     assert "- Transformational: unary_custom(x)" in formatted_custom
     assert "- Math: binary_custom(x, y), signed_power(x, exp)" in formatted_custom
-    assert "- Logical: custom_trade, variadic_custom" in formatted_custom or "trade_when(cond, val, exit)" in formatted_custom
+    assert (
+        "- Logical: custom_trade, variadic_custom" in formatted_custom
+        or "trade_when(cond, val, exit)" in formatted_custom
+    )
 
 
 def test_prompt_formats_fields_by_category_chunking() -> None:
@@ -1172,13 +1434,18 @@ def test_cross_dataset_mandate_in_prompt() -> None:
     def mock_complete_json(*args: object, **kwargs: object) -> object:
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Cross dataset hypothesis", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Cross dataset hypothesis", expressions=["rank(close)"]
+        )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
     generator.generate(packet)
 
     user_prompt = captured_prompts.get("user", "")
-    assert "CROSS-DATASET & EXPLORATION GUIDANCE:" in user_prompt or "CROSS-DATASET & EXPLORATION MANDATE:" in user_prompt
+    assert (
+        "CROSS-DATASET & EXPLORATION GUIDANCE:" in user_prompt
+        or "CROSS-DATASET & EXPLORATION MANDATE:" in user_prompt
+    )
     assert (
         "Formulate diverse signals across the batch exploring "
         "statistical moments, regressions, non-linear transforms, and conditional triggers"

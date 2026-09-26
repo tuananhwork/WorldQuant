@@ -12,10 +12,14 @@ from brain_research.domain.cartography import FactorTheme
 
 def test_build_thematic_sources_includes_diversified_providers():
     """Verify build_thematic_sources returns diversified providers (SEC, NBER, Quantpedia, BoE, Fed, etc.)."""
-    sources_fundamental = build_thematic_sources(FactorTheme.FUNDAMENTAL_VALUATION, iteration_index=0)
+    sources_fundamental = build_thematic_sources(
+        FactorTheme.FUNDAMENTAL_VALUATION, iteration_index=0
+    )
     assert any("sec.gov" in s for s in sources_fundamental)
 
-    sources_macro = build_thematic_sources(FactorTheme.MACRO_CROSS_ASSET, iteration_index=0)
+    sources_macro = build_thematic_sources(
+        FactorTheme.MACRO_CROSS_ASSET, iteration_index=0
+    )
     assert any("bankofengland.co.uk" in s for s in sources_macro)
 
     sources_vol = build_thematic_sources(FactorTheme.VOLATILITY_RISK, iteration_index=1)
@@ -41,7 +45,10 @@ def test_parse_rss_feed_extracts_structured_items():
     assert len(items) == 1
     assert items[0]["title"] == "Paper 1: Asset Pricing Frictions"
     assert items[0]["link"] == "https://www.nber.org/papers/w35000"
-    assert "Asset Pricing Frictions" in items[0]["summary"] or "cross-sectional" in items[0]["summary"]
+    assert (
+        "Asset Pricing Frictions" in items[0]["summary"]
+        or "cross-sectional" in items[0]["summary"]
+    )
 
 
 def test_parse_sec_atom_extracts_corporate_filings():
@@ -95,7 +102,9 @@ def test_extract_thematic_evidence_from_rss_and_sec_atom():
       </channel>
     </rss>"""
 
-    text, patterns, pub_date = extract_thematic_evidence(rss_xml, uri="https://www.bankofengland.co.uk/rss/publications")
+    text, patterns, pub_date = extract_thematic_evidence(
+        rss_xml, uri="https://www.bankofengland.co.uk/rss/publications"
+    )
     assert "Bank of England" in text
     assert "Macro Financial Stability Paper" in text
 
@@ -108,6 +117,8 @@ def test_extract_thematic_evidence_from_rss_and_sec_atom():
       </entry>
     </feed>"""
 
-    sec_text, sec_patterns, sec_pub = extract_thematic_evidence(sec_atom, uri="https://www.sec.gov/cgi-bin/browse-edgar")
+    sec_text, sec_patterns, sec_pub = extract_thematic_evidence(
+        sec_atom, uri="https://www.sec.gov/cgi-bin/browse-edgar"
+    )
     assert "SEC EDGAR" in sec_text
     assert "MICROSOFT CORP" in sec_text

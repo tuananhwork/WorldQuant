@@ -62,7 +62,12 @@ def test_no_hardcoded_formula_examples_in_prompts() -> None:
     )
     simulation = {
         "candidate_id": "cand-test-01",
-        "metrics": {"sharpe": 1.30, "fitness": 0.60, "turnover": 0.08, "margin": 0.0005},
+        "metrics": {
+            "sharpe": 1.30,
+            "fitness": 0.60,
+            "turnover": 0.08,
+            "margin": 0.0005,
+        },
         "checks": [{"name": "FITNESS", "result": "FAIL"}],
     }
     evaluation = {
@@ -95,7 +100,10 @@ def test_no_hardcoded_formula_examples_in_prompts() -> None:
     rem_sys_prompt = mock_client.last_system_prompt
     assert "add(abs(denom), 0.001)" not in rem_sys_prompt
     assert "max(abs(denom), 0.001)" not in rem_sys_prompt
-    assert "Ensure non-zero denominators using safe bounding such as max(abs(x), eps)" in rem_sys_prompt
+    assert (
+        "Ensure non-zero denominators using safe bounding such as max(abs(x), eps)"
+        in rem_sys_prompt
+    )
     assert "Avoid redundant add operations" in rem_sys_prompt
 
 
@@ -112,7 +120,12 @@ def test_fitness_mathematical_mechanics_in_prompts() -> None:
     )
     simulation = {
         "candidate_id": "cand-fit-01",
-        "metrics": {"sharpe": 1.40, "fitness": 0.55, "turnover": 0.05, "margin": 0.0008},
+        "metrics": {
+            "sharpe": 1.40,
+            "fitness": 0.55,
+            "turnover": 0.05,
+            "margin": 0.0008,
+        },
     }
 
     agent.reflect_and_decide_strategy(
@@ -122,7 +135,10 @@ def test_fitness_mathematical_mechanics_in_prompts() -> None:
     sys_prompt = mock_client.last_system_prompt
 
     # Check Fitness formula
-    assert "Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125))" in sys_prompt
+    assert (
+        "Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125))"
+        in sys_prompt
+    )
     assert "12.5%" in sys_prompt or "0.125" in sys_prompt
     assert "|Returns| >= 0.07" in sys_prompt
 
@@ -141,8 +157,16 @@ def test_reflect_and_decide_strategy_bridges_findings_to_strategist() -> None:
     findings = [
         {"finding_id": "f-1", "insight": "Old finding 1", "finding_type": "noise"},
         {"finding_id": "f-2", "insight": "Old finding 2", "finding_type": "decay"},
-        {"finding_id": "f-3", "insight": "Guidance fields exhibit discrete quarterly step functions causing noise", "finding_type": "data_sparsity"},
-        {"finding_id": "f-4", "insight": "Volume shocks decay rapidly within 2 days", "finding_type": "alpha_decay"},
+        {
+            "finding_id": "f-3",
+            "insight": "Guidance fields exhibit discrete quarterly step functions causing noise",
+            "finding_type": "data_sparsity",
+        },
+        {
+            "finding_id": "f-4",
+            "insight": "Volume shocks decay rapidly within 2 days",
+            "finding_type": "alpha_decay",
+        },
     ]
 
     agent.reflect_and_decide_strategy(
@@ -249,10 +273,16 @@ def test_refine_with_strategic_directive_prompts() -> None:
     # Prompt rules check
     assert "add(abs(denom), 0.001)" not in sys_prompt
     assert "max(abs(denom), 0.001)" not in sys_prompt
-    assert "Ensure non-zero denominators using safe bounding such as max(abs(x), eps)" in sys_prompt
+    assert (
+        "Ensure non-zero denominators using safe bounding such as max(abs(x), eps)"
+        in sys_prompt
+    )
 
     # Fitness mechanics
-    assert "Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125))" in sys_prompt
+    assert (
+        "Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125))"
+        in sys_prompt
+    )
     assert "|Returns| >= 0.07" in sys_prompt
 
     # Curated grouping fields (<= 8)

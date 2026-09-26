@@ -77,9 +77,9 @@ def test_stabilized_variants_pass_ast_validation():
         assert len(variants) >= 1
         for var in variants:
             validation = compiler.validate(var)
-            assert (
-                validation.valid is True
-            ), f"Variant '{var}' failed validation: {validation.errors}"
+            assert validation.valid is True, (
+                f"Variant '{var}' failed validation: {validation.errors}"
+            )
 
 
 def test_evaluator_detects_concentrated_weight_risk():

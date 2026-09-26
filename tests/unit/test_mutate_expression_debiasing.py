@@ -24,7 +24,9 @@ def test_mutate_expression_does_not_wrap_with_fixed_template() -> None:
     agent = AlphaAgent(generator=DummyGenerator(catalog), catalog=catalog)  # type: ignore[arg-type]
 
     expr = "rank(close)"
-    mutations_to = agent.mutate_expression(expr, rejection_reasons=["HIGH_TURNOVER"], limit=6)
+    mutations_to = agent.mutate_expression(
+        expr, rejection_reasons=["HIGH_TURNOVER"], limit=6
+    )
     mutations_comb = agent.mutate_expression(
         expr, rejection_reasons=["HIGH_TURNOVER", "LOW_FITNESS"], limit=6
     )
@@ -61,7 +63,9 @@ def test_mutate_expression_self_correlation_decorrelation() -> None:
     agent = AlphaAgent(generator=DummyGenerator(catalog), catalog=catalog)  # type: ignore[arg-type]
 
     expr = "ts_decay_linear(rank(close), 10)"
-    mutated = agent.mutate_expression(expr, rejection_reasons=["SELF_CORRELATION"], limit=3)
+    mutated = agent.mutate_expression(
+        expr, rejection_reasons=["SELF_CORRELATION"], limit=3
+    )
     assert len(mutated) > 0
     for m in mutated:
         assert not m.startswith("group_neutralize(ts_decay_linear(")

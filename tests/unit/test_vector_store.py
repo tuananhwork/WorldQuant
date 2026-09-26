@@ -146,6 +146,7 @@ def test_index_and_search_custom_catalog(tmp_path, embedding_model):
 
 def test_index_and_search_default_catalog_sample(tmp_path, embedding_model):
     from brain_research.adapters.vector_store import _load_default_catalog
+
     client = get_vector_store_client(path=str(tmp_path / "qdrant_sample"))
 
     sample_fields = _load_default_catalog()[:50]
@@ -180,7 +181,16 @@ def test_index_and_search_default_catalog_sample(tmp_path, embedding_model):
         assert top_item["score"] > 0
         assert "payload" in top_item
         payload = top_item["payload"]
-        for key in ["name", "category", "data_type", "is_event", "coverage", "delay", "region", "universe"]:
+        for key in [
+            "name",
+            "category",
+            "data_type",
+            "is_event",
+            "coverage",
+            "delay",
+            "region",
+            "universe",
+        ]:
             assert key in payload
 
 
@@ -219,5 +229,14 @@ def test_index_and_search_full_default_catalog(tmp_path, embedding_model):
         assert top_item["score"] > 0
         assert "payload" in top_item
         payload = top_item["payload"]
-        for key in ["name", "category", "data_type", "is_event", "coverage", "delay", "region", "universe"]:
+        for key in [
+            "name",
+            "category",
+            "data_type",
+            "is_event",
+            "coverage",
+            "delay",
+            "region",
+            "universe",
+        ]:
             assert key in payload

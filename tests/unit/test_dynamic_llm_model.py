@@ -40,8 +40,10 @@ def test_openai_compatible_client_resolves_gemini_and_other_models():
     # 4. /models endpoint returns HTTP error
     settings_err = Settings(llm_model_name="gemini-2.0-flash")
     client_err = OpenAICompatibleClient(settings_err)
+
     def bad_models():
         raise httpx.ConnectError("Proxy connection failed")
+
     client_err.models = bad_models
     assert client_err.model_name == "gemini-2.0-flash"
 
@@ -64,6 +66,7 @@ def test_autonomous_service_accepts_dynamic_gemini_model(tmp_path, monkeypatch):
                     "status": "COMPLETED",
                     "current_node": "done",
                 }
+
         return FakeGraph()
 
     monkeypatch.setattr(
@@ -73,10 +76,20 @@ def test_autonomous_service_accepts_dynamic_gemini_model(tmp_path, monkeypatch):
     monkeypatch.setattr(
         AutonomousRunService,
         "_build_research_packet",
-        lambda self, uris, **kwargs: MagicMock(packet_id="p1", claims=[], evidence_quality=MagicMock(value="HIGH"), fallback_reason=None, requested_sources_count=0, successful_sources_count=0, source_urls={}),
+        lambda self, uris, **kwargs: MagicMock(
+            packet_id="p1",
+            claims=[],
+            evidence_quality=MagicMock(value="HIGH"),
+            fallback_reason=None,
+            requested_sources_count=0,
+            successful_sources_count=0,
+            source_urls={},
+        ),
     )
 
-    with patch("brain_research.application.service.OpenAICompatibleClient") as mock_client_cls:
+    with patch(
+        "brain_research.application.service.OpenAICompatibleClient"
+    ) as mock_client_cls:
         mock_client = MagicMock()
         mock_client.model_name = "gemini-2.0-flash-high"
         mock_client_cls.return_value.__enter__.return_value = mock_client

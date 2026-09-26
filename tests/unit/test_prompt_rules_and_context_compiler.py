@@ -31,7 +31,10 @@ def test_truncate_at_sentence_boundary_returns_short_text_as_is() -> None:
 
 def test_truncate_at_sentence_boundary_strips_outer_whitespace() -> None:
     text = "   A concise hypothesis statement.   "
-    assert truncate_at_sentence_boundary(text, max_chars=100) == "A concise hypothesis statement."
+    assert (
+        truncate_at_sentence_boundary(text, max_chars=100)
+        == "A concise hypothesis statement."
+    )
 
 
 def test_truncate_at_sentence_boundary_prefers_sentence_endings() -> None:
@@ -45,7 +48,9 @@ def test_truncate_at_sentence_boundary_prefers_sentence_endings() -> None:
     assert res.endswith(".")
 
 
-def test_truncate_at_sentence_boundary_no_sentence_boundary_falls_back_to_word_boundary() -> None:
+def test_truncate_at_sentence_boundary_no_sentence_boundary_falls_back_to_word_boundary() -> (
+    None
+):
     text = "This is a long run-on clause without explicit period markers but contains words to truncate"
     res = truncate_at_sentence_boundary(text, max_chars=50, fallback_min_chars=60)
     assert len(res) <= 51
@@ -56,7 +61,9 @@ def test_truncate_at_sentence_boundary_no_sentence_boundary_falls_back_to_word_b
     assert all(w in text.split() for w in words)
 
 
-def test_truncate_at_sentence_boundary_cleans_trailing_commas_and_conjunctions() -> None:
+def test_truncate_at_sentence_boundary_cleans_trailing_commas_and_conjunctions() -> (
+    None
+):
     text = (
         "Macroeconomic asset allocation dynamics show that yield curve steepening and inflation volatility "
         "alter real cash flow discount rates unevenly across equities. When sell-side analysts revise target "
@@ -158,6 +165,7 @@ def test_compress_correlation_feedback_removes_raw_operators_and_pseudo_regex() 
 def test_generation_system_prompt_purity() -> None:
     class MockClient:
         current_model_name = "test-model"
+
         def complete_json(self, *args, **kwargs):
             raise NotImplementedError
 
@@ -200,7 +208,9 @@ def test_generation_system_prompt_purity() -> None:
 # ============================================================================
 
 
-def test_detect_unconstrained_denominators_protects_cap_and_assets_in_top_universes() -> None:
+def test_detect_unconstrained_denominators_protects_cap_and_assets_in_top_universes() -> (
+    None
+):
     expr_cap = "group_neutralize(divide(cashflow_op, cap), subindustry)"
     expr_assets = "group_neutralize(divide(ebit, assets), subindustry)"
     expr_mcap = "divide(revenue, market_capitalization)"
@@ -210,7 +220,9 @@ def test_detect_unconstrained_denominators_protects_cap_and_assets_in_top_univer
         assert detect_unconstrained_denominators(expr_cap, universe=univ) == []
         assert detect_unconstrained_denominators(expr_assets, universe=univ) == []
         assert detect_unconstrained_denominators(expr_mcap, universe=univ) == []
-        assert detect_unconstrained_denominators(expr_unsafe, universe=univ) == ["volume"]
+        assert detect_unconstrained_denominators(expr_unsafe, universe=univ) == [
+            "volume"
+        ]
 
 
 # ============================================================================
@@ -229,9 +241,16 @@ def test_synthesis_reflection_fallback_next_actions_on_empty() -> None:
         next_actions=[],
     )
     rejection_reasons = ["THRESHOLD_FAILED:fitness", "WQ_CHECK_FAILED:HIGH_TURNOVER"]
-    actions = _supply_reflection_next_actions(empty_reflection.next_actions, rejection_reasons)
+    actions = _supply_reflection_next_actions(
+        empty_reflection.next_actions, rejection_reasons
+    )
     assert len(actions) > 0
-    assert any("turnover" in a.lower() or "lookback" in a.lower() or "normalization" in a.lower() for a in actions)
+    assert any(
+        "turnover" in a.lower()
+        or "lookback" in a.lower()
+        or "normalization" in a.lower()
+        for a in actions
+    )
 
 
 def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
@@ -266,6 +285,7 @@ def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
         statement="Adapted hypothesis matching actual fields and expressions",
     ).model_dump(mode="json")
     from brain_research.domain.models import CanonicalHypothesisCard
+
     state["hypothesis_card"] = CanonicalHypothesisCard(
         hypothesis_id="hyp-orig",
         lineage_id="lin-orig",
@@ -293,8 +313,15 @@ def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
     out_state = agent_node(state)
 
     # Both current_hypothesis and research_packet should receive the adapted hypothesis
-    assert out_state["current_hypothesis"]["statement"] == "Adapted hypothesis matching actual fields and expressions"
-    assert out_state["research_packet"]["hypothesis"] == "Adapted hypothesis matching actual fields and expressions"
+    assert (
+        out_state["current_hypothesis"]["statement"]
+        == "Adapted hypothesis matching actual fields and expressions"
+    )
+    assert (
+        out_state["research_packet"]["hypothesis"]
+        == "Adapted hypothesis matching actual fields and expressions"
+    )
+
 
 # ============================================================================
 # 7. Tests for _metric_stem and Time-Window Horizon Deduplication (AC-1, AC-2, AC-3)
@@ -328,25 +355,92 @@ def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
 
     # Create catalog containing 8 risk window variants and price/volume fields
     fields = [
-        CatalogField(name="unsystematic_risk_last_30_days", category="MODEL", description="Idiosyncratic risk 30d"),
-        CatalogField(name="unsystematic_risk_last_60_days", category="MODEL", description="Idiosyncratic risk 60d"),
-        CatalogField(name="unsystematic_risk_last_90_days", category="MODEL", description="Idiosyncratic risk 90d"),
-        CatalogField(name="unsystematic_risk_last_360_days", category="MODEL", description="Idiosyncratic risk 360d"),
-        CatalogField(name="systematic_risk_last_30_days", category="MODEL", description="Systematic risk 30d"),
-        CatalogField(name="systematic_risk_last_60_days", category="MODEL", description="Systematic risk 60d"),
-        CatalogField(name="systematic_risk_last_90_days", category="MODEL", description="Systematic risk 90d"),
-        CatalogField(name="systematic_risk_last_360_days", category="MODEL", description="Systematic risk 360d"),
-        CatalogField(name="mean_equity_sentiment_score", category="NEWS", description="Average sentiment score"),
-        CatalogField(name="mean_event_sentiment_score", category="NEWS", description="Average event sentiment score"),
-        CatalogField(name="mean_entity_relevance_score", category="NEWS", description="Average relevance score"),
-        CatalogField(name="vwap", category="PRICE_VOLUME", description="Volume weighted average price"),
-        CatalogField(name="returns", category="PRICE_VOLUME", description="Daily returns"),
-        CatalogField(name="volume", category="PRICE_VOLUME", description="Daily trade volume"),
-        CatalogField(name="subindustry", category="GROUP", description="Subindustry classification", data_type="group"),
-        CatalogField(name="sector", category="GROUP", description="Sector classification", data_type="group"),
+        CatalogField(
+            name="unsystematic_risk_last_30_days",
+            category="MODEL",
+            description="Idiosyncratic risk 30d",
+        ),
+        CatalogField(
+            name="unsystematic_risk_last_60_days",
+            category="MODEL",
+            description="Idiosyncratic risk 60d",
+        ),
+        CatalogField(
+            name="unsystematic_risk_last_90_days",
+            category="MODEL",
+            description="Idiosyncratic risk 90d",
+        ),
+        CatalogField(
+            name="unsystematic_risk_last_360_days",
+            category="MODEL",
+            description="Idiosyncratic risk 360d",
+        ),
+        CatalogField(
+            name="systematic_risk_last_30_days",
+            category="MODEL",
+            description="Systematic risk 30d",
+        ),
+        CatalogField(
+            name="systematic_risk_last_60_days",
+            category="MODEL",
+            description="Systematic risk 60d",
+        ),
+        CatalogField(
+            name="systematic_risk_last_90_days",
+            category="MODEL",
+            description="Systematic risk 90d",
+        ),
+        CatalogField(
+            name="systematic_risk_last_360_days",
+            category="MODEL",
+            description="Systematic risk 360d",
+        ),
+        CatalogField(
+            name="mean_equity_sentiment_score",
+            category="NEWS",
+            description="Average sentiment score",
+        ),
+        CatalogField(
+            name="mean_event_sentiment_score",
+            category="NEWS",
+            description="Average event sentiment score",
+        ),
+        CatalogField(
+            name="mean_entity_relevance_score",
+            category="NEWS",
+            description="Average relevance score",
+        ),
+        CatalogField(
+            name="vwap",
+            category="PRICE_VOLUME",
+            description="Volume weighted average price",
+        ),
+        CatalogField(
+            name="returns", category="PRICE_VOLUME", description="Daily returns"
+        ),
+        CatalogField(
+            name="volume", category="PRICE_VOLUME", description="Daily trade volume"
+        ),
+        CatalogField(
+            name="subindustry",
+            category="GROUP",
+            description="Subindustry classification",
+            data_type="group",
+        ),
+        CatalogField(
+            name="sector",
+            category="GROUP",
+            description="Sector classification",
+            data_type="group",
+        ),
     ]
     from brain_research.domain.alpha import CatalogOperator
-    catalog = BrainCatalog(catalog_version="test-risk-dedup", fields=fields, operators=[CatalogOperator(name="rank", min_args=1, max_args=1)])
+
+    catalog = BrainCatalog(
+        catalog_version="test-risk-dedup",
+        fields=fields,
+        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
+    )
 
     now = datetime.now(timezone.utc)
     packet = ResearchPacket(
@@ -385,19 +479,27 @@ def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
     assert any(f in selected for f in ["subindustry", "sector"])
     assert "mean_equity_sentiment_score" in selected
 
+
 def test_metric_stem_scalable_vendor_prefix_stripping() -> None:
     from brain_research.application.context_compiler import _metric_stem
 
     # 5 variants of EPS High across vendors, frequencies, and detail tiers must all map to 'eps'
     assert _metric_stem("anl4_afv4_eps_high") == "eps"
     assert _metric_stem("anl4_fs_detail_estimates_basic_af_v4_nd_eps_high") == "eps"
-    assert _metric_stem("anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_high") == "eps"
+    assert (
+        _metric_stem("anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_high") == "eps"
+    )
     assert _metric_stem("anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high") == "eps"
     assert _metric_stem("anl4_qfv4_eps_high") == "eps"
 
     # Multi-vendor normalization (Fundamental, News, Price Volume)
-    assert _metric_stem("fn_comp_options_out_intrinsic_value_a") == "options_out_intrinsic_value"
-    assert _metric_stem("fn_entity_common_stock_shares_out_a") == "common_stock_shares_out"
+    assert (
+        _metric_stem("fn_comp_options_out_intrinsic_value_a")
+        == "options_out_intrinsic_value"
+    )
+    assert (
+        _metric_stem("fn_entity_common_stock_shares_out_a") == "common_stock_shares_out"
+    )
     assert _metric_stem("nws18_qep_sentiment_score") == "sentiment"
     assert _metric_stem("pv13_revere_index_cap") == "revere_index_cap"
 
@@ -408,17 +510,58 @@ def test_semantic_fields_concept_deduplication_eps_high() -> None:
 
     # Catalog contains 5 variants of EPS High + other distinct concepts
     fields = [
-        CatalogField(name="anl4_afv4_eps_high", category="ANALYST", description="EPS Highest estimate"),
-        CatalogField(name="anl4_fs_detail_estimates_basic_af_v4_nd_eps_high", category="ANALYST", description="EPS Basic Highest estimate"),
-        CatalogField(name="anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_high", category="ANALYST", description="EPS Quarterly Delayed Highest estimate"),
-        CatalogField(name="anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high", category="ANALYST", description="EPS Quarterly Basic Highest estimate"),
-        CatalogField(name="anl4_qfv4_eps_high", category="ANALYST", description="EPS Quarterly Highest estimate"),
-        CatalogField(name="est_eps", category="ANALYST", description="Mean consensus EPS estimate"),
-        CatalogField(name="sales", category="FUNDAMENTAL", description="Annual total revenue"),
-        CatalogField(name="operating_income", category="FUNDAMENTAL", description="Operating income"),
-        CatalogField(name="vwap", category="PRICE_VOLUME", description="Volume weighted average price"),
-        CatalogField(name="returns", category="PRICE_VOLUME", description="Daily returns"),
-        CatalogField(name="subindustry", category="GROUP", description="Subindustry grouping", data_type="group"),
+        CatalogField(
+            name="anl4_afv4_eps_high",
+            category="ANALYST",
+            description="EPS Highest estimate",
+        ),
+        CatalogField(
+            name="anl4_fs_detail_estimates_basic_af_v4_nd_eps_high",
+            category="ANALYST",
+            description="EPS Basic Highest estimate",
+        ),
+        CatalogField(
+            name="anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_high",
+            category="ANALYST",
+            description="EPS Quarterly Delayed Highest estimate",
+        ),
+        CatalogField(
+            name="anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high",
+            category="ANALYST",
+            description="EPS Quarterly Basic Highest estimate",
+        ),
+        CatalogField(
+            name="anl4_qfv4_eps_high",
+            category="ANALYST",
+            description="EPS Quarterly Highest estimate",
+        ),
+        CatalogField(
+            name="est_eps",
+            category="ANALYST",
+            description="Mean consensus EPS estimate",
+        ),
+        CatalogField(
+            name="sales", category="FUNDAMENTAL", description="Annual total revenue"
+        ),
+        CatalogField(
+            name="operating_income",
+            category="FUNDAMENTAL",
+            description="Operating income",
+        ),
+        CatalogField(
+            name="vwap",
+            category="PRICE_VOLUME",
+            description="Volume weighted average price",
+        ),
+        CatalogField(
+            name="returns", category="PRICE_VOLUME", description="Daily returns"
+        ),
+        CatalogField(
+            name="subindustry",
+            category="GROUP",
+            description="Subindustry grouping",
+            data_type="group",
+        ),
     ]
     catalog = BrainCatalog(
         catalog_version="test-eps-dedup",
@@ -456,9 +599,10 @@ def test_semantic_fields_concept_deduplication_eps_high() -> None:
 
     # Only 1 variant of the EPS High metric family should be chosen
     eps_high_variants = [f for f in selected if "eps_high" in f]
-    assert len(eps_high_variants) <= 1, f"Expected at most 1 EPS High variant but got: {eps_high_variants}"
+    assert len(eps_high_variants) <= 1, (
+        f"Expected at most 1 EPS High variant but got: {eps_high_variants}"
+    )
 
     # Other distinct concepts must have room in the prompt
     assert "subindustry" in selected
     assert any(f in selected for f in ["vwap", "returns"])
-

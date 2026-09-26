@@ -38,7 +38,12 @@ def test_passed_checks_never_formatted_as_failed_in_prompt():
         {"name": "LOW_TURNOVER", "result": "PASS", "limit": 0.01, "value": 0.0876},
         {"name": "HIGH_TURNOVER", "result": "PASS", "limit": 0.70, "value": 0.0876},
         {"name": "CONCENTRATED_WEIGHT", "result": "PASS"},
-        {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS", "limit": 0.74, "value": 1.41},
+        {
+            "name": "LOW_SUB_UNIVERSE_SHARPE",
+            "result": "PASS",
+            "limit": 0.74,
+            "value": 1.41,
+        },
         {"name": "MATCHES_COMPETITION", "result": "PASS"},
     ]
     sim = CandidateSimulation(
@@ -139,7 +144,15 @@ def test_robustness_agent_null_safety_when_candidate_is_none():
     res_state = rob_node(state)
     assert res_state["status"] == "RUNNING"
     events = res_state.get("audit_events", [])
-    assert any((ev.get("event_type") if isinstance(ev, dict) else getattr(ev, "event_type", None)) == "ROBUSTNESS_SKIPPED" for ev in events)
+    assert any(
+        (
+            ev.get("event_type")
+            if isinstance(ev, dict)
+            else getattr(ev, "event_type", None)
+        )
+        == "ROBUSTNESS_SKIPPED"
+        for ev in events
+    )
 
 
 def test_route_after_manager_null_safety():

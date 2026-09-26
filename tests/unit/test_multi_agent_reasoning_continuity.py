@@ -26,7 +26,9 @@ from brain_research.graph.state import (
 )
 
 
-def test_graph_state_model_serialization_deserialization_with_excluded_field_names() -> None:
+def test_graph_state_model_serialization_deserialization_with_excluded_field_names() -> (
+    None
+):
     """Test GraphStateModel serialization/deserialization with excluded_field_names."""
     # 1. Direct instantiation with excluded_field_names
     state_model = GraphStateModel(
@@ -100,11 +102,17 @@ def test_analyze_extracts_directives_from_conclusion_when_next_actions_empty() -
     assert "reflection_directives" in output
     directives = output["reflection_directives"]
     # Check that actionable directive sentences from conclusion were extracted
-    assert any("EBIT has severe concentrated weight outlier risk." in d for d in directives)
-    assert any("Recommend normalizing ebit by assets before testing." in d for d in directives)
+    assert any(
+        "EBIT has severe concentrated weight outlier risk." in d for d in directives
+    )
+    assert any(
+        "Recommend normalizing ebit by assets before testing." in d for d in directives
+    )
 
 
-def test_analyze_identifies_and_adds_offending_fields_upon_concentrated_weight() -> None:
+def test_analyze_identifies_and_adds_offending_fields_upon_concentrated_weight() -> (
+    None
+):
     """Test _analyze identifies and adds offending fields to excluded_field_names upon CONCENTRATED_WEIGHT."""
     state = initial_state(run_id="run-analyze-concentrated-weight")
 
@@ -232,7 +240,12 @@ def test_hypothesis_agent_defaults_to_top3000() -> None:
         "horizon": {"value": 20, "unit": "days"},
         "conditioning": ["liquid equities"],
         "falsification_criteria": [
-            {"metric": "sharpe", "operator": "<", "threshold": 1.25, "window": "in_sample"}
+            {
+                "metric": "sharpe",
+                "operator": "<",
+                "threshold": 1.25,
+                "window": "in_sample",
+            }
         ],
         "target_categories": ["FUNDAMENTAL"],
         "target_field_keywords": ["cashflow_op", "assets"],
@@ -247,7 +260,9 @@ def test_hypothesis_agent_defaults_to_top3000() -> None:
 def test_generation_system_prompt_contains_scale_normalization_guidance() -> None:
     """Test generation.py system prompt contains scale normalization guidance."""
     expected_keyword_1 = "Scale Normalization"
-    expected_keyword_2 = "always normalize by a scale denominator like assets, equity, sales, or cap"
+    expected_keyword_2 = (
+        "always normalize by a scale denominator like assets, equity, sales, or cap"
+    )
 
     mock_client = MagicMock()
     mock_client.current_model_name = "test-model"
@@ -269,7 +284,9 @@ def test_generation_system_prompt_contains_scale_normalization_guidance() -> Non
     )
 
     # 1. Verify in _build_system_prompt
-    sys_prompt_1 = generator._build_system_prompt(packet, prompt_fields=["ebit", "assets"])
+    sys_prompt_1 = generator._build_system_prompt(
+        packet, prompt_fields=["ebit", "assets"]
+    )
     assert expected_keyword_1 in sys_prompt_1
     assert expected_keyword_2 in sys_prompt_1
 
@@ -280,7 +297,9 @@ def test_generation_system_prompt_contains_scale_normalization_guidance() -> Non
     )
     generator.generate(packet)
     assert mock_client.complete_json.called
-    prompt_sent = mock_client.complete_json.call_args.kwargs.get("system") or mock_client.complete_json.call_args.kwargs.get("system_prompt")
+    prompt_sent = mock_client.complete_json.call_args.kwargs.get(
+        "system"
+    ) or mock_client.complete_json.call_args.kwargs.get("system_prompt")
     assert expected_keyword_1 in prompt_sent
     assert expected_keyword_2 in prompt_sent
 
@@ -407,7 +426,9 @@ def test_hypothesis_formulation_coerces_string_criteria_and_assumptions() -> Non
 
     formulation = HypothesisFormulation.model_validate(data)
     assert formulation.falsification_criteria == ["sharpe < 1.25", "turnover > 0.4"]
-    assert formulation.assumptions == ["Relative bid-ask spread serves as a proxy for execution friction."]
+    assert formulation.assumptions == [
+        "Relative bid-ask spread serves as a proxy for execution friction."
+    ]
     assert formulation.target_proxies == ["sentiment_score", "bid_ask_spread"]
     assert formulation.target_categories == ["News", "Price Volume"]
 
@@ -426,7 +447,9 @@ def test_planner_smoothing_never_generates_group_operator_with_integer_window() 
     # 1. Verify smoothing operators from catalog are exclusively time-series
     smoothing_ops = planner._get_catalog_smoothing_operators()
     for op in smoothing_ops:
-        assert not op.startswith("group_"), f"Smoothing operator {op} must not be a group operator"
+        assert not op.startswith("group_"), (
+            f"Smoothing operator {op} must not be a group operator"
+        )
         assert op.startswith("ts_") or "decay" in op or "mean" in op
 
     # 2. Verify plan_next_experiment for HIGH_TURNOVER produces a valid time-series smoothing plan
@@ -461,9 +484,15 @@ def test_planner_smoothing_never_generates_group_operator_with_integer_window() 
     assert plan.experiment_type == ExperimentType.SMOOTHING
     assert plan.proposed_expression is not None
     # Crucial assertion: Must NOT be group_rank(..., integer) or group_*(..., integer)
-    assert not plan.proposed_expression.startswith("group_rank("), "Cannot wrap group_rank with lookback integer"
-    assert "group_rank(" not in plan.proposed_expression or ", subindustry)" in plan.proposed_expression
+    assert not plan.proposed_expression.startswith("group_rank("), (
+        "Cannot wrap group_rank with lookback integer"
+    )
+    assert (
+        "group_rank(" not in plan.proposed_expression
+        or ", subindustry)" in plan.proposed_expression
+    )
     # Verify compiler validates the proposed expression
     val = planner.compiler.validate(plan.proposed_expression)
-    assert val.valid, f"Proposed smoothing expression {plan.proposed_expression} must be valid FASTEXPR"
-
+    assert val.valid, (
+        f"Proposed smoothing expression {plan.proposed_expression} must be valid FASTEXPR"
+    )

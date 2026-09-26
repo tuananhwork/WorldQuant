@@ -283,7 +283,9 @@ def test_fallback_on_llm_timeout(
 ) -> None:
     """Requirement c: When generator raises TimeoutError, it falls back seamlessly to deterministic heuristics."""
     mock_generator = MagicMock()
-    mock_generator.reflect.side_effect = TimeoutError("Provider request timed out after 30s")
+    mock_generator.reflect.side_effect = TimeoutError(
+        "Provider request timed out after 30s"
+    )
 
     synthesizer = FindingSynthesizer(generator=mock_generator)
     finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
@@ -307,7 +309,9 @@ def test_fallback_on_llm_schema_error(
 ) -> None:
     """Requirement c: When generator raises schema/validation error, falls back to deterministic heuristics."""
     mock_generator = MagicMock()
-    mock_generator.reflect.side_effect = ValueError("Malformed schema: missing required fields")
+    mock_generator.reflect.side_effect = ValueError(
+        "Malformed schema: missing required fields"
+    )
 
     synthesizer = FindingSynthesizer(generator=mock_generator)
     finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
@@ -328,7 +332,9 @@ def test_fallback_on_llm_network_exception(
 ) -> None:
     """Requirement c: When generator raises generic network/runtime exception, falls back to deterministic heuristics."""
     mock_generator = MagicMock()
-    mock_generator.reflect.side_effect = ConnectionError("Failed to connect to LLM proxy at http://127.0.0.1:8000")
+    mock_generator.reflect.side_effect = ConnectionError(
+        "Failed to connect to LLM proxy at http://127.0.0.1:8000"
+    )
 
     synthesizer = FindingSynthesizer(generator=mock_generator)
     finding = synthesizer.synthesize(hypothesis, passed_experiments)
@@ -351,7 +357,9 @@ def test_fallback_on_unconfigured_mock(
 
     it detects invalid mock output and falls back to deterministic heuristics.
     """
-    mock_generator = MagicMock()  # neither return_value nor reflect specifically configured
+    mock_generator = (
+        MagicMock()
+    )  # neither return_value nor reflect specifically configured
 
     synthesizer = FindingSynthesizer(generator=mock_generator)
     finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)

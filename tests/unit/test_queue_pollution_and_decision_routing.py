@@ -118,6 +118,7 @@ def test_route_after_research_decision_clean_routing() -> None:
     state["next_candidate_queued"] = True
     assert _route_after_research_decision(state) == "persist_memory"
 
+
 def test_manager_prioritizes_fresh_packet_over_old_active_hypotheses():
     from brain_research.application.manager import (
         ResearchBudget,
@@ -139,7 +140,12 @@ def test_manager_prioritizes_fresh_packet_over_old_active_hypotheses():
         budget=ResearchBudget(max_total_experiments=50, max_hypotheses=10),
         memory=ResearchMemory(cartography=FactorCartography()),
     )
-    goal = ResearchGoal(goal_id="goal-1", description="Test", target_universe="TOP3000", target_region="USA")
+    goal = ResearchGoal(
+        goal_id="goal-1",
+        description="Test",
+        target_universe="TOP3000",
+        target_region="USA",
+    )
 
     old_hyp = ResearchHypothesis(
         hypothesis_id="hyp-old",
@@ -152,7 +158,9 @@ def test_manager_prioritizes_fresh_packet_over_old_active_hypotheses():
         experiment_id="exp-1",
         hypothesis_id="hyp-old",
         experiment_type=ExperimentType.INITIAL_ALPHA,
-        candidate=AlphaCandidate(candidate_id="c1", expression="close", fingerprint="fp1"),
+        candidate=AlphaCandidate(
+            candidate_id="c1", expression="close", fingerprint="fp1"
+        ),
         metrics={"sharpe": 0.50},
     )
 

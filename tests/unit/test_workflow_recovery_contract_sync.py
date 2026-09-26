@@ -146,12 +146,16 @@ def test_planner_recovery_synchronizes_allocation_contract() -> None:
     # Allocation contract MUST be synced with the new hypothesis keywords!
     contract = result_model.allocation_contract
     assert contract is not None
-    assert "operating_income" in contract.get("target_keywords", []) or "assets" in contract.get("target_keywords", [])
+    assert "operating_income" in contract.get(
+        "target_keywords", []
+    ) or "assets" in contract.get("target_keywords", [])
     assert "macro_shift" not in contract.get("target_keywords", [])
 
     # Crucial test: _allocation_contract_mismatches must NOT fail!
     mismatches = _allocation_contract_mismatches(result_model)
-    assert not mismatches, f"Expected no contract mismatches after planner recovery, got: {mismatches}"
+    assert not mismatches, (
+        f"Expected no contract mismatches after planner recovery, got: {mismatches}"
+    )
 
 
 def test_iteration_record_lifecycle_transitions_completed() -> None:
@@ -255,10 +259,23 @@ def test_dynamic_diagnostic_fitness_check_failure_feedback() -> None:
     )
 
     fitness_diag = next(
-        (d for d in diagnostics if d.category in (DiagnosticCategory.LOW_FITNESS, DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN)),
+        (
+            d
+            for d in diagnostics
+            if d.category
+            in (
+                DiagnosticCategory.LOW_FITNESS,
+                DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN,
+            )
+        ),
         None,
     )
-    assert fitness_diag is not None, "Expected LOW_FITNESS diagnostic feedback to be generated."
+    assert fitness_diag is not None, (
+        "Expected LOW_FITNESS diagnostic feedback to be generated."
+    )
     assert fitness_diag.cues[0].observed_value == 0.86
     assert fitness_diag.cues[0].threshold_value == 1.0
-    assert any("Temporal Turnover Smoothing" in f.family_name for f in fitness_diag.recommended_operator_families)
+    assert any(
+        "Temporal Turnover Smoothing" in f.family_name
+        for f in fitness_diag.recommended_operator_families
+    )

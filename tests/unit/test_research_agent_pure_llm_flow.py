@@ -36,7 +36,9 @@ def test_assemble_research_packet_from_llm_idea() -> None:
             "minimum quarterly sales guidance",
         ],
         holding_horizon_days=15,
-        falsification_criteria=["Turnover exceeds 40% due to frequent guidance updates"],
+        falsification_criteria=[
+            "Turnover exceeds 40% due to frequent guidance updates"
+        ],
     )
 
     packet = assemble_research_packet_from_llm_idea(
@@ -144,10 +146,15 @@ def test_langgraph_research_node_pure_llm_resilience() -> None:
 
     assert out_state["audit_events"][-1]["event_type"] == "RESEARCH_PACKET_ACCEPTED"
     assert out_state["research_packet"] is not None
-    assert out_state["research_packet"]["evidence_quality"] == EvidenceQuality.SYNTHETIC_LLM_DEDUPLICATED.value
+    assert (
+        out_state["research_packet"]["evidence_quality"]
+        == EvidenceQuality.SYNTHETIC_LLM_DEDUPLICATED.value
+    )
 
 
-def test_resolve_packet_pure_llm_fails_closed_without_paper_fetching(monkeypatch) -> None:
+def test_resolve_packet_pure_llm_fails_closed_without_paper_fetching(
+    monkeypatch,
+) -> None:
     settings = load_settings()
     settings.research_engine_mode = "pure_llm"
     agent = ResearchAgent(
@@ -158,6 +165,7 @@ def test_resolve_packet_pure_llm_fails_closed_without_paper_fetching(monkeypatch
     agent.research_generator = None
 
     thematic_called = False
+
     def mock_build_thematic(*args, **kwargs):
         nonlocal thematic_called
         thematic_called = True
@@ -177,7 +185,9 @@ def test_resolve_packet_pure_llm_fails_closed_without_paper_fetching(monkeypatch
     )
 
     assert resolved is None
-    assert thematic_called is False, "Must not call build_thematic_sources in pure_llm mode"
+    assert thematic_called is False, (
+        "Must not call build_thematic_sources in pure_llm mode"
+    )
 
 
 def test_resolve_packet_pure_llm_exception_fails_closed(monkeypatch) -> None:
@@ -197,6 +207,7 @@ def test_resolve_packet_pure_llm_exception_fails_closed(monkeypatch) -> None:
     monkeypatch.setattr(agent, "synthesize_pure_llm_packet", mock_synthesize)
 
     thematic_called = False
+
     def mock_build_thematic(*args, **kwargs):
         nonlocal thematic_called
         thematic_called = True
@@ -216,4 +227,6 @@ def test_resolve_packet_pure_llm_exception_fails_closed(monkeypatch) -> None:
     )
 
     assert resolved is None
-    assert thematic_called is False, "Must fail closed without falling back to paper fetching"
+    assert thematic_called is False, (
+        "Must fail closed without falling back to paper fetching"
+    )

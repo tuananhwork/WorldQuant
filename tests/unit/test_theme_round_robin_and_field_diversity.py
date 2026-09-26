@@ -24,7 +24,10 @@ def test_theme_selector_round_robin_cycles_all_themes():
         FactorTheme.PRICE_MOMENTUM_REVERSAL,
     ]
 
-    selected = [selector.select_next_theme(cartography, iteration_index=i) for i in range(len(expected_themes) * 2)]
+    selected = [
+        selector.select_next_theme(cartography, iteration_index=i)
+        for i in range(len(expected_themes) * 2)
+    ]
 
     # First cycle
     assert selected[:7] == expected_themes
@@ -59,14 +62,24 @@ def test_service_build_research_packet_uses_theme_hypothesis_not_hardcode(tmp_pa
             uris=["https://example.org/analyst_paper"],
             theme=FactorTheme.ANALYST_SENTIMENT,
         )
-        assert packet.hypothesis != "Find a bounded cross-sectional price/volume signal without look-ahead."
-        assert "analyst" in packet.hypothesis.lower() or "consensus" in packet.hypothesis.lower() or "estimate" in packet.hypothesis.lower()
+        assert (
+            packet.hypothesis
+            != "Find a bounded cross-sectional price/volume signal without look-ahead."
+        )
+        assert (
+            "analyst" in packet.hypothesis.lower()
+            or "consensus" in packet.hypothesis.lower()
+            or "estimate" in packet.hypothesis.lower()
+        )
 
         packet_quality = service._build_research_packet(
             uris=["https://example.org/quality_paper"],
             theme=FactorTheme.QUALITY_PROFITABILITY,
         )
-        assert "quality" in packet_quality.hypothesis.lower() or "profitability" in packet_quality.hypothesis.lower()
+        assert (
+            "quality" in packet_quality.hypothesis.lower()
+            or "profitability" in packet_quality.hypothesis.lower()
+        )
     finally:
         service.close()
 
@@ -75,15 +88,37 @@ def test_enforce_non_price_field_quota_at_least_50_percent():
     """Verify enforce_non_price_field_quota guarantees at least 50% non-price/volume fields."""
     all_fields = [
         # Price/Volume
-        "close", "open", "high", "low", "volume", "vwap", "returns",
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "vwap",
+        "returns",
         # Non-Price/Volume
-        "pe", "pb", "roe", "roic", "gross_margin", "target_price", "iv_skew",
+        "pe",
+        "pb",
+        "roe",
+        "roic",
+        "gross_margin",
+        "target_price",
+        "iv_skew",
     ]
 
     # If we request 6 fields, at least 3 must be non-price/volume
     sampled = enforce_non_price_field_quota(all_fields, sample_size=6, min_ratio=0.50)
     assert len(sampled) == 6
 
-    price_fields = {"close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "turnover"}
+    price_fields = {
+        "close",
+        "open",
+        "high",
+        "low",
+        "volume",
+        "vwap",
+        "returns",
+        "adv20",
+        "turnover",
+    }
     non_price_count = sum(1 for f in sampled if f not in price_fields)
     assert non_price_count / len(sampled) >= 0.50

@@ -32,6 +32,7 @@ def test_data_model_creates_expected_tables_and_constraints():
         "experiments",
         "experiment_ledger",
         "known_correlations",
+        "known_os_daily_pnl",
         "research_memory_snapshots",
     }
 

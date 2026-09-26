@@ -204,10 +204,16 @@ def test_direct_api_simulation_does_not_emit_low_level_adapter_spans(tmp_path: P
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             return httpx.Response(201, json={"id": "sim-span"})
-        if request.method == "GET" and request.url.path.endswith("/simulations/sim-span"):
+        if request.method == "GET" and request.url.path.endswith(
+            "/simulations/sim-span"
+        ):
             return httpx.Response(
                 200,
-                json={"id": "sim-span", "status": "ERROR", "message": "invalid expression"},
+                json={
+                    "id": "sim-span",
+                    "status": "ERROR",
+                    "message": "invalid expression",
+                },
             )
         return httpx.Response(404)
 
@@ -224,8 +230,8 @@ def test_direct_api_simulation_does_not_emit_low_level_adapter_spans(tmp_path: P
     adapter = BrainDirectApiAdapter(settings, http_client=client)
     mock_langfuse = MagicMock()
     mock_langfuse.get_current_trace_id.return_value = "trace-submit-span"
-    mock_langfuse.start_as_current_observation.side_effect = lambda **kwargs: TrackingContext(
-        str(kwargs["name"])
+    mock_langfuse.start_as_current_observation.side_effect = lambda **kwargs: (
+        TrackingContext(str(kwargs["name"]))
     )
 
     with patch.object(LangfuseTracer, "get_client", return_value=mock_langfuse):
@@ -239,9 +245,7 @@ def test_direct_api_simulation_does_not_emit_low_level_adapter_spans(tmp_path: P
         )
 
     assert result.status == ExternalOperationStatus.FAILED
-    low_level_events = [
-        event for event in events if event[1].startswith("brain_api:")
-    ]
+    low_level_events = [event for event in events if event[1].startswith("brain_api:")]
     assert low_level_events == []
     mock_langfuse.start_as_current_observation.assert_not_called()
 
@@ -464,6 +468,7 @@ def test_auth_session_login_with_credentials_success(tmp_path: Path):
 
 # --- Round 3 Direct API Pagination & Auth/Quota Fail-Closed Contract Tests ---
 
+
 def test_direct_api_pagination_target_on_page_2(tmp_path: Path):
     visited_urls: list[str] = []
 
@@ -471,7 +476,9 @@ def test_direct_api_pagination_target_on_page_2(tmp_path: Path):
         visited_urls.append(request.url.raw_path.decode("utf-8"))
         path = request.url.path
         if path == "/alphas/alpha-page2-target":
-            return httpx.Response(404, json={"message": "Not found via detail endpoint"})
+            return httpx.Response(
+                404, json={"message": "Not found via detail endpoint"}
+            )
 
         if path == "/users/self/alphas":
             offset = int(request.url.params.get("offset", 0))
@@ -479,18 +486,23 @@ def test_direct_api_pagination_target_on_page_2(tmp_path: Path):
 
             if offset == 0:
                 # Page 1: 50 non-matching alphas
-                records = [{"id": f"alpha-p0-{i}", "is": {"sharpe": 1.0}} for i in range(limit)]
+                records = [
+                    {"id": f"alpha-p0-{i}", "is": {"sharpe": 1.0}} for i in range(limit)
+                ]
                 return httpx.Response(200, json={"count": 100, "results": records})
             elif offset == 50:
                 # Page 2: Target alpha is present
                 records = [
-                    {"id": f"alpha-p1-{i}", "is": {"sharpe": 1.0}} for i in range(limit - 1)
+                    {"id": f"alpha-p1-{i}", "is": {"sharpe": 1.0}}
+                    for i in range(limit - 1)
                 ]
-                records.append({
-                    "id": "alpha-page2-target",
-                    "is": {"sharpe": 1.85, "fitness": 1.4, "turnover": 0.2},
-                    "os": {"sharpe": 1.5},
-                })
+                records.append(
+                    {
+                        "id": "alpha-page2-target",
+                        "is": {"sharpe": 1.85, "fitness": 1.4, "turnover": 0.2},
+                        "os": {"sharpe": 1.5},
+                    }
+                )
                 return httpx.Response(200, json={"count": 100, "results": records})
 
         return httpx.Response(404)
@@ -528,7 +540,10 @@ def test_direct_api_pagination_target_not_found_bounded_max_pages(tmp_path: Path
             limit = int(request.url.params.get("limit", 50))
             visited_offsets.append(offset)
             # Always return 50 non-matching alphas
-            records = [{"id": f"alpha-off{offset}-{i}", "is": {"sharpe": 1.0}} for i in range(limit)]
+            records = [
+                {"id": f"alpha-off{offset}-{i}", "is": {"sharpe": 1.0}}
+                for i in range(limit)
+            ]
             return httpx.Response(200, json={"count": 1000, "results": records})
 
         return httpx.Response(404)
@@ -1062,7 +1077,7 @@ def test_direct_api_simulate_batch_propagates_lease_loss_without_extra_poll(
                     candidate_id="cand-batch-lost-2",
                     expression="rank(volume)",
                     settings={"region": "USA", "universe": "TOP3000"},
-                )
+                ),
             ],
             max_concurrency=2,
         )
@@ -1295,7 +1310,9 @@ def test_normalize_settings_preserves_explicit_region_and_universe():
     assert default_res["universe"] == DEFAULT_WQB_SETTINGS["universe"]
 
     # Preserves explicit EUR and TOP1200
-    eur_res = _normalize_settings({"region": "EUR", "universe": "TOP1200", "delay": "1", "decay": "10"})
+    eur_res = _normalize_settings(
+        {"region": "EUR", "universe": "TOP1200", "delay": "1", "decay": "10"}
+    )
     assert eur_res["region"] == "EUR"
     assert eur_res["universe"] == "TOP1200"
     assert eur_res["delay"] == 1
@@ -1306,6 +1323,7 @@ def test_normalize_settings_preserves_explicit_region_and_universe():
     assert asi_res["region"] == "ASI"
     assert asi_res["universe"] == "TOP1000"
     assert asi_res["instrumentType"] == "EQUITY"
+
 
 def test_normalize_settings_with_custom_app_settings():
     from brain_research.adapters.direct_api import _normalize_settings
@@ -1365,12 +1383,32 @@ def test_direct_api_http_429_retry_preserves_pending_reservation(tmp_path: Path)
         if request.method == "POST" and request.url.path.endswith("/simulations"):
             post_count += 1
             if post_count == 1:
-                return httpx.Response(429, json={"message": "Too Many Requests - rate limit"})
-            return httpx.Response(201, headers={"Location": "/simulations/sim-retry-123"}, json={"id": "sim-retry-123"})
+                return httpx.Response(
+                    429, json={"message": "Too Many Requests - rate limit"}
+                )
+            return httpx.Response(
+                201,
+                headers={"Location": "/simulations/sim-retry-123"},
+                json={"id": "sim-retry-123"},
+            )
         if request.method == "GET" and "/simulations/sim-retry-123" in request.url.path:
-            return httpx.Response(200, json={"status": "COMPLETED", "alpha": "alpha-retry-999", "metrics": {"sharpe": 1.5}})
+            return httpx.Response(
+                200,
+                json={
+                    "status": "COMPLETED",
+                    "alpha": "alpha-retry-999",
+                    "metrics": {"sharpe": 1.5},
+                },
+            )
         if request.method == "GET":
-            return httpx.Response(200, json={"id": "alpha-retry-999", "is": {"sharpe": 1.5}, "results": [{"id": "alpha-retry-999"}]})
+            return httpx.Response(
+                200,
+                json={
+                    "id": "alpha-retry-999",
+                    "is": {"sharpe": 1.5},
+                    "results": [{"id": "alpha-retry-999"}],
+                },
+            )
         return httpx.Response(404)
 
     adapter = BrainDirectApiAdapter(
@@ -1394,7 +1432,10 @@ def test_direct_api_http_429_retry_preserves_pending_reservation(tmp_path: Path)
 
     pending_rec = repo.get_simulation(req.operation_key)
     assert pending_rec is not None
-    assert pending_rec.status in (ExternalOperationStatus.PENDING, ExternalOperationStatus.SUCCEEDED)
+    assert pending_rec.status in (
+        ExternalOperationStatus.PENDING,
+        ExternalOperationStatus.SUCCEEDED,
+    )
 
     res = adapter.simulate(req)
     assert res.status == ExternalOperationStatus.SUCCEEDED

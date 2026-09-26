@@ -113,7 +113,9 @@ def test_persist_memory_persists_completed_without_submission_terminal_state() -
     )
     persisted: list[GraphStateModel] = []
 
-    output = _persist_memory(persist=lambda item: persisted.append(item))(state.to_state())
+    output = _persist_memory(persist=lambda item: persisted.append(item))(
+        state.to_state()
+    )
 
     assert output["status"] == "COMPLETED_WITHOUT_SUBMISSION"
     assert output["graph_status"] == "COMPLETED_WITHOUT_SUBMISSION"
@@ -199,7 +201,9 @@ def test_hypothesis_identity_is_scoped_to_run() -> None:
 
 
 def test_allocation_contract_mismatch_is_fail_closed() -> None:
-    state = GraphStateModel.from_state(initial_state(run_id="contract-gate-test", pipeline_v2_mode="enforced"))
+    state = GraphStateModel.from_state(
+        initial_state(run_id="contract-gate-test", pipeline_v2_mode="enforced")
+    )
     state = state.model_copy(
         update={
             "allocation_contract": {
@@ -220,9 +224,7 @@ def test_incomplete_graph_finalizer_persists_terminal_failure() -> None:
     service = object.__new__(AutonomousRunService)
     persisted: list[GraphStateModel] = []
     service._persist = lambda state: persisted.append(state)
-    state = GraphStateModel.from_state(
-        initial_state(run_id="boundary-finalizer-test")
-    )
+    state = GraphStateModel.from_state(initial_state(run_id="boundary-finalizer-test"))
 
     final = service._finalize_incomplete_graph(
         state,

@@ -22,10 +22,18 @@ from brain_research.domain.models import (
 def test_momentum_alpha_with_moderate_turnover_and_healthy_margin_not_flagged_as_churn():
     # Momentum alpha with 18% turnover and 12 bps margin is healthy -> no NEAR_MISS_FITNESS_TURNOVER_CHURN
     engine = AlphaDiagnosticEngine()
-    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
-        expression="group_neutralize(ts_delta(close, 10), industry)",
-        metrics={"sharpe": 1.45, "fitness": 0.88, "turnover": 0.18, "margin": 0.0012, "drawdown": 0.06},
-        failure_modes=["LOW_FITNESS"],
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = (
+        engine.attribute_faults(
+            expression="group_neutralize(ts_delta(close, 10), industry)",
+            metrics={
+                "sharpe": 1.45,
+                "fitness": 0.88,
+                "turnover": 0.18,
+                "margin": 0.0012,
+                "drawdown": 0.06,
+            },
+            failure_modes=["LOW_FITNESS"],
+        )
     )
     # Since margin is 12 bps (>= 6 bps), it should not be falsely flagged as turnover churn
     assert fault_culprit != "NEAR_MISS_FITNESS_TURNOVER_CHURN"
@@ -34,10 +42,18 @@ def test_momentum_alpha_with_moderate_turnover_and_healthy_margin_not_flagged_as
 def test_price_volume_alpha_with_high_turnover_and_high_sharpe_healthy_margin_allowed():
     # Price-volume alpha with 32% turnover, Sharpe 1.70, margin 5.5 bps -> acceptable high-frequency signal
     engine = AlphaDiagnosticEngine()
-    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
-        expression="group_neutralize(ts_rank(volume, 5), industry)",
-        metrics={"sharpe": 1.70, "fitness": 0.95, "turnover": 0.32, "margin": 0.00055, "drawdown": 0.05},
-        failure_modes=["LOW_FITNESS"],
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = (
+        engine.attribute_faults(
+            expression="group_neutralize(ts_rank(volume, 5), industry)",
+            metrics={
+                "sharpe": 1.70,
+                "fitness": 0.95,
+                "turnover": 0.32,
+                "margin": 0.00055,
+                "drawdown": 0.05,
+            },
+            failure_modes=["LOW_FITNESS"],
+        )
     )
     assert fault_culprit != "NEAR_MISS_FITNESS_TURNOVER_CHURN"
 
@@ -45,10 +61,18 @@ def test_price_volume_alpha_with_high_turnover_and_high_sharpe_healthy_margin_al
 def test_unhealthy_churning_alpha_with_thin_margin_flagged():
     # Alpha with 25% turnover but thin margin (2.5 bps < 6.0 bps) -> flagged as turnover churn
     engine = AlphaDiagnosticEngine()
-    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
-        expression="group_neutralize(ts_delta(close, 2), industry)",
-        metrics={"sharpe": 1.35, "fitness": 0.82, "turnover": 0.25, "margin": 0.00025, "drawdown": 0.10},
-        failure_modes=["LOW_FITNESS"],
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = (
+        engine.attribute_faults(
+            expression="group_neutralize(ts_delta(close, 2), industry)",
+            metrics={
+                "sharpe": 1.35,
+                "fitness": 0.82,
+                "turnover": 0.25,
+                "margin": 0.00025,
+                "drawdown": 0.10,
+            },
+            failure_modes=["LOW_FITNESS"],
+        )
     )
     assert fault_culprit == "NEAR_MISS_FITNESS_TURNOVER_CHURN"
     assert "margin" in actionable_rx.lower()
@@ -57,10 +81,18 @@ def test_unhealthy_churning_alpha_with_thin_margin_flagged():
 def test_excessive_turnover_without_high_sharpe_flagged():
     # Alpha with 38% turnover and modest Sharpe (1.35 < 1.60) -> flagged as turnover churn
     engine = AlphaDiagnosticEngine()
-    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = engine.attribute_faults(
-        expression="group_neutralize(ts_zscore(close, 3), industry)",
-        metrics={"sharpe": 1.35, "fitness": 0.78, "turnover": 0.38, "margin": 0.00045, "drawdown": 0.12},
-        failure_modes=["LOW_FITNESS"],
+    attributions, fault_culprit, fault_reason, root_cause, actionable_rx = (
+        engine.attribute_faults(
+            expression="group_neutralize(ts_zscore(close, 3), industry)",
+            metrics={
+                "sharpe": 1.35,
+                "fitness": 0.78,
+                "turnover": 0.38,
+                "margin": 0.00045,
+                "drawdown": 0.12,
+            },
+            failure_modes=["LOW_FITNESS"],
+        )
     )
     assert fault_culprit == "NEAR_MISS_FITNESS_TURNOVER_CHURN"
 
@@ -91,7 +123,11 @@ def test_dynamic_diagnostic_multi_tier_turnover_cues():
         catalog=default_catalog(),
     )
     churn_diag = next(
-        (d for d in diagnostics if d.category == DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN),
+        (
+            d
+            for d in diagnostics
+            if d.category == DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN
+        ),
         None,
     )
     assert churn_diag is not None
@@ -113,7 +149,13 @@ def test_alpha_agent_refinement_prompt_multi_tier_turnover_guidance():
         candidate_id="cand-churn-1",
         execution_mode="REAL",
         status=ExternalOperationStatus.SUCCEEDED,
-        metrics={"sharpe": 1.35, "fitness": 0.80, "turnover": 0.25, "margin": 0.00025, "pnl": 1500000.0},
+        metrics={
+            "sharpe": 1.35,
+            "fitness": 0.80,
+            "turnover": 0.25,
+            "margin": 0.00025,
+            "pnl": 1500000.0,
+        },
     )
     evaluation = CandidateEvaluation(
         candidate_id="cand-churn-1",

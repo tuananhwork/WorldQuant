@@ -19,9 +19,13 @@ def snapshot_catalog():
     fields = [
         CatalogField(name="anl4_qfv4_eps_high", category="ANALYST"),
         CatalogField(name="est_eps", category="ANALYST"),
-        CatalogField(name="anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high", category="ANALYST"),
+        CatalogField(
+            name="anl4_fs_detail_estimates_basic_qf_v4_nd_eps_high", category="ANALYST"
+        ),
         CatalogField(name="max_adjusted_net_profit_guidance", category="ANALYST"),
-        CatalogField(name="anl4_fs_detail_estimate_1qf_v4_nd_netprofita_mean", category="ANALYST"),
+        CatalogField(
+            name="anl4_fs_detail_estimate_1qf_v4_nd_netprofita_mean", category="ANALYST"
+        ),
         CatalogField(name="close", category="PRICE", unit="USD"),
         CatalogField(name="volume", category="VOLUME", unit="shares"),
         CatalogField(name="subindustry", category="GROUP", unit="group"),
@@ -53,7 +57,9 @@ def test_ac1_unspecified_continuous_unit_difference_permitted(snapshot_catalog):
     assert v1.errors == []
 
     # Nested with group ranking
-    v2 = compiler.validate("group_rank(subtract(anl4_qfv4_eps_high, est_eps), industry)")
+    v2 = compiler.validate(
+        "group_rank(subtract(anl4_qfv4_eps_high, est_eps), industry)"
+    )
     assert v2.valid is True
     assert v2.errors == []
 
@@ -97,7 +103,9 @@ def test_ac4_fallback_batch_never_populates_candidate_queue():
     assert state.candidate is not None
 
     # Verify fallback batch queue suppression logic
-    is_fallback_batch = any("-fb-" in getattr(c, "candidate_id", "") for c in [cand1, cand2])
+    is_fallback_batch = any(
+        "-fb-" in getattr(c, "candidate_id", "") for c in [cand1, cand2]
+    )
     assert is_fallback_batch is True
 
     queue_payload = [] if is_fallback_batch else [cand2.model_dump(mode="json")]

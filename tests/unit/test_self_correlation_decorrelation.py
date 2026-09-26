@@ -88,7 +88,10 @@ def test_parse_submit_403_correlation_response() -> None:
 
 
 def test_parse_submit_non_403_returns_none() -> None:
-    response_200 = {"status": "SUCCEEDED", "checks": [{"name": "SELF_CORRELATION", "result": "PASS"}]}
+    response_200 = {
+        "status": "SUCCEEDED",
+        "checks": [{"name": "SELF_CORRELATION", "result": "PASS"}],
+    }
     feedback = CorrelationFeedbackParser.parse_submit_response(
         alpha_id="alpha_good",
         status_code=200,
@@ -164,7 +167,9 @@ def test_local_correlation_proxy_filters_high_corr() -> None:
     os_pnl_exact = [1.0, 2.0, 3.0, 4.0, 5.0]
     # For linear combination: x = [1,2,3,4,5], y = [1, 2, 3, 4, 1] -> correlation ~ 0.316
     # Let's test with exact matching vectors or known pairs
-    proxy_exact = LocalCorrelationProxy(os_alpha_pnl_history={"OS_ALPHA_1": os_pnl_exact})
+    proxy_exact = LocalCorrelationProxy(
+        os_alpha_pnl_history={"OS_ALPHA_1": os_pnl_exact}
+    )
     corr_self = proxy_exact.compute_max_correlation(os_pnl_exact)
     assert corr_self == pytest.approx(1.0)
 
@@ -213,11 +218,20 @@ def test_build_correlation_feedback_negative_constraints() -> None:
     )
     prompt_text = _build_correlation_feedback(feedback)
     assert "Saturated denominator tokens to avoid:" in prompt_text
-    assert "choose any other catalog-valid scaling approach independently" in prompt_text
-    assert "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')" not in prompt_text
-    assert "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')" not in prompt_text
+    assert (
+        "choose any other catalog-valid scaling approach independently" in prompt_text
+    )
+    assert (
+        "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')"
+        not in prompt_text
+    )
+    assert (
+        "Explore alternative scaling metrics (such as 'equity', 'assets', or 'liabilities')"
+        not in prompt_text
+    )
     assert "Encourage orthogonal operator combinations" not in prompt_text
     assert "add(group_rank" not in prompt_text
+
 
 def test_parse_submit_403_array_of_arrays_response() -> None:
     """Critique 1: Ensure parsing WQ API response format with array of lists/tuples."""
@@ -250,7 +264,10 @@ def test_ast_decorrelator_nested_parentheses() -> None:
     expr = "multiply(rank(divide(operating_income, cap)), rank(volume))"
     variants = ASTDecorrelator.decorrelate_expression(expr)
     assert all("industry" not in v for v in variants)
-    assert all("equity" not in v and "assets" not in v and "liabilities" not in v for v in variants)
+    assert all(
+        "equity" not in v and "assets" not in v and "liabilities" not in v
+        for v in variants
+    )
 
 
 def test_local_correlation_proxy_auto_load() -> None:
@@ -265,7 +282,9 @@ def test_local_correlation_proxy_auto_load() -> None:
     proxy = LocalCorrelationProxy.from_persistence(records)
     assert "P07K2WdL" in proxy.os_pnl
     assert proxy.os_pnl["P07K2WdL"] == [1.0, 2.0, 3.0, 4.0, 5.0]
-    assert proxy.compute_max_correlation([1.0, 2.0, 3.0, 4.0, 5.0]) == pytest.approx(1.0)
+    assert proxy.compute_max_correlation([1.0, 2.0, 3.0, 4.0, 5.0]) == pytest.approx(
+        1.0
+    )
 
 
 def test_cross_correlation_guard_flags_over_0_70_correlation() -> None:
@@ -318,7 +337,6 @@ def test_robustness_analyzer_decorrelation_check() -> None:
     assert any("SELF_CORRELATION_EXCEEDED" in r for r in reasons)
 
 
-
 def test_configurable_evaluation_thresholds_and_decorrelation() -> None:
     from brain_research.application.evaluator import LocalCorrelationProxy
     from brain_research.config import Settings
@@ -343,9 +361,12 @@ def test_configurable_evaluation_thresholds_and_decorrelation() -> None:
     # pnl with ~0.69 correlation (passes < 0.70, fails < 0.60)
     cand_pnl = [1.0, 3.0, 2.0, 4.0, 3.0]
     # Default without settings passes under 0.70 threshold
-    pass_default, corr_def, _ = proxy.check_candidate_correlation(cand_pnl, threshold=0.70)
+    pass_default, corr_def, _ = proxy.check_candidate_correlation(
+        cand_pnl, threshold=0.70
+    )
     assert pass_default is True
     # Fails under custom settings threshold of 0.60
-    pass_custom, corr_cust, _ = proxy.check_candidate_correlation(cand_pnl, settings=settings)
+    pass_custom, corr_cust, _ = proxy.check_candidate_correlation(
+        cand_pnl, settings=settings
+    )
     assert pass_custom is False
-

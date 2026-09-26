@@ -74,14 +74,18 @@ def test_portfolio_intelligence_offline_prefilter(memory_db):
 
     # Candidate identical/similar to OS alpha
     similar_cand = "group_neutralize(ts_decay_linear(multiply(group_rank(sales, subindustry), group_rank(volume, subindustry)), 10), subindustry)"
-    res_similar = portfolio.prefilter_candidate_offline(similar_cand, max_ast_similarity=0.70)
+    res_similar = portfolio.prefilter_candidate_offline(
+        similar_cand, max_ast_similarity=0.70
+    )
     assert res_similar.passed_fast_pass is False
     assert res_similar.max_ast_similarity >= 0.70
     assert res_similar.matched_alpha_id == "OS_ALPHA_1"
 
     # Candidate completely different
     novel_cand = "ts_decay_linear(divide(close, vwap), 5)"
-    res_novel = portfolio.prefilter_candidate_offline(novel_cand, max_ast_similarity=0.70)
+    res_novel = portfolio.prefilter_candidate_offline(
+        novel_cand, max_ast_similarity=0.70
+    )
     assert res_novel.passed_fast_pass is True
     assert res_novel.max_ast_similarity < 0.70
 
@@ -340,7 +344,9 @@ def test_browser_submit_blocks_when_decorrelation_fails():
     state = initial_state(
         run_id="run-decorr-fail",
         candidate=cand,
-        policy=PolicySnapshot(version="v1", autonomous_submit_enabled=True, submit_contract_verified=True),
+        policy=PolicySnapshot(
+            version="v1", autonomous_submit_enabled=True, submit_contract_verified=True
+        ),
     )
     model = GraphStateModel.from_state(state)
     model.submission_request = req
@@ -360,5 +366,9 @@ def test_browser_submit_blocks_when_decorrelation_fails():
     assert out_model.status == RunStatus.FAILED
     event_types = [e.event_type for e in out_model.audit_events]
     assert "SUBMISSION_PREFLIGHT_REJECTED" in event_types
-    rej_event = next(e for e in out_model.audit_events if e.event_type == "SUBMISSION_PREFLIGHT_REJECTED")
+    rej_event = next(
+        e
+        for e in out_model.audit_events
+        if e.event_type == "SUBMISSION_PREFLIGHT_REJECTED"
+    )
     assert rej_event.payload.get("reason") == "CORRELATED_SUBMITTED_PORTFOLIO"

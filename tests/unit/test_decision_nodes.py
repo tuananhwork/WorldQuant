@@ -36,7 +36,9 @@ class MockModelerClient:
         return self.response
 
 
-def _build_mock_agent(refined_expression: str = "rank(ts_decay_linear(close, 10))") -> Any:
+def _build_mock_agent(
+    refined_expression: str = "rank(ts_decay_linear(close, 10))",
+) -> Any:
     from brain_research.agents.alpha_agent import AlphaAgent
 
     refine_resp = AlphaRefinementResponse(
@@ -60,7 +62,9 @@ def _build_mock_agent(refined_expression: str = "rank(ts_decay_linear(close, 10)
 
 def test_research_decision_preserves_paused_status() -> None:
     """When state is PAUSED, decision node must not overwrite status to RUNNING."""
-    cand = AlphaCandidate(candidate_id="cand-paused", expression="rank(close)", fingerprint="fp-paused")
+    cand = AlphaCandidate(
+        candidate_id="cand-paused", expression="rank(close)", fingerprint="fp-paused"
+    )
     state = GraphStateModel(
         run_id="run-paused",
         status=RunStatus.PAUSED,
@@ -87,7 +91,9 @@ def test_research_decision_preserves_paused_status() -> None:
 
 def test_research_decision_preserves_blocked_and_failed_statuses() -> None:
     """When state is BLOCKED or FAILED, decision node must preserve terminal status."""
-    cand = AlphaCandidate(candidate_id="cand-term", expression="rank(close)", fingerprint="fp-term")
+    cand = AlphaCandidate(
+        candidate_id="cand-term", expression="rank(close)", fingerprint="fp-term"
+    )
     for term_status in (RunStatus.BLOCKED, RunStatus.FAILED, RunStatus.NEEDS_REVIEW):
         state = GraphStateModel(
             run_id=f"run-{term_status.value}",
@@ -120,7 +126,11 @@ def test_research_decision_preserves_blocked_and_failed_statuses() -> None:
 
 def test_near_pass_high_sharpe_preserves_simulation_and_evaluation() -> None:
     """Candidates with Sharpe >= 1.20 preserve simulation & evaluation for optimizer routing."""
-    cand = AlphaCandidate(candidate_id="cand-near-pass-sharpe", expression="rank(close)", fingerprint="fp-nps")
+    cand = AlphaCandidate(
+        candidate_id="cand-near-pass-sharpe",
+        expression="rank(close)",
+        fingerprint="fp-nps",
+    )
     sim = SimulationResult(
         operation_key="op-np",
         candidate_id="cand-near-pass-sharpe",
@@ -160,7 +170,11 @@ def test_near_pass_high_sharpe_preserves_simulation_and_evaluation() -> None:
 
 def test_near_pass_high_pnl_preserves_simulation_and_evaluation() -> None:
     """Candidates with PnL > $1,000,000 preserve simulation & evaluation for optimizer routing."""
-    cand = AlphaCandidate(candidate_id="cand-near-pass-pnl", expression="rank(close)", fingerprint="fp-npp")
+    cand = AlphaCandidate(
+        candidate_id="cand-near-pass-pnl",
+        expression="rank(close)",
+        fingerprint="fp-npp",
+    )
     sim = SimulationResult(
         operation_key="op-np-pnl",
         candidate_id="cand-near-pass-pnl",
@@ -198,7 +212,9 @@ def test_near_pass_high_pnl_preserves_simulation_and_evaluation() -> None:
 
 def test_non_near_pass_candidate_clears_simulation_and_evaluation() -> None:
     """Candidates failing near-pass criteria (low Sharpe, low PnL) clear simulation & evaluation."""
-    cand = AlphaCandidate(candidate_id="cand-low", expression="rank(close)", fingerprint="fp-low")
+    cand = AlphaCandidate(
+        candidate_id="cand-low", expression="rank(close)", fingerprint="fp-low"
+    )
     sim = SimulationResult(
         operation_key="op-low",
         candidate_id="cand-low",
@@ -241,14 +257,18 @@ def test_non_near_pass_candidate_clears_simulation_and_evaluation() -> None:
 
 def test_circuit_breaker_keys_by_hypothesis_id_across_candidates() -> None:
     """Rollback counter accumulates under hypothesis_id even when candidate_id changes."""
-    hyp = ResearchHypothesis(hypothesis_id="hyp-momentum-42", statement="Momentum Anomaly", title="Momentum")
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-momentum-42", statement="Momentum Anomaly", title="Momentum"
+    )
     peak_cand = AlphaCandidate(
         candidate_id="cand-gen-1",
         expression="rank(close)",
         fingerprint="fp-gen-1",
         hypothesis_id="hyp-momentum-42",
     )
-    peak_exp = CandidateExperiment(candidate=peak_cand, metrics={"sharpe": 0.85, "pnl": 200_000.0})
+    peak_exp = CandidateExperiment(
+        candidate=peak_cand, metrics={"sharpe": 0.85, "pnl": 200_000.0}
+    )
     curr_cand = AlphaCandidate(
         candidate_id="cand-gen-2",
         expression="rank(open)",
@@ -295,16 +315,26 @@ def test_circuit_breaker_keys_by_hypothesis_id_across_candidates() -> None:
 
     out_4 = _inner_research_decision_impl(state_4, alpha_agent=agent)
     assert out_4.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value
-    assert "ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED" in out_4.get("research_decision_reason", "")
+    assert "ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED" in out_4.get(
+        "research_decision_reason", ""
+    )
 
 
 def test_circuit_breaker_flushes_queue_and_never_falls_back_to_valid_queue() -> None:
     """When rollback ceiling is reached, candidate_queue MUST be emptied with zero fallback."""
-    hyp = ResearchHypothesis(hypothesis_id="hyp-flush-queue", statement="Flush test", title="Flush")
-    peak_cand = AlphaCandidate(candidate_id="cand-pk", expression="rank(close)", fingerprint="fp-pk")
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-flush-queue", statement="Flush test", title="Flush"
+    )
+    peak_cand = AlphaCandidate(
+        candidate_id="cand-pk", expression="rank(close)", fingerprint="fp-pk"
+    )
     peak_exp = CandidateExperiment(candidate=peak_cand, metrics={"sharpe": 1.25})
-    curr_cand = AlphaCandidate(candidate_id="cand-cur", expression="rank(open)", fingerprint="fp-cur")
-    queued_cand = AlphaCandidate(candidate_id="cand-in-queue", expression="rank(volume)", fingerprint="fp-iq")
+    curr_cand = AlphaCandidate(
+        candidate_id="cand-cur", expression="rank(open)", fingerprint="fp-cur"
+    )
+    queued_cand = AlphaCandidate(
+        candidate_id="cand-in-queue", expression="rank(volume)", fingerprint="fp-iq"
+    )
     curr_sim = CandidateSimulation(
         operation_key="op-cur",
         candidate_id="cand-cur",
@@ -316,7 +346,9 @@ def test_circuit_breaker_flushes_queue_and_never_falls_back_to_valid_queue() -> 
     class StrategistTargetingPeak:
         client = object()
 
-        def reflect_and_decide_strategy(self, **kwargs: Any) -> SynthesisReflectionDecision:
+        def reflect_and_decide_strategy(
+            self, **kwargs: Any
+        ) -> SynthesisReflectionDecision:
             return SynthesisReflectionDecision(
                 chosen_decision="DEEP_REFINE",
                 target_candidate_id="cand-pk",
@@ -355,14 +387,20 @@ def test_new_hypothesis_clears_prompt_bloat_context() -> None:
     class MockStrategistNewHyp:
         client = object()
 
-        def reflect_and_decide_strategy(self, **kwargs: Any) -> SynthesisReflectionDecision:
+        def reflect_and_decide_strategy(
+            self, **kwargs: Any
+        ) -> SynthesisReflectionDecision:
             return SynthesisReflectionDecision(
                 chosen_decision="NEW_HYPOTHESIS",
                 economic_diagnosis="Hypothesis exhausted, pivoting to new hypothesis",
             )
 
-    cand = AlphaCandidate(candidate_id="cand-bloat", expression="rank(close)", fingerprint="fp-bloat")
-    hyp = ResearchHypothesis(hypothesis_id="hyp-bloat", statement="Bloat test", title="Bloat")
+    cand = AlphaCandidate(
+        candidate_id="cand-bloat", expression="rank(close)", fingerprint="fp-bloat"
+    )
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-bloat", statement="Bloat test", title="Bloat"
+    )
     state = GraphStateModel(
         run_id="run-bloat",
         iteration_id="it-bloat",
@@ -371,7 +409,9 @@ def test_new_hypothesis_clears_prompt_bloat_context() -> None:
         current_hypothesis=hyp,
         reflection_directives=["directive-1", "directive-2"],
         diagnostic_culprits=["culprit_field_1"],
-        failure_context=FailureContext(candidate_id="cand-bloat", failure_code="LOW_SHARPE"),
+        failure_context=FailureContext(
+            candidate_id="cand-bloat", failure_code="LOW_SHARPE"
+        ),
         simulation=SimulationResult(
             operation_key="op-bloat",
             candidate_id="cand-bloat",

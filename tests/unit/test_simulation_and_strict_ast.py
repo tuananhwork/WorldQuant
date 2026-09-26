@@ -32,7 +32,9 @@ def test_ac1_bucket_invalid_3_arguments_blocked_locally():
     is_valid, errors = validator.validate_expression(invalid_expr)
 
     assert is_valid is False
-    assert any("bucket" in err.lower() and "discrete buckets" in err.lower() for err in errors)
+    assert any(
+        "bucket" in err.lower() and "discrete buckets" in err.lower() for err in errors
+    )
 
     # Valid bucket call should pass
     valid_bucket = "bucket(rank(close), 5)"
@@ -48,7 +50,12 @@ def test_ac1_group_operator_invalid_grouping_field_blocked_locally():
     is_valid, errors = validator.validate_expression(invalid_group_expr)
 
     assert is_valid is False
-    assert any("group_rank" in err and "volume" in err and "group classification field" in err.lower() for err in errors)
+    assert any(
+        "group_rank" in err
+        and "volume" in err
+        and "group classification field" in err.lower()
+        for err in errors
+    )
 
     # Valid group field (e.g. subindustry, sector, industry, market) should pass
     valid_group_expr = "group_rank(returns, subindustry)"
@@ -121,7 +128,13 @@ def test_ac3_in_sample_only_simulation_does_not_fail_synthetic_test_sharpe():
     # In-Sample passing simulation metrics (no test/os partition)
     decision = evaluate_simulation(
         candidate_id="cand-is-only",
-        metrics={"sharpe": 1.50, "fitness": 1.20, "turnover": 0.25, "drawdown": 0.15, "margin": 0.0003},
+        metrics={
+            "sharpe": 1.50,
+            "fitness": 1.20,
+            "turnover": 0.25,
+            "drawdown": 0.15,
+            "margin": 0.0003,
+        },
         policy=policy,
     )
 
@@ -138,7 +151,13 @@ def test_ac4_rejection_reasons_deduplication():
         enforce_wq_checks=True,
     )
 
-    sim_metrics = {"sharpe": 0.23, "fitness": 0.05, "turnover": 0.59, "drawdown": 0.25, "weight_concentration": 0.35}
+    sim_metrics = {
+        "sharpe": 0.23,
+        "fitness": 0.05,
+        "turnover": 0.59,
+        "drawdown": 0.25,
+        "weight_concentration": 0.35,
+    }
     checks = [
         {"name": "CONCENTRATED_WEIGHT", "result": "FAIL"},
         {"name": "LOW_SHARPE", "result": "FAIL"},

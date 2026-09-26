@@ -35,8 +35,12 @@ from brain_research.domain.models import (
 def test_has_division_operator() -> None:
     """Verify has_division_operator correctly detects division constructs."""
     # Expressions without division
-    assert not has_division_operator("group_neutralize(multiply(rank(a), rank(b)), exchange)")
-    assert not has_division_operator("add(ts_rank(close, 10), ts_decay_linear(volume, 5))")
+    assert not has_division_operator(
+        "group_neutralize(multiply(rank(a), rank(b)), exchange)"
+    )
+    assert not has_division_operator(
+        "add(ts_rank(close, 10), ts_decay_linear(volume, 5))"
+    )
     assert not has_division_operator("close + open - volume * 2")
 
     # Expressions with functional divide
@@ -52,12 +56,19 @@ def test_has_division_operator() -> None:
 def test_extract_denominator_components() -> None:
     """Verify extract_denominator_components correctly identifies denominator nodes."""
     # Zero division expressions
-    assert extract_denominator_components("group_neutralize(multiply(rank(a), rank(b)), exchange)") == []
+    assert (
+        extract_denominator_components(
+            "group_neutralize(multiply(rank(a), rank(b)), exchange)"
+        )
+        == []
+    )
     assert extract_denominator_components("add(close, volume)") == []
 
     # Functional divide
     assert extract_denominator_components("divide(ts_rank(close, 5), cap)") == ["cap"]
-    assert extract_denominator_components("divide(close, add(volume, 10))") == ["add(volume, 10)"]
+    assert extract_denominator_components("divide(close, add(volume, 10))") == [
+        "add(volume, 10)"
+    ]
     assert extract_denominator_components("add(a, divide(b, c))") == ["c"]
 
     # Binary operator /
@@ -96,7 +107,9 @@ def test_ac1_zero_division_drawdown_protection() -> None:
     )
 
     # Must NOT attribute to unstable denominator
-    assert reason != "UNSTABLE_DENOMINATOR", f"Expected non-UNSTABLE_DENOMINATOR, got {reason}"
+    assert reason != "UNSTABLE_DENOMINATOR", (
+        f"Expected non-UNSTABLE_DENOMINATOR, got {reason}"
+    )
     assert "unconstrained denominator" not in root_cause.lower()
     assert "unconstrained denominator" not in prescription.lower()
 
@@ -107,7 +120,11 @@ def test_ac1_zero_division_drawdown_protection() -> None:
         "rank(cashflow_efficiency_rank_derivative)",
     )
     if reason == "HIGH_DRAWDOWN_VOLATILITY":
-        assert "drawdown" in prescription.lower() or "variance" in prescription.lower() or "exceeds" in prescription.lower()
+        assert (
+            "drawdown" in prescription.lower()
+            or "variance" in prescription.lower()
+            or "exceeds" in prescription.lower()
+        )
 
 
 # ============================================================================
@@ -134,7 +151,12 @@ def test_ac2_true_denominator_verification() -> None:
     assert reason == "UNSTABLE_DENOMINATOR"
     assert culprit == "cap"
     assert "unconstrained denominator 'cap'" in root_cause
-    assert "denominator" in prescription.lower() or "unstable" in prescription.lower() or "scale" in prescription.lower() or "rank" in prescription.lower()
+    assert (
+        "denominator" in prescription.lower()
+        or "unstable" in prescription.lower()
+        or "scale" in prescription.lower()
+        or "rank" in prescription.lower()
+    )
 
 
 # ============================================================================
@@ -191,7 +213,12 @@ def test_ac3_negative_sharpe_peak_metrics_accuracy() -> None:
         candidate_id="cand-neg-02",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": -0.85, "turnover": 0.005, "fitness": -0.40, "drawdown": 0.45},
+        metrics={
+            "sharpe": -0.85,
+            "turnover": 0.005,
+            "fitness": -0.40,
+            "drawdown": 0.45,
+        },
     )
     eval2 = EvaluationDecision(
         candidate_id="cand-neg-02",
@@ -276,7 +303,11 @@ def test_ac5_high_turnover_prompt_differentiation() -> None:
 
     # Must contain High Turnover
     assert "[FAILED - High Turnover (0.85" in feedback
-    assert "reduce churn" in feedback.lower() or "trading churn" in feedback.lower() or "ts_decay_linear" in feedback
+    assert (
+        "reduce churn" in feedback.lower()
+        or "trading churn" in feedback.lower()
+        or "ts_decay_linear" in feedback
+    )
 
     # Must NOT contain Low Turnover
     assert "[FAILED - Low Turnover" not in feedback
@@ -403,6 +434,8 @@ def test_evaluation_agent_extract_failure_reasons_turnover_differentiation() -> 
     reasons_tlow = agent.extract_failure_reasons(dec_thresh_low, sim_thresh_low)
     assert "LOW_TURNOVER" in reasons_tlow
     assert "HIGH_TURNOVER" not in reasons_tlow
+
+
 def test_ac3_peak_metrics_payload_exact_values() -> None:
     """Verify peak_metrics payload passed to reflection generator matches exact negative metrics."""
     from unittest.mock import Mock

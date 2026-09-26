@@ -41,7 +41,10 @@ def test_research_hypothesis_target_data_descriptions():
         statement="Test hypothesis statement",
         target_data_descriptions=["Analyst revision 30d", "Free cash flow yield"],
     )
-    assert hyp.target_data_descriptions == ["Analyst revision 30d", "Free cash flow yield"]
+    assert hyp.target_data_descriptions == [
+        "Analyst revision 30d",
+        "Free cash flow yield",
+    ]
 
 
 def test_research_packet_target_data_descriptions():
@@ -74,6 +77,7 @@ def test_context_compiler_uses_target_data_descriptions(monkeypatch):
         return [{"name": "fnd_eps_rev", "score": 0.95}]
 
     import brain_research.adapters.vector_store as vs
+
     monkeypatch.setattr(vs, "search_vector_datafields", mock_search_vector_datafields)
 
     catalog = default_catalog()
@@ -105,7 +109,12 @@ def test_context_compiler_uses_target_data_descriptions(monkeypatch):
 def test_planner_formulate_opportunity_target_data_descriptions():
     """Test planner populates target_data_descriptions when formulating from opportunity."""
     planner = ResearchPlanner()
-    goal = ResearchGoal(goal_id="g1", description="test goal", target_universe="TOP3000", target_region="USA")
+    goal = ResearchGoal(
+        goal_id="g1",
+        description="test goal",
+        target_universe="TOP3000",
+        target_region="USA",
+    )
     opp = ResearchOpportunity(
         opportunity_id="opp1",
         theme=FactorTheme.ANALYST_SENTIMENT,

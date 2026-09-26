@@ -17,11 +17,15 @@ def test_sub_universe_stabilizer_no_hardcoded_templates() -> None:
 
     # Must NOT generate hardcoded template formulas
     variants = stabilizer.generate_stabilized_variants(expr, explicit_candidates=None)
-    assert variants == [], "SubUniverseStabilizer must not fabricate hardcoded formula templates"
+    assert variants == [], (
+        "SubUniverseStabilizer must not fabricate hardcoded formula templates"
+    )
 
     # With explicit candidates provided by LLM, validates them
     explicit = ["group_neutralize(rank(close), subindustry)"]
-    valid_variants = stabilizer.generate_stabilized_variants(expr, explicit_candidates=explicit)
+    valid_variants = stabilizer.generate_stabilized_variants(
+        expr, explicit_candidates=explicit
+    )
     assert len(valid_variants) == 1
     assert "group_neutralize(rank(close)" in valid_variants[0]
 
@@ -34,4 +38,6 @@ def test_apply_metric_remediation_no_hardcoded_templates() -> None:
         catalog=default_catalog(),
         explicit_candidates=None,
     )
-    assert res == [], "apply_metric_remediation must return empty list without LLM explicit candidates"
+    assert res == [], (
+        "apply_metric_remediation must return empty list without LLM explicit candidates"
+    )

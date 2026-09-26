@@ -49,7 +49,9 @@ def test_decompose_signal_components_basic_and_nested() -> None:
     ]
 
     # 4. Combiner wrapped in outer normalization
-    expr4 = "group_neutralize(add(ts_rank(volume, 5), group_rank(close, sector)), sector)"
+    expr4 = (
+        "group_neutralize(add(ts_rank(volume, 5), group_rank(close, sector)), sector)"
+    )
     comps4 = decompose_signal_components(expr4)
     assert comps4 == ["ts_rank(volume, 5)", "group_rank(close, sector)"]
 
@@ -73,14 +75,19 @@ def test_classify_component_role() -> None:
     # Normalizer / Filter
     assert classify_component_role("group_rank(close, sector)") == "Normalizer / Filter"
     assert classify_component_role("ts_decay_linear(open, 10)") == "Normalizer / Filter"
-    assert classify_component_role("group_neutralize(close, subindustry)") == "Normalizer / Filter"
+    assert (
+        classify_component_role("group_neutralize(close, subindustry)")
+        == "Normalizer / Filter"
+    )
 
     # Noise / Toxic Denominator
     assert classify_component_role("cap") == "Noise / Toxic Denominator"
     assert classify_component_role("market_cap") == "Noise / Toxic Denominator"
     assert classify_component_role("divide(open, cap)") == "Noise / Toxic Denominator"
     assert classify_component_role("open / cap") == "Noise / Toxic Denominator"
-    assert classify_component_role("x", is_denominator=True) == "Noise / Toxic Denominator"
+    assert (
+        classify_component_role("x", is_denominator=True) == "Noise / Toxic Denominator"
+    )
 
 
 def test_subperiod_stability_decaying_signal() -> None:

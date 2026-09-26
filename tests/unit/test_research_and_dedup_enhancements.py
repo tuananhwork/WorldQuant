@@ -21,6 +21,7 @@ def test_hypothesis_record_stores_packet_id(tmp_path):
 
     # Save a run record first to satisfy FK if enabled
     from brain_research.domain.models import RunStatus
+
     repo.save_state(
         run_id="run-test-1",
         iteration_id="iteration-1",
@@ -85,7 +86,9 @@ def test_sanitize_fallback_hypothesis_statement():
         "  Published: 2026-09-09T01:22:50Z\n"
         "  Abstract: Signal correlation and PnL correlation are correlations over different index sets..."
     )
-    clean_title, clean_stmt = _sanitize_fallback_hypothesis_statement(raw_arxiv_abstract)
+    clean_title, clean_stmt = _sanitize_fallback_hypothesis_statement(
+        raw_arxiv_abstract
+    )
     assert "[Academic Quantitative Research via arXiv]" not in clean_stmt
     assert "Signal Correlation" in clean_title
     assert len(clean_stmt) > 10
@@ -93,8 +96,12 @@ def test_sanitize_fallback_hypothesis_statement():
 
 def test_dynamic_thematic_sources_rotation():
     allowed_hosts = {"arxiv.org", "export.arxiv.org", "fred.stlouisfed.org"}
-    sources_idx0 = build_thematic_sources("ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=0)
-    sources_idx1 = build_thematic_sources("ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=1)
+    sources_idx0 = build_thematic_sources(
+        "ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=0
+    )
+    sources_idx1 = build_thematic_sources(
+        "ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=1
+    )
 
     assert len(sources_idx0) > 0
     assert len(sources_idx1) > 0

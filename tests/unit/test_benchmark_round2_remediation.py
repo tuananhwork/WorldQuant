@@ -44,10 +44,13 @@ class TestRound2BenchmarkRemediation:
         res = agent.run(ls, budget=budget)
 
         rob_traces = [
-            t for t in res.extra_metrics["decision_traces"]
+            t
+            for t in res.extra_metrics["decision_traces"]
             if t.source == DecisionSource.ROBUSTNESS_FOLLOWUP
         ]
-        assert len(rob_traces) > 0, "Robustness calls must be traced with ROBUSTNESS_FOLLOWUP"
+        assert len(rob_traces) > 0, (
+            "Robustness calls must be traced with ROBUSTNESS_FOLLOWUP"
+        )
 
         diag = res.extra_metrics["diagnosis"]
         assert diag.budget_allocation.verification_overhead_ratio > 0.0
@@ -60,7 +63,9 @@ class TestRound2BenchmarkRemediation:
         res = agent.run(ls, budget=budget)
 
         traces = res.extra_metrics["decision_traces"]
-        rob_count = sum(1 for t in traces if t.source == DecisionSource.ROBUSTNESS_FOLLOWUP)
+        rob_count = sum(
+            1 for t in traces if t.source == DecisionSource.ROBUSTNESS_FOLLOWUP
+        )
         total_count = res.simulations_conducted
 
         expected_ratio = round(rob_count / total_count, 4) if total_count > 0 else 0.0
@@ -75,9 +80,13 @@ class TestRound2BenchmarkRemediation:
             seeds=[42], scenarios=["MOMENTUM_FRIENDLY"], budgets=[10]
         )
         a1_diag = results["A1"]["diagnostics"]
-        assert a1_diag["over_filtering_rate"] == 0.0, "Portfolio-disabled variant must not report >0% over-filtering"
+        assert a1_diag["over_filtering_rate"] == 0.0, (
+            "Portfolio-disabled variant must not report >0% over-filtering"
+        )
 
-    def test_4_candidate_portfolio_excluded_has_reason_and_increments_numerator(self) -> None:
+    def test_4_candidate_portfolio_excluded_has_reason_and_increments_numerator(
+        self,
+    ) -> None:
         """4. Candidate portfolio-excluded has explicit reason and increments numerator by 1."""
         agent = AutonomousResearchAgent(
             enable_portfolio_awareness=True,
@@ -88,10 +97,15 @@ class TestRound2BenchmarkRemediation:
 
         traces = res.extra_metrics["decision_traces"]
         rejected_inline_traces = [
-            t for t in traces if t.portfolio_outcome and "REJECTED_INLINE" in t.portfolio_outcome
+            t
+            for t in traces
+            if t.portfolio_outcome and "REJECTED_INLINE" in t.portfolio_outcome
         ]
         if rejected_inline_traces:
-            assert any("REJECTED_INLINE:" in t.portfolio_outcome for t in rejected_inline_traces)
+            assert any(
+                "REJECTED_INLINE:" in t.portfolio_outcome
+                for t in rejected_inline_traces
+            )
 
     def test_5_pre_post_portfolio_endpoints_reported_separately(self) -> None:
         """5. Pre-portfolio raw viable and post-portfolio selected endpoints are reported separately."""
@@ -108,7 +122,9 @@ class TestRound2BenchmarkRemediation:
         assert hasattr(report, "post_portfolio_selected_rate")
         assert hasattr(report, "portfolio_exclusion_rate")
 
-    def test_6_portfolio_incremental_diversity_metric_changes_with_diversity(self) -> None:
+    def test_6_portfolio_incremental_diversity_metric_changes_with_diversity(
+        self,
+    ) -> None:
         """6. Portfolio incremental/diversity metric changes when selected family diversity changes."""
         ls = SyntheticAlphaLandscape(seed=42, scenario="MOMENTUM_FRIENDLY")
         _calc = BenchmarkMetricsCalculator(ls)
@@ -133,8 +149,12 @@ class TestRound2BenchmarkRemediation:
         res_comp = agent_comp.run(ls1, budget=5)
         res_raw = agent_raw.run(ls2, budget=5)
 
-        traces_comp = [t.candidate_expression for t in res_comp.extra_metrics["decision_traces"]]
-        traces_raw = [t.candidate_expression for t in res_raw.extra_metrics["decision_traces"]]
+        traces_comp = [
+            t.candidate_expression for t in res_comp.extra_metrics["decision_traces"]
+        ]
+        traces_raw = [
+            t.candidate_expression for t in res_raw.extra_metrics["decision_traces"]
+        ]
 
         assert traces_comp != traces_raw
 
@@ -149,8 +169,12 @@ class TestRound2BenchmarkRemediation:
         res_delayed = agent_delayed.run(ls1, budget=5)
         res_inline = agent_inline.run(ls2, budget=5)
 
-        traces_delayed = [t.candidate_expression for t in res_delayed.extra_metrics["decision_traces"]]
-        traces_inline = [t.candidate_expression for t in res_inline.extra_metrics["decision_traces"]]
+        traces_delayed = [
+            t.candidate_expression for t in res_delayed.extra_metrics["decision_traces"]
+        ]
+        traces_inline = [
+            t.candidate_expression for t in res_inline.extra_metrics["decision_traces"]
+        ]
 
         assert traces_delayed != traces_inline
 
@@ -215,7 +239,9 @@ class TestRound2BenchmarkRemediation:
             if cand and getattr(cand, "status", None) == CandidateStatus.UNVERIFIED:
                 assert cand.status == CandidateStatus.UNVERIFIED
 
-    def test_13_report_does_not_claim_bottleneck_when_unavailable_or_nonsignificant(self) -> None:
+    def test_13_report_does_not_claim_bottleneck_when_unavailable_or_nonsignificant(
+        self,
+    ) -> None:
         """13. Report does not claim bottleneck when metric unavailable or non-significant."""
         runner = BenchmarkRunner()
         results = runner.run_phase5_ablation_suite(

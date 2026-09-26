@@ -61,7 +61,9 @@ def _authoritative_split_simulation() -> SimulationResult:
     )
 
 
-def test_derived_holdout_does_not_pass_evaluation_through_application_boundary() -> None:
+def test_derived_holdout_does_not_pass_evaluation_through_application_boundary() -> (
+    None
+):
     simulation = _derived_simulation()
 
     decision = Evaluator(policy=_policy()).evaluate_alpha(

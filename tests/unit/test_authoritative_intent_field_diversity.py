@@ -5,7 +5,9 @@ from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOpera
 from brain_research.domain.models import CanonicalHypothesisCard, ExpectedDirection
 
 
-def _field(name: str, *, metadata_status: str = "authoritative", is_event: bool = False) -> CatalogField:
+def _field(
+    name: str, *, metadata_status: str = "authoritative", is_event: bool = False
+) -> CatalogField:
     return CatalogField(
         name=name,
         category="Fundamental",
@@ -35,7 +37,9 @@ def _catalog(*fields: CatalogField) -> BrainCatalog:
     )
 
 
-def _card(hypothesis_id: str, *, allowed_proxy_intents: list[str] | None = None) -> CanonicalHypothesisCard:
+def _card(
+    hypothesis_id: str, *, allowed_proxy_intents: list[str] | None = None
+) -> CanonicalHypothesisCard:
     return CanonicalHypothesisCard(
         hypothesis_id=hypothesis_id,
         goal_id="goal-diversity",
@@ -45,7 +49,9 @@ def _card(hypothesis_id: str, *, allowed_proxy_intents: list[str] | None = None)
         expected_direction=ExpectedDirection.POSITIVE,
         holding_horizon_days=20,
         required_intents=["capital_efficiency"],
-        allowed_proxy_intents=allowed_proxy_intents if allowed_proxy_intents is not None else ["roic", "roa", "asset_turnover"],
+        allowed_proxy_intents=allowed_proxy_intents
+        if allowed_proxy_intents is not None
+        else ["roic", "roa", "asset_turnover"],
         target_region="USA",
         target_universe="TOP3000",
     )
@@ -80,7 +86,9 @@ def test_distinct_card_hashes_rotate_within_bounded_authoritative_pool() -> None
     assert len(selected) >= 2
 
 
-def test_rotation_excludes_event_and_unknown_metadata_and_keeps_partial_fail_closed() -> None:
+def test_rotation_excludes_event_and_unknown_metadata_and_keeps_partial_fail_closed() -> (
+    None
+):
     catalog = _catalog(
         _field("roic", is_event=True),
         _field("roa"),
@@ -101,7 +109,9 @@ def test_rotation_excludes_event_and_unknown_metadata_and_keeps_partial_fail_clo
     assert unknown_only.status.value in ("UNSUPPORTED_METADATA", "UNSUPPORTED")
     assert unknown_only.bindings[0].mapping_kind.value == "UNSUPPORTED"
 
-    partial_card = _card("hyp-partial").model_copy(update={"required_intents": ["capital_efficiency", "liquidity"]})
+    partial_card = _card("hyp-partial").model_copy(
+        update={"required_intents": ["capital_efficiency", "liquidity"]}
+    )
     partial = mapper.map(partial_card)
     assert partial.status.value in ("SUPPORTED", "PARTIAL")
 
@@ -117,7 +127,9 @@ def test_allowed_proxy_intents_still_constrain_rotation_pool() -> None:
     assert result.bindings[0].selected_fields == ["roa"]
 
 
-def test_excluded_field_rotates_to_another_authoritative_candidate_deterministically() -> None:
+def test_excluded_field_rotates_to_another_authoritative_candidate_deterministically() -> (
+    None
+):
     catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
     card = _card("hyp-exclusion-rotation")
     mapper = FieldIntentMapper(catalog, mode="enforced")

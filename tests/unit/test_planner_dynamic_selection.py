@@ -106,7 +106,9 @@ class TestPlannerDynamicRegionUniverseSelection:
 
     def test_create_research_plan_injects_dynamic_settings(self) -> None:
         """6. create_research_plan sets target_region, target_universe, and candidate settings."""
-        hyp = ResearchHypothesis(hypothesis_id="h_eur", statement="Asian equities reversion")
+        hyp = ResearchHypothesis(
+            hypothesis_id="h_eur", statement="Asian equities reversion"
+        )
         matrix_profile = {"region": "ASI", "universe": "TOP500"}
 
         plan = create_research_plan(
@@ -123,7 +125,9 @@ class TestPlannerDynamicRegionUniverseSelection:
 
     def test_create_candidate_generation_request_passes_settings(self) -> None:
         """7. create_candidate_generation_request includes target region/universe in settings."""
-        hyp = ResearchHypothesis(hypothesis_id="h_asi", statement="Signal for ASI TOP1000")
+        hyp = ResearchHypothesis(
+            hypothesis_id="h_asi", statement="Signal for ASI TOP1000"
+        )
         plan = create_research_plan(hypothesis=hyp)
 
         req = create_candidate_generation_request(plan, hypothesis=hyp)
@@ -143,7 +147,9 @@ class TestPlannerDynamicRegionUniverseSelection:
         catalog = default_catalog()
         agent = PlannerAgent(config=config, catalog=catalog)
 
-        hyp = ResearchHypothesis(hypothesis_id="h_test", statement="Generic multi-region alpha")
+        hyp = ResearchHypothesis(
+            hypothesis_id="h_test", statement="Generic multi-region alpha"
+        )
 
         # Step 0 -> EUR TOP1200
         plan0 = agent.create_research_plan(hypothesis=hyp, step_index=0)
@@ -171,7 +177,9 @@ class TestPlannerDynamicRegionUniverseSelection:
         config = PlannerConfig(default_region="EUR", default_universe="TOP1200")
         planner = ExperimentPlanner(catalog=catalog, config=config)
 
-        hyp = ResearchHypothesis(hypothesis_id="h_exp", statement="Volume weighting alpha")
+        hyp = ResearchHypothesis(
+            hypothesis_id="h_exp", statement="Volume weighting alpha"
+        )
         plan = planner.plan_next_experiment(
             hypothesis=hyp,
             prior_experiments=[],
@@ -182,7 +190,9 @@ class TestPlannerDynamicRegionUniverseSelection:
         assert plan.settings["region"] == "EUR"
         assert plan.settings["universe"] == "TOP1200"
 
-    def test_select_optimal_universe_least_crowded_prioritizes_fewer_submissions(self) -> None:
+    def test_select_optimal_universe_least_crowded_prioritizes_fewer_submissions(
+        self,
+    ) -> None:
         """10. select_optimal_universe picks universe with fewer submitted alphas."""
         matrix_profiles = [
             {"region": "USA", "universe": "TOP3000"},

@@ -39,6 +39,7 @@ class DummyBrowserAdapter:
 
     def submit(self, request: SubmissionRequest):
         from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+
         self.submitted_requests.append(request)
         return SubmissionRecord(
             operation_key=request.operation_key,
@@ -56,7 +57,18 @@ def test_high_correlation_blocked_different_ast() -> None:
     expr2 = "rank(close / ts_delay(close, 1))"
 
     # Base series
-    base_returns = [0.01, -0.02, 0.015, 0.03, -0.01, 0.025, -0.005, 0.018, 0.022, -0.012]
+    base_returns = [
+        0.01,
+        -0.02,
+        0.015,
+        0.03,
+        -0.01,
+        0.025,
+        -0.005,
+        0.018,
+        0.022,
+        -0.012,
+    ]
     # Highly correlated series (~0.90+)
     correlated_returns = [r * 0.9 + 0.001 for r in base_returns]
 
@@ -74,7 +86,9 @@ def test_high_correlation_blocked_different_ast() -> None:
         fingerprint="fp_expr2",
     )
 
-    pm = PortfolioManager(max_ast_similarity=0.85, max_correlation_threshold=0.65, signal_memory=memory)
+    pm = PortfolioManager(
+        max_ast_similarity=0.85, max_correlation_threshold=0.65, signal_memory=memory
+    )
 
     # 1. Direct check_signal_correlation check
     corr_res = check_signal_correlation(correlated_returns, memory, threshold=0.65)
@@ -105,9 +119,22 @@ def test_low_correlation_passed() -> None:
     )
 
     # Orthogonal / weakly correlated series
-    uncorrelated_returns = [0.03, 0.01, -0.02, -0.01, 0.02, -0.03, 0.01, -0.015, 0.005, 0.02]
+    uncorrelated_returns = [
+        0.03,
+        0.01,
+        -0.02,
+        -0.01,
+        0.02,
+        -0.03,
+        0.01,
+        -0.015,
+        0.005,
+        0.02,
+    ]
 
-    pm = PortfolioManager(max_ast_similarity=0.85, max_correlation_threshold=0.65, signal_memory=memory)
+    pm = PortfolioManager(
+        max_ast_similarity=0.85, max_correlation_threshold=0.65, signal_memory=memory
+    )
     candidate = AlphaCandidate(
         candidate_id="cand_low_corr",
         hypothesis_id="hyp_02",
@@ -156,7 +183,18 @@ def test_submission_service_offline_self_correlation_blocking() -> None:
     browser = DummyBrowserAdapter()
 
     memory = SignalCorrelationMemory()
-    base_returns = [0.01, -0.02, 0.015, 0.03, -0.01, 0.025, -0.005, 0.018, 0.022, -0.012]
+    base_returns = [
+        0.01,
+        -0.02,
+        0.015,
+        0.03,
+        -0.01,
+        0.025,
+        -0.005,
+        0.018,
+        0.022,
+        -0.012,
+    ]
     memory.add_return_vector("existing_alpha_1", "rank(close)", base_returns)
 
     sub_service = SubmissionService(store, browser, signal_memory=memory)

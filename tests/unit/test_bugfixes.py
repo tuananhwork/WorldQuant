@@ -41,7 +41,12 @@ class DummyLLMClient:
         return dict(self._last_usage)
 
     def complete_json(
-        self, system: str, user: str, response_model: type, temperature: float = 0.2, **kwargs: object
+        self,
+        system: str,
+        user: str,
+        response_model: type,
+        temperature: float = 0.2,
+        **kwargs: object,
     ) -> type:
         return response_model(
             hypothesis="Mock hypothesis for fallback test",
@@ -302,7 +307,9 @@ def test_pattern2_diverse_multi_factor_hypothesis_and_fallbacks():
     )
     assert research_agent.get_diverse_hypotheses() == {}
 
-    caller_hyps = {cat_name: f"Hypothesis for {cat_name}" for cat_name in expected_categories}
+    caller_hyps = {
+        cat_name: f"Hypothesis for {cat_name}" for cat_name in expected_categories
+    }
     diverse_hyps = research_agent.get_diverse_hypotheses(caller_hyps)
     assert len(diverse_hyps) == 5
     for cat_name in expected_categories:
@@ -377,7 +384,9 @@ def test_submit_verification_two_step_and_failed_status():
     from brain_research.adapters.direct_api import BrainDirectApiAdapter
     from brain_research.domain.models import SubmissionRequest, SubmissionStatus
 
-    settings = Settings(wqb_browser_automation_enabled=True, wqb_check_submission_before_submit=False)
+    settings = Settings(
+        wqb_browser_automation_enabled=True, wqb_check_submission_before_submit=False
+    )
     adapter = BrainDirectApiAdapter(settings=settings)
     adapter.submit_delay_seconds = 0
     adapter.check_submission = MagicMock(return_value={})

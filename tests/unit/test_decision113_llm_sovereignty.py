@@ -43,6 +43,7 @@ def test_expression_agent_does_not_inject_rank_variant() -> None:
     from datetime import datetime, timezone
 
     from brain_research.domain.models import ResearchClaim
+
     packet = ResearchPacket(
         packet_id="pkt-1",
         source_manifest=["src-1"],
@@ -79,7 +80,10 @@ def test_expression_agent_does_not_inject_rank_variant() -> None:
     assert len(batch_ids) == 2
     assert "cand-llm-1" in batch_ids
     assert "cand-llm-2" in batch_ids
-    assert not any("rank_variant" in c.get("lineage", []) for c in out_state.get("candidate_batch", []))
+    assert not any(
+        "rank_variant" in c.get("lineage", [])
+        for c in out_state.get("candidate_batch", [])
+    )
     assert not any("-rank-" in cid for cid in batch_ids)
 
 

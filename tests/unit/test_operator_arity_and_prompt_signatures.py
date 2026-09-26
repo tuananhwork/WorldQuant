@@ -34,7 +34,10 @@ def test_trade_when_with_two_arguments_fails_with_arity_mismatch() -> None:
     assert err.rule_code == "ARITY_MISMATCH"
     assert err.operator == "trade_when"
     assert "trade_when" in err.message and "received 2" in err.message
-    assert "trade_when" in err.remediation and "Provide exactly 3 argument(s)" in err.remediation
+    assert (
+        "trade_when" in err.remediation
+        and "Provide exactly 3 argument(s)" in err.remediation
+    )
 
 
 def test_trade_when_with_three_arguments_passes() -> None:
@@ -54,10 +57,22 @@ def test_trade_when_with_positive_numeric_exit_fails_semantic_validation() -> No
 
     validation = compiler.validate("trade_when(greater(returns, 0), close, 20)")
     assert validation.valid is False
-    assert any(e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT" for e in validation.error_details)
-    err = next(e for e in validation.error_details if e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT")
-    assert "trade_when exit condition received positive numeric constant 20" in err.message
-    assert err.remediation == "Use -1 for indefinite hold or provide a boolean exit condition (e.g. less(close, open))."
+    assert any(
+        e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT"
+        for e in validation.error_details
+    )
+    err = next(
+        e
+        for e in validation.error_details
+        if e.rule_code == "SEMANTIC_TRADE_WHEN_INVALID_EXIT"
+    )
+    assert (
+        "trade_when exit condition received positive numeric constant 20" in err.message
+    )
+    assert (
+        err.remediation
+        == "Use -1 for indefinite hold or provide a boolean exit condition (e.g. less(close, open))."
+    )
 
 
 def test_trade_when_with_four_arguments_fails_with_arity_mismatch() -> None:
@@ -72,7 +87,10 @@ def test_trade_when_with_four_arguments_fails_with_arity_mismatch() -> None:
     assert err.rule_code == "ARITY_MISMATCH"
     assert err.operator == "trade_when"
     assert "trade_when" in err.message and "received 4" in err.message
-    assert "trade_when" in err.remediation and "Provide exactly 3 argument(s)" in err.remediation
+    assert (
+        "trade_when" in err.remediation
+        and "Provide exactly 3 argument(s)" in err.remediation
+    )
 
 
 def test_hump_arity_enforcement() -> None:
@@ -87,7 +105,10 @@ def test_hump_arity_enforcement() -> None:
     val = compiler.validate("hump(returns, 0.01, 2)")
     assert val.valid is False
     assert val.error_details[0].rule_code == "ARITY_MISMATCH"
-    assert "Operator 'hump' expects 1..2 arguments, but received 3." in val.error_details[0].message
+    assert (
+        "Operator 'hump' expects 1..2 arguments, but received 3."
+        in val.error_details[0].message
+    )
 
 
 def test_bucket_arity_enforcement() -> None:
@@ -102,7 +123,10 @@ def test_bucket_arity_enforcement() -> None:
     val = compiler.validate("bucket(returns, 5, 1, 2, 3)")
     assert val.valid is False
     assert val.error_details[0].rule_code == "ARITY_MISMATCH"
-    assert "Operator 'bucket' expects 1..4 arguments, but received 5." in val.error_details[0].message
+    assert (
+        "Operator 'bucket' expects 1..4 arguments, but received 5."
+        in val.error_details[0].message
+    )
 
 
 def test_format_prompt_operators_includes_enriched_signatures() -> None:
@@ -121,7 +145,9 @@ def test_format_prompt_operators_includes_enriched_signatures() -> None:
     assert "if_else(condition, true_expr, false_expr)" in formatted
 
 
-def test_format_prompt_operators_synthesizes_placeholder_when_signature_missing() -> None:
+def test_format_prompt_operators_synthesizes_placeholder_when_signature_missing() -> (
+    None
+):
     """When an operator lacks an explicit signature, synthesize a placeholder from min/max args.
 
     Never display bare name like 'custom_op'.
@@ -132,7 +158,9 @@ def test_format_prompt_operators_synthesizes_placeholder_when_signature_missing(
     custom_ops = [
         CatalogOperator(name="ternary_op", min_args=3, max_args=3, category="Math"),
         CatalogOperator(name="variadic_op", min_args=2, max_args=4, category="Logical"),
-        CatalogOperator(name="unary_op", min_args=1, max_args=1, category="Time Series"),
+        CatalogOperator(
+            name="unary_op", min_args=1, max_args=1, category="Time Series"
+        ),
         CatalogOperator(name="zero_arg_op", min_args=0, max_args=0, category="Other"),
     ]
     catalog_with_custom = catalog.model_copy(

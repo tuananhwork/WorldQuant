@@ -34,7 +34,10 @@ def test_high_turnover_mutation() -> None:
     compiler = ExpressionCompiler(catalog)
 
     # 1. Direct apply_metric_remediation
-    explicit = ["ts_decay_linear(subtract(close, open), 10)", "ts_mean(subtract(close, open), 10)"]
+    explicit = [
+        "ts_decay_linear(subtract(close, open), 10)",
+        "ts_mean(subtract(close, open), 10)",
+    ]
     remediated = apply_metric_remediation(
         expr,
         reasons,
@@ -120,10 +123,14 @@ def test_ast_fingerprint_uniqueness_and_validity() -> None:
     for mut in mutations:
         # Check static validity
         val = compiler.validate(mut.expression)
-        assert val.valid, f"Mutated expression '{mut.expression}' failed static validation: {val.errors}"
+        assert val.valid, (
+            f"Mutated expression '{mut.expression}' failed static validation: {val.errors}"
+        )
 
         # Check uniqueness
-        assert mut.fingerprint not in seen_fingerprints, f"Duplicate fingerprint detected for candidate {mut.candidate_id}"
+        assert mut.fingerprint not in seen_fingerprints, (
+            f"Duplicate fingerprint detected for candidate {mut.candidate_id}"
+        )
         seen_fingerprints.add(mut.fingerprint)
 
         # Check candidate status
@@ -194,7 +201,8 @@ def test_alpha_agent_prioritizes_field_preserving_mutations() -> None:
     assert mutations
     group_fields = {"subindustry", "sector", "industry"}
     assert all(
-        (set(compiler.validate(mutation.expression).referenced_fields) - group_fields) <= parent_fields
+        (set(compiler.validate(mutation.expression).referenced_fields) - group_fields)
+        <= parent_fields
         for mutation in mutations
     )
 

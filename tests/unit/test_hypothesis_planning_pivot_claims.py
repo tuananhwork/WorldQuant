@@ -52,7 +52,10 @@ def test_valid_dossier_claims_pass_as_before():
     assert normalized.supporting_claim_ids == valid_ids
     assert normalized.assumptions == ["liquid large-caps"]
     assert normalized.expected_direction == "positive"
-    assert normalized.rationale == "Delayed information diffusion drives multi-week momentum."
+    assert (
+        normalized.rationale
+        == "Delayed information diffusion drives multi-week momentum."
+    )
 
 
 def test_external_citations_do_not_raise_value_error_and_fallback_to_dossier_claims():
@@ -139,7 +142,9 @@ def test_empty_dossier_claims_allows_formulation_to_proceed():
         holding_horizon_days=15,
         supporting_claim_ids=["arxiv:2301.00001"],
     )
-    normalized_ext = normalize_hypothesis_formulation(formulation_with_ext, empty_dossier)
+    normalized_ext = normalize_hypothesis_formulation(
+        formulation_with_ext, empty_dossier
+    )
     assert normalized_ext.supporting_claim_ids == ["arxiv:2301.00001"]
 
     # 2. With empty claim_ids
@@ -151,5 +156,7 @@ def test_empty_dossier_claims_allows_formulation_to_proceed():
         holding_horizon_days=15,
         supporting_claim_ids=[],
     )
-    normalized_empty = normalize_hypothesis_formulation(formulation_empty, empty_dossier)
+    normalized_empty = normalize_hypothesis_formulation(
+        formulation_empty, empty_dossier
+    )
     assert normalized_empty.supporting_claim_ids == []

@@ -57,7 +57,8 @@ def _make_dummy_experiment(
         candidate_id=cand_id,
         policy_version="v1",
         passed=passed,
-        rejection_reasons=rejection_reasons or ["SUBMISSION_FAILED:fitness_below_threshold"],
+        rejection_reasons=rejection_reasons
+        or ["SUBMISSION_FAILED:fitness_below_threshold"],
     )
     exp = CandidateExperiment(
         candidate=cand,
@@ -75,7 +76,9 @@ class TestAnalyzeGeneratorWiring:
     """Tests for Vulnerability 5: Wiring generator into _analyze and _analyze_node."""
 
     def test_analyze_uses_generator_when_provided(self) -> None:
-        cand, sim, eval_dec, exp = _make_dummy_experiment(passed=True, rejection_reasons=[])
+        cand, sim, eval_dec, exp = _make_dummy_experiment(
+            passed=True, rejection_reasons=[]
+        )
         hyp = ResearchHypothesis(
             hypothesis_id="hyp-01",
             statement="Test momentum signal across US equities",
@@ -102,12 +105,19 @@ class TestAnalyzeGeneratorWiring:
         assert mock_gen.complete_json.called
         assert len(output["findings"]) == 1
         finding = output["findings"][0]
-        assert finding["conclusion"] == "LLM reflection confirms hypothesis via consistent returns."
+        assert (
+            finding["conclusion"]
+            == "LLM reflection confirms hypothesis via consistent returns."
+        )
         assert finding["confidence"] == 0.91
-        assert finding["evidence_summary"] == "Observed robust metrics across experiments."
+        assert (
+            finding["evidence_summary"] == "Observed robust metrics across experiments."
+        )
 
     def test_analyze_node_factory_passes_generator(self) -> None:
-        cand, sim, eval_dec, exp = _make_dummy_experiment(passed=True, rejection_reasons=[])
+        cand, sim, eval_dec, exp = _make_dummy_experiment(
+            passed=True, rejection_reasons=[]
+        )
         hyp = ResearchHypothesis(
             hypothesis_id="hyp-01",
             statement="Test mean-reversion hypothesis",
@@ -135,7 +145,9 @@ class TestAnalyzeGeneratorWiring:
         assert output["findings"][0]["confidence"] == 0.85
 
     def test_analyze_without_generator_uses_heuristic_fallback(self) -> None:
-        cand, sim, eval_dec, exp = _make_dummy_experiment(passed=True, rejection_reasons=[])
+        cand, sim, eval_dec, exp = _make_dummy_experiment(
+            passed=True, rejection_reasons=[]
+        )
         hyp = ResearchHypothesis(
             hypothesis_id="hyp-01",
             statement="Test momentum without LLM",
@@ -169,7 +181,9 @@ class TestAnalyzeGeneratorWiring:
 class TestCrossoverPromisingAlphasFallback:
     """Tests for Vulnerability 6: AST Genetic Recombination crossover with promising_alphas."""
 
-    def test_crossover_falls_back_to_promising_alphas_when_no_second_experiment_parent(self) -> None:
+    def test_crossover_falls_back_to_promising_alphas_when_no_second_experiment_parent(
+        self,
+    ) -> None:
         cand, sim, eval_dec, exp = _make_dummy_experiment(
             cand_id="cand-near-pass",
             expression="ts_rank(close, 10)",
@@ -185,9 +199,7 @@ class TestCrossoverPromisingAlphasFallback:
             statement="Test near-pass crossover recombination",
         )
         # Seed research memory with winning alphas from submitted archive
-        mem = ResearchMemory(
-            promising_alphas=["ts_mean(volume, 20)"]
-        )
+        mem = ResearchMemory(promising_alphas=["ts_mean(volume, 20)"])
 
         state = initial_state()
         state["pipeline_v2_mode"] = "shadow"
@@ -212,9 +224,11 @@ class TestCrossoverPromisingAlphasFallback:
         # Audit event records parent_a and parent_b
         audit_events = output.get("audit_events", [])
         crossover_events = [
-            e for e in audit_events
+            e
+            for e in audit_events
             if e.get("event_type") == "DECISION_MADE"
-            and e.get("payload", {}).get("decision") == ExperimentDecision.CROSSOVER.value
+            and e.get("payload", {}).get("decision")
+            == ExperimentDecision.CROSSOVER.value
         ]
         assert len(crossover_events) >= 1
         payload = crossover_events[0]["payload"]
@@ -236,9 +250,7 @@ class TestCrossoverPromisingAlphasFallback:
             statement="Test skip identical expression in promising_alphas",
         )
         # promising_alphas contains ONLY the same expression as current candidate
-        mem = ResearchMemory(
-            promising_alphas=["ts_rank(close, 10)"]
-        )
+        mem = ResearchMemory(promising_alphas=["ts_rank(close, 10)"])
 
         state = initial_state()
         state["pipeline_v2_mode"] = "shadow"
@@ -270,9 +282,7 @@ class TestCrossoverPromisingAlphasFallback:
             statement="Test skip correlated expression in promising_alphas",
         )
         # promising_alphas has a candidate, but that candidate is known correlated >= 0.70 with a submitted alpha
-        mem = ResearchMemory(
-            promising_alphas=["ts_mean(volume, 20)"]
-        )
+        mem = ResearchMemory(promising_alphas=["ts_mean(volume, 20)"])
         mem.record_actual_correlation(
             expression="ts_mean(volume, 20)",
             max_correlation=0.85,
@@ -316,9 +326,7 @@ class TestCrossoverPromisingAlphasFallback:
             hypothesis_id="hyp-01",
             statement="Test prefer experiment history",
         )
-        mem = ResearchMemory(
-            promising_alphas=["ts_mean(volume, 20)"]
-        )
+        mem = ResearchMemory(promising_alphas=["ts_mean(volume, 20)"])
 
         state = initial_state()
         state["pipeline_v2_mode"] = "shadow"
@@ -338,9 +346,11 @@ class TestCrossoverPromisingAlphasFallback:
         assert output.get("research_decision") == ExperimentDecision.CROSSOVER.value
         audit_events = output.get("audit_events", [])
         crossover_events = [
-            e for e in audit_events
+            e
+            for e in audit_events
             if e.get("event_type") == "DECISION_MADE"
-            and e.get("payload", {}).get("decision") == ExperimentDecision.CROSSOVER.value
+            and e.get("payload", {}).get("decision")
+            == ExperimentDecision.CROSSOVER.value
         ]
         assert len(crossover_events) >= 1
         payload = crossover_events[0]["payload"]
@@ -363,9 +373,7 @@ class TestCrossoverPromisingAlphasFallback:
             statement="Test skip structurally similar alpha in crossover",
         )
         # promising_alphas contains an expression with AST similarity == 1.0 (only window differs)
-        mem = ResearchMemory(
-            promising_alphas=["ts_rank(close, 20)"]
-        )
+        mem = ResearchMemory(promising_alphas=["ts_rank(close, 20)"])
 
         state = initial_state()
         state["candidate"] = cand.model_dump(mode="json")
@@ -419,9 +427,11 @@ class TestCrossoverPromisingAlphasFallback:
         assert output.get("research_decision") == ExperimentDecision.CROSSOVER.value
         audit_events = output.get("audit_events", [])
         crossover_events = [
-            e for e in audit_events
+            e
+            for e in audit_events
             if e.get("event_type") == "DECISION_MADE"
-            and e.get("payload", {}).get("decision") == ExperimentDecision.CROSSOVER.value
+            and e.get("payload", {}).get("decision")
+            == ExperimentDecision.CROSSOVER.value
         ]
         assert len(crossover_events) >= 1
         payload = crossover_events[0]["payload"]

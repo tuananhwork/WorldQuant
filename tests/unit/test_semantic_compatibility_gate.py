@@ -41,7 +41,9 @@ def _build_mock_catalog(fields_data: list[dict[str, str]]) -> BrainCatalog:
         for f in fields_data
     ]
     operators = [
-        CatalogOperator(name="rank", min_args=1, max_args=1, category="CROSS_SECTIONAL"),
+        CatalogOperator(
+            name="rank", min_args=1, max_args=1, category="CROSS_SECTIONAL"
+        ),
         CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="TIME_SERIES"),
     ]
     return BrainCatalog(
@@ -53,16 +55,11 @@ def _build_mock_catalog(fields_data: list[dict[str, str]]) -> BrainCatalog:
 
 def test_summarize_catalog_capabilities_dynamic() -> None:
     """Verify summarize_catalog_capabilities returns dynamic category summary and top domains."""
-    fields_data = [
-        {"name": f"est_{i}", "category": "ANALYST_ESTIMATES"}
-        for i in range(3)
-    ] + [
-        {"name": f"fund_{i}", "category": "FUNDAMENTAL_BASIC"}
-        for i in range(12)
-    ] + [
-        {"name": f"pv_{i}", "category": "PRICE_VOLUME"}
-        for i in range(8)
-    ]
+    fields_data = (
+        [{"name": f"est_{i}", "category": "ANALYST_ESTIMATES"} for i in range(3)]
+        + [{"name": f"fund_{i}", "category": "FUNDAMENTAL_BASIC"} for i in range(12)]
+        + [{"name": f"pv_{i}", "category": "PRICE_VOLUME"} for i in range(8)]
+    )
     catalog = _build_mock_catalog(fields_data)
 
     summary = summarize_catalog_capabilities(catalog)
@@ -71,7 +68,11 @@ def test_summarize_catalog_capabilities_dynamic() -> None:
     assert summary["categories"]["FUNDAMENTAL_BASIC"] == 12
     assert summary["categories"]["PRICE_VOLUME"] == 8
     assert summary["total_fields"] == 23
-    assert summary["top_categories"] == ["FUNDAMENTAL_BASIC", "PRICE_VOLUME", "ANALYST_ESTIMATES"]
+    assert summary["top_categories"] == [
+        "FUNDAMENTAL_BASIC",
+        "PRICE_VOLUME",
+        "ANALYST_ESTIMATES",
+    ]
 
 
 def test_summarize_catalog_capabilities_empty() -> None:
@@ -295,9 +296,15 @@ def test_generation_records_compatibility_and_is_supported() -> None:
 
 def test_generation_blocks_llm_when_catalog_cannot_support_requested_theme() -> None:
     """Unsupported thematic context must not spend an LLM call on off-theme fields."""
-    catalog = _build_mock_catalog([
-        {"name": "est_eps", "category": "ANALYST_ESTIMATES", "description": "Consensus EPS estimate"},
-    ])
+    catalog = _build_mock_catalog(
+        [
+            {
+                "name": "est_eps",
+                "category": "ANALYST_ESTIMATES",
+                "description": "Consensus EPS estimate",
+            },
+        ]
+    )
     packet = ResearchPacket(
         packet_id="pkt-unsupported-theme",
         source_manifest=["src-manifest-1"],
@@ -318,7 +325,9 @@ def test_generation_blocks_llm_when_catalog_cannot_support_requested_theme() -> 
     mock_client = MagicMock()
     generator = AlphaGenerator(client=mock_client, catalog=catalog)
 
-    with pytest.raises(CatalogContextUnsupportedError, match="CATALOG_CONTEXT_UNSUPPORTED"):
+    with pytest.raises(
+        CatalogContextUnsupportedError, match="CATALOG_CONTEXT_UNSUPPORTED"
+    ):
         generator.generate(packet)
 
     mock_client.complete_json.assert_not_called()
@@ -393,20 +402,35 @@ def test_supported_field_intent_map_authorizes_proxy_keyword_context() -> None:
     assert metadata["catalog_support_basis"] == "SUPPORTED_FIELD_INTENT_MAP"
 
 
-def test_semantic_compatibility_unsupported_when_zero_matched_proxies_despite_category_overlap() -> None:
+def test_semantic_compatibility_unsupported_when_zero_matched_proxies_despite_category_overlap() -> (
+    None
+):
     """Verify that is_supported is False when target keywords have zero matched proxies,
 
     even if a general category like PRICE_VOLUME partially matches catalog fields.
     """
     pv_fields = [
         {"name": "volume", "category": "PRICE_VOLUME", "description": "Trading volume"},
-        {"name": "returns", "category": "PRICE_VOLUME", "description": "Daily stock return"},
-        {"name": "adv20", "category": "PRICE_VOLUME", "description": "Average daily volume 20 days"},
+        {
+            "name": "returns",
+            "category": "PRICE_VOLUME",
+            "description": "Daily stock return",
+        },
+        {
+            "name": "adv20",
+            "category": "PRICE_VOLUME",
+            "description": "Average daily volume 20 days",
+        },
     ]
     catalog = _build_mock_catalog(pv_fields)
 
     # Keywords from a short squeeze / securities lending hypothesis
-    target_keywords = ["borrow_fee", "loan_utilization", "short_interest", "days_to_cover"]
+    target_keywords = [
+        "borrow_fee",
+        "loan_utilization",
+        "short_interest",
+        "days_to_cover",
+    ]
     # Category includes PRICE_VOLUME alongside short interest
     target_categories = ["PRICE_VOLUME", "SHORT_INTEREST"]
     selected_fields = ["volume", "returns", "adv20"]

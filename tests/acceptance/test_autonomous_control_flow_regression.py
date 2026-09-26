@@ -51,7 +51,15 @@ def _dummy_packet() -> ResearchPacket:
     return ResearchPacket(
         packet_id="pkt-ctrl",
         source_manifest=["src-1"],
-        claims=[ResearchClaim(claim_id="c1", text="Momentum", source_ids=["s1"], as_of=datetime.now(timezone.utc), leakage_checked=True)],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="Momentum",
+                source_ids=["s1"],
+                as_of=datetime.now(timezone.utc),
+                leakage_checked=True,
+            )
+        ],
         hypothesis="Momentum signal",
         created_at=datetime.now(timezone.utc),
     )
@@ -100,12 +108,16 @@ def test_1_static_invalid_candidate_drains_queue(sqlite_saver):
     state["candidate_queue"] = [cand2.model_dump(mode="json")]
     state["research_packet"] = packet.model_dump(mode="json")
 
-    browser = ScriptedControlFlowAdapter({
-        "rank(close)": {"metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}}
-    })
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    browser = ScriptedControlFlowAdapter(
+        {"rank(close)": {"metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}}}
+    )
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-1"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-1"}}
+    )
 
     # Candidate 2 should have been simulated despite Candidate 1 being static invalid
     assert "rank(close)" in browser.simulated_expressions
@@ -113,7 +125,11 @@ def test_1_static_invalid_candidate_drains_queue(sqlite_saver):
     assert res["candidate"]["candidate_id"] == "c2-valid"
     # The invalid candidate is blocked, but the run remains exploratory while
     # the queued candidate is evaluated.
-    assert res["status"] in {RunStatus.RUNNING.value, RunStatus.BLOCKED.value, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
+    assert res["status"] in {
+        RunStatus.RUNNING.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }
 
 
 def test_2_duplicate_candidate_drains_queue(sqlite_saver):
@@ -143,7 +159,9 @@ def test_2_duplicate_candidate_drains_queue(sqlite_saver):
         duplicate_check=duplicate_check,
     )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-2"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-2"}}
+    )
     assert res is not None
 
     # Candidate 2 (rank(open)) should be simulated, Candidate 1 should be skipped as duplicate
@@ -168,12 +186,19 @@ def test_3_simulation_failure_drains_queue(sqlite_saver):
 
     responses = {
         "rank(close)": {"status": ExternalOperationStatus.FAILED},
-        "rank(open)": {"status": ExternalOperationStatus.SUCCEEDED, "metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}},
+        "rank(open)": {
+            "status": ExternalOperationStatus.SUCCEEDED,
+            "metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1},
+        },
     }
     browser = ScriptedControlFlowAdapter(responses)
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-3"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-3"}}
+    )
     assert res is not None
 
     # Both candidates should have been simulated
@@ -196,9 +221,13 @@ def test_4_operational_safety_statuses_remain_fail_closed(sqlite_saver):
     state["research_packet"] = packet.model_dump(mode="json")
 
     browser = ScriptedControlFlowAdapter()
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-4"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-4"}}
+    )
 
     assert res["status"] == RunStatus.AUTH_REQUIRED.value
     assert len(browser.simulated_expressions) == 0
@@ -210,11 +239,13 @@ def _parse_events(res: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(e, dict):
             parsed.append(e)
         else:
-            parsed.append({
-                "node": getattr(e, "node", None),
-                "event_type": getattr(e, "event_type", None),
-                "payload": getattr(e, "payload", {}),
-            })
+            parsed.append(
+                {
+                    "node": getattr(e, "node", None),
+                    "event_type": getattr(e, "event_type", None),
+                    "payload": getattr(e, "payload", {}),
+                }
+            )
     return parsed
 
 
@@ -237,9 +268,13 @@ def test_5_mutate_candidate_does_not_route_old_candidate_to_dedupe(sqlite_saver)
         },
     }
     browser = ScriptedControlFlowAdapter(responses)
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-5"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-5"}}
+    )
 
     # Exact assertions:
     # 1. Old candidate expression 'rank(close)' (and root wrapper variants) simulated within bounds
@@ -250,8 +285,19 @@ def test_5_mutate_candidate_does_not_route_old_candidate_to_dedupe(sqlite_saver)
     assert res["candidate"]["fingerprint"] != cand1.fingerprint
     # 3. Audit events record decision
     events = _parse_events(res)
-    decisions = [e["payload"].get("decision") for e in events if e.get("event_type") == "DECISION_MADE"]
-    assert any(d in (ExperimentDecision.MUTATE_CANDIDATE.value, ExperimentDecision.MODIFY_HYPOTHESIS.value) for d in decisions)
+    decisions = [
+        e["payload"].get("decision")
+        for e in events
+        if e.get("event_type") == "DECISION_MADE"
+    ]
+    assert any(
+        d
+        in (
+            ExperimentDecision.MUTATE_CANDIDATE.value,
+            ExperimentDecision.MODIFY_HYPOTHESIS.value,
+        )
+        for d in decisions
+    )
 
 
 def test_6_new_hypothesis_routes_to_hypothesis_path(sqlite_saver):
@@ -270,9 +316,13 @@ def test_6_new_hypothesis_routes_to_hypothesis_path(sqlite_saver):
     state["next_candidate_queued"] = False
 
     browser = ScriptedControlFlowAdapter()
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-6"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-6"}}
+    )
 
     # Exact assertions:
     # 1. Verify hypothesis_agent ran (audit events contain HYPOTHESIS_ACCEPTED)
@@ -283,7 +333,9 @@ def test_6_new_hypothesis_routes_to_hypothesis_path(sqlite_saver):
     assert browser.simulated_expressions.count("rank(close)") <= 1
 
 
-def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_candidate(sqlite_saver):
+def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_candidate(
+    sqlite_saver,
+):
     """When mutation produces empty candidate list, graph falls back cleanly without revalidating old candidate."""
     compiler = ExpressionCompiler(default_catalog())
     cand1 = compiler.compile(candidate_id="c1-fail", expression="rank(close)")
@@ -292,10 +344,13 @@ def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_can
     class EmptyMutationAlphaAgent(AlphaAgent):
         def __init__(self, catalog: BrainCatalog) -> None:
             super().__init__(generator=None, catalog=catalog)
+
         def generate(self, packet, prior_experiments=None, cartography=None, **kwargs):
             excl = kwargs.get("excluded_expressions", []) or []
             if cand1.expression in excl:
-                cand_fb = compiler.compile(candidate_id="c2-fb", expression="rank(open)")
+                cand_fb = compiler.compile(
+                    candidate_id="c2-fb", expression="rank(open)"
+                )
                 return GenerationResult(
                     candidates=[cand_fb],
                     rejected_expressions=[],
@@ -314,12 +369,22 @@ def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_can
                 model_name="m1",
                 generated_at=datetime.now(timezone.utc),
             )
+
         def mutate(self, candidate, rejection_reasons=None):
             return []
 
     class DummyPlanner:
-        def plan_next_experiment(self, hypothesis, prior_experiments, findings, decision, base_expression=None, **kwargs):
+        def plan_next_experiment(
+            self,
+            hypothesis,
+            prior_experiments,
+            findings,
+            decision,
+            base_expression=None,
+            **kwargs,
+        ):
             from brain_research.domain.models import ExperimentPlan, ExperimentType
+
             return ExperimentPlan(
                 plan_id="p1",
                 hypothesis_id=hypothesis.hypothesis_id,
@@ -355,7 +420,9 @@ def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_can
         experiment_planner=DummyPlanner(),
     )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-empty-mut"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-empty-mut"}}
+    )
 
     # Exact assertions:
     # 1. Old candidate simulated exactly once, NOT sent to static_validate again
@@ -370,7 +437,10 @@ def test_mutate_candidate_empty_mutation_falls_back_without_revalidating_old_can
     # 3. Decision fell back to NEW_HYPOTHESIS or ABANDON
     decision_events = [e for e in events if e.get("event_type") == "DECISION_MADE"]
     last_decision = decision_events[-1].get("payload", {}).get("decision")
-    assert last_decision in (ExperimentDecision.NEW_HYPOTHESIS.value, ExperimentDecision.ABANDON.value)
+    assert last_decision in (
+        ExperimentDecision.NEW_HYPOTHESIS.value,
+        ExperimentDecision.ABANDON.value,
+    )
 
 
 def test_continue_hypothesis_routes_to_expression_agent(sqlite_saver):
@@ -383,6 +453,7 @@ def test_continue_hypothesis_routes_to_expression_agent(sqlite_saver):
     class CustomGenAgent(AlphaAgent):
         def __init__(self, catalog: BrainCatalog) -> None:
             super().__init__(generator=None, catalog=catalog)
+
         def generate(self, packet, prior_experiments=None, cartography=None, **kwargs):
             return GenerationResult(
                 candidates=[cand2],
@@ -400,16 +471,20 @@ def test_continue_hypothesis_routes_to_expression_agent(sqlite_saver):
         candidate=cand1,
         workflow_mode="autonomous",
     )
-    hyp = ResearchHypothesis(hypothesis_id="hyp-cont-1", statement="Test statement", packet_id=packet.packet_id)
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-cont-1",
+        statement="Test statement",
+        packet_id=packet.packet_id,
+    )
     state["research_packet"] = packet.model_dump(mode="json")
     state["current_hypothesis"] = hyp.model_dump(mode="json")
     state["hypotheses"] = [hyp.model_dump(mode="json")]
     state["research_decision"] = ExperimentDecision.CONTINUE_HYPOTHESIS.value
     state["next_candidate_queued"] = False
 
-    browser = ScriptedControlFlowAdapter({
-        "rank(volume)": {"metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}}
-    })
+    browser = ScriptedControlFlowAdapter(
+        {"rank(volume)": {"metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}}}
+    )
     workflow = build_autonomous_workflow(
         browser=browser,
         checkpointer=sqlite_saver,
@@ -417,7 +492,9 @@ def test_continue_hypothesis_routes_to_expression_agent(sqlite_saver):
         alpha_agent=alpha_agent,
     )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": f"thread-cont-hyp-{uuid4()}"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": f"thread-cont-hyp-{uuid4()}"}}
+    )
 
     # Old candidate rank(close) was NOT simulated
     assert "rank(close)" not in browser.simulated_expressions
@@ -442,15 +519,25 @@ def test_modify_hypothesis_routes_to_hypothesis_path(sqlite_saver):
     state["next_candidate_queued"] = False
 
     browser = ScriptedControlFlowAdapter()
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-mod-hyp"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-mod-hyp"}}
+    )
 
     # Verify hypothesis_agent ran (audit events contain HYPOTHESIS_ACCEPTED)
     events = res.get("audit_events", [])
     hyp_events = [
-        e for e in events
-        if (e.get("event_type") if isinstance(e, dict) else getattr(e, "event_type", None)) == "HYPOTHESIS_ACCEPTED"
+        e
+        for e in events
+        if (
+            e.get("event_type")
+            if isinstance(e, dict)
+            else getattr(e, "event_type", None)
+        )
+        == "HYPOTHESIS_ACCEPTED"
     ]
     assert len(hyp_events) > 0
     # Old candidate rank(close) was simulated at most once during initial pass, never revalidated
@@ -475,8 +562,14 @@ def test_operational_safety_statuses_terminal_in_route_after_persist():
     compiler = ExpressionCompiler(default_catalog())
     cand = compiler.compile(candidate_id="c-safety", expression="rank(close)")
 
-    for safety_status in (RunStatus.AUTH_REQUIRED, RunStatus.RATE_LIMITED, RunStatus.UNKNOWN_EXTERNAL_RESULT):
-        state = initial_state(run_id=f"run-safety-{safety_status.value}", candidate=cand)
+    for safety_status in (
+        RunStatus.AUTH_REQUIRED,
+        RunStatus.RATE_LIMITED,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT,
+    ):
+        state = initial_state(
+            run_id=f"run-safety-{safety_status.value}", candidate=cand
+        )
         state["status"] = safety_status.value
         state["research_decision"] = ExperimentDecision.MUTATE_CANDIDATE.value
 
@@ -502,9 +595,9 @@ def test_7_graph_restart_keeps_durable_dedupe(sqlite_saver):
     def duplicate_check(run_id: str, fp: str) -> bool:
         return fp in seen_fingerprints
 
-    browser = ScriptedControlFlowAdapter({
-        "rank(close)": {"metrics": {"sharpe": 0.5, "turnover": 0.9, "fitness": 0.2}}
-    })
+    browser = ScriptedControlFlowAdapter(
+        {"rank(close)": {"metrics": {"sharpe": 0.5, "turnover": 0.9, "fitness": 0.2}}}
+    )
 
     # First workflow instance
     workflow1 = build_autonomous_workflow(
@@ -513,7 +606,9 @@ def test_7_graph_restart_keeps_durable_dedupe(sqlite_saver):
         seed_packet=packet,
         duplicate_check=duplicate_check,
     )
-    res1 = workflow1.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-7"}})
+    res1 = workflow1.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-7"}}
+    )
     assert res1 is not None
     seen_fingerprints.add(cand1.fingerprint)
 
@@ -533,17 +628,28 @@ def test_7_graph_restart_keeps_durable_dedupe(sqlite_saver):
         seed_packet=packet,
         duplicate_check=duplicate_check,
     )
-    res2 = workflow2.invoke(state2, config={"configurable": {"thread_id": "thread-ctrl-7-b"}})
+    res2 = workflow2.invoke(
+        state2, config={"configurable": {"thread_id": "thread-ctrl-7-b"}}
+    )
 
     # Should detect as duplicate on second run
     audit_events = res2.get("audit_events", [])
     dedupe_events = [
-        e for e in audit_events
-        if (e.event_type if hasattr(e, "event_type") else e.get("event_type")) == "CANDIDATE_DUPLICATE"
+        e
+        for e in audit_events
+        if (e.event_type if hasattr(e, "event_type") else e.get("event_type"))
+        == "CANDIDATE_DUPLICATE"
     ]
     cand = res2.get("candidate")
-    cand_status = cand.status if hasattr(cand, "status") else (cand.get("status") if isinstance(cand, dict) else None)
-    assert len(dedupe_events) > 0 or cand_status in (CandidateStatus.DUPLICATE, CandidateStatus.DUPLICATE.value)
+    cand_status = (
+        cand.status
+        if hasattr(cand, "status")
+        else (cand.get("status") if isinstance(cand, dict) else None)
+    )
+    assert len(dedupe_events) > 0 or cand_status in (
+        CandidateStatus.DUPLICATE,
+        CandidateStatus.DUPLICATE.value,
+    )
 
 
 def test_8_bounded_execution_no_infinite_loop(sqlite_saver):
@@ -565,34 +671,53 @@ def test_8_bounded_execution_no_infinite_loop(sqlite_saver):
         "per_hypothesis_budget": 2,
     }
 
-    browser = ScriptedControlFlowAdapter({
-        "rank(close)": {"metrics": {"sharpe": 0.2, "turnover": 0.9}}
-    })
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    browser = ScriptedControlFlowAdapter(
+        {"rank(close)": {"metrics": {"sharpe": 0.2, "turnover": 0.9}}}
+    )
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    res = workflow.invoke(state, config={"configurable": {"thread_id": "thread-ctrl-8"}})
+    res = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-ctrl-8"}}
+    )
 
     # Execution must finish cleanly
     assert res is not None
     assert len(browser.simulated_expressions) <= 5
+
+
 def test_queue_three_candidates_invalid_invalid_valid(sqlite_saver):
     """Queue: invalid -> invalid -> valid. Candidate 3 is simulated without GraphRecursionError."""
     compiler = ExpressionCompiler(default_catalog())
-    cand1 = AlphaCandidate(candidate_id="c1-inv", expression="INVALID_1(close)", fingerprint="fp-c1-inv")
-    cand2 = AlphaCandidate(candidate_id="c2-inv", expression="INVALID_2(close)", fingerprint="fp-c2-inv")
+    cand1 = AlphaCandidate(
+        candidate_id="c1-inv", expression="INVALID_1(close)", fingerprint="fp-c1-inv"
+    )
+    cand2 = AlphaCandidate(
+        candidate_id="c2-inv", expression="INVALID_2(close)", fingerprint="fp-c2-inv"
+    )
     cand3 = compiler.compile(candidate_id="c3-val", expression="rank(close)")
     packet = _dummy_packet()
 
-    state = initial_state(run_id="run-queue-3-inv", candidate=cand1, workflow_mode="autonomous")
-    state["candidate_queue"] = [cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
+    state = initial_state(
+        run_id="run-queue-3-inv", candidate=cand1, workflow_mode="autonomous"
+    )
+    state["candidate_queue"] = [
+        cand2.model_dump(mode="json"),
+        cand3.model_dump(mode="json"),
+    ]
     state["research_packet"] = packet.model_dump(mode="json")
 
-    browser = ScriptedControlFlowAdapter({
-        "rank(close)": {"metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}}
-    })
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    browser = ScriptedControlFlowAdapter(
+        {"rank(close)": {"metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}}}
+    )
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    _ = workflow.invoke(state, config={"configurable": {"thread_id": "thread-queue-3-inv"}})
+    _ = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-queue-3-inv"}}
+    )
 
     assert browser.simulated_expressions[0] == "rank(close)"
     assert not any("INVALID" in expr for expr in browser.simulated_expressions)
@@ -606,18 +731,31 @@ def test_queue_three_candidates_duplicate_duplicate_unique(sqlite_saver):
     cand3 = compiler.compile(candidate_id="c3-uniq", expression="rank(open)")
     packet = _dummy_packet()
 
-    state = initial_state(run_id="run-queue-3-dup", candidate=cand1, workflow_mode="autonomous")
-    state["candidate_queue"] = [cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
+    state = initial_state(
+        run_id="run-queue-3-dup", candidate=cand1, workflow_mode="autonomous"
+    )
+    state["candidate_queue"] = [
+        cand2.model_dump(mode="json"),
+        cand3.model_dump(mode="json"),
+    ]
     state["research_packet"] = packet.model_dump(mode="json")
 
     seen_fps = {cand1.fingerprint}
+
     def duplicate_check(run_id: str, fp: str) -> bool:
         return fp in seen_fps
 
     browser = ScriptedControlFlowAdapter()
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet, duplicate_check=duplicate_check)
+    workflow = build_autonomous_workflow(
+        browser=browser,
+        checkpointer=sqlite_saver,
+        seed_packet=packet,
+        duplicate_check=duplicate_check,
+    )
 
-    _ = workflow.invoke(state, config={"configurable": {"thread_id": "thread-queue-3-dup"}})
+    _ = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-queue-3-dup"}}
+    )
 
     assert browser.simulated_expressions[0] == "rank(open)"
     assert "rank(close)" not in browser.simulated_expressions
@@ -631,46 +769,79 @@ def test_queue_three_candidates_failed_failed_succeeded(sqlite_saver):
     cand3 = compiler.compile(candidate_id="c3-succ", expression="rank(open)")
     packet = _dummy_packet()
 
-    state = initial_state(run_id="run-queue-3-sim", candidate=cand1, workflow_mode="autonomous")
-    state["candidate_queue"] = [cand2.model_dump(mode="json"), cand3.model_dump(mode="json")]
+    state = initial_state(
+        run_id="run-queue-3-sim", candidate=cand1, workflow_mode="autonomous"
+    )
+    state["candidate_queue"] = [
+        cand2.model_dump(mode="json"),
+        cand3.model_dump(mode="json"),
+    ]
     state["research_packet"] = packet.model_dump(mode="json")
 
     responses = {
         "rank(close)": {"status": ExternalOperationStatus.FAILED},
         "rank(volume)": {"status": ExternalOperationStatus.FAILED},
-        "rank(open)": {"status": ExternalOperationStatus.SUCCEEDED, "metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}},
+        "rank(open)": {
+            "status": ExternalOperationStatus.SUCCEEDED,
+            "metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1},
+        },
     }
     browser = ScriptedControlFlowAdapter(responses)
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet)
+    workflow = build_autonomous_workflow(
+        browser=browser, checkpointer=sqlite_saver, seed_packet=packet
+    )
 
-    _ = workflow.invoke(state, config={"configurable": {"thread_id": "thread-queue-3-sim"}})
+    _ = workflow.invoke(
+        state, config={"configurable": {"thread_id": "thread-queue-3-sim"}}
+    )
 
-    assert browser.simulated_expressions[:3] == ["rank(close)", "rank(volume)", "rank(open)"]
+    assert browser.simulated_expressions[:3] == [
+        "rank(close)",
+        "rank(volume)",
+        "rank(open)",
+    ]
 
 
 def test_queue_mixed_invalid_duplicate_failed_valid(sqlite_saver):
     """Queue: invalid -> duplicate -> simulation FAILED -> valid."""
     compiler = ExpressionCompiler(default_catalog())
-    cand1 = AlphaCandidate(candidate_id="c1-inv", expression="BAD_EXPR(close)", fingerprint="fp-bad")
+    cand1 = AlphaCandidate(
+        candidate_id="c1-inv", expression="BAD_EXPR(close)", fingerprint="fp-bad"
+    )
     cand2 = compiler.compile(candidate_id="c2-dup", expression="rank(close)")
     cand3 = compiler.compile(candidate_id="c3-fail", expression="rank(volume)")
     cand4 = compiler.compile(candidate_id="c4-ok", expression="rank(open)")
     packet = _dummy_packet()
 
-    state = initial_state(run_id="run-mixed-4", candidate=cand1, workflow_mode="autonomous")
-    state["candidate_queue"] = [cand2.model_dump(mode="json"), cand3.model_dump(mode="json"), cand4.model_dump(mode="json")]
+    state = initial_state(
+        run_id="run-mixed-4", candidate=cand1, workflow_mode="autonomous"
+    )
+    state["candidate_queue"] = [
+        cand2.model_dump(mode="json"),
+        cand3.model_dump(mode="json"),
+        cand4.model_dump(mode="json"),
+    ]
     state["research_packet"] = packet.model_dump(mode="json")
 
     seen_fps = {cand2.fingerprint}
+
     def duplicate_check(run_id: str, fp: str) -> bool:
         return fp in seen_fps
 
     responses = {
         "rank(volume)": {"status": ExternalOperationStatus.FAILED},
-        "rank(open)": {"status": ExternalOperationStatus.SUCCEEDED, "metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1}},
+        "rank(open)": {
+            "status": ExternalOperationStatus.SUCCEEDED,
+            "metrics": {"sharpe": 1.5, "turnover": 0.3, "fitness": 1.1},
+        },
     }
     browser = ScriptedControlFlowAdapter(responses)
-    workflow = build_autonomous_workflow(browser=browser, checkpointer=sqlite_saver, seed_packet=packet, duplicate_check=duplicate_check)
+    workflow = build_autonomous_workflow(
+        browser=browser,
+        checkpointer=sqlite_saver,
+        seed_packet=packet,
+        duplicate_check=duplicate_check,
+    )
 
     _ = workflow.invoke(state, config={"configurable": {"thread_id": "thread-mixed-4"}})
 
@@ -680,6 +851,7 @@ def test_queue_mixed_invalid_duplicate_failed_valid(sqlite_saver):
 def test_next_candidate_queued_flag_reset_on_node():
     """Verify that _static_validate node consumes/resets next_candidate_queued flag to False."""
     from brain_research.graph.autonomous import _static_validate
+
     compiler = ExpressionCompiler(default_catalog())
     cand = compiler.compile(candidate_id="c-flag", expression="rank(close)")
 
@@ -694,6 +866,7 @@ def test_typed_audit_event_dedupe_direct():
     """Verify that typed AuditEvent records in state.audit_events trigger deduplication."""
     from brain_research.domain.models import AuditEvent
     from brain_research.graph.autonomous import _dedupe
+
     compiler = ExpressionCompiler(default_catalog())
     cand = compiler.compile(candidate_id="c-audit", expression="rank(close)")
 
@@ -712,39 +885,65 @@ def test_typed_audit_event_dedupe_direct():
     out = dedupe_node(state)
 
     assert out["candidate"]["status"] == CandidateStatus.DUPLICATE.value
+
+
 def test_restart_graph_rebuild_persisted_audit_dedupe_without_closure(sqlite_saver):
     """Rebuilding graph without any process-local duplicate_check closure still detects dedupe via persisted AuditEvent."""
     compiler = ExpressionCompiler(default_catalog())
     cand1 = compiler.compile(candidate_id="c1-init", expression="rank(close)")
     packet = _dummy_packet()
 
-    state = initial_state(run_id="run-durable-audit", candidate=cand1, workflow_mode="autonomous")
+    state = initial_state(
+        run_id="run-durable-audit", candidate=cand1, workflow_mode="autonomous"
+    )
     state["research_packet"] = packet.model_dump(mode="json")
 
-    browser1 = ScriptedControlFlowAdapter({
-        "rank(close)": {"status": ExternalOperationStatus.FAILED}
-    })
+    browser1 = ScriptedControlFlowAdapter(
+        {"rank(close)": {"status": ExternalOperationStatus.FAILED}}
+    )
     # NO duplicate_check callback provided!
-    workflow1 = build_autonomous_workflow(browser=browser1, checkpointer=sqlite_saver, seed_packet=packet, duplicate_check=None)
+    workflow1 = build_autonomous_workflow(
+        browser=browser1,
+        checkpointer=sqlite_saver,
+        seed_packet=packet,
+        duplicate_check=None,
+    )
 
-    res1 = workflow1.invoke(state, config={"configurable": {"thread_id": "thread-durable-audit"}})
+    res1 = workflow1.invoke(
+        state, config={"configurable": {"thread_id": "thread-durable-audit"}}
+    )
     assert res1 is not None
     assert "rank(close)" in browser1.simulated_expressions
 
     # Second invocation with fresh graph instance, fresh browser, duplicate_check=None (NO closure)
-    cand_dup = compiler.compile(candidate_id="c1-dup-no-closure", expression="rank(close)")
-    state2 = initial_state(run_id="run-durable-audit", candidate=cand_dup, workflow_mode="autonomous")
+    cand_dup = compiler.compile(
+        candidate_id="c1-dup-no-closure", expression="rank(close)"
+    )
+    state2 = initial_state(
+        run_id="run-durable-audit", candidate=cand_dup, workflow_mode="autonomous"
+    )
     state2["audit_events"] = res1["audit_events"]  # Inherit persisted audit events
     state2["research_packet"] = packet.model_dump(mode="json")
 
     browser2 = ScriptedControlFlowAdapter()
-    workflow2 = build_autonomous_workflow(browser=browser2, checkpointer=sqlite_saver, seed_packet=packet, duplicate_check=None)
+    workflow2 = build_autonomous_workflow(
+        browser=browser2,
+        checkpointer=sqlite_saver,
+        seed_packet=packet,
+        duplicate_check=None,
+    )
 
-    res2 = workflow2.invoke(state2, config={"configurable": {"thread_id": "thread-durable-audit-2"}})
+    res2 = workflow2.invoke(
+        state2, config={"configurable": {"thread_id": "thread-durable-audit-2"}}
+    )
 
     # Candidate should be detected as duplicate via persisted AuditEvent records
     cand_res = res2.get("candidate")
-    cand_status = cand_res.status if hasattr(cand_res, "status") else (cand_res.get("status") if isinstance(cand_res, dict) else None)
+    cand_status = (
+        cand_res.status
+        if hasattr(cand_res, "status")
+        else (cand_res.get("status") if isinstance(cand_res, dict) else None)
+    )
     assert cand_status in (CandidateStatus.DUPLICATE, CandidateStatus.DUPLICATE.value)
     # browser2 should NOT simulate rank(close) again
     assert "rank(close)" not in browser2.simulated_expressions
@@ -753,23 +952,48 @@ def test_restart_graph_rebuild_persisted_audit_dedupe_without_closure(sqlite_sav
 def test_browser_simulate_activity_preflight_blocks_paused_run():
     """External simulation is fail-closed when the run is paused."""
     from brain_research.graph.autonomous import _browser_simulate
+
     compiler = ExpressionCompiler(default_catalog())
-    state = initial_state(run_id="run-preflight", candidate=compiler.compile(candidate_id="c-pre", expression="rank(close)"))
+    state = initial_state(
+        run_id="run-preflight",
+        candidate=compiler.compile(candidate_id="c-pre", expression="rank(close)"),
+    )
     state["status"] = RunStatus.PAUSED.value
     browser = ScriptedControlFlowAdapter()
     out = _browser_simulate(browser)(state)
     assert browser.simulated_expressions == []
     assert any("PAUSED" in str(error) for error in out.get("errors", []))
-    assert any((event.get("event_type") if isinstance(event, dict) else getattr(event, "event_type", None)) == "ACTIVITY_PREFLIGHT_BLOCKED" for event in out["audit_events"])
+    assert any(
+        (
+            event.get("event_type")
+            if isinstance(event, dict)
+            else getattr(event, "event_type", None)
+        )
+        == "ACTIVITY_PREFLIGHT_BLOCKED"
+        for event in out["audit_events"]
+    )
 
 
 def test_browser_simulate_respects_remaining_candidate_budget():
     """Simulation boundary never submits more candidates than remaining budget."""
     from brain_research.graph.autonomous import _browser_simulate
+
     compiler = ExpressionCompiler(default_catalog())
-    candidates = [compiler.compile(candidate_id=f"c-budget-{i}", expression=expr) for i, expr in enumerate(("rank(close)", "rank(open)", "rank(volume)"))]
-    state = initial_state(run_id="run-budget-boundary", candidate=candidates[0], candidate_batch=candidates)
-    state["research_budget"] = {"max_total_experiments": 1, "experiments_consumed": 0, "max_hypotheses": 1, "per_hypothesis_budget": 1}
+    candidates = [
+        compiler.compile(candidate_id=f"c-budget-{i}", expression=expr)
+        for i, expr in enumerate(("rank(close)", "rank(open)", "rank(volume)"))
+    ]
+    state = initial_state(
+        run_id="run-budget-boundary",
+        candidate=candidates[0],
+        candidate_batch=candidates,
+    )
+    state["research_budget"] = {
+        "max_total_experiments": 1,
+        "experiments_consumed": 0,
+        "max_hypotheses": 1,
+        "per_hypothesis_budget": 1,
+    }
     browser = ScriptedControlFlowAdapter()
     _browser_simulate(browser)(state)
     assert len(browser.simulated_expressions) <= 1

@@ -51,7 +51,6 @@ def test_autonomous_graph_runs_all_gates_and_persists_after_submit(
         {"configurable": {"thread_id": "autonomous-acceptance"}},
     )
 
-
     assert result["status"] == "COMPLETED"
     assert result["submission"]["status"] == "SUCCEEDED"
     assert result["research_packet"]["packet_id"] == packet.packet_id
