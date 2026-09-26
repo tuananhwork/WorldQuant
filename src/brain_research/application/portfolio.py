@@ -76,7 +76,9 @@ class PortfolioIntelligence:
                 )
             )
             exprs_map = {
-                (r.alpha_id or r.external_id or r.candidate_id or f"alpha_{i}"): r.expression
+                (
+                    r.alpha_id or r.external_id or r.candidate_id or f"alpha_{i}"
+                ): r.expression
                 for i, r in enumerate(records)
                 if getattr(r, "expression", None)
             }
@@ -106,7 +108,9 @@ class PortfolioIntelligence:
     def is_decorrelated(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]],
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,
@@ -125,7 +129,9 @@ class PortfolioIntelligence:
     def check_decorrelation(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]],
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,
@@ -144,7 +150,11 @@ class PortfolioIntelligence:
     def evaluate_candidate_decorrelation(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]] | SignalCorrelationMemory | None = None,
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]]
+        | SignalCorrelationMemory
+        | None = None,
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,

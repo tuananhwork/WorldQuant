@@ -37,17 +37,29 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             evidence_refs=row.evidence_refs,
             alpha_id=row.alpha_id or row.external_id,
             stage=row.stage,
-            date_submitted=utc_aware(row.date_submitted) if row.date_submitted else None,
+            date_submitted=utc_aware(row.date_submitted)
+            if row.date_submitted
+            else None,
             sharpe=row.sharpe,
             fitness=row.fitness,
             turnover=row.turnover,
             returns=row.returns,
             expression=row.expression,
-            checks=list(row.checks_json) if hasattr(row, "checks_json") and row.checks_json else [],
-            self_correlation=row.self_correlation if hasattr(row, "self_correlation") else None,
-            settings=dict(row.settings_json) if hasattr(row, "settings_json") and row.settings_json else {},
-            raw_payload=dict(row.raw_payload) if hasattr(row, "raw_payload") and row.raw_payload else {},
-            pnl_series=list(row.pnl_series) if hasattr(row, "pnl_series") and row.pnl_series else [],
+            checks=list(row.checks_json)
+            if hasattr(row, "checks_json") and row.checks_json
+            else [],
+            self_correlation=row.self_correlation
+            if hasattr(row, "self_correlation")
+            else None,
+            settings=dict(row.settings_json)
+            if hasattr(row, "settings_json") and row.settings_json
+            else {},
+            raw_payload=dict(row.raw_payload)
+            if hasattr(row, "raw_payload") and row.raw_payload
+            else {},
+            pnl_series=list(row.pnl_series)
+            if hasattr(row, "pnl_series") and row.pnl_series
+            else [],
             created_at=utc_aware(row.created_at),
             updated_at=utc_aware(row.updated_at),
         )
@@ -88,7 +100,9 @@ class SqlAlchemySubmissionStore(SubmissionStore):
         memory = SignalCorrelationMemory()
         records = self.list_submitted()
         for rec in records:
-            aid = rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
+            aid = (
+                rec.alpha_id or rec.external_id or rec.candidate_id or rec.operation_key
+            )
             expr = rec.expression or ""
             rets: list[float] = []
             if hasattr(rec, "pnl_series") and rec.pnl_series:
@@ -105,7 +119,9 @@ class SqlAlchemySubmissionStore(SubmissionStore):
                 expression=expr,
                 returns=rets,
                 submitted_at=rec.date_submitted or rec.created_at,
-                status=rec.status.value if hasattr(rec.status, "value") else str(rec.status),
+                status=rec.status.value
+                if hasattr(rec.status, "value")
+                else str(rec.status),
             )
         return memory
 

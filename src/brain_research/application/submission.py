@@ -67,9 +67,19 @@ class SubmissionPreflightChecker:
         """Run all 5 preflight checks on candidate metrics."""
         m: dict[str, float] = {}
         if isinstance(metrics, dict):
-            m.update({k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))})
-        elif hasattr(metrics, "metrics") and isinstance(getattr(metrics, "metrics"), dict):
-            m.update({k: float(v) for k, v in getattr(metrics, "metrics").items() if isinstance(v, (int, float))})
+            m.update(
+                {k: float(v) for k, v in metrics.items() if isinstance(v, (int, float))}
+            )
+        elif hasattr(metrics, "metrics") and isinstance(
+            getattr(metrics, "metrics"), dict
+        ):
+            m.update(
+                {
+                    k: float(v)
+                    for k, v in getattr(metrics, "metrics").items()
+                    if isinstance(v, (int, float))
+                }
+            )
 
         for k, v in kwargs.items():
             if isinstance(v, (int, float)):
@@ -78,6 +88,7 @@ class SubmissionPreflightChecker:
         # Offline signal correlation check if returns and memory provided
         if candidate_returns is not None and signal_memory is not None:
             from brain_research.domain.portfolio import check_signal_correlation
+
             corr_res = check_signal_correlation(
                 candidate_returns,
                 signal_memory,
@@ -94,7 +105,9 @@ class SubmissionPreflightChecker:
         self_corr = (
             self_correlation
             if self_correlation is not None
-            else m.get("self_correlation", m.get("correlation", m.get("max_correlation", 0.0)))
+            else m.get(
+                "self_correlation", m.get("correlation", m.get("max_correlation", 0.0))
+            )
         )
 
         c1 = is_sharpe >= self.min_is_sharpe
@@ -160,7 +173,9 @@ class SubmissionService:
         self._browser = browser
         self._signal_memory = signal_memory
         self.max_self_correlation = max_self_correlation
-        self._preflight_checker = SubmissionPreflightChecker(max_self_correlation=max_self_correlation)
+        self._preflight_checker = SubmissionPreflightChecker(
+            max_self_correlation=max_self_correlation
+        )
 
     def submit(
         self,
@@ -188,7 +203,13 @@ class SubmissionService:
 
         if candidate_returns is not None and mem is not None:
             from brain_research.domain.portfolio import check_signal_correlation
-            corr_res = check_signal_correlation(candidate_returns, mem, threshold=self.max_self_correlation, candidate_id=request.candidate_id)
+
+            corr_res = check_signal_correlation(
+                candidate_returns,
+                mem,
+                threshold=self.max_self_correlation,
+                candidate_id=request.candidate_id,
+            )
             if not corr_res.is_decorrelated:
                 blocked_rec = SubmissionRecord(
                     operation_key=request.operation_key,
@@ -199,7 +220,9 @@ class SubmissionService:
                     evidence_refs=[f"SELF_CORRELATION:{corr_res.reason}"],
                 )
                 self._store.create_pending(blocked_rec)
-                raise SubmissionBlockedError(f"candidate blocked offline for self correlation: {corr_res.reason}")
+                raise SubmissionBlockedError(
+                    f"candidate blocked offline for self correlation: {corr_res.reason}"
+                )
 
         pending = SubmissionRecord(
             operation_key=request.operation_key,

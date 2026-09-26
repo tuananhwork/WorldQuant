@@ -274,7 +274,7 @@ class SignalCorrelationMemory:
                         clean_returns.append(val)
                     else:
                         clean_returns.append(0.0)
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     clean_returns.append(0.0)
             else:
                 clean_returns.append(0.0)
@@ -354,7 +354,9 @@ def check_signal_correlation(
     for vec in memory.get_all_vectors():
         if not vec.returns_series:
             continue
-        corr = compute_pnl_correlation(candidate_returns, vec.returns_series, method=method)
+        corr = compute_pnl_correlation(
+            candidate_returns, vec.returns_series, method=method
+        )
         if corr > max_corr:
             max_corr = corr
             matched_id = vec.alpha_id
@@ -943,7 +945,10 @@ class PortfolioManager:
     ) -> np.ndarray[Any, Any]:
         """Cache float returns as a 1D NumPy array."""
         arr = np.array(
-            [np.nan if x is None or math.isnan(float(x)) else float(x) for x in returns],
+            [
+                np.nan if x is None or math.isnan(float(x)) else float(x)
+                for x in returns
+            ],
             dtype=np.float64,
         )
         self._returns_cache[key_or_id] = arr
@@ -964,7 +969,10 @@ class PortfolioManager:
             series_a
             if isinstance(series_a, np.ndarray)
             else np.array(
-                [np.nan if x is None or math.isnan(float(x)) else float(x) for x in series_a],
+                [
+                    np.nan if x is None or math.isnan(float(x)) else float(x)
+                    for x in series_a
+                ],
                 dtype=np.float64,
             )
         )
@@ -972,7 +980,10 @@ class PortfolioManager:
             series_b
             if isinstance(series_b, np.ndarray)
             else np.array(
-                [np.nan if x is None or math.isnan(float(x)) else float(x) for x in series_b],
+                [
+                    np.nan if x is None or math.isnan(float(x)) else float(x)
+                    for x in series_b
+                ],
                 dtype=np.float64,
             )
         )
@@ -1073,7 +1084,11 @@ class PortfolioManager:
     def evaluate_candidate_decorrelation(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]] | SignalCorrelationMemory | None = None,
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]]
+        | SignalCorrelationMemory
+        | None = None,
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,
@@ -1084,8 +1099,14 @@ class PortfolioManager:
         Step 1 (AST Fast Filter): AST similarity > 0.85 -> Reject immediately.
         Step 2 (Offline PnL Correlation Proxy): Spearman/Pearson correlation > 0.65 -> Reject with SIGNAL_SELF_CORRELATION_EXCEEDED.
         """
-        mem = signal_memory or (portfolio if isinstance(portfolio, SignalCorrelationMemory) else self.signal_memory)
-        port_seq = portfolio if not isinstance(portfolio, SignalCorrelationMemory) else None
+        mem = signal_memory or (
+            portfolio
+            if isinstance(portfolio, SignalCorrelationMemory)
+            else self.signal_memory
+        )
+        port_seq = (
+            portfolio if not isinstance(portfolio, SignalCorrelationMemory) else None
+        )
 
         return self.check_decorrelation(
             candidate=candidate,
@@ -1100,7 +1121,10 @@ class PortfolioManager:
     def check_decorrelation(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]] | None = None,
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]]
+        | None = None,
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,
@@ -1108,11 +1132,25 @@ class PortfolioManager:
         signal_memory: SignalCorrelationMemory | None = None,
     ) -> DecorrelationCheckResult:
         """Run 2-stage decorrelation check: Fast Pass (AST) -> Detailed Pass (Time-series)."""
-        cand_id = getattr(candidate, "candidate_id", "candidate") if not isinstance(candidate, str) else "candidate"
-        cand_expr = candidate.expression if hasattr(candidate, "expression") else str(candidate)
+        cand_id = (
+            getattr(candidate, "candidate_id", "candidate")
+            if not isinstance(candidate, str)
+            else "candidate"
+        )
+        cand_expr = (
+            candidate.expression if hasattr(candidate, "expression") else str(candidate)
+        )
 
-        eff_ast_thresh = max_ast_similarity if max_ast_similarity is not None else self.max_ast_similarity
-        eff_corr_thresh = max_correlation_threshold if max_correlation_threshold is not None else self.max_correlation_threshold
+        eff_ast_thresh = (
+            max_ast_similarity
+            if max_ast_similarity is not None
+            else self.max_ast_similarity
+        )
+        eff_corr_thresh = (
+            max_correlation_threshold
+            if max_correlation_threshold is not None
+            else self.max_correlation_threshold
+        )
         mem = signal_memory or self.signal_memory
 
         port_items: list[tuple[str, str, Any]] = []
@@ -1124,15 +1162,32 @@ class PortfolioManager:
                 if isinstance(item, str):
                     aid = f"port_alpha_{i}"
                     expr = item
-                    rets = (existing_returns_map.get(expr) or self._returns_cache.get(expr)) if existing_returns_map else self._returns_cache.get(expr)
+                    rets = (
+                        (
+                            existing_returns_map.get(expr)
+                            or self._returns_cache.get(expr)
+                        )
+                        if existing_returns_map
+                        else self._returns_cache.get(expr)
+                    )
                 elif hasattr(item, "expression"):
                     aid = getattr(item, "candidate_id", f"port_alpha_{i}")
                     expr = getattr(item, "expression")
-                    rets = getattr(item, "returns", None) or (existing_returns_map.get(expr) or existing_returns_map.get(aid) if existing_returns_map else self._returns_cache.get(aid) or self._returns_cache.get(expr))
+                    rets = getattr(item, "returns", None) or (
+                        existing_returns_map.get(expr) or existing_returns_map.get(aid)
+                        if existing_returns_map
+                        else self._returns_cache.get(aid)
+                        or self._returns_cache.get(expr)
+                    )
                 elif isinstance(item, dict):
                     aid = str(item.get("candidate_id", f"port_alpha_{i}"))
                     expr = str(item.get("expression", ""))
-                    rets = item.get("returns") or (existing_returns_map.get(expr) or existing_returns_map.get(aid) if existing_returns_map else self._returns_cache.get(aid) or self._returns_cache.get(expr))
+                    rets = item.get("returns") or (
+                        existing_returns_map.get(expr) or existing_returns_map.get(aid)
+                        if existing_returns_map
+                        else self._returns_cache.get(aid)
+                        or self._returns_cache.get(expr)
+                    )
                 else:
                     aid = f"port_alpha_{i}"
                     expr = str(item)
@@ -1142,7 +1197,9 @@ class PortfolioManager:
         if mem:
             for vec in mem.get_all_vectors():
                 if vec.expression and not any(p[0] == vec.alpha_id for p in port_items):
-                    port_items.append((vec.alpha_id, vec.expression, vec.returns_series))
+                    port_items.append(
+                        (vec.alpha_id, vec.expression, vec.returns_series)
+                    )
 
         # --- Step 1 (Fast Pass) ---
         max_ast_sim = 0.0
@@ -1169,7 +1226,9 @@ class PortfolioManager:
         if cand_rets is None and hasattr(candidate, "returns"):
             cand_rets = getattr(candidate, "returns")
         if cand_rets is None:
-            cand_rets = self._returns_cache.get(cand_id) or self._returns_cache.get(cand_expr)
+            cand_rets = self._returns_cache.get(cand_id) or self._returns_cache.get(
+                cand_expr
+            )
 
         max_corr: float | None = None
         corr_alpha_id: str | None = None
@@ -1179,7 +1238,10 @@ class PortfolioManager:
                 cand_rets
                 if isinstance(cand_rets, np.ndarray)
                 else np.array(
-                    [np.nan if x is None or math.isnan(float(x)) else float(x) for x in cand_rets],
+                    [
+                        np.nan if x is None or math.isnan(float(x)) else float(x)
+                        for x in cand_rets
+                    ],
                     dtype=np.float64,
                 )
             )
@@ -1187,14 +1249,27 @@ class PortfolioManager:
             for aid, expr, rets in port_items:
                 p_rets: Any = rets
                 if p_rets is None and existing_returns_map:
-                    p_rets = existing_returns_map.get(expr) or existing_returns_map.get(aid)
+                    p_rets = existing_returns_map.get(expr) or existing_returns_map.get(
+                        aid
+                    )
                 if p_rets is None:
-                    p_rets = self._returns_cache.get(aid) or self._returns_cache.get(expr)
+                    p_rets = self._returns_cache.get(aid) or self._returns_cache.get(
+                        expr
+                    )
 
                 if p_rets is not None and len(p_rets) > 0:
-                    r, _, _ = self.compute_vectorized_pearson(cand_arr, p_rets, min_obs=min(self.min_observations, len(cand_rets)))
+                    r, _, _ = self.compute_vectorized_pearson(
+                        cand_arr,
+                        p_rets,
+                        min_obs=min(self.min_observations, len(cand_rets)),
+                    )
                     if r is None or math.isnan(r):
-                        r = compute_pnl_correlation(cand_rets, p_rets, method="spearman", min_obs=self.min_observations)
+                        r = compute_pnl_correlation(
+                            cand_rets,
+                            p_rets,
+                            method="spearman",
+                            min_obs=self.min_observations,
+                        )
                     if r is not None and not math.isnan(r):
                         if max_corr is None or r > max_corr:
                             max_corr = r
@@ -1212,7 +1287,9 @@ class PortfolioManager:
                     corr_alpha_id = sig_res.matched_alpha_id
 
         if max_corr is not None and max_corr > eff_corr_thresh:
-            is_sig_mem = mem is not None and corr_alpha_id in [v.alpha_id for v in mem.get_all_vectors()]
+            is_sig_mem = mem is not None and corr_alpha_id in [
+                v.alpha_id for v in mem.get_all_vectors()
+            ]
             reason_str = (
                 f"SIGNAL_SELF_CORRELATION_EXCEEDED: correlation {max_corr:.4f} > {eff_corr_thresh:.4f} against alpha {corr_alpha_id}"
                 if is_sig_mem
@@ -1234,14 +1311,18 @@ class PortfolioManager:
             fast_pass_rejected=False,
             max_ast_similarity=round(max_ast_sim, 4),
             max_correlation=max_corr,
-            correlated_alpha_id=corr_alpha_id if max_corr is not None else fast_pass_matched_id,
+            correlated_alpha_id=corr_alpha_id
+            if max_corr is not None
+            else fast_pass_matched_id,
             reason="DECORRELATED",
         )
 
     def is_decorrelated(
         self,
         candidate: AlphaCandidate | str,
-        portfolio: Sequence[AlphaCandidate | str] | dict[str, Sequence[float]] | Sequence[dict[str, Any]],
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]],
         candidate_returns: Sequence[float] | None = None,
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         max_ast_similarity: float | None = None,

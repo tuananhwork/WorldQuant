@@ -170,7 +170,10 @@ def prune_sqlite_checkpoints(
 
         saver = SqliteSaver(conn, serde=PickleCheckpointSerializer())
         all_threads = [
-            r[0] for r in conn.execute("SELECT DISTINCT thread_id FROM checkpoints").fetchall()
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT thread_id FROM checkpoints"
+            ).fetchall()
         ]
 
         cutoff = None
@@ -186,7 +189,9 @@ def prune_sqlite_checkpoints(
                 continue
 
             # 2. Thread prefix filter
-            if thread_prefixes is not None and not any(tid.startswith(p) for p in thread_prefixes):
+            if thread_prefixes is not None and not any(
+                tid.startswith(p) for p in thread_prefixes
+            ):
                 continue
 
             # 3. Timestamp age filter
@@ -202,7 +207,12 @@ def prune_sqlite_checkpoints(
                         continue
 
             # If no filters were specified at all, only include if keep_last_n is set
-            if threads is None and thread_prefixes is None and cutoff is None and keep_last_n is None:
+            if (
+                threads is None
+                and thread_prefixes is None
+                and cutoff is None
+                and keep_last_n is None
+            ):
                 continue
 
             candidate_threads.append(tid)

@@ -106,7 +106,9 @@ def create_runtime_engine(
     connect_args = {}
     if settings.database_url.startswith("sqlite"):
         connect_args["timeout"] = 60.0
-    engine = create_engine(settings.database_url, pool_pre_ping=True, connect_args=connect_args)
+    engine = create_engine(
+        settings.database_url, pool_pre_ping=True, connect_args=connect_args
+    )
     should_enable = (
         enable_foreign_keys
         if enable_foreign_keys is not None
@@ -134,7 +136,9 @@ def _auto_migrate_missing_columns(engine: Engine) -> None:
             if table_name not in existing_tables:
                 continue
             try:
-                existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
+                existing_cols = {
+                    col["name"] for col in inspector.get_columns(table_name)
+                }
             except Exception:
                 continue
 
@@ -142,26 +146,46 @@ def _auto_migrate_missing_columns(engine: Engine) -> None:
                 if col.name not in existing_cols:
                     col_type = col.type.compile(engine.dialect)
                     default_clause = ""
-                    if col.server_default is not None and hasattr(col.server_default, "arg"):
+                    if col.server_default is not None and hasattr(
+                        col.server_default, "arg"
+                    ):
                         default_clause = f" DEFAULT {col.server_default.arg}"
-                    elif col.default is not None and getattr(col.default, "is_scalar", False):
+                    elif col.default is not None and getattr(
+                        col.default, "is_scalar", False
+                    ):
                         val = getattr(col.default, "arg", None)
                         if val is not None:
-                            default_clause = f" DEFAULT '{val}'" if isinstance(val, str) else f" DEFAULT {val}"
+                            default_clause = (
+                                f" DEFAULT '{val}'"
+                                if isinstance(val, str)
+                                else f" DEFAULT {val}"
+                            )
 
                     alter_stmt = f"ALTER TABLE {table_name} ADD COLUMN {col.name} {col_type}{default_clause}"
                     try:
                         conn.execute(text(alter_stmt))
-                        logger.info("Auto-migrated missing column: %s.%s (%s)", table_name, col.name, col_type)
+                        logger.info(
+                            "Auto-migrated missing column: %s.%s (%s)",
+                            table_name,
+                            col.name,
+                            col_type,
+                        )
                     except Exception as exc:
-                        logger.warning("Failed to auto-add column %s.%s: %s", table_name, col.name, exc)
+                        logger.warning(
+                            "Failed to auto-add column %s.%s: %s",
+                            table_name,
+                            col.name,
+                            exc,
+                        )
 
         # 2. Add missing indexes (SQLite & PostgreSQL support CREATE INDEX IF NOT EXISTS)
         for table_name, table in Base.metadata.tables.items():
             if table_name not in existing_tables:
                 continue
             try:
-                existing_indexes = {idx["name"] for idx in inspector.get_indexes(table_name)}
+                existing_indexes = {
+                    idx["name"] for idx in inspector.get_indexes(table_name)
+                }
             except Exception:
                 continue
 
@@ -171,9 +195,15 @@ def _auto_migrate_missing_columns(engine: Engine) -> None:
                     create_idx_stmt = f"CREATE INDEX IF NOT EXISTS {index.name} ON {table_name} ({cols_csv})"
                     try:
                         conn.execute(text(create_idx_stmt))
-                        logger.info("Auto-created missing index: %s on %s", index.name, table_name)
+                        logger.info(
+                            "Auto-created missing index: %s on %s",
+                            index.name,
+                            table_name,
+                        )
                     except Exception as exc:
-                        logger.debug("Index creation skipped for %s: %s", index.name, exc)
+                        logger.debug(
+                            "Index creation skipped for %s: %s", index.name, exc
+                        )
 
 
 def initialize_database(
@@ -452,13 +482,10 @@ class DomainStateRepository:
             iteration_record_id = _iteration_record_key(run_id, iteration_id)
             iteration = session.get(IterationRecord, iteration_record_id)
             if iteration is None:
-                prior_running_stmt = (
-                    select(IterationRecord)
-                    .where(
-                        IterationRecord.run_id == run_id,
-                        IterationRecord.status == "RUNNING",
-                        IterationRecord.iteration_id != iteration_record_id,
-                    )
+                prior_running_stmt = select(IterationRecord).where(
+                    IterationRecord.run_id == run_id,
+                    IterationRecord.status == "RUNNING",
+                    IterationRecord.iteration_id != iteration_record_id,
                 )
                 for prior_iter in session.scalars(prior_running_stmt).all():
                     prior_iter.status = "COMPLETED"
@@ -617,7 +644,9 @@ class DomainStateRepository:
                 if not use_cross_run and run_id:
                     stmt_cand = stmt_cand.where(CandidateRecord.run_id == run_id)
                 if exclude_candidate_id:
-                    stmt_cand = stmt_cand.where(CandidateRecord.candidate_id != exclude_candidate_id)
+                    stmt_cand = stmt_cand.where(
+                        CandidateRecord.candidate_id != exclude_candidate_id
+                    )
                 stmt_cand = stmt_cand.where(or_(*cand_conditions)).limit(1)
                 if session.execute(stmt_cand).first() is not None:
                     return True
@@ -779,14 +808,20 @@ class DomainStateRepository:
         reconciled: list[SimulationResult] = []
 
         with Session(self.engine) as session, session.begin():
-            records = session.execute(
-                select(SimulationRecord).where(
-                    SimulationRecord.status.in_([
-                        ExternalOperationStatus.PENDING.value,
-                        ExternalOperationStatus.IN_FLIGHT.value,
-                    ])
+            records = (
+                session.execute(
+                    select(SimulationRecord).where(
+                        SimulationRecord.status.in_(
+                            [
+                                ExternalOperationStatus.PENDING.value,
+                                ExternalOperationStatus.IN_FLIGHT.value,
+                            ]
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
 
             for record in records:
                 observed = record.observed_at
@@ -816,7 +851,9 @@ class DomainStateRepository:
                             "observed_at": current_time,
                         }
                     )
-                    _update_simulation_record(record, result=updated, settings=record.settings)
+                    _update_simulation_record(
+                        record, result=updated, settings=record.settings
+                    )
                     reconciled.append(updated)
 
         if reconciled:
@@ -920,7 +957,9 @@ class DomainStateRepository:
         toxic_operators: list[str] | None = None,
         created_at: datetime | None = None,
     ) -> str:
-        record_id = id or (f"corr-{fingerprint[:64]}" if fingerprint else f"corr-{uuid4().hex[:12]}")
+        record_id = id or (
+            f"corr-{fingerprint[:64]}" if fingerprint else f"corr-{uuid4().hex[:12]}"
+        )
         now = created_at or utc_now()
         with Session(self.engine) as session, session.begin():
             existing = session.get(KnownCorrelationRecord, record_id)
@@ -968,7 +1007,9 @@ class DomainStateRepository:
         with Session(self.engine) as session:
             stmt = select(KnownCorrelationRecord)
             if min_correlation is not None:
-                stmt = stmt.where(KnownCorrelationRecord.max_correlation >= min_correlation)
+                stmt = stmt.where(
+                    KnownCorrelationRecord.max_correlation >= min_correlation
+                )
             stmt = stmt.order_by(
                 KnownCorrelationRecord.max_correlation.desc(),
                 KnownCorrelationRecord.created_at.desc(),
@@ -1029,8 +1070,14 @@ class DomainStateRepository:
         memory = self.load_research_memory(limit=10_000)
         from brain_research.domain.observability import compact_records
 
-        records = [*memory.get("hypotheses", []), *memory.get("findings", []), *memory.get("experiments", [])]
-        summary = compact_records(records, summary_id=summary_id or f"summary-{uuid4().hex[:12]}")
+        records = [
+            *memory.get("hypotheses", []),
+            *memory.get("findings", []),
+            *memory.get("experiments", []),
+        ]
+        summary = compact_records(
+            records, summary_id=summary_id or f"summary-{uuid4().hex[:12]}"
+        )
         payload = {
             "summary_id": summary.summary_id,
             "source_ids": list(summary.source_ids),
@@ -1040,7 +1087,9 @@ class DomainStateRepository:
             "outcome_counts": summary.outcome_counts,
             "retention": {"retain_recent": retain_recent},
         }
-        return self.save_memory_snapshot(run_id=run_id, snapshot_id=summary.summary_id, patterns_json=[payload])
+        return self.save_memory_snapshot(
+            run_id=run_id, snapshot_id=summary.summary_id, patterns_json=[payload]
+        )
 
     def load_latest_memory_snapshot(
         self,
@@ -1053,7 +1102,9 @@ class DomainStateRepository:
             stmt = select(ResearchMemorySnapshotRecord)
             if run_id is not None:
                 stmt = stmt.where(ResearchMemorySnapshotRecord.run_id == run_id)
-            stmt = stmt.order_by(ResearchMemorySnapshotRecord.created_at.desc()).limit(1)
+            stmt = stmt.order_by(ResearchMemorySnapshotRecord.created_at.desc()).limit(
+                1
+            )
             record = session.execute(stmt).scalar_one_or_none()
             if record is None:
                 return None
@@ -1222,7 +1273,8 @@ class DomainStateRepository:
                 select(ResearchHypothesisRecord, ResearchPacketRecord)
                 .outerjoin(
                     ResearchPacketRecord,
-                    ResearchHypothesisRecord.packet_id == ResearchPacketRecord.packet_id,
+                    ResearchHypothesisRecord.packet_id
+                    == ResearchPacketRecord.packet_id,
                 )
                 .order_by(ResearchHypothesisRecord.created_at.desc())
                 .limit(effective_limit)
@@ -1453,9 +1505,7 @@ class DomainStateRepository:
             if theme_counts:
                 cartography["theme_experiment_counts"] = theme_counts
         contextual_patterns = (
-            latest_snapshot.get("patterns_json", [])
-            if latest_snapshot
-            else []
+            latest_snapshot.get("patterns_json", []) if latest_snapshot else []
         )
 
         return {
@@ -1484,7 +1534,9 @@ class DomainStateRepository:
             theme=theme,
             target_fields=target_fields,
         )
-        experiments: list[dict[str, Any]] = cast(list[dict[str, Any]], mem.get("experiments", []))
+        experiments: list[dict[str, Any]] = cast(
+            list[dict[str, Any]], mem.get("experiments", [])
+        )
         return experiments[:top_k]
 
     def run_report(self, run_id: str) -> dict[str, object] | None:
@@ -1632,9 +1684,13 @@ class DomainStateRepository:
     def get_completed_run_themes(self) -> list[str]:
         """Return list of factor themes explored in past runs."""
         with Session(self.engine) as session:
-            rows = session.execute(
-                select(RunRecord.state_json).order_by(RunRecord.created_at)
-            ).scalars().all()
+            rows = (
+                session.execute(
+                    select(RunRecord.state_json).order_by(RunRecord.created_at)
+                )
+                .scalars()
+                .all()
+            )
             themes: list[str] = []
             for state in rows:
                 if isinstance(state, dict):
@@ -1657,9 +1713,15 @@ class DomainStateRepository:
                     norm = th.value if hasattr(th, "value") else str(th)
                     counts[norm] = counts.get(norm, 0) + int(cnt)
 
-            run_states = session.execute(
-                select(RunRecord.state_json).where(RunRecord.state_json.is_not(None))
-            ).scalars().all()
+            run_states = (
+                session.execute(
+                    select(RunRecord.state_json).where(
+                        RunRecord.state_json.is_not(None)
+                    )
+                )
+                .scalars()
+                .all()
+            )
             for state in run_states:
                 if isinstance(state, dict):
                     t = state.get("theme") or state.get("selected_theme")
@@ -1807,8 +1869,10 @@ class DomainStateRepository:
         """Count records in 'experiments' table whose candidate_id does not exist in 'candidates' table."""
         with Session(self.engine) as session:
             subquery = select(CandidateRecord.candidate_id)
-            stmt = select(func.count()).select_from(ExperimentRecord).where(
-                ExperimentRecord.candidate_id.not_in(subquery)
+            stmt = (
+                select(func.count())
+                .select_from(ExperimentRecord)
+                .where(ExperimentRecord.candidate_id.not_in(subquery))
             )
             return int(session.scalar(stmt) or 0)
 

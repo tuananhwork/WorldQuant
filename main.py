@@ -96,12 +96,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     approve.set_defaults(handler=_approve_policy)
     approve_sub = subparsers.add_parser("approve-submit")
-    approve_sub.add_argument("alpha_id_pos", nargs="?", default=None, help="Alpha ID to submit")
-    approve_sub.add_argument("--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to submit")
+    approve_sub.add_argument(
+        "alpha_id_pos", nargs="?", default=None, help="Alpha ID to submit"
+    )
+    approve_sub.add_argument(
+        "--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to submit"
+    )
     approve_sub.set_defaults(handler=_approve_submit)
-    check_sub = subparsers.add_parser("check-submit", help="Check submission criteria via /check without submitting")
-    check_sub.add_argument("alpha_id_pos", nargs="?", default=None, help="Alpha ID to check")
-    check_sub.add_argument("--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to check")
+    check_sub = subparsers.add_parser(
+        "check-submit", help="Check submission criteria via /check without submitting"
+    )
+    check_sub.add_argument(
+        "alpha_id_pos", nargs="?", default=None, help="Alpha ID to check"
+    )
+    check_sub.add_argument(
+        "--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to check"
+    )
     check_sub.set_defaults(handler=_check_submit)
     probe = subparsers.add_parser("probe")
     probe.add_argument(
@@ -111,7 +121,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     probe.set_defaults(handler=_probe)
 
-    catalog_cmd = subparsers.add_parser("catalog", help="manage local rich data catalog snapshot")
+    sync_pnl = subparsers.add_parser(
+        "sync-os-pnl",
+        help="synchronize daily PnL series of submitted OS alphas to local database",
+    )
+    sync_pnl.add_argument(
+        "--force",
+        action="store_true",
+        help="force re-download of already cached OS daily PnL series",
+    )
+    sync_pnl.add_argument(
+        "--limit",
+        type=int,
+        default=100,
+        help="maximum number of submitted OS alphas to sync",
+    )
+    sync_pnl.set_defaults(handler=_sync_os_pnl)
+
+    catalog_cmd = subparsers.add_parser(
+        "catalog", help="manage local rich data catalog snapshot"
+    )
     catalog_sub = catalog_cmd.add_subparsers(dest="catalog_action", required=True)
 
     catalog_check = catalog_sub.add_parser(
@@ -250,7 +279,8 @@ def _doctor(_: argparse.Namespace) -> int:
             rich_count = sum(
                 1
                 for f in cat.fields
-                if f.category not in {"unknown", "account", ""} and bool(f.description.strip())
+                if f.category not in {"unknown", "account", ""}
+                and bool(f.description.strip())
             )
             info["catalog_status"] = {
                 "snapshot_exists": True,
@@ -280,16 +310,24 @@ def _doctor(_: argparse.Namespace) -> int:
                 "sha256": op_data.get("sha256"),
             }
         except Exception as exc:
-            info["operators_snapshot_status"] = {"snapshot_exists": True, "error": str(exc)}
+            info["operators_snapshot_status"] = {
+                "snapshot_exists": True,
+                "error": str(exc),
+            }
     else:
         info["operators_snapshot_status"] = {"snapshot_exists": False}
 
     try:
         from brain_research.adapters.vector_store import get_vector_store_client
+
         v_client = get_vector_store_client()
         if v_client.collection_exists("wq_datafields"):
             c_info = v_client.get_collection("wq_datafields")
-            p_cnt = getattr(c_info, "points_count", None) or getattr(c_info, "vectors_count", 0) or 0
+            p_cnt = (
+                getattr(c_info, "points_count", None)
+                or getattr(c_info, "vectors_count", 0)
+                or 0
+            )
             info["vector_catalog_status"] = {
                 "collection_exists": True,
                 "points_count": p_cnt,
@@ -423,9 +461,12 @@ def _catalog_sync(args: argparse.Namespace) -> int:
         indexed_vec_count = 0
         try:
             from brain_research.adapters.vector_store import index_catalog_datafields
+
             indexed_vec_count = index_catalog_datafields(catalog)
         except Exception as vec_exc:
-            logger.debug("Automatic vector indexing on catalog sync skipped: %s", vec_exc)
+            logger.debug(
+                "Automatic vector indexing on catalog sync skipped: %s", vec_exc
+            )
 
         print(
             json.dumps(
@@ -513,7 +554,11 @@ def _research_lab(args: argparse.Namespace) -> int:
             report_path=args.report,
         )
         print(json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True))
-        return 0 if report.independent and len(report.turns) == report.requested_turns else 2
+        return (
+            0
+            if report.independent and len(report.turns) == report.requested_turns
+            else 2
+        )
     except Exception as exc:
         print(json.dumps({"error": str(exc), "status": "FAILED"}, indent=2))
         return 1
@@ -657,6 +702,32 @@ def _check_submit(args: argparse.Namespace) -> int:
         service.close()
 
 
+def _sync_os_pnl(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    service = AutonomousRunService(settings)
+    try:
+        from brain_research.persistence.runtime import QuotaGuard
+
+        quota = QuotaGuard(service.engine)
+        browser = service._create_browser_adapter(quota)
+        if hasattr(browser, "sync_os_daily_pnl"):
+            count = browser.sync_os_daily_pnl(
+                engine=service.engine,
+                force_refresh=args.force,
+                max_alphas=args.limit,
+            )
+            print(json.dumps({"status": "SUCCEEDED", "synced_os_alphas": count}))
+            return 0
+        else:
+            print(json.dumps({"status": "SKIPPED", "reason": "adapter does not support sync_os_daily_pnl"}))
+            return 0
+    except Exception as exc:
+        print(json.dumps({"status": "FAILED", "error": str(exc)}))
+        return 1
+    finally:
+        service.close()
+
+
 def _probe(args: argparse.Namespace) -> int:
     settings = load_settings()
     probe = LiveContractProbe(settings)
@@ -763,7 +834,14 @@ def _prune_checkpoints(args: argparse.Namespace) -> int:
 
     db_path = Path(args.db_path)
     if not db_path.exists():
-        print(json.dumps({"error": f"database file does not exist: {db_path}", "status": "FAILED"}))
+        print(
+            json.dumps(
+                {
+                    "error": f"database file does not exist: {db_path}",
+                    "status": "FAILED",
+                }
+            )
+        )
         return 1
 
     try:

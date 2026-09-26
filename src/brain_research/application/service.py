@@ -213,7 +213,9 @@ class AutonomousRunService:
                 "source_uri_count": len(source_uris or []),
                 "simulation_settings": simulation_settings or {},
                 "theme": (
-                    theme.value if isinstance(theme, FactorTheme) else str(theme)
+                    theme.value
+                    if isinstance(theme, FactorTheme)
+                    else str(theme)
                     if theme is not None
                     else None
                 ),
@@ -287,7 +289,9 @@ class AutonomousRunService:
                             "finding_count": len(memory_data.get("findings", [])),
                             "hypothesis_count": len(memory_data.get("hypotheses", [])),
                             "experiment_count": len(memory_data.get("experiments", [])),
-                            "known_correlation_count": len(memory_data.get("known_correlations", [])),
+                            "known_correlation_count": len(
+                                memory_data.get("known_correlations", [])
+                            ),
                         }
                     )
                 except Exception:
@@ -370,7 +374,10 @@ class AutonomousRunService:
                 iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
             else:
                 import hashlib
-                iter_num = int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
+
+                iter_num = (
+                    int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
+                )
 
         repo = getattr(self, "repository", None)
         historical_offset = 0
@@ -447,16 +454,13 @@ class AutonomousRunService:
                 logger.warning("Failed to validate contextual pattern: %s", exc)
 
         known_correlations = [
-            c for c in memory_data.get("known_correlations", [])
-            if isinstance(c, dict)
+            c for c in memory_data.get("known_correlations", []) if isinstance(c, dict)
         ]
         promising_alphas = [
-            p for p in memory_data.get("promising_alphas", [])
-            if isinstance(p, str)
+            p for p in memory_data.get("promising_alphas", []) if isinstance(p, str)
         ]
         rejected_patterns = [
-            r for r in memory_data.get("rejected_patterns", [])
-            if isinstance(r, str)
+            r for r in memory_data.get("rejected_patterns", []) if isinstance(r, str)
         ]
         memory = ResearchMemory(
             findings=[
@@ -529,6 +533,7 @@ class AutonomousRunService:
                 PureLLMResearchGenerator,
                 SemanticResearchDeduplicator,
             )
+
             research_gen = PureLLMResearchGenerator(
                 client=llm_client,
                 settings=self.settings,
@@ -543,7 +548,11 @@ class AutonomousRunService:
             self.research_agent.research_deduplicator = research_dedup
 
             packet: ResearchPacket | None = None
-            if source_uris or self.settings.research_engine_mode != "pure_llm" or self.settings.wqb_adapter_mode == "fixture":
+            if (
+                source_uris
+                or self.settings.research_engine_mode != "pure_llm"
+                or self.settings.wqb_adapter_mode == "fixture"
+            ):
                 with LangfuseTracer.trace_span(
                     "research:resolve_sources",
                     input_data={
@@ -574,7 +583,9 @@ class AutonomousRunService:
                                 output={
                                     "source_count": len(resolved_sources),
                                     "source_uris": resolved_sources[:8],
-                                    "source_selection": "provided" if source_uris else "thematic",
+                                    "source_selection": "provided"
+                                    if source_uris
+                                    else "thematic",
                                 }
                             )
                         except Exception:
@@ -597,7 +608,9 @@ class AutonomousRunService:
                             seen_titles=seen_titles,
                             seen_ids=seen_ids,
                             selected_index=iter_num,
-                            objective=selected_theme.value if isinstance(selected_theme, FactorTheme) else str(selected_theme),
+                            objective=selected_theme.value
+                            if isinstance(selected_theme, FactorTheme)
+                            else str(selected_theme),
                             lineage_id=f"lineage-{run_id}",
                             call_id=f"research-{run_id}-{iteration_id}",
                             iteration_id=iteration_id,
@@ -612,7 +625,9 @@ class AutonomousRunService:
                                         "requested_source_count": packet.requested_sources_count,
                                         "successful_source_count": packet.successful_sources_count,
                                         "claim_count": len(packet.claims),
-                                        "source_urls": list(packet.source_urls.values())[:8],
+                                        "source_urls": list(
+                                            packet.source_urls.values()
+                                        )[:8],
                                     }
                                 )
                             except Exception:
@@ -649,7 +664,10 @@ class AutonomousRunService:
                         **DEFAULT_SIMULATION_SETTINGS,
                         **select_optimal_universe(
                             matrix_profiles=self.settings.wqb_simulation_matrix,
-                            submitted_records=self.submission_store.list_submitted() if hasattr(self, "submission_store") and self.submission_store else [],
+                            submitted_records=self.submission_store.list_submitted()
+                            if hasattr(self, "submission_store")
+                            and self.submission_store
+                            else [],
                             mode=self.settings.wqb_universe_routing_mode,
                             step_index=iter_num,
                         ),
@@ -704,10 +722,14 @@ class AutonomousRunService:
                     # Remediation BUG-02: Two-tier defensive reconciliation if research budget was fulfilled
                     max_budget_exps = (
                         result_model.research_budget.max_total_experiments
-                        if result_model.research_budget and result_model.research_budget.max_total_experiments > 0
+                        if result_model.research_budget
+                        and result_model.research_budget.max_total_experiments > 0
                         else max(result_model.policy.limits.max_iterations * 4, 4)
                     )
-                    if len(result_model.experiments) >= max_budget_exps or result_model.consecutive_duplicates >= 5:
+                    if (
+                        len(result_model.experiments) >= max_budget_exps
+                        or result_model.consecutive_duplicates >= 5
+                    ):
                         reconciled = result_model.model_copy(
                             update={
                                 "status": RunStatus.COMPLETED_WITHOUT_SUBMISSION,
@@ -747,7 +769,9 @@ class AutonomousRunService:
                 )
             if current_experiment.experiment_id not in experiment_ids:
                 experiments.append(current_experiment)
-        elif (state.simulation is not None or state.evaluation is not None) and state.candidate is not None:
+        elif (
+            state.simulation is not None or state.evaluation is not None
+        ) and state.candidate is not None:
             experiments.append(
                 CandidateExperiment(
                     candidate=state.candidate,
@@ -780,7 +804,8 @@ class AutonomousRunService:
             error_type=type(error).__name__ if error else None,
             experiment_count=len(experiments),
             simulation_attempted=bool(
-                base.simulation or any(experiment.simulation for experiment in experiments)
+                base.simulation
+                or any(experiment.simulation for experiment in experiments)
             ),
             evaluation_status=(
                 base.evaluation_status
@@ -847,14 +872,18 @@ class AutonomousRunService:
                     break
                 pause_control = PauseControl(self.settings.pause_path)
                 if pause_control.is_paused():  # type: ignore[attr-defined]
-                    logger.info("Research loop paused by control flag; terminating cleanly.")
+                    logger.info(
+                        "Research loop paused by control flag; terminating cleanly."
+                    )
                     break
                 submitted_recs: list[Any] = []
                 try:
                     if hasattr(self, "submission_store") and self.submission_store:
                         submitted_recs = self.submission_store.list_submitted()
                 except Exception as exc:
-                    logger.debug("Failed to query submitted alphas for loop routing: %s", exc)
+                    logger.debug(
+                        "Failed to query submitted alphas for loop routing: %s", exc
+                    )
                 chosen_sim_settings = select_optimal_universe(
                     matrix_profiles=self.settings.wqb_simulation_matrix,
                     submitted_records=submitted_recs,
@@ -917,7 +946,9 @@ class AutonomousRunService:
         return self.repository.run_report(run_id)
 
     def _checkpoint_path(self) -> Path:
-        path = Path(getattr(self.settings, "checkpoints_path", "data/checkpoints.sqlite"))
+        path = Path(
+            getattr(self.settings, "checkpoints_path", "data/checkpoints.sqlite")
+        )
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
@@ -951,7 +982,10 @@ class AutonomousRunService:
                 iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
             else:
                 import hashlib
-                iter_num = int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
+
+                iter_num = (
+                    int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
+                )
 
         repo = getattr(self, "repository", None)
         historical_offset = 0
@@ -967,7 +1001,10 @@ class AutonomousRunService:
                 except Exception:
                     historical_offset = 0
 
-        theme_strategy = str(strategy or getattr(self.settings, "theme_selection_strategy", "round_robin"))
+        theme_strategy = str(
+            strategy
+            or getattr(self.settings, "theme_selection_strategy", "round_robin")
+        )
         theme_selector = ThemeSelector(strategy=theme_strategy)
         return theme_selector.select_next_theme(
             cartography=cartography,
@@ -1007,8 +1044,16 @@ class AutonomousRunService:
         call_id: str | None = None,
         iteration_id: str | None = None,
     ) -> ResearchPacket:
-        theme_val = theme.value if isinstance(theme, FactorTheme) else (str(theme) if theme else None)
-        initial_hyp = hypothesis or (f"Thematic alpha research on {theme_val}" if theme_val else "Exploratory cross-sectional alpha research")
+        theme_val = (
+            theme.value
+            if isinstance(theme, FactorTheme)
+            else (str(theme) if theme else None)
+        )
+        initial_hyp = hypothesis or (
+            f"Thematic alpha research on {theme_val}"
+            if theme_val
+            else "Exploratory cross-sectional alpha research"
+        )
 
         packet = self.research_agent.build_packet(
             uris,
@@ -1160,14 +1205,12 @@ class AutonomousRunService:
             )
             persisted_hypothesis_ids.add(experiment_hypothesis_id)
         for hyp in hypotheses_to_persist:
-            hyp_packet_id = (
-                getattr(hyp, "packet_id", None)
-                or (
-                    state.research_packet.packet_id
-                    if state.research_packet is not None
-                    and getattr(state.research_packet, "hypothesis_id", None) == hyp.hypothesis_id
-                    else None
-                )
+            hyp_packet_id = getattr(hyp, "packet_id", None) or (
+                state.research_packet.packet_id
+                if state.research_packet is not None
+                and getattr(state.research_packet, "hypothesis_id", None)
+                == hyp.hypothesis_id
+                else None
             )
             self.repository.save_hypothesis(
                 run_id=state.run_id,
@@ -1188,7 +1231,11 @@ class AutonomousRunService:
             if not raw_f_theme and state.research_allocation:
                 raw_f_theme = state.research_allocation.metadata.get("theme")
             if raw_f_theme is not None:
-                f_theme = raw_f_theme.value if hasattr(raw_f_theme, "value") else str(raw_f_theme)
+                f_theme = (
+                    raw_f_theme.value
+                    if hasattr(raw_f_theme, "value")
+                    else str(raw_f_theme)
+                )
 
             f_failure_mode = getattr(finding, "failure_mode", None)
             f_target_fields = (
@@ -1221,7 +1268,11 @@ class AutonomousRunService:
             if not raw_e_theme and state.research_allocation:
                 raw_e_theme = state.research_allocation.metadata.get("theme")
             if raw_e_theme is not None:
-                e_theme = raw_e_theme.value if hasattr(raw_e_theme, "value") else str(raw_e_theme)
+                e_theme = (
+                    raw_e_theme.value
+                    if hasattr(raw_e_theme, "value")
+                    else str(raw_e_theme)
+                )
 
             exp_dec_str = None
             if exp.decision is not None:
@@ -1249,14 +1300,19 @@ class AutonomousRunService:
             )
             simulation_succeeded = bool(
                 exp.simulation is not None
-                and str(exp.simulation.status) in {"SUCCEEDED", "ExternalOperationStatus.SUCCEEDED"}
+                and str(exp.simulation.status)
+                in {"SUCCEEDED", "ExternalOperationStatus.SUCCEEDED"}
             )
             simulation_settings = (
-                exp.simulation.settings if exp.simulation is not None else state.simulation_settings
+                exp.simulation.settings
+                if exp.simulation is not None
+                else state.simulation_settings
             )
             ledger_entries.append(
                 LedgerEntry(
-                    entry_id=f"ledger-{state.run_id}-{state.iteration_id}-{exp.experiment_id}"[:128],
+                    entry_id=f"ledger-{state.run_id}-{state.iteration_id}-{exp.experiment_id}"[
+                        :128
+                    ],
                     run_id=state.run_id,
                     event_type=(
                         LedgerEventType.SIMULATION_COMPLETED
@@ -1277,7 +1333,8 @@ class AutonomousRunService:
                     metrics={
                         str(key): float(value)
                         for key, value in exp.metrics.items()
-                        if isinstance(value, (int, float)) and not isinstance(value, bool)
+                        if isinstance(value, (int, float))
+                        and not isinstance(value, bool)
                     },
                     rejection_reasons=list(exp.rejection_reasons),
                     lineage=list(exp.lineage),
@@ -1385,7 +1442,9 @@ class AutonomousRunService:
                     if state.audit_events
                     else "RUN_TERMINAL"
                 ),
-                candidate_id=state.candidate.candidate_id if state.candidate is not None else None,
+                candidate_id=state.candidate.candidate_id
+                if state.candidate is not None
+                else None,
             )
 
 

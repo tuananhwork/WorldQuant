@@ -104,16 +104,20 @@ class SimulationCache:
         if self.engine is not None:
             try:
                 with Session(self.engine) as session:
-                    record = session.execute(
-                        select(SimulationRecord)
-                        .where(SimulationRecord.ast_fingerprint == ast_fingerprint)
-                        .where(SimulationRecord.settings_hash == settings_hash)
-                        .where(
-                            SimulationRecord.status
-                            == ExternalOperationStatus.SUCCEEDED.value
+                    record = (
+                        session.execute(
+                            select(SimulationRecord)
+                            .where(SimulationRecord.ast_fingerprint == ast_fingerprint)
+                            .where(SimulationRecord.settings_hash == settings_hash)
+                            .where(
+                                SimulationRecord.status
+                                == ExternalOperationStatus.SUCCEEDED.value
+                            )
+                            .order_by(SimulationRecord.observed_at.desc())
                         )
-                        .order_by(SimulationRecord.observed_at.desc())
-                    ).scalars().first()
+                        .scalars()
+                        .first()
+                    )
 
                     if record is not None and record.result_json:
                         res = SimulationResult.model_validate(record.result_json)

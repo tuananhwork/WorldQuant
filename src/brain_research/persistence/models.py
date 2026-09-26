@@ -174,9 +174,7 @@ class SubmissionOperationRecord(Base):
     raw_payload: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict
     )
-    pnl_series: Mapped[list[float]] = mapped_column(
-        JSON, nullable=False, default=list
-    )
+    pnl_series: Mapped[list[float]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
@@ -264,7 +262,9 @@ class ResearchFindingRecord(Base):
         JSON, nullable=False, default=dict
     )
     theme: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    failure_mode: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    failure_mode: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, index=True
+    )
     target_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
@@ -373,4 +373,29 @@ class ResearchMemorySnapshotRecord(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
+    )
+
+
+class KnownOsDailyPnlRecord(Base):
+    __tablename__ = "known_os_daily_pnl"
+
+    alpha_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    expression: Mapped[str | None] = mapped_column(Text, nullable=True)
+    date_submitted: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    region: Mapped[str] = mapped_column(String(32), default="USA", index=True)
+    universe: Mapped[str] = mapped_column(String(32), default="TOP3000", index=True)
+    sharpe: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fitness: Mapped[float | None] = mapped_column(Float, nullable=True)
+    turnover: Mapped[float | None] = mapped_column(Float, nullable=True)
+    returns: Mapped[float | None] = mapped_column(Float, nullable=True)
+    self_correlation: Mapped[float | None] = mapped_column(Float, nullable=True)
+    daily_pnl_json: Mapped[dict[str, float]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    trading_days_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
     )
