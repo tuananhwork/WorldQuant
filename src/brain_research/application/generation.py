@@ -453,7 +453,9 @@ ABSTRACT_MATH_PRIMITIVES: str = (
     "4. Regime & Anomaly Conditioning: Market anomalies often manifest during specific regimes like volume climaxes, volatility spikes, or price-volume dislocations. Conditioning signal strength or activation on market regimes increases signal-to-noise ratio and boosts risk-adjusted returns (Sharpe).\n"
     "5. Compact Signal Focus: Construct each candidate expression around a focused, economically cohesive core signal of 2 to 3 fields rather than combining all available fields into a single monolithic expression. Compact interactions maximize signal-to-noise ratio.\n"
     "6. Cross-Dataset Exploration: Consider field combinations across available catalog categories when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
-    "7. Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling choices; validate field compatibility and let observed diagnostics inform selection."
+    "7. Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling choices; validate field compatibility and let observed diagnostics inform selection.\n"
+    "8. Weight Dispersion & Anti-Concentration: Ensure uniform capital distribution across the active universe by utilizing cross-sectional grouping, ranking, or distribution bounding rather than unconstrained single-stock magnitude scaling at root to eliminate CONCENTRATED_WEIGHT violations.\n"
+    "9. Fitness Optimization & Turnover Balance: Maximize the return-to-turnover ratio (Fitness = Sharpe * sqrt(|Returns| / max(Turnover, 0.125))) by pairing strong annual return magnitude (|Returns| >= 8% to 15%) with calibrated temporal smoothing, maintaining turnover within the optimal 12.5% to 25.0% golden horizon to avoid the turnover penalty."
 )
 
 EXPLORATION_DIVERSITY_GUIDANCE: str = (

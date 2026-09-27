@@ -420,6 +420,11 @@ class AutonomousRunService:
         )
         quota = QuotaGuard(self.engine)
         browser = self._create_browser_adapter(quota, lease_renewer=lease_renewer)
+        if hasattr(browser, "sync_os_daily_pnl"):
+            try:
+                browser.sync_os_daily_pnl(engine=self.engine)
+            except Exception as sync_exc:
+                logger.warning("Startup OS daily PnL sync skipped: %s", sync_exc)
         selected_catalog: BrainCatalog
         is_synthetic = self.settings.wqb_adapter_mode == "fixture"
         if hasattr(browser, "read_catalog"):

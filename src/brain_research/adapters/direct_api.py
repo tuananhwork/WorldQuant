@@ -1643,9 +1643,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         """Download and persist daily PnL series of all submitted OS alphas to the database table known_os_daily_pnl."""
         synced_count = 0
         db_engine = engine or getattr(self.simulation_store, "engine", None)
-        known_alphas = self.get_known_submitted_alphas()
+        known_alphas = self.fetch_submitted_alphas()
         if not known_alphas:
-            known_alphas = self.fetch_submitted_alphas()
+            known_alphas = self.get_known_submitted_alphas()
 
         client_ctx = self._client()
         try:
@@ -1779,7 +1779,17 @@ class BrainDirectApiAdapter(BrowserAdapter):
         proxy = LocalCorrelationProxy()
 
         # 1. Try loading from database table known_os_daily_pnl first
-        db_engine = getattr(self.simulation_store, "engine", None)
+        db_engine = (
+            getattr(self, "engine", None)
+            or getattr(self.simulation_store, "engine", None)
+            or getattr(self.simulation_store, "_engine", None)
+        )
+        if db_engine is None and getattr(self, "settings", None):
+            try:
+                from brain_research.persistence.runtime import create_runtime_engine
+                db_engine = create_runtime_engine(self.settings)
+            except Exception:
+                pass
         if db_engine is not None:
             proxy.load_os_daily_pnl_from_db(db_engine)
 
