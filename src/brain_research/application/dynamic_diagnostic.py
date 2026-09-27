@@ -671,14 +671,14 @@ def build_simulation_diagnostics(
                 "sharpe": sharpe,
                 "turnover": turnover,
                 "fault_culprit": "NEAR_MISS_FITNESS_TURNOVER_CHURN",
-                "actionable_prescription": "Extend smoothing decay window (e.g. scale ts_decay_linear by 1.75x up to 30 days) to suppress churn and elevate Fitness.",
+                "actionable_prescription": "Observed turnover is eroding fitness relative to trade margin. Enhance signal conviction or calibrate temporal persistence to elevate the return-to-turnover ratio above policy threshold.",
             }
             diagnostics.append(
                 DiagnosticFeedback(
                     category=DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN,
                     severity=DiagnosticSeverity.CRITICAL,
                     title="Near-Miss Fitness Bottleneck (Turnover Churn)",
-                    summary=f"Near-miss fitness bottleneck: High Sharpe ({sharpe:.2f} >= {min_sh:.2f}) but misses Fitness ({fitness:.2f} < {effective_min_fit:.2f}) due to elevated turnover ({turnover:.2%}). Increase smoothing decay window to suppress churn.",
+                    summary=f"Near-miss fitness bottleneck: High Sharpe ({sharpe:.2f} >= {min_sh:.2f}) but misses Fitness ({fitness:.2f} < {effective_min_fit:.2f}) due to elevated turnover ({turnover:.2%}). Calibrate temporal persistence to suppress churn and elevate return-to-turnover ratio.",
                     cues=cues,
                     recommended_operator_families=near_miss_families,
                     quantitative_evidence=evidence,

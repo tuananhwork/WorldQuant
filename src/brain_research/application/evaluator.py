@@ -253,11 +253,21 @@ class LocalCorrelationProxy:
         self,
         os_alpha_pnl_history: dict[str, list[float]] | None = None,
         os_alpha_daily_pnl_history: dict[str, dict[str, float]] | None = None,
+        os_alpha_sharpes: dict[str, float] | None = None,
     ) -> None:
         self.os_pnl: dict[str, list[float]] = os_alpha_pnl_history or {}
         self.os_daily_pnl: dict[str, dict[str, float]] = (
             os_alpha_daily_pnl_history or {}
         )
+        self.os_sharpes: dict[str, float] = os_alpha_sharpes or {}
+
+    def register_os_sharpe(self, alpha_id: str, sharpe: float) -> None:
+        """Register or update an OS Alpha's In-Sample/Out-of-Sample Sharpe ratio."""
+        if alpha_id:
+            try:
+                self.os_sharpes[str(alpha_id)] = float(sharpe)
+            except (ValueError, TypeError):
+                pass
 
     @staticmethod
     def _pearson_correlation(x: list[float], y: list[float]) -> float:
@@ -342,6 +352,9 @@ class LocalCorrelationProxy:
                 )
                 if alpha_id and pnl and isinstance(pnl, list):
                     self.register_os_pnl(str(alpha_id), pnl)
+                sharpe_val = item.get("sharpe") or (item.get("metrics", {}) or {}).get("sharpe") or item.get("is_sharpe")
+                if alpha_id and sharpe_val is not None:
+                    self.register_os_sharpe(str(alpha_id), sharpe_val)
             else:
                 alpha_id = (
                     getattr(item, "alpha_id", None)
@@ -466,8 +479,11 @@ class LocalCorrelationProxy:
         candidate_pnl: dict[str, float] | list[float],
         threshold: float | None = None,
         settings: Settings | None = None,
+        candidate_sharpe: float | None = None,
     ) -> tuple[bool, float, str | None]:
         """Flag any candidate with correlation > threshold against submitted alphas.
+        Supports official WorldQuant BRAIN upgrade exception: If correlation >= threshold,
+        allow submission if candidate_sharpe >= 1.10 * correlated_alpha_sharpe (+10% upgrade).
         Returns tuple of (is_pass, max_correlation, correlated_alpha_id).
         """
         eff_threshold = (
@@ -510,7 +526,12 @@ class LocalCorrelationProxy:
                     correlated_id = os_id
 
         is_passed = max_corr <= eff_threshold
-        return is_passed, max_corr, (correlated_id if not is_passed else None)
+        if not is_passed and candidate_sharpe is not None and correlated_id:
+            corr_sharpe = self.os_sharpes.get(str(correlated_id))
+            if corr_sharpe is not None and corr_sharpe > 0:
+                if candidate_sharpe >= 1.10 * corr_sharpe:
+                    is_passed = True
+        return is_passed, max_corr, correlated_id
 
     def is_decorrelated(
         self,

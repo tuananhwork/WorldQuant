@@ -1766,10 +1766,12 @@ class BrainDirectApiAdapter(BrowserAdapter):
         self,
         candidate_pnl: dict[str, float] | list[float] | str,
         threshold: float | None = None,
+        candidate_sharpe: float | None = None,
     ) -> tuple[bool, float, str | None]:
         """Check candidate correlation against the set of known submitted alphas.
         Flags any candidate with correlation > threshold against submitted alphas.
         Supports candidate_pnl as a daily PnL dict, list, or alpha_id string.
+        Supports official WorldQuant BRAIN +10% Sharpe upgrade exception.
         """
         eff_threshold = (
             threshold
@@ -1812,7 +1814,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
             actual_pnl = candidate_pnl
 
         return proxy.check_candidate_correlation(
-            actual_pnl, threshold=eff_threshold, settings=self.settings
+            actual_pnl, threshold=eff_threshold, settings=self.settings, candidate_sharpe=candidate_sharpe
         )
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:

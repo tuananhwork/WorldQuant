@@ -968,6 +968,10 @@ class AlphaAgent:
         quarantined_fields: Sequence[str] | None = None,
     ) -> tuple[str, str]:
         """Build structured system and user prompts strictly in 100% English and zero hardcoded formula templates."""
+        from brain_research.config import load_settings
+
+        settings = getattr(self, "settings", None) or load_settings()
+
         cand_id = (
             candidate.candidate_id
             if isinstance(candidate, AlphaCandidate)
@@ -978,6 +982,8 @@ class AlphaAgent:
             if isinstance(candidate, AlphaCandidate)
             else str(candidate.get("expression", ""))
         )
+        target_min_fit = float(getattr(policy, "min_fitness", None) or getattr(settings, "evaluation_min_fitness", 1.0))
+        target_min_sh = float(getattr(policy, "min_sharpe", None) or getattr(settings, "evaluation_min_sharpe", 1.25))
         cand_hyp_id = (
             candidate.hypothesis_id
             if isinstance(candidate, AlphaCandidate)
@@ -1192,7 +1198,7 @@ class AlphaAgent:
             "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
             "4. Capital Efficiency & Fitness Mechanics: WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
             "Note that when Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, so further turnover reduction provides zero fitness gain. "
-            "Focus on optimizing annualized returns (|Returns| >= 0.07) and Sharpe to achieve Fitness >= 1.0.\n"
+            f"Focus on optimizing annualized returns and Sharpe to achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
@@ -1261,12 +1267,13 @@ class AlphaAgent:
                 f"{is_margin * 10000:.1f} bps" if is_margin is not None else "N/A"
             )
             specific_bottleneck_directive = (
-                f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= 1.25) but misses Fitness ({is_fitness:.2f} < 1.00). "
+                f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= {target_min_sh:.2f}) but misses Fitness ({is_fitness:.2f} < {target_min_fit:.2f}). "
                 "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
                 f"With turnover ({is_turnover:.2%}) and margin ({margin_str}), note that turnover below 12.5% is floored at 0.125. "
-                "The candidate must actively optimize annualized returns (|Returns| >= 0.07) and conviction rather than solely suppressing turnover. "
-                "Multi-tier guidance: for low-frequency fundamental signals (TO 1-8%), target margin >= 10 bps and increase decay window (ts_decay_linear to 15-20 days); "
-                "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
+                "The candidate must actively optimize annualized returns and conviction rather than solely suppressing turnover. "
+                "Multi-tier guidance: for low-frequency fundamental signals, maintain sufficient trade margin and temporal persistence; "
+                "for medium-frequency momentum, balance signal responsiveness with turnover discipline; "
+                "for high-frequency price-volume signals, sharpen conviction filtering to prevent uncompensated execution drag."
             )
         elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
@@ -1859,7 +1866,7 @@ class AlphaAgent:
             "sub-universe Sharpe divergence, weight concentration, drawdown). Distinguish structural anomalies from random noise.\n"
             "2. WorldQuant Brain Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
             "When Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125. Therefore, reducing turnover below 12.5% provides no marginal fitness gain; "
-            "the model must focus on elevating annualized returns (|Returns| >= 0.07) and conviction to achieve Fitness >= 1.0.\n"
+            "the model must focus on elevating annualized returns and conviction to achieve required Fitness and Sharpe policy hurdles.\n"
             "3. Strategic Path Selection: Choose exactly one strategic action:\n"
             "   - DEEP_REFINE: If the core economic anomaly is viable and high-performing, drill down into fine-grained signal enhancements, "
             "lookback adjustments, or factor conditioning to resolve bottleneck checks.\n"
@@ -2369,7 +2376,7 @@ class AlphaAgent:
             "Translate strategic concepts (e.g. cross-sectional rank interaction, decay smoothing, volatility conditioning) into concise, elegant mathematical formulas.\n"
             "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
             "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). When Turnover < 12.5% (0.125), the denominator is floored at 0.125. "
-            "The model must focus on optimizing annualized returns (|Returns| >= 0.07) to achieve Fitness >= 1.0.\n"
+            "The model must focus on optimizing annualized returns to achieve required Fitness and Sharpe policy hurdles.\n"
             "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations (ts_zscore, group_zscore, rank, volatility scaling). Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
             "4. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "

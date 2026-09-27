@@ -140,7 +140,7 @@ def test_fitness_mathematical_mechanics_in_prompts() -> None:
         in sys_prompt
     )
     assert "12.5%" in sys_prompt or "0.125" in sys_prompt
-    assert "|Returns| >= 0.07" in sys_prompt
+    assert "annualized returns" in sys_prompt.lower()
 
 
 def test_reflect_and_decide_strategy_bridges_findings_to_strategist() -> None:
@@ -283,7 +283,7 @@ def test_refine_with_strategic_directive_prompts() -> None:
         "Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125))"
         in sys_prompt
     )
-    assert "|Returns| >= 0.07" in sys_prompt
+    assert "annualized returns" in sys_prompt.lower()
 
     # Curated grouping fields (<= 8)
     grouping_fields = user_payload["available_catalog_context"]["grouping_fields"]

@@ -2661,7 +2661,7 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "- Parsimonious Composition: Build concise expressions (2 to 3 interacting components). Combine normalized terms additively "
         "or through bounded ratios rather than deep unconstrained polynomial products.\n"
         "- Cross-Sectional & Group Normalization: Normalize disparate fundamental, pricing, and risk terms cross-sectionally within industry or subindustry groups (e.g. using group_rank or group_zscore) prior to combining or interacting them.\n"
-        "- Temporal Smoothing & Neutralization: Apply temporal smoothing (such as ts_decay_linear with lookbacks of 5 to 20 days) and neutralizations (group_neutralize) to maintain low turnover (<0.30) and prevent concentrated instrument weights.\n"
+        "- Temporal Smoothing & Neutralization: Apply temporal smoothing and cross-sectional group neutralization to maintain portfolio turnover within policy limits and prevent concentrated instrument weights.\n"
         "- Uniform Portfolio Weighting (Anti-Concentration): Ensure final signals have balanced cross-sectional distributions across small, mid, and large caps by applying group_rank(..., subindustry) on interaction terms before temporal decay and group_neutralize(..., subindustry). Avoid dividing by unnormalized raw market variables directly; normalize denominator fields cross-sectionally or use bounded ratios."
     )
 

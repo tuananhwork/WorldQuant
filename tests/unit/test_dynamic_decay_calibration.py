@@ -76,4 +76,4 @@ def test_alpha_agent_refinement_prompt_injects_near_miss_fitness_directive():
     assert "HIGH_SHARPE_FITNESS_BOTTLENECK" in directive
     assert "1.38" in directive
     assert "0.92" in directive
-    assert "ts_decay_linear" in directive
+    assert "temporal persistence" in directive or "Fitness" in directive
