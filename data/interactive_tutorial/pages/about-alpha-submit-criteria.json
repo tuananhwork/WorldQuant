@@ -1,0 +1,61 @@
+{
+  "id": "about-alpha-submit-criteria",
+  "title": "About Alpha Submit Criteria",
+  "lastModified": "2026-08-26T02:00:27.027376-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2705 Alpha Submission Standards"
+      },
+      "id": "460c2514-0af0-4de0-8320-f8b989c080f8"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"xcyml\">There are certain criteria to be \"submitted\" to the BRAIN Alpha Pool, as performance verification is necessary. BRAIN requires passing various tests for Alpha submission.</p><p data-block-key=\"431vv\">Let's look at the submission criteria for Delay1 Alpha in the USA region. Note that submission criteria vary slightly depending on region and Delay. You can view detailed submission criteria for each region and Delay on the submission criteria explanation page.</p>",
+      "id": "12d54ff3-a30a-4d5e-83f2-9296a4d1be0c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd0d Key Performance Metrics (USA D1 Alpha)"
+      },
+      "id": "56c4c151-15a3-4f14-a2d0-3c2be06d6a1d"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"c56j7\">Alpha must meet the following criteria in key performance metrics for submission:</p><ul><li data-block-key=\"r2kd7\"><b>Fitness:</b> 1.0 or higher</li><li data-block-key=\"xee1k\"><b>Sharpe:</b> 1.25 or higher</li><li data-block-key=\"0aw8j\"><b>Turnover:</b> Between 1% and 70%</li><li data-block-key=\"qx5c5\"><b>Weight:</b> to ensure alpha weight is evenly distributed across stocks, not concentrated on few. Maximum single stock weight less than 10%</li></ul>",
+      "id": "8cb28a8e-9dbc-4818-b30b-4579044ef143"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udee1\ufe0f Robustness Tests"
+      },
+      "id": "be4f7053-e8fb-4eec-8e29-a83029876550"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"8er2x\">Additional validations to verify Alpha stability:</p><ul><li data-block-key=\"67z91\"><b>Sub-universe Test:</b> Checks if the alpha\u2019s performance in the immediate, smaller set of tradable stocks, or sub universe, exceeds a required threshold.</li><li data-block-key=\"xafwg\"><b>Self-Correlation Test:</b> Correlation with all submitted Alphas must be less than 0.7</li><li data-block-key=\"kbkbr\"><b>Regional Additional Tests:</b> Chinese market applies higher standards and requires extra tests due to restrictions</li></ul>",
+      "id": "9d58de54-2418-4311-93e0-3c64fe7e9694"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "48899fba-815b-4a27-9b3a-d74ebf16c7b1"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"f76pu\">Now, try creating an Alpha that meets all criteria except Self-Correlation using everything we've learned. If you think it's a good Alpha, you can submit it as is. However, once submitted, you can't submit similar Alphas with correlation coefficients of 0.7 or higher, so consider this before submitting Alpha. If you can improve performance, it's best to submit the Alpha showing the best results.</p><p data-block-key=\"y021v\">Additionally, <b>you can only earn 2,000 points per day</b>. Each Alpha earns about 1,000 to 2,000 points, so to reach 10,000 points needed for Gold level, you'll need to submit Alphas over 5 days. Please consider the maximum daily points when submitting.</p>",
+      "id": "fdfb9c5a-5216-4816-84e9-4acb32fe878a"
+    }
+  ],
+  "sequence": 1263,
+  "category": "Tutorial"
+}

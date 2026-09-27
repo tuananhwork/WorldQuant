@@ -1,0 +1,74 @@
+{
+  "id": "about-fundamental-data",
+  "title": "About Fundamental Data",
+  "lastModified": "2026-08-26T02:00:32.700590-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d Understanding Corporate Fundamental Data"
+      },
+      "id": "2f656351-063a-4b69-ac3a-c0e91199b433"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"rkj6e\">Let's explore fundamental data\ud83d\ude0a Fundamentals capture the underlying business, financial and operational health of a company, usually reported every quarter. This data is typically based on financial statements and plays an important role in investment decision-making.</p>",
+      "id": "fa0f1b62-5bfd-4ea7-a718-aaded542b5a3"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udcd1 Data Sources"
+      },
+      "id": "25ca93d3-da66-4681-b6b2-af66c650123e"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"kq27s\">Corporate fundamental data is primarily extracted from three main financial statements:</p><ul><li data-block-key=\"4wvjc\"><b>Balance Sheet</b> provides a snapshot of the company's financial health, detailing its assets, liabilities, and equity.</li><li data-block-key=\"fylhp\"><b>Income Statement</b> illustrates the company's profitability, showing how revenue is transformed into income after accounting for various expenses.</li><li data-block-key=\"jl5pl\"><b>Cash Flow Statement</b> reveals the company's liquidity by tracking the inflow and outflow of cash from activities like operations, investments and financing.</li></ul>",
+      "id": "7e5448fe-ac9b-48af-9ca4-005796322566"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u23f0 Data Update Cycle"
+      },
+      "id": "61caa047-c5c9-4f76-b35c-c426cad6edef"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"yag1r\">Fundamental data has the following characteristics:</p><ul><li data-block-key=\"n40nx\">Features low turnover as it's updated quarterly, semi-annually, or annually</li><li data-block-key=\"a3cq8\">Disclosure cycles vary by listing exchange and company size</li><li data-block-key=\"dbclw\">Unlike PV data, Fundamental data can update discontinuously</li></ul>",
+      "id": "53f41abf-50c9-4ba6-af6c-f14c8494a655"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udca1 Data Significance and Necessity"
+      },
+      "id": "53980a25-1f5d-46e1-9652-ea94ea729cf7"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"1oi0i\">Fundamental data has the following significance:</p><ul><li data-block-key=\"0h7m2\">Enables understanding of a company's actual business status through fundamental data</li><li data-block-key=\"sudd7\">Can be used as basic material for predicting future growth potential and becomes a key element in company valuation</li></ul>",
+      "id": "df027112-2f97-4322-b9ff-a41691dc4e8f"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "c86dfbb8-aaef-4060-b220-f76ce269a7eb"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"smpll\">The most representative fundamental data fields are <b>assets, equity, and debt</b>. Let's get a feel for fundamental data by using one or more of these three data fields.</p>",
+      "id": "e66a3509-52f6-4b4c-ba75-eb9ebca6c7f7"
+    }
+  ],
+  "sequence": 1264,
+  "category": "Tutorial"
+}

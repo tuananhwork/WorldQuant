@@ -1,0 +1,113 @@
+{
+  "id": "about-combining-pv-and-fundamental-data",
+  "title": "About Combining PV and Fundamental Data",
+  "lastModified": "2026-08-26T02:00:38.589158-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udccb Creating Price-Fundamental Combined Alpha"
+      },
+      "id": "3593a550-184c-4a54-ad07-b6e41823e01f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"mqwxx\">You can create more meaningful Alphas by combining PV (Price-Volume) data with fundamental data. Let's examine an Alpha that utilizes company profitability rankings by combining market capitalization (cap), one of the PV data points, with operating income, a fundamental data point.</p>",
+      "id": "56356962-8cf2-4753-bf19-5f8e7873a99c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd0d Data Characteristics"
+      },
+      "id": "bcd275ac-8e6f-43dc-9c62-2ba4ee5bfd23"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"vlud3\">These two types of data have different characteristics. Before creating an Alpha, let's review their features.</p><p data-block-key=\"3up4p\"><b>Operating income</b>, a fundamental data point, has the following characteristics:</p><ul><li data-block-key=\"em6em\">Updated on <b>quarterly/annual basis</b></li><li data-block-key=\"hp04d\">Reflects company's actual profit-generating ability</li><li data-block-key=\"8xdj3\">Measures business efficiency</li></ul><p data-block-key=\"ufs1m\"><b>Market capitalization (cap)</b>, a PV data point, has these characteristics:</p><ul><li data-block-key=\"s77dj\">Market's valuation of company worth</li><li data-block-key=\"mjr10\">Updated <b>daily</b></li><li data-block-key=\"5hqmy\">Product of stock price and outstanding shares</li></ul>",
+      "id": "5b774845-cb7f-4bb9-ab6f-1415634680b2"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 Alpha Ideas"
+      },
+      "id": "5d192108-4a98-4e6c-b239-ffb421009b4e"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ybud0\"><b>Market capitalization</b> shows how much value the market currently assigns to a company. Even companies with same businesses and profitability can have different market caps based on future expectations (influenced by factors like technology holdings and news-based outlooks).</p><p data-block-key=\"0jvp5\"><b>Operating income</b> shows the actual profit recorded by the company in that quarter. Therefore, comparing market cap with operating income allows us to examine <b>current company performance relative to future expectations</b>.</p>",
+      "id": "414cccb4-1445-401f-a2e4-e8a5f4663ff5"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u2696\ufe0f Comparing Two Data Points"
+      },
+      "id": "5dffa49b-f5b9-4e06-bb55-9b0a88dc7f68"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"fk71z\">How can we compare these two? While there are several methods, the most common and straightforward approaches are finding the difference through subtraction or calculating the ratio through division. The appropriate method can vary by situation.</p>",
+      "id": "70c66479-58e8-4480-bc99-71389b29abb2"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "3",
+        "content": "\u2796 When Subtraction is More Appropriate"
+      },
+      "id": "c8f85274-1174-497e-8475-098593484fc8"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"vremp\">For instance, when comparing analyst forecasts with actual company performance, subtraction might be more appropriate as we need to see how much they differ.</p>",
+      "id": "095fba37-23aa-4001-b2c9-cef3fae40f04"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "3",
+        "content": "\u2797 When Division is More Appropriate"
+      },
+      "id": "51f25ab0-a7c6-42a7-a310-057696018391"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"0sn5c\">However, since market cap and operating income don't directly share the same scale, division might be more appropriate to see what percentage operating income represents relative to market cap.</p><p data-block-key=\"7w47i\">Also, when using subtraction, values can differ based on company size, so it's strongly recommended to consider data scale and units.</p>",
+      "id": "00b078f7-673d-4bda-9cfb-3c8fedb5465c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "3",
+        "content": "\ud83d\udcad Another Way to Compare Data"
+      },
+      "id": "691e8a0e-3d1e-4fc3-a54d-592fd0f7fbc3"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ttws7\">In addition to simple subtraction or division, there are many ways to compare two data points. for example, <b>(y - x) / x</b> allows for the comparison of two data points as a ratio.</p>",
+      "id": "1f295c2a-0c33-47d9-b7c8-ed94d19880c4"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "61cd030e-2fa3-4695-9f36-3dcaea202565"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"r3idu\">Let's create an Alpha using <b>operating income</b> and <b>market capitalization (cap)</b>. Try creating an Alpha using your preferred comparison method.</p><p data-block-key=\"bcdk3\">Initially, the signal might not be as strong as desired. But don't worry! We'll learn how to improve this in the next steps.</p>",
+      "id": "e2862c5e-bd60-4716-86a8-02bb2b4ac655"
+    }
+  ],
+  "sequence": 1265,
+  "category": "Tutorial"
+}

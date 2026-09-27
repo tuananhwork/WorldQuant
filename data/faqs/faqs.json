@@ -1,0 +1,1391 @@
+{
+  "count": 173,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": "whats-brain-platform-all-about",
+      "category": "Introduction",
+      "sequence": 1,
+      "question": "What's BRAIN platform all about?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>BRAIN platform is a web-based tool for backtesting trading ideas. An Alpha is a concrete trading idea that can be simulated historically.</p>\", \"id\": \"73953f06-29ac-4322-9ab9-043392a17969\"}, {\"type\": \"IMAGE\", \"value\": 1, \"id\": \"dc952500-0187-4133-b933-2669ba60e59d\"}]",
+      "lastModified": "2021-12-23T03:31:55.145734-05:00"
+    },
+    {
+      "id": "difference-between-crossover-and-mixing-signals",
+      "category": "Operators",
+      "sequence": 3,
+      "question": "What is the difference between crossover and mixing signals?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>If there are different components of an Alpha say, and when used in combination, the positions taken by one part is reduced/changed due to the inverse positions taken by another part, it would be cross-over. Mixing would be if you combine two completely different ideas just to improve the performance. But we recommend not doing it at Alpha level. Mixing might also lead to cross-over. <a id=\\\"4\\\" linktype=\\\"page\\\">Expression Operators</a></p>\", \"id\": \"948cd92b-c090-46bf-a226-730836b57b01\"}]",
+      "lastModified": "2018-12-05T10:04:21.938186-05:00"
+    },
+    {
+      "id": "self-correlation",
+      "category": "Correlation",
+      "sequence": 4,
+      "question": "Can a user check correlation among his own Alphas?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>To check the correlation of your own alphas use the &#x27;Alpha to list&#x27; and &#x27;Alpha lists&#x27; tools available on Alphas page and Simulate page in the right upper corner.</p>\", \"id\": \"0f3c0ff6-b275-467b-9b18-4b20769b04b1\"}]",
+      "lastModified": "2019-01-17T01:54:45.722187-05:00"
+    },
+    {
+      "id": "check-updated-correlation",
+      "category": "Correlation",
+      "sequence": 5,
+      "question": "When we improve an idea, we want to check its correlation with the original idea ASAP.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>In order to do so, please use the &#x27;Alpha to list&#x27; and &#x27;Alpha lists&#x27; tools available on Alphas page and Simulate page in the right upper corner. You can also use &#x27;Generate Self Correlation&#x27; button to see the top 5 alphas submitted by you before.</p>\", \"id\": \"8dac732b-ac14-4dd1-8581-f648a2d67c24\"}]",
+      "lastModified": "2019-01-17T01:54:14.642384-05:00"
+    },
+    {
+      "id": "highly-correlated-alphas",
+      "category": "Correlation",
+      "sequence": 6,
+      "question": "How do I know whether a group of my submitted Alphas are highly correlated?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Please use the &#x27;Alpha to list&#x27; and &#x27;Alpha lists&#x27; tools available on Alphas page and Simulate page in the right upper corner.</p>\", \"id\": \"b0202c44-5eeb-4103-8eca-8fa1f29f37a1\"}]",
+      "lastModified": "2019-01-17T01:56:48.834781-05:00"
+    },
+    {
+      "id": "how-is-correlation-tested",
+      "category": "Correlation",
+      "sequence": 7,
+      "question": "Is correlation being tested with all user\u2019s Alphas or just with my Alphas? What is the correlation in out-sample testing webpage.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> It is tested and compared with your own Alphas until you become a Consultant. Then the whole alpha pool will be used to measure the correlation. </p>\", \"id\": \"295f42fa-2239-48c1-bca1-13f3d863b03e\"}]",
+      "lastModified": "2018-12-07T04:02:14.976003-05:00"
+    },
+    {
+      "id": "delay0-delay1-correlation",
+      "category": "Correlation",
+      "sequence": 8,
+      "question": "I have an Alpha expression which is showing GOOD Sharpe for both delay1 and delay 0; so i want to know are they correlated to each other?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Correlation here doesn&#x27;t mean correlation of formulas, but correlation of PnL graphs and hence can be found by comparing the PnL graphs of the 2 Alphas(one with delay 0 and other delay 1). </p>\", \"id\": \"d2fcd103-51b9-470e-add3-0c23dd0ed263\"}]",
+      "lastModified": "2018-12-07T04:02:56.739658-05:00"
+    },
+    {
+      "id": "stocks-from-us-stock-index-or-not",
+      "category": "Universe",
+      "sequence": 34,
+      "question": "Are the stocks from a US stock index?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>No. BRAIN platform only trades liquid stocks. BRAIN platform provides standard universes like TOP3000, TOP2000, and TOP1000 etc. The TOP-N universes are comprised of N stocks of the region with the highest average dollar volume over the past 3 months. For example, in the top liquid universes, TOP3000 is a set of 3000 stocks with highest liquidity in 3-months period.</p>\", \"id\": \"431a8e81-592f-476f-92b2-fbfcaa11d8eb\"}]",
+      "lastModified": "2021-12-23T02:58:34.054069-05:00"
+    },
+    {
+      "id": "russel-index-chart",
+      "category": "Universe",
+      "sequence": 35,
+      "question": "How can I invest in a financial entity of a universe by only looking at one chart only since the only chart I get every time when I submit my Alpha is the Russel\u2019s index chart?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Russell 3000, mentioned in the Help documentation and videos, is an index that consists of a pool of stocks. Our universes also consists of a pool of stocks, not necessarily the same as Russel&#x27;s and hence does not exactly mirror the Russel. It just mimics the dips in which market has crashed(which effected almost all stocks at that time). It isn&#x27;t the Russel index itself. Also, please note that we donot disclose the origin/documentation/raws of our stock&#x27;s dataset.<br/>This research is based on pattern recognition of the performance of a universe of top liquid stocks and not on performance of a certain stock or a particular collection of stocks. This is why we neutralize the portfolio before testing/submitting an Alpha.</p>\", \"id\": \"9d2b3c3d-92fa-4ef7-84bf-1ccc3e441cbd\"}]",
+      "lastModified": "2019-01-10T22:40:17.568904-05:00"
+    },
+    {
+      "id": "single-stock-alpha",
+      "category": "Universe",
+      "sequence": 36,
+      "question": "How can I make a single stock Alpha?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>No, you cannot make a single stock Alpha in BRAIN platform. We are working on statistical arbitrage. With the development of information technology, information processing, automatic trading, etc., the market is always close to 100% efficiency but is never at 100%. We seek to arbitrage profit from this inefficiency.</p><p>It is difficult to predict one stock\\u2019s future return. But if we bet on a lot of stocks every day and if accuracy is positive, then we can expect to make money statistically. One stock error because of noisy data will not hurt the whole performance. The process of betting many stocks every day is called statistical arbitrage, which is what BRAIN platform does.</p><p>Statistical arbitrages are also called Alphas. A good StatArb model usually involves a large number of securities and may have short holding periods, with positive returns expected in the long run.</p>\", \"id\": \"b1f6354c-b7af-44d6-b4fe-0e28ef30987c\"}]",
+      "lastModified": "2021-12-23T02:59:27.443201-05:00"
+    },
+    {
+      "id": "targeting-specific-stocks",
+      "category": "Universe",
+      "sequence": 37,
+      "question": "Can we design Alpha's targeting specific stocks, rather than just Top 2000, Top 3000, etc.?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> No. You can customize your Alphas to sectors (sub-industry) but can&#x27;t pick individual stocks. </p>\", \"id\": \"b885f5fb-9832-4a4b-b709-ce23c9fa51c9\"}]",
+      "lastModified": "2019-01-10T22:41:26.961527-05:00"
+    },
+    {
+      "id": "traded-stocks-in-universe",
+      "category": "Universe",
+      "sequence": 39,
+      "question": "If I use universe 3000, do I trade all the 3000 equities? Can I choose some of the 3000?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Yes if universe TOP3000 is chosen then approximately 3000 stocks are traded. You can choose some of the 3000 by assigning NAN values to the ones you not want to be chosen, but there should be a logical reason behind such Alpha assignment. </p>\", \"id\": \"224a2ca4-45fa-492e-81cd-af4e54c6119f\"}]",
+      "lastModified": "2019-01-10T22:45:06.348142-05:00"
+    },
+    {
+      "id": "universe-explanation",
+      "category": "Universe",
+      "sequence": 40,
+      "question": "Can you please explain Universes top 2000, top 500, etc.?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Universe is the vector (or basket) of instruments that are the most liquid in the market. Top 500 will be the top 500 volume based instruments. Top 2000 is a basket of 2000 most liquid stocks in the instruments in the market. TOP500 is therefore a subset of TOP2000. Same definition applies for the rest of the universes \\u2013 TOP1000, TOP3000, etc. </p>\", \"id\": \"89492821-6e78-4502-9c84-92c9212f26a7\"}]",
+      "lastModified": "2019-01-10T22:45:35.968259-05:00"
+    },
+    {
+      "id": "are-stocks-russell-indices",
+      "category": "Universe",
+      "sequence": 50,
+      "question": "I would like to know if all the indices we are working on are Russell indices? I am not sure about the indices below 2000, are they a subset of Russell-3000?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Russell 3000, mentioned in the BRAIN platform documentation and videos, is an index that consists of a pool of stocks. Our universes also consists of a pool of stocks, not necessarily the same as Russel&#x27;s and hence does not exactly mirror the Russel. It just mimics the dips in which market has crashed(which effected almost all stocks at that time). It isn&#x27;t the Russel index itself.<br/>This research is based on pattern recognition of the performance of a universe of top liquid stocks and not on performance of a certain stock or a particular collection of stocks. This is why we neutralize the portfolio before testing/submitting an Alpha.</p>\", \"id\": \"aeb7f29d-1351-49b9-8a07-0af6da62629b\"}]",
+      "lastModified": "2021-12-23T03:01:04.206094-05:00"
+    },
+    {
+      "id": "meaningful-names",
+      "category": "My Alphas",
+      "sequence": 51,
+      "question": "Can you give meaningful names to your Alphas?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Yes, you can give meaningful names to your Alphas. You need to go to the My Alphas page and click on the Alpha Id to rename it. </p>\", \"id\": \"05930ed8-d460-4a05-bfed-7af83386530b\"}]",
+      "lastModified": "2019-01-11T01:57:50.719580-05:00"
+    },
+    {
+      "id": "quantity-of-alphas",
+      "category": "My Alphas",
+      "sequence": 52,
+      "question": "I want to ask that will the quantity of the Alpha become one of standards in assessing candidate's performance. In other words, do I need to delete my Alphas which perform not well?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>It is not required for you to delete your poor performing Alphas, we understand that it takes some time and effort to get familiarize with BRAIN platform and make good Alphas. Good luck and keep trying out new ideas.</p>\", \"id\": \"e042fe27-9cda-4064-9adf-c3ecb7b5e7d5\"}]",
+      "lastModified": "2021-12-23T03:01:54.409868-05:00"
+    },
+    {
+      "id": "alphas-grouping",
+      "category": "My Alphas",
+      "sequence": 53,
+      "question": "Can you group \u201clogically similar\u201d Alphas together in the My Alphas table? Currently you can sort by Date Created and some other fields but I want to be able to indicate that a given group of expressions are different versions of the same basic idea and group them together for visual clarity.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Yes, you can do it by using Alpha lists feature of BRAIN platform. It provides a feature to group a list of different alphas for visual clarify and comparison</p><p></p>\", \"id\": \"2901ebe6-aa52-47cc-91a3-ef4fb62e2308\"}]",
+      "lastModified": "2021-12-23T03:02:49.477215-05:00"
+    },
+    {
+      "id": "alphas-tag",
+      "category": "My Alphas",
+      "sequence": 54,
+      "question": "If the author can add tags/notes (may be name simulations instead of numbers) to each simulation in 'Alphas' page. It will be very useful to search for Alphas. For example one could use a tag name #factor. One can simply try these factors by copying them instead of typing every time. If this facility is already available, please let me know.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Thanks for your good suggestion. Currently, the name region of each Alpha can be editable if you click it. Please try to rename your Alpha. Filters can be used by name parameter, so you can search the Alpha easily.</p>\", \"id\": \"adf23b7a-c66c-45de-bbe9-ebe092ea2e70\"}]",
+      "lastModified": "2019-01-16T23:10:40.405210-05:00"
+    },
+    {
+      "id": "in-sample-out-sample-alphas",
+      "category": "My Alphas",
+      "sequence": 55,
+      "question": "What do in sample and out sample mean? And are their neutralizations the same?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>In-Sample - This section has a summary of the performance of Alphas  up to the date they were first simulated on. I.e. In-sample performance  of an Alpha is the performance obtained from back testing on historical  data. This is the performance you see on the results page when  simulating an Alpha.<br/> </p><p>Out-Sample - Out sample performance of an Alpha is the performance after  its date of submission. It is the \\u2018real world\\u2019 performance on Alpha.  The \\u2018Out-Sample\\u2019 tab shows the performance over various time periods.  For selected Alphas we run out of sample simulations, the results are  shown here. The data displayed for these Alphas are - Name, Test Date,  Sharpe over various periods(e.g.: Sharpe30 is for 1 month and Sharpe 360  is for a year), Total Out Sample Sharpe, Correlation Stats (with your  own Alphas, threshold being 0.5 to 0.7) and Rating (on a scale from 0 to  100).</p><p>The Neutralization setting for your in-sample and out-sample Alphas are the same.\\u00a0</p>\", \"id\": \"7b76d654-d5de-4335-ade7-fce3a409306d\"}]",
+      "lastModified": "2019-01-11T02:03:42.475306-05:00"
+    },
+    {
+      "id": "alphas-name-anonymous",
+      "category": "My Alphas",
+      "sequence": 56,
+      "question": "Why are all my Alphas being named anonymous?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>In BRAIN platform, all the Alphas are automatically marked &#x27;anonymous&#x27; until you explicitly rename them from the Alphas tab.</p>\", \"id\": \"8a04688f-a323-4598-b547-f08769140c31\"}]",
+      "lastModified": "2021-12-23T03:03:27.952698-05:00"
+    },
+    {
+      "id": "out-sample-data",
+      "category": "My Alphas",
+      "sequence": 57,
+      "question": "I am not very clear about the data construction of Out-sample. Do you mind tell me some specific things of Out-sample data?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Instead of a fixed start and end date for In Sample (IS) simulation, the 5 year IS simulation starts 6 years before and ends 1 year before the present date. This is a rolling 5 year window which changes every day. The most recent year of data is hidden and used for scoring and testing. Statistics shown in the OS Tab of My Alphas page will be populated as data becomes available by each passing day. </p><p>Keeping the last year\\u2019s data hidden completely leads to higher confidence in the OS performance of alphas and their scores. It will also protect against selection bias, and may help expedite usage of research consultant alphas in production strategies.</p>\", \"id\": \"999ebd8b-2297-40a9-9d5e-e1d8ec1c1104\"}]",
+      "lastModified": "2019-01-16T23:31:33.052227-05:00"
+    },
+    {
+      "id": "out-sample-testing",
+      "category": "My Alphas",
+      "sequence": 58,
+      "question": "Why do my Alphas in out sample show NA, is it negligible or is there some other issue?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  </p><p>Users will not be able to see all OS statistics shortly after the first OS simulation is done. They will have to wait for these statistics to be calculated as new data becomes available daily on a rolling basis. For example, the Sharpe125 field will be populated only after 125 trading days have elapsed since the alpha was submitted for OS Testing</p>\", \"id\": \"eaf41841-4502-4f68-a889-7ea991f9db10\"}]",
+      "lastModified": "2019-01-16T23:36:04.926109-05:00"
+    },
+    {
+      "id": "part-time-quant",
+      "category": "Career Opportunity",
+      "sequence": 60,
+      "question": "Can a quant have a part-time internet based consultant position permanently? Or if one doesn't get promoted for full time, it means you are out of the position?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Since this is new, there is no precedence.\\u00a0 If someone is effective as a  part time Quant and wants to stay that way, it may be a good win-win  for all. </p>\", \"id\": \"e4274a8d-724b-4171-84b1-043076f78991\"}]",
+      "lastModified": "2019-01-11T02:14:50.917828-05:00"
+    },
+    {
+      "id": "programming-experience",
+      "category": "Career Opportunity",
+      "sequence": 61,
+      "question": "Do we need programming experience as well?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Not necessary, but general concepts will be helpful. We wanted to remove the programming barrier in this process. </p>\", \"id\": \"a27d4e4d-51e2-4219-b60e-4e8205708f9d\"}]",
+      "lastModified": "2019-01-11T02:15:29.162686-05:00"
+    },
+    {
+      "id": "programming-languages",
+      "category": "Career Opportunity",
+      "sequence": 62,
+      "question": "I am well versed in Java, C, and C++.  Is there a way that I can use those languages ?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>For BRAIN platform, you can make alphas only in Expression mode. Full time Quants typically use C++ but we wanted to remove the CS barrier for this.</p>\", \"id\": \"d956a549-3c60-4d4f-bdc9-a254d8c475df\"}]",
+      "lastModified": "2021-12-23T03:05:23.784043-05:00"
+    },
+    {
+      "id": "financial-knowledge",
+      "category": "Career Opportunity",
+      "sequence": 63,
+      "question": "Do we need to have a deep financial knowledge about market to come up with ideas for alpha? What should be approach to generate an alpha?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Financial knowledge is helpful but not necessary to have deep knowledge. Here are some <a href=\\\"https://www.worldquantvrc.com/en/cms/suggested-readings/\\\">Suggested Readings</a>. Deep financial knowledge isn&#x27;t necessary but would certainly help. There is a spectrum of approaches from pure statistical analysis to pure market intuition. In general, try to come up with some intuition from market research (on whatever level) and then refine your idea using the data. Sometimes a failed alpha will give you the idea for a successful one.</p>\", \"id\": \"b815f65b-6d80-4fee-a045-cce87fcb02e3\"}]",
+      "lastModified": "2019-01-11T02:17:01.594665-05:00"
+    },
+    {
+      "id": "webinar",
+      "category": "Career Opportunity",
+      "sequence": 64,
+      "question": "I missed the latest webinar. Is there another one coming up or can I view a recording of the same?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Please refer to <a href=\\\"https://www.worldquantvrc.com/events\\\">Events</a> page on BRAIN platform menu. We will update training records on it.</p>\", \"id\": \"99afcb51-cc16-40bf-a6e9-cf4edc0ef120\"}]",
+      "lastModified": "2021-12-23T03:05:56.384828-05:00"
+    },
+    {
+      "id": "good-alphas",
+      "category": "Alpha Performance",
+      "sequence": 66,
+      "question": "How can I pick up a good expression? What\u2019s the threshold for each ratio, such as turnover ratio, max drawdown?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  Please refer the <a href=\\\"https://www.worldquantvrc.com/en/cms/interpreting-results/alpha-performance/\\\">Alpha Performance</a>\\u00a0to find the latest info. </p>\", \"id\": \"cc905e0f-4798-4efb-81f4-96386fad87a0\"}]",
+      "lastModified": "2019-01-11T02:22:04.785921-05:00"
+    },
+    {
+      "id": "alphas-level",
+      "category": "Alpha Performance",
+      "sequence": 67,
+      "question": "The simulation is ranked by five levels, Spectacular, Excellent, Good, Average, Inferior. What are the criteria that an Alpha must satisfy?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>There is an internal threshold which is configurable in terms of Sharpe.</p><p>However, the levels given above are another measurement independent of this.</p>\", \"id\": \"a6f9d5e0-7d02-4835-9f48-9ab28a231c9b\"}]",
+      "lastModified": "2019-01-11T02:25:09.997789-05:00"
+    },
+    {
+      "id": "alpha-output-vector",
+      "category": "Alpha Performance",
+      "sequence": 68,
+      "question": "Where's the Alpha output vector generated?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>BRAIN platform does not show the contents of the Alpha vector in the simulation result page.</p>\", \"id\": \"3ed7c66e-76f9-4a7a-8fc2-370d6fbe15ec\"}]",
+      "lastModified": "2021-12-23T03:06:28.857848-05:00"
+    },
+    {
+      "id": "characteristics-good-alphas",
+      "category": "Alpha Performance",
+      "sequence": 69,
+      "question": "What are the characteristics of a good Alpha? How can I maximize my result?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Originality of idea is essential. The Alpha should be robust. An Alpha should have a minimum Sharpe of 2.00 for delay 0 Alphas and 1.25 for delay 1 Alphas to be eligible for Out of Sample testing. Along with having a minimum Sharpe, the alpha must fulfil the <a href=\\\"https://websim.worldquantchallenge.com/en/cms/interpreting-results/alpha-performance/\\\">Fitness criteria</a>. Also make sure the Returns are high and Turnover is less than 40% and Drawdown should be kept to a minimum. It\\u2019s not just about PnL, but also about the impact. Robust performance in liquid universes is needed. OS Sharpe, as well as the drop in performance of IS vs. OS Sharpe are important</p><p>Alphas with good performance are valuable to us. If you see an Alpha in the Out-Sample tab, you can be sure it is valuable.</p><p>Think of ideas in arbitrage view. Try different operations (decay, neutralization, etc.). Try new formulas instead of changing one formula. Don\\u2019t try putting together nonsensical expressions. E.g.: <b><i>adv20 + close</i></b>, which is essentially volume + price which doesn\\u2019t make sense.</p><p>Do not over-fit parameters. Doing this hurts performance</p><p><i>Note: Over-fitting here refers to changing the Alpha expression slightly in a nonsensical way, just to get a good IS Sharpe; e.g.: slightly changing the constants in the expression, changing the power of a parameter from 2 to 2.5, static flip sign of some sectors etc. This shouldn\\u2019t be done since it will inevitably fail the OS test constraints.</i></p>\", \"id\": \"f1423c3e-627f-4790-84ab-a354922bafe1\"}]",
+      "lastModified": "2019-01-11T02:31:41.903000-05:00"
+    },
+    {
+      "id": "fitness-alphas",
+      "category": "Alpha Performance",
+      "sequence": 70,
+      "question": "I have felt a lack of information on the fitness of an Alpha. There has been a scant info in the help vids and the documents. If you can help out with the parameters that affect and change the fitness of an Alpha, I could improve the quality of my Alphas substantially.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>The fitness of an Alpha is a function of return, turnover and Sharpe. Good Alphas have high fitness. So please make sure the return and Sharpe are high and the turnover is low.<br/> Return: <b><i>Annual Return = annualized PnL / Size</i></b>. It signifies the amount you made or lost during the period observed and is expressed in %<br/> Turnover: It signifies how often one trades. <b><i>Daily Turnover=Trading_volume / 2 * Size</i></b>. Good Alphas have low turnover (Less than 40% is better).<br/> Sharpe: <b><i>Sharpe = Avg(return)/Std_dev(return)</i></b> over the observed time period. An Alpha should have a minimum Sharpe of 2 for delay 0 Alphas and around 1.25 for delay 1 Alphas to be eligible for Out of Sample testing.</p>\", \"id\": \"f6eeeb61-2142-403c-9915-36e677799583\"}]",
+      "lastModified": "2019-01-16T23:45:19.344128-05:00"
+    },
+    {
+      "id": "alphas-optimization",
+      "category": "Alpha Performance",
+      "sequence": 71,
+      "question": "When you are developing your own Alphas, which measures do you look at to optimize?  It's very difficult to consider optimizing 10 different things at the same time, right?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Keep turnover less than 40%. Try to keep <b><i>Avg ret/ Drawdown ratio &gt;1</i></b> and sharp ratio consistent and above 1.25 in delay1, there is no one optimization function as such. In case you want to streamline your efforts, it is a good idea to develop a personal optimization function taking into account all parameters like Sharpe, return, turnover etc.</p>\", \"id\": \"c27325c7-8156-4e0c-b14d-3bfc5c5b94cd\"}]",
+      "lastModified": "2019-01-16T23:46:46.602950-05:00"
+    },
+    {
+      "id": "smooth-pnl-curve",
+      "category": "Alpha Performance",
+      "sequence": 72,
+      "question": "I want to smooth the PnL curve such that the sudden fluctuations in curve are minimized. What factors shall I focus on to do so?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>There can be some reasons for sudden jumps.</p><p>1) Because the Alpha values are frequently  changing from NAN to non-NAN or vice versa. You can use backfill  function to take care of this.\\u00a0<br/> 2) The other reason is that the Alpha values change rapidly from time to  time. Thus decay or taking average in Alpha formula can help you in  making the curve smoother.<br/> 3) It also may be because of too much money on one stock and if the  stock value has a jump then the PNL will also have a jump in it. To  tackle this you can set stock weight in sim settings to non-zero value  between 0 and 1, preferably less than 0.1.</p>\", \"id\": \"42fe4708-9426-405e-8edc-5a038a6d0007\"}]",
+      "lastModified": "2019-01-11T02:36:31.518186-05:00"
+    },
+    {
+      "id": "max-drawdown-initial-years",
+      "category": "Alpha Performance",
+      "sequence": 73,
+      "question": "I always get a max draw down in initial years why is this happening?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  </p><p>It is probably because in some years, markets were more volatile than normal. Please make sure that you don&#x27;t bet in the direction of market and always use the neutralization operation. If still your drawdown is very high, then you might consider modifying your idea or its implementation.</p><p>The max draw down occurs in which year, depends on the idea itself. If you are implementing an idea, which did not fare well in a specific year and your Alpha would lose money in that year. If you try to implement a different idea, then you might get worst performance in some another year. It is also possible that some ideas, actually perform better in a volatile period than in other years. </p>\", \"id\": \"eb249e0e-852f-4072-8ba2-bfd2ed3e6dd0\"}]",
+      "lastModified": "2019-01-16T23:52:50.058108-05:00"
+    },
+    {
+      "id": "turnover-lower-than-40",
+      "category": "Alpha Performance",
+      "sequence": 74,
+      "question": "Is it necessary to have turnover <40% for the Alpha to be evaluated?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  It is not necessary, but it is advisable. High turnover Alphas are hard  to trade in the real world where transaction costs are involved. \\u00a0I  think you should focus on Alphas with decent Sharpe (&gt;2.5) and  reasonable turnover (&lt; 40%). And you should always remember to keep  trying out new ideas. </p>\", \"id\": \"d791e51d-9215-4e6c-9132-1fc332372b0c\"}]",
+      "lastModified": "2019-01-11T02:38:00.765780-05:00"
+    },
+    {
+      "id": "most-valued-parameter",
+      "category": "Alpha Performance",
+      "sequence": 76,
+      "question": "Which parameter among results is valued most in BRAIN platform by WorldQuant?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>It is a combination. For example, a very good Sharpe with low turnover is not the standard constraints that your Alphas have to meet. There are several factors that we consider. You will see more in the training.</p>\", \"id\": \"ac37815e-e5ef-4116-b008-55877ec34d37\"}]",
+      "lastModified": "2021-12-23T03:07:11.210029-05:00"
+    },
+    {
+      "id": "measure-of-risk",
+      "category": "Alpha Performance",
+      "sequence": 75,
+      "question": "Do you measure risk of the Alpha just by the drawdown or are there other indicators? Is turnover one of them?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> All the performance parameters (IR, return, drawdown, margin, turnover)  all are important. You have to optimize all. (Mean Ret)/ (max  Drawdown)&gt;1 is good. </p>\", \"id\": \"5c392eed-541a-41e6-af2b-9b0077156111\"}]",
+      "lastModified": "2019-01-11T02:42:30.735755-05:00"
+    },
+    {
+      "id": "grey-line-pnl",
+      "category": "Alpha Performance",
+      "sequence": 77,
+      "question": "What does the grey line in PnL graph indicate?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Sharpe is indicated by the grey\\u00a0line along with the cumulative profits graph if you\\u00a0turn it on.\\u00a0 </p>\", \"id\": \"144bcf01-0c75-4e50-9538-97eb8f36c7c5\"}]",
+      "lastModified": "2019-01-11T02:42:58.183090-05:00"
+    },
+    {
+      "id": "transaction-cost",
+      "category": "Alpha Performance",
+      "sequence": 78,
+      "question": "What is transaction cost? And is it important?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Transaction cost is the amount of money one need to pay to the broker to  provide the trade. T-cost should be kept to a minimum and strongly  affected by the Turnover of alpha. Thus it is a good practice\\u00a0to keep  the Turnover as small as possible when developing alphas. </p>\", \"id\": \"09da0533-e66e-4713-9f52-b361e553ef8d\"}]",
+      "lastModified": "2019-01-11T02:43:25.107259-05:00"
+    },
+    {
+      "id": "full-expression-pnl",
+      "category": "Alpha Performance",
+      "sequence": 79,
+      "question": "What is the full expression of PnL?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Profit and Loss (PnL) is the money that  the positions and trades generate (which means it is the amount of money  you lost or made during the year), expressed in dollars.</p><p><b><i>daily_PnL = sum of (position * daily_return)</i></b></p><p>(the daily return is per instrument <b><i>(today\\u2019s close / yesterday\\u2019s close) \\u2013 1.0)</i></b></p>\", \"id\": \"735a8f77-93a2-453e-9f15-46a50dc3b5d5\"}]",
+      "lastModified": "2019-01-11T02:44:15.696803-05:00"
+    },
+    {
+      "id": "pnl-of-2000-or-singel-stock",
+      "category": "Alpha Performance",
+      "sequence": 80,
+      "question": "Is the PNL shown for all 2000 stocks together or individual stocks?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> All the results (PnL, Sharpe, etc.) of all 2000 stocks together. The  cumulative PnL graph shows PnL of all shares in selected Universe  against time period. </p>\", \"id\": \"b489809e-44c1-470f-84c5-f95a6abdffad\"}]",
+      "lastModified": "2019-01-11T02:45:28.268048-05:00"
+    },
+    {
+      "id": "positive-pnl",
+      "category": "Alpha Performance",
+      "sequence": 81,
+      "question": "Does positive PnL mean a profit?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Yes, it does not include transaction costs, which is why Turnover is  also important.\\u00a0 For example, high PnL with high turnover may result in  much lower gain or even loss based on the full cost. </p>\", \"id\": \"a9bb5b54-53b3-434b-93ab-a3891522ad81\"}]",
+      "lastModified": "2019-01-11T02:46:17.587718-05:00"
+    },
+    {
+      "id": "trading-costs",
+      "category": "Alpha Performance",
+      "sequence": 82,
+      "question": "Does the simulation include trading costs?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> No. But turnover is a good proxy to judge transaction cost. </p>\", \"id\": \"7150d838-347e-446e-bf8a-173d234b4c23\"}]",
+      "lastModified": "2019-01-11T02:47:59.986173-05:00"
+    },
+    {
+      "id": "meta-score-count",
+      "category": "Alpha Performance",
+      "sequence": 83,
+      "question": "Could you please throw some light on meta score and meta alpha count?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>The Meta Score looks at each user&#x27;s alpha  pool as a whole and assigns a score based on the Sharpe of the  combination, the average turnover of the alphas in your alpha pool and  correlation.</p><p>You should keep the following points in your mind while developing alphas:</p><ul><li>Spend time improving the signal,  lowering the turnover to the appropriate range for the delay and  ensuring the idea is unique enough.</li><li>Submitting alphas with noise, variation of the same idea or fitting the data will not really help in improving the meta score.</li><li>Diversifying the alpha pool by developing lesser correlated ideas (self-correlation&lt;= 0.5)\\u00a0 will improve your meta score.</li><li>Develop alphas with high sharpe and try to keep the turnover less than 50%.</li></ul><p>Meta Score will increase as you add value  to the pool where value comes from signals (alphas) that are different  (low self correlations) and performance is high. Meta alpha count is the  number of alphas that are included in the meta for calculating the meta  score.\\u00a0We apply few tests on the entire pool of your submitted alphas  to filter them\\u00a0for meta scoring. Based on these tests, the alphas are  selected for meta\\u00a0scores. Metas can include the un-scored alphas too.\\u00a0</p>\", \"id\": \"fbcce9eb-4729-44e7-b26c-3c0ffb15b48d\"}]",
+      "lastModified": "2019-01-11T02:49:31.429714-05:00"
+    },
+    {
+      "id": "diff-between-crossover-mixing",
+      "category": "Brain and Alphas",
+      "sequence": 84,
+      "question": "What is the difference between crossover and mixing signals?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Answer: If there are different components of an Alpha say, and when used in combination, the positions taken by one part is reduced/changed due to the inverse positions taken by another part, it would be cross-over. Mixing would be if you combine two completely different ideas just to improve the performance. But we recommend not doing it at Alpha level. Mixing might also lead to cross-over.</p>\", \"id\": \"e1e24b5e-f691-4931-8acc-ec7ca4888dd5\"}]",
+      "lastModified": "2019-01-14T04:48:10.119838-05:00"
+    },
+    {
+      "id": "improve-academic-result",
+      "category": "Brain and Alphas",
+      "sequence": 85,
+      "question": "I tried to code the Alpha based on the paper or books recommended by WorldQuant, but they performed much poorer than my improvised one. How can I improve from the academic results?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Academic results are just to be used as a guiding light or a place to start your Alpha research. Exact implementation of the model mentioned in the paper may not be efficient because of many reasons. Implement the idea in the papers in their most elementary form and then improve them by filtering or weighing based on factors, better implementation of the model etc.</p>\", \"id\": \"2ce6615e-8541-4a1b-b456-9ab419dd78ab\"}]",
+      "lastModified": "2019-01-13T22:16:08.465980-05:00"
+    },
+    {
+      "id": "every-browser",
+      "category": "Brain and Alphas",
+      "sequence": 86,
+      "question": "Does BRAIN platform work with every browser?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Answer: Officially supported desktop browsers:</p><p>- Internet Explorer 9 and above</p><p>- Firefox 3.6 and above</p><p>- Chrome</p><p>Safari 5.1 and above, and most versions of Opera, while not officially supported, may work fairly well. All desktop OSs that can run a supported browser are supported. There is partial support for mobile devices including Android and iOS (no guarantees here). If it doesn\\u2019t work on a particular browser, please report it to  support@worldquantbrain.com </p>\", \"id\": \"eec2751d-0d88-42d5-9745-cf180b97105d\"}]",
+      "lastModified": "2021-12-23T03:09:31.275975-05:00"
+    },
+    {
+      "id": "get-stock-position",
+      "category": "Brain and Alphas",
+      "sequence": 87,
+      "question": "How do you get each stock position from expression result?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Below figure shows the sequence of operations/ transformations that are applied on an Alpha: </p>\", \"id\": \"ae903d9a-55e1-4ffa-9e3b-4377b6946ed2\"}, {\"type\": \"IMAGE\", \"value\": 25, \"id\": \"35d44cde-7bc9-4944-b7f0-ec9d582e36e7\"}]",
+      "lastModified": "2019-01-13T22:21:05.156006-05:00"
+    },
+    {
+      "id": "abort-running-simulation",
+      "category": "Brain and Alphas",
+      "sequence": 88,
+      "question": "I am wondering if it is possible to abort a running simulation?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> We have a cancel simulation button that appears after simulating an alpha. </p>\", \"id\": \"ac354378-4269-4e6d-9380-e887e235111c\"}]",
+      "lastModified": "2019-01-13T22:22:02.184687-05:00"
+    },
+    {
+      "id": "expr-box-suggestion",
+      "category": "Brain and Alphas",
+      "sequence": 89,
+      "question": "When I type into the expression box, I see some suggestions. Do they come from my own history or from all users\u2019 history?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> The textbox contains available data and operators: it provides the corresponding expression when you are typing. </p>\", \"id\": \"140435ff-f65f-4c7c-9250-0b0f7e72b458\"}]",
+      "lastModified": "2019-01-13T22:22:36.923484-05:00"
+    },
+    {
+      "id": "profile-change-password",
+      "category": "Brain and Alphas",
+      "sequence": 90,
+      "question": "Where is my profile? How can I change my password?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> You can view your profile at <a href=\\\"https://www.worldquantvrc.com/account\\\">My Account</a>\\u00a0and change your password at\\u00a0<a href=\\\"https://www.worldquantvrc.com/changepass\\\">Change Password</a>. </p>\", \"id\": \"277d2304-c74f-4f75-92eb-79d86805f34f\"}]",
+      "lastModified": "2019-01-13T22:24:14.214439-05:00"
+    },
+    {
+      "id": "info-about-stock-weight",
+      "category": "Brain and Alphas",
+      "sequence": 91,
+      "question": "Even after searching a lot, I am unable to find out more information about stock weights. Can you please provide more information about the same?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Alpha value for a stock represents the weight of that particular stock in the complete portfolio. This is how it works:</p><p>1) You use an Alpha expression to assign Alpha values for each stock in the universe.<br/>2) Operations like neutralization, decay are then applied on these Alpha values as specified by the user.<br/>3) These new Alpha values assigned to each stock are then converted to the amount of money allocated to a stock by scaling it to booksize.</p><p>This stock weight is thus nothing but the weight of the stock in the overall portfolio.</p><p>Let me give you a simple example, when Alpha = close.<br/>Suppose you have a universe, with just 5 stocks (A, B, C, D,E) and on a particular date (20100104) they have the following close prices (in USD):</p><p>Instruments: A B C D E</p><p>close: 6 5 2 8 4<br/></p><p>Now, you want to use the value of these close prices to calculate Alpha weights on the next trading day. You first start with the Alpha expression, which is Alpha = close. So you first make a vector of &quot;close&quot;. i.e. (6, 5, 2, 8, 4). [Note: If your expression were Alpha = 1 / close, you&#x27;d have made a vector of &quot;1 / close&quot;, i.e. (1/6, 1/5, 1/2, 1/8, 1/4) = (0.167, 0.2, 0.5, 0.125, 0.25). ]</p><p>Now you have the vector (6, 5, 2, 8, 4), this is not a vector of weights. A vector of weights needs to be normalized to 1. So we divide each element by the sum (= 25), so the sum of the elements equals 1.<br/>So the new vector is: (6 / 25, 5 / 25, 2 / 25, 8 / 25, 4 / 25) = (0.24, 0.20, 0.08, 0.32, 0.16). The sum of this vector is 1. And this is our portfolio. We multiply this by the booksize (20 Million), and we get the amount of money we want to bet on each of the stocks.</p><p>This was the case when we have set Neutralization = &quot;None&quot;. But this makes our strategy ride on market-risk. So, we select Neutralization = &quot;Market&quot;. In this case again, we start out by creating a vector of &quot;close&quot; = (6, 5, 2, 8, 4).<br/>Now we make it &quot;mean-neutral&quot;, i.e subtract the mean (= 5) from each of the elements, making the sum of the vector = 0.<br/>So the mean-neutral vector is: (1, 0, -3, 3, -1). You can see the sum of the elements is zero.</p><p>Now, in order to normalize, we need to ignore the sign and make the sum of elements = 1. So we calculate the sum of absolute values (= 1 + 0 + 3 + 3 + 1 = 8). Now we divide each element by this sum, giving us (1 / 8, 0 / 8, -3 / 8, 3 / 8, -1 / 8) = (+0.125, 0, -0.375, +0.375, -0.125).<br/>Now this is a normalized mean-neutral vector of weights. We multiply this by the booksize of 20 Million USD to get the amount we want to invest on each of the stocks, where a positive sign indicates taking long position and negative sign indicates taking short position. Also, since the positive values add up to +0.5 and the negative values add up to -0.5, we end up investing 10 Million in long and 10 Million in short positions, making the strategy dollar neutral as required.</p>\", \"id\": \"e75b4aad-5659-402a-baab-de6bab08b1ad\"}]",
+      "lastModified": "2022-02-22T16:02:54.834392-05:00"
+    },
+    {
+      "id": "get-days-profit-loss",
+      "category": "Brain and Alphas",
+      "sequence": 92,
+      "question": "Once we have got the weights of the stocks from the Alpha expression after normalization and all , what is the next step? How do we get the days profit and loss just by the weights assigned by the Alpha expression?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Suppose you have 3 stocks in your universe - A, B, C.</p><p>And for a particular day you have the normalized weights for each of these stocks. Say, weight_A = 0.2, weight_B = 0.3 and weight_C = 0.5.<br/>Now the amount of money I have got to invest is called the &quot;booksize&quot;. Suppose my booksize is 100 USD. So I calculate the money I want to invest in each of the stocks:</p><p>money_A = 0.2 * 100 USD = 20 USD<br/>money_B = 0.3 * 100 USD = 30 USD<br/>money_C = 0.5 * 100 USD = 50 USD</p><p>Now, I buy 20 USD worth of stock A, 30 USD worth of stock B and 50 USD worth of stock C. Now I have a portfolio, which is worth a total of 100 USD.<br/>I keep this portfolio for one full day, and sell it the next day in the simulation period. Now in one day, the prices of stocks A, B and C have changed. So the total value of my portfolio has also changed, say from 100 USD to 105 USD. So, I have made a profit of 5 USD on that day.<br/>Now I again calculate the Alpha values for the stocks, and again calculate weights, and again buy 100 USD worth of portfolio. [Note: In BRAIN platform, we use constant booksize for all the days, regardless of whether your portfolio makes money or loses money.]<br/>The booksize used by BRAIN platform is 20 Million USD for the US based stocks.</p><p>This is repeated for each day in the simulation period to calculate and plot the cumulative PnL.</p>\", \"id\": \"a310d1ba-1f7a-47b7-a140-323b870e8063\"}]",
+      "lastModified": "2021-12-23T03:10:11.108171-05:00"
+    },
+    {
+      "id": "short-term-trading",
+      "category": "Brain and Alphas",
+      "sequence": 93,
+      "question": "Aren\u2019t we supposed to focus on short term trading? Why is the time interval of several years? Is that just for demonstration purposes?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Such time frames are for simulation purposes and it helps us conceptualize what would have happened if this Alpha was put into a strategy during that time period with daily activity, for daily frequency trading.</p>\", \"id\": \"4003558b-404c-40ea-b9ca-5cf265dea278\"}]",
+      "lastModified": "2019-01-13T22:26:53.666947-05:00"
+    },
+    {
+      "id": "statistical-arbitrage",
+      "category": "Brain and Alphas",
+      "sequence": 94,
+      "question": "Could you please explain statistical arbitrage?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>It is like betting on the law of large numbers. Assuming you win 51% of the number of times you bet which stock will perform better, you will make money on average, thereby exploiting the arbitrage in a statistical way.</p>\", \"id\": \"a9339008-b7a2-4ac3-972c-c0d40748a575\"}]",
+      "lastModified": "2019-01-13T22:27:31.572728-05:00"
+    },
+    {
+      "id": "r-matlab",
+      "category": "Brain and Alphas",
+      "sequence": 95,
+      "question": "I use R and MATLAB for simulations. Is there any way in which I can use R or MATALB for Alphas?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Good question but BRAIN platform is available with direct Expressions.</p>\", \"id\": \"685c3d43-3893-411d-92d6-5e2c702928b1\"}]",
+      "lastModified": "2021-12-23T03:10:53.022298-05:00"
+    },
+    {
+      "id": "know-weights-change",
+      "category": "Brain and Alphas",
+      "sequence": 96,
+      "question": "How would we know what the weights that are being given to each stock everyday are and how the weights are changing every day?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> You won&#x27;t have visibility into specific equities as an Alpha is designed to create overall strategy that can be applied in a weighted fashion across the portfolio. </p>\", \"id\": \"4bd62c3e-66c3-4f41-be86-d76d609db360\"}]",
+      "lastModified": "2019-01-13T22:28:40.681719-05:00"
+    },
+    {
+      "id": "high-freq-intraday-trade",
+      "category": "Brain and Alphas",
+      "sequence": 98,
+      "question": "Is BRAIN platform doing high-frequency trade? And is it doing intraday trade?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Our Alpha is daily rebalanced and daily simulated instead. Strictly speaking, we are mainly doing daily rebalance middle frequency Alpha research. \\u201cLow\\u201d or \\u201cHigh\\u201d frequency depends on the audience. To mutual fund, weekly rebalance is \\u201chigh\\u201d. For the real high frequency trading firms, daily rebalance is \\u201clow\\u201d. We are definitely not the common referred \\u201cHFT\\u201d whose advantage is mainly on execution speed.</p>\", \"id\": \"84dcc682-3179-4468-82d9-25c9460507d7\"}]",
+      "lastModified": "2021-12-23T03:11:41.248422-05:00"
+    },
+    {
+      "id": "automatical-api",
+      "category": "Brain and Alphas",
+      "sequence": 99,
+      "question": "Would it be possible to provide an API so that I can use OAuth or something similar to send an Alpha to the server, and get a json style response on how well it performed, so that I could then parse it and adjust my algorithm automatically?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>I am afraid BRAIN platform cannot support API to send an Alpha to server. Your suggestion is appreciated. We will forward to develop team for further discussion.</p>\", \"id\": \"2ce85870-2e18-4b88-b0fe-5c9f701299f4\"}]",
+      "lastModified": "2021-12-23T03:12:31.468596-05:00"
+    },
+    {
+      "id": "definition-signal-increase-sharpe",
+      "category": "Brain and Alphas",
+      "sequence": 101,
+      "question": "What's the actual definition of signal? How much Sharpe increasing could be reached when improving the signal?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Signal is a loosely defined term and so does not have any rigorous definition as such. In our talk we call any elementary model which on backtest shows a glimmer of a possible Alpha as signal. Filtering, weighing with different factors, improving the basic expressions of the signal etc. can help you achieve good performance improvement over the signal. </p>\", \"id\": \"d860a368-8222-4423-99b0-0283f1a1a6dd\"}]",
+      "lastModified": "2019-01-13T22:32:43.584150-05:00"
+    },
+    {
+      "id": "access-list-all-var-func",
+      "category": "Data API",
+      "sequence": 102,
+      "question": "Where can I access the list of all variables(e.g. close, open) and functions(e.g. min, max)?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>In <a href=\\\"https://platform.worldquantbrain.com/learn/data-and-operators/datasets\\\">Available Datasets</a> and <a href=\\\"https://platform.worldquantbrain.com/learn/data-and-operators/operators\\\">Available Operators</a> sections in BRAIN platform, you can see all available variables and operators. Furthermore, <a href=\\\"https://platform.worldquantbrain.com/learn/documentation/create-alphas/example-expression-alphas\\\">Alpha Examples</a> page shows you how to use these data and functions in expressions.</p>\", \"id\": \"438d4ab4-d897-4dd8-94d2-6ffc2a93a757\"}]",
+      "lastModified": "2022-02-22T11:46:24.761628-05:00"
+    },
+    {
+      "id": "nan-zero",
+      "category": "Data API",
+      "sequence": 103,
+      "question": "What does NaN mean? Is it equal to zero?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>NaN stands for <b>Not a Number</b>. It is used to indicate results of \\u2018invalid\\u2019 operations like division by zero or if some data is corrupt or unavailable. If Alpha = NaN for some stock, then it means no position is taken on that stock. While if Alpha = 0 for some stock, then after operations like decay, neutralization etc. Alpha may have a non-zero value, resulting in some position being taken on the stock. In a variety of situations, if there is no Alpha value for an instrument, the Alpha is set to NaN. E.g.: if there is bad or missing data, the value is set to invalid.</p>\", \"id\": \"9b3968d7-4f41-4489-8ec9-9fd19c2237e4\"}]",
+      "lastModified": "2019-01-13T22:51:25.141666-05:00"
+    },
+    {
+      "id": "data-cache-refresh",
+      "category": "Data API",
+      "sequence": 104,
+      "question": "How often does the data cache get refreshed?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>The data gets refreshed every week. Once it is refreshed, you will be able to work with the most recently available data.</p>\", \"id\": \"d01cb502-5291-4991-99f8-72365b227d29\"}]",
+      "lastModified": "2019-01-13T22:51:35.447972-05:00"
+    },
+    {
+      "id": "financial-ratio-provided",
+      "category": "Data API",
+      "sequence": 105,
+      "question": "I feel there are limited financial ratios, EBITDA, ROE, ROA, etc.  Is there any other financial ratio provided, or do we have to calculate it by ourselves?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>All the data series that are available currently are listed on the Help page. More are going to be released in the coming months.</p>\", \"id\": \"541ce43d-2679-4088-97c3-adff334cf807\"}]",
+      "lastModified": "2019-01-16T05:05:25.497263-05:00"
+    },
+    {
+      "id": "underlying-return-variable",
+      "category": "Data API",
+      "sequence": 106,
+      "question": "I wonder what's the underlying of the return variable for the Alpha expression? I mean, which stock's return is THE RETURN? By the way, is there any way to change the default underlying asset? Say I want use my Alpha to trade hi-tech companies like Google and Apple, but not retail companies like Walmart.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>BRAIN platform doesn&#x27;t calculate returns for individual stocks or a user defined subset of instruments (stocks/contracts). Instead it calculates returns for a universe of liquid instruments. BRAIN platform gives you the option to choose from different universes (please read the FAQ for more details). Eg: If you choose USTOP3000 stocks, BRAIN platform will evaluate the expression for the top 3000 liquid stocks in the US region. Unfortunately, you cannot work with a subset of the universe or specify the industry/sub-industry. All you can do in this case is change the Universe settings using the Settings panel.<br/>This is done by BRAIN platform to ensure that you make a robust Alpha model that is not biased to some stocks. This is a method of ensuring that your Alpha is market/industry/sub-industry neutralized.</p>\", \"id\": \"e24054e6-6581-47b5-886b-e952f4054343\"}]",
+      "lastModified": "2021-12-23T03:15:14.333005-05:00"
+    },
+    {
+      "id": "download-data",
+      "category": "Data API",
+      "sequence": 107,
+      "question": "Is there some way I could download the data for the equity/future etc. and then work on it in Matlab etc. and then upload just the Alpha. I am unable to get the data.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>I am sorry but there is no way you can download data for equity/future at your end and upload the Alpha on the site.</p>\", \"id\": \"894d66ca-3c28-4037-a118-6be77c6c8083\"}]",
+      "lastModified": "2019-01-13T22:50:29.130359-05:00"
+    },
+    {
+      "id": "today-close-tomorrow-open",
+      "category": "Data API",
+      "sequence": 108,
+      "question": "Is today's closing price equal to tomorrow's opening price?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Quite commonly, a security&#x27;s opening price will not be identical to its closing price. This is due to after-hours trading and to changes in investor valuations or expectations of the security occurring outside of trading hours. Nasdaq uses an approach called the &quot;opening cross,&quot; to decide on a price level that would serve as the best opening price, given the orders that have accumulated overnight.<br/>Note: This information was found in <a href=\\\"https://www.investopedia.com/\\\">investopedia.com</a>.</p>\", \"id\": \"0cd26180-6bfb-4726-8aaa-1cf65d1fe794\"}]",
+      "lastModified": "2019-01-13T22:50:19.820774-05:00"
+    },
+    {
+      "id": "weighted-or-absolute-value",
+      "category": "Data API",
+      "sequence": 109,
+      "question": "Is the volume vector weighted (i.e. a ratio of the traded volume of that instrument to the TOTAL volume traded on that particular day) or does it give the absolute value?\r\n    In case it gives the absolute value, how do I sum up all the volumes to get the total volume of trade on that day?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  You can use group_sum operator to sum up the volume of all stocks in a group, when the group is market, you can get the total volume of trade on that day.</p>\", \"id\": \"d10b15c7-a1ce-4865-a923-db3ffa54614f\"}]",
+      "lastModified": "2019-01-16T05:06:02.623244-05:00"
+    },
+    {
+      "id": "use-beta",
+      "category": "Data API",
+      "sequence": 110,
+      "question": "Is there a way to use beta(risk)? Basically how to get the market data?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>You can use group_sum or the group_mean operator to calculate the total returns or the mean returns of the instruments in a specific group, and when the group is market, the output is just the market data.</p>\", \"id\": \"3c41104e-20a7-444d-9ec4-e35accf277e3\"}]",
+      "lastModified": "2019-01-16T05:07:03.140935-05:00"
+    },
+    {
+      "id": "return-return_assets",
+      "category": "Data API",
+      "sequence": 111,
+      "question": "What is the difference between returns and return_assets?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Returns here indicates daily return for each equity which evaluates the percentage difference between today and ytd&#x27;s close prices. Return_assets here indicates Return on assets(ROA) which gives you an idea of how total assets are managed to generate profit. And it is calculated by net income/ total assets.</p>\", \"id\": \"7c7c428f-5401-4311-99d9-35ac3cb9aa63\"}]",
+      "lastModified": "2019-01-13T22:49:48.433510-05:00"
+    },
+    {
+      "id": "debt-liabilities-past-value",
+      "category": "Data API",
+      "sequence": 112,
+      "question": "First, what the difference between debt and liabilities defined in your system? and what is the difference between cashflow_sales and cashflow_operations? It seems that cashflow_operation has included cashflow_sales?\r\n    Second, how to get the past values of some data. For example, cashflow is said to be quarterly cashflow. So, should the value of cashflow in the last quarter be written as ts_delay(cashflow,1) or as ts_delay(cashflow, 256/4)?\r\n    Similarly, is the data, such as eps, bookvalue_ps, debt, asset, operating_income, calculated daily or yearly? For example, to get the value of assets last year, is it be written as ts_delay(asset,1) or as ts_delay(asset, 256)?\r\n    Last, how can I get the data of  issued shares (Shares outstanding plus treasury share) in BRAIN platform?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>(1) Debt vs Liability<br/>Liability means more than debt. For instance, deferred income tax, unearned rev blanks are also included in calculating liability.<br/>(2). Cashflow_sales vs Cashflow_Operation<br/>Cashflow_Operation is the cash flow provided by operations. Operation activities include not only sales activity but also the production and delivery of the company&#x27;s product as well as collecting payment from its customers. This could include purchasing raw materials, building inventory, advertising, and shipping the product. Hence, Cashflow_sales is a part of Cashflow_Operation since it only provides cash flow generated by sales activity.<br/>(3). You could use ts_delay(fundamental data, 60) to get last quarter\\u2019s value since we could have 20 as work day for one month.<br/>(4). Same question. This should be ts_delay(asset, 250). You could keep simple parameter like 20/60/250 to save your time rather than fit for parameter like 20 to 22.<br/>(5). All available data are provided in the guide document and help section.</p>\", \"id\": \"ee363b0b-c57c-428e-9d6d-9a065e5a3896\"}]",
+      "lastModified": "2021-12-23T03:16:20.664818-05:00"
+    },
+    {
+      "id": "put-call-ratio",
+      "category": "Data API",
+      "sequence": 113,
+      "question": "I could not find info about put/call ratios in the guide. It is possible to do that?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> By now this data is available for consultants only.</p>\", \"id\": \"43760f44-38f1-485b-8a36-c11f1d450bed\"}]",
+      "lastModified": "2019-01-16T05:08:39.496026-05:00"
+    },
+    {
+      "id": "example-quarterly-statements",
+      "category": "Data API",
+      "sequence": 114,
+      "question": "Is there an example on the use of Quarterly statements like how are they taken into consideration for example, last quarter ending just today, or quarters represent fixed times of the year. Also, I am having doubts on how to use January trend effect.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Quarterly data means the data is released approximately once a quarter by the concerned authority. The data field will hold the latest available value for that index and will get updated when the next data value is released. The consecutive releases are not exactly equal to a quarter of a year as the release dates are not fixed.<br/>January trend cannot be used by writing an expression. I would suggest that January trend is more of a beta than an Alpha as it bets on the trend of the overall market and thus should be avoided as betting on the market is risky. Neutralization is done so that the effect of the market can be negated as much as possible and hence I would suggest not trying to capture the January trend as all the strategies are to be market neutral.</p>\", \"id\": \"3e9df47e-6e1e-4ea5-8ab4-683e50f022fc\"}]",
+      "lastModified": "2019-01-13T22:49:19.594620-05:00"
+    },
+    {
+      "id": "use-of-volume",
+      "category": "Data API",
+      "sequence": 115,
+      "question": "What is the use of volume?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Volume signifies how many trades have taken place for that stock. You could try google-searching &quot;Use of volume in stock market predictions&quot; to understand how you can use it. There are many technical indicators based on volume that you can model your Alphas around. </p>\", \"id\": \"71095950-fbf3-4927-bbeb-1a7fca43d251\"}]",
+      "lastModified": "2019-01-13T22:54:13.061986-05:00"
+    },
+    {
+      "id": "option",
+      "category": "Data API",
+      "sequence": 116,
+      "question": "Is option included in instruments?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> For the participants of WorldQuant Challenge this data is not available. After you become the Consultant there will be more opportunities to develop alphas. </p>\", \"id\": \"799cf501-1a90-4401-8668-c5f93ce7ea51\"}]",
+      "lastModified": "2019-01-13T22:54:54.844450-05:00"
+    },
+    {
+      "id": "vwap",
+      "category": "Data API",
+      "sequence": 117,
+      "question": "Explain vwap in detail.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Volume-weighted average price (VWAP) is the ratio of the value traded to total volume traded over a particular time horizon (usually one day). It is a measure of the average price a stock trades at over the trading horizon. Please visit <a href=\\\"http://en.wikipedia.org/wiki/Volume-weighted_average_price\\\">http://en.wikipedia.org/wiki/Volume-weighted_average_price</a> for more details. All our enlisted data can be google-searched for more information and tips on how to use them. </p>\", \"id\": \"e172c690-2dc0-4095-851e-777ea1ce5de5\"}]",
+      "lastModified": "2019-01-13T22:55:17.134176-05:00"
+    },
+    {
+      "id": "define-liquidity",
+      "category": "Data API",
+      "sequence": 118,
+      "question": "Define liquidity.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Liquidity in finance actually means volume of trade. Definition in <a href=\\\"http://www.investopedia.com/\\\">www.investopedia.com</a> \\u2013 Liquidity is the degree to which an asset or security can be bought or sold in the market without affecting the asset&#x27;s price. Liquidity is characterized by a high level of trading activity. Assets that can be easily bought or sold are known as liquid assets. </p>\", \"id\": \"ae485bf8-86d5-4018-8c5e-f6f8a90b911f\"}]",
+      "lastModified": "2019-01-13T22:55:45.934880-05:00"
+    },
+    {
+      "id": "use-fundamental-data",
+      "category": "Data API",
+      "sequence": 119,
+      "question": "In what way are we expected to use the fundamental data such as sales, cogs etc., as these don't change daily?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> You&#x27;re right, some of that data will only be released quarterly, but technical data (equity related) will change regularly, so you can use a combination of data relationships. </p>\", \"id\": \"fd75d70b-3fbb-450c-9f14-cac838641dd7\"}]",
+      "lastModified": "2019-01-13T22:56:28.606264-05:00"
+    },
+    {
+      "id": "sharesout",
+      "category": "Data API",
+      "sequence": 120,
+      "question": "Could you re-explain the term sharesout?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Sharesout refers to the number of shares available for purchase on the market. Please visit <a href=\\\"http://en.wikipedia.org/wiki/Shares_outstanding\\\">http://en.wikipedia.org/wiki/Shares_outstanding</a> for more details. </p>\", \"id\": \"2badb885-4383-4d13-8c1c-5d80d3eed2a0\"}]",
+      "lastModified": "2019-01-13T22:56:51.820745-05:00"
+    },
+    {
+      "id": "calculate-ev",
+      "category": "Data API",
+      "sequence": 121,
+      "question": "I want to calculate EV according to the definition given here: http://en.wikipedia.org/wiki/Enterprise_value",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Enterprise value could be calculated as market cap plus debt, minority interest and preferred shares, minus total cash and cash equivalents. Data like minority interest is not currently available in BRAIN platform and might be added in the near future.</p>\", \"id\": \"7aab685c-b643-4744-b181-8acb3bcccd0f\"}]",
+      "lastModified": "2021-12-23T03:17:05.174139-05:00"
+    },
+    {
+      "id": "adv20",
+      "category": "Data API",
+      "sequence": 122,
+      "question": "How's adv20 calculated?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> adv20 = ts_delay(ts_mean(volume,20),1)</p>\", \"id\": \"639128b5-616d-48fd-81ec-2dbc533b43ee\"}]",
+      "lastModified": "2019-01-16T05:11:34.076379-05:00"
+    },
+    {
+      "id": "covariance-correlation",
+      "category": "Data API",
+      "sequence": 123,
+      "question": "What is the difference between covariance and correlation?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Answer: A Mathematical answer can be found here : <a href=\\\"https://en.wikipedia.org/wiki/Covariance_and_correlation\\\">https://en.wikipedia.org/wiki/Covariance_and_correlation</a></p><p>A statistical one is shown here:<a href=\\\"http://surveymethodsaddicts.blogspot.sg/2008/09/what-is-difference-between-correlation.html\\\">http://surveymethodsaddicts.blogspot.sg/2008/09/what-is-difference-between-correlation.html</a></p>\", \"id\": \"a3b13fee-f056-48be-b591-11c2485752c3\"}]",
+      "lastModified": "2019-01-13T22:58:34.342327-05:00"
+    },
+    {
+      "id": "st-debt-curr-liabilities",
+      "category": "Data API",
+      "sequence": 124,
+      "question": "What is the difference between Short term debt and current liabilities?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Short term debt is given here:\\u00a0\\u00a0<a href=\\\"http://www.investopedia.com/terms/s/shorttermdebt.asp\\\">http://www.investopedia.com/terms/s/shorttermdebt.asp</a><br/>And explanation for current liabilities is given -\\u00a0<a href=\\\"http://www.investopedia.com/terms/c/currentliabilities.asp\\\">http://www.investopedia.com/terms/c/currentliabilities.asp</a><br/>Current liabilities appear on the company&#x27;s balance sheet and include short term debt, accounts payable, accrued liabilities and other debts. </p>\", \"id\": \"cd7d54bf-b885-4f5d-b86c-e42003e01c9c\"}]",
+      "lastModified": "2019-01-13T22:59:18.393263-05:00"
+    },
+    {
+      "id": "working-capital",
+      "category": "Data API",
+      "sequence": 125,
+      "question": "I wish to use working capital in my Alpha . In the current assets, there is no provision to remove cash from it. Where is the cash equivalent /cash fundamental data?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Other fundamental data such as cash &amp; cash equivalents are not available currently and will be added in the next update in BRAIN platform. All available items have been concluded in BRAIN platform help page, and please utilize those to facilitate your Alpha idea first.</p>\", \"id\": \"9b6eefe6-b0ab-473e-8bb7-131c49f5db19\"}]",
+      "lastModified": "2021-12-23T03:17:51.915230-05:00"
+    },
+    {
+      "id": "diff_roe_roa",
+      "category": "Data API",
+      "sequence": 126,
+      "question": "What reasons can cause a huge difference between the ROE and ROA of a company?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Return on equity(ROE) helps investors gauge how their investments are generating income, while return on assets(ROA) helps investors measure how management is using its assets or resouces to generate more income. Though the two are measuring different management effectiveness, they are also closely related with the Dupont identity.<br/>Since ROE, which euals net income divided by shareholders&#x27; equity, has unavailable items in BRAIN platform(we could support common equity currently), you could try to facilitate your Alpha ideas on ROA first. Other fundamental items might be added in the near future.</p>\", \"id\": \"d09b0122-0cb5-4f86-92ac-f92cd2c3294e\"}]",
+      "lastModified": "2021-12-23T03:18:21.860903-05:00"
+    },
+    {
+      "id": "pe_ratio",
+      "category": "Data API",
+      "sequence": 127,
+      "question": "I was reading about the use of p/e ratio in predicting the returns but i don't know how to calculate the earnings for the full year and also is the price and the close are same.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> You can use the quarterly data also for calculating the p/e ratio. If you want to use annual data then you can approximate it based on the values of data of previous quarters and access values at delays of quarter to do so.\\u00a0<br/></p><p>Also the p in p/e ratio does represent the close price but you may also use some other measure here which can replace p and improve your idea and make it unique. </p>\", \"id\": \"b8e20087-686d-4265-bd30-0e5a99b5797a\"}]",
+      "lastModified": "2019-01-14T02:06:38.485975-05:00"
+    },
+    {
+      "id": "eps",
+      "category": "Data API",
+      "sequence": 128,
+      "question": "The term eps - is it for one day or for a year?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> The fundamental data is updated once a quarter or once a year. It can also be updated more often when revisions occur. </p>\", \"id\": \"c6e2852d-2e6d-43f0-a89c-01c8643e72fa\"}]",
+      "lastModified": "2019-01-14T02:07:03.554309-05:00"
+    },
+    {
+      "id": "dividend-yield",
+      "category": "Data API",
+      "sequence": 129,
+      "question": "What is dividend yield?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Dividend yield is a financial ratio that shows how much a company pays out in dividends each year relative to its share price. In the absence of any capital gains, the dividend yield is the return on investment for a stock. Dividend yield is calculated as :<br/>The ratio of Dividend per share to price of each share.<br/></p><p>Investopedia explains &#x27;Dividend Yield&#x27; as:<br/></p><p>Dividend yield is a way to measure how much cash flow you are getting for each dollar invested in an equity position - in other words, how much &quot;bang for your buck&quot; you are getting from dividends. Investors who require a minimum stream of cash flow from their investment portfolio can secure this cash flow by investing in stocks paying relatively high, stable dividend yields.<br/></p><p>To better explain the concept, refer to this dividend yield example: If two companies both pay annual dividends of $1 per share, but ABC company&#x27;s stock is trading at $20 while XYZ company&#x27;s stock is trading at $40, then ABC has a dividend yield of 5% while XYZ is only yielding 2.5%. Thus, assuming all other factors are equivalent, an investor looking to supplement his or her income would likely prefer ABC&#x27;s stock over that of XYZ.<br/></p><p>Wikipedia and Investopedia have very good explanations for financial terms. </p>\", \"id\": \"1e9a7c4c-3ab2-451f-80b3-cc5cf438fcef\"}]",
+      "lastModified": "2019-01-14T02:07:47.095790-05:00"
+    },
+    {
+      "id": "move-average",
+      "category": "Operators and Functions API",
+      "sequence": 130,
+      "question": "Is there any existing function to implement moving average calculation?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Sum, Sum_i and Call_i among others can be used to construct various moving averages. To calculate exponential moving average, please use the ts_decay_exp_window(x,d,factor=1) function.</p>\", \"id\": \"79cc5d79-08b8-438c-a501-fe38d58fff8f\"}]",
+      "lastModified": "2021-12-22T02:36:32.621974-05:00"
+    },
+    {
+      "id": "3-condition",
+      "category": "Operators and Functions API",
+      "sequence": 131,
+      "question": "Is it possible to construct an Alpha with 3 conditions? e.g.\r\nif (close>x) then a;\r\nif (close>y) then b;\r\notherwise c;",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Yes, you can use the conditional operator, <i>&lt;condition&gt; ? &lt;expr_true&gt; : &lt;expr_false&gt;</i>, to create nested conditions in your Alpha expression.<br/>For example:<br/><i> close &gt; x ? a : close &gt; y ? b : c</i></p>\", \"id\": \"6d60b530-3ae8-445f-9d48-3b5f9195f130\"}]",
+      "lastModified": "2022-02-23T02:31:07.480003-05:00"
+    },
+    {
+      "id": "skewness",
+      "category": "Operators and Functions API",
+      "sequence": 132,
+      "question": "Explain skewness.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>In probability theory and statistics, skewness is a measure of the asymmetry of the probability distribution of a real-valued random variable about its mean. The skewness value can be positive or negative, or even undefined. Please refer <a href=\\\"http://en.wikipedia.org/wiki/Skewness\\\">http://en.wikipedia.org/wiki/Skewness</a> for details on skewness. </p>\", \"id\": \"82b87c59-7380-4f84-9346-9b77f21af252\"}]",
+      "lastModified": "2021-12-22T02:18:59.743076-05:00"
+    },
+    {
+      "id": "brain-platform-resources",
+      "category": "Operators and Functions API",
+      "sequence": 133,
+      "question": "I can find only a few mathematic functions and cumulate APIs here, are there any more resources can help us know much more about the Brain platform system and the RF tactics.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>All the functions and data available for use on Brain platform are given in the &#x27;Available Data and Operators&#x27; section. Please refer our Examples in &#x27;Alpha Tutorials&#x27; section to learn how to use them. We are working on releasing more functions, datasets and asset classes soon. We will also be releasing the Help Documentation that will cover Alpha research, more examples and illustrations. We will keep you updated on the same.</p><p><br/>Until then, please feel free to send us a ticket if you have suggestions on how to improve Brain platform(eg: for a particular function/new features/etc. to be added) or technical issues faced while using Brain platform.</p>\", \"id\": \"ff247b42-0bb8-4606-b47e-4d83c399955d\"}]",
+      "lastModified": "2021-12-23T03:30:23.507277-05:00"
+    },
+    {
+      "id": "exponential-function",
+      "category": "Operators and Functions API",
+      "sequence": 134,
+      "question": "The programming does not provide a function for exponential calculation. Would you please add exponential function in as there is logarithm function?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> We have an exponentiation operator ( ^ ), which you can use. For example if you want to calculate &quot; e (Euler&#x27;s Constant) to the power x &quot; you may use: (2.71828 ^ x), in your expression. </p>\", \"id\": \"0be909d3-4d05-463a-9b1e-14f9b9615730\"}]",
+      "lastModified": "2021-12-22T02:20:08.442507-05:00"
+    },
+    {
+      "id": "decay-delay",
+      "category": "Operators and Functions API",
+      "sequence": 135,
+      "question": "Please explain Decay and Delay in detail.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Delay determines when your strategy takes positions on stocks, that is at what time during the day does it decide to buy and sell.<br/>Delay = 1 means that positions are taken in the morning just before market open, i.e. your code is run every day just before market open and can use data (like open, close, high, low) up to the previous day.<br/>When Delay = 0, the positions are taken in the evening just before the market closes, i.e. your code is run every day just before market closes and can use data up to that day itself.<br/></p><p>Since Delay 0, uses more recent information it is likely that a Delay 0 strategy would have better performance than a similar Delay 1 strategy, however this may not always be the case.<br/></p><p>Decay is an operation that is applied to your Alpha&#x27;s output.Decay, is used to &quot;smooth&quot; or average out your Alpha values. For example if you set Decay = 5, then your Alpha value is calculated using weighted sum of previous 5 day&#x27;s Alpha values:<br/>Alpha_modified = (5*Alpha[today] + 4*Alpha[today-1] + ... + 1*Alpha[today-4]) / 15</p>\", \"id\": \"59f272ee-8e2f-4fae-a583-6d15da24f556\"}]",
+      "lastModified": "2022-02-23T02:32:20.961052-05:00"
+    },
+    {
+      "id": "pasteurize",
+      "category": "Operators and Functions API",
+      "sequence": 136,
+      "question": "Can you please explain the actual effect of this function Pasteurize(x) on an array?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p><b>Pasteurize(x)</b> takes an array as input and replaces all the values which are INF in it by NAN. It means that if your Alpha is 1/returns and if returns are 0 for a day then it will give INF value to the stock and as it is not advisable to give high weightage to only one stock pasteurize(Alpha) can and should be used to replace that INF values by NAN values. A NAN value implies that no weight will be given to that stock. Please note that Alpha=NAN is different from Alpha=0 as a 0 Alpha value can be affected by operations like decay and neutralization and thus end up with non-zero value, but a NAN Alpha value will remain NAN even after the operations.</p><p>The other important feature of pasteurize - is to set NaN to the instruments that are not in the Universe defined by Settings. Imagine, that instrument <b>x</b> at some point of time belongs not to TOP 1000 but to TOP 2000 Universe. Then <b>pasteurize(x)</b> will set NaN to this instrument. This feature might be very useful when you are working with group operators that doesn&#x27;t imply pasteurization as operator may be using all available instruments instead of those defined by Settings.</p>\", \"id\": \"b4855f64-335c-4740-a34e-4a8d8b53603e\"}]",
+      "lastModified": "2022-02-23T02:32:58.353832-05:00"
+    },
+    {
+      "id": "indneutralize",
+      "category": "Operators and Functions API",
+      "sequence": 137,
+      "question": "I am unable to use the IndNeutralise option. Could you please raise an example of y in IndNeutralize(x, y)?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Suppose you want to neutralize returns over industry, then you can use: IndNeutralize(returns, industry)<br/>If you want to neutralize over sector you can use: IndNeutralize(returns, sector) .. etc. </p>\", \"id\": \"d92166e2-ed2c-4ba2-a381-96b1eaf355fb\"}]",
+      "lastModified": "2021-12-22T02:22:14.814341-05:00"
+    },
+    {
+      "id": "min",
+      "category": "Operators and Functions API",
+      "sequence": 138,
+      "question": "What is the meaning of x and y in min(x,y)?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Min(x,y) calculates parallel minimum of vectors x and y (similar to the pmin function in R). This takes 2 vectors as arguments and returns a single vector giving the \\u2018parallel\\u2019 minima of the vectors. The first element of the result is the minimum of the first elements of all the arguments, the second element of the result is the minimum of the second elements of all the arguments and so on. eg: min(0.5*(open+close), high)<br/>This expression takes the parallel Minimum of vectors high and the vector resulting from halving the sum of vectors open and close.</p>\", \"id\": \"bb34f172-7043-4dde-a4bd-6cb04ad50a6e\"}]",
+      "lastModified": "2021-12-22T02:45:14.611799-05:00"
+    },
+    {
+      "id": "conditional-expression",
+      "category": "Operators and Functions API",
+      "sequence": 139,
+      "question": "Is it necessary for Alpha expressions to be one liner unconditioned? Depending on previous performance, can be have different sets of Alpha expressions for different performances and if yes , how to write those type of conditional Alpha expressions in the Brain platform simulator.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>You can like conditional Alpha expression using the conditional operator &lt;condition&gt;?&lt;expr_true&gt;:&lt;expr_false&gt;. It can be used to define if..else.. like constructs.<br/>For example:<br/>close &gt; open ? 0.5*(high - low) : vwap - close<br/>this is equivalent to<br/>if (close &gt; open) then<br/> Alpha = 0.5 * (high - low)<br/>else<br/> Alpha = vwap - close.</p><p>You can combine multiple conditional operators, if you want nested conditions. For example:<br/>close &gt; open ? (high / low &gt; 1.25 ? close - open : 0.5 * (high - low) ) : vwap - close<br/>this is equivalent to:<br/>if (close &gt; open) then<br/> if (high / low &gt; 1.25) then<br/> Alpha = close - open<br/> else<br/> Alpha = 0.5 * (high - low)<br/>else<br/> Alpha = vwap - close</p>\", \"id\": \"f0c84356-33f4-4363-9ccd-f937ad8819db\"}]",
+      "lastModified": "2022-02-23T02:33:56.082331-05:00"
+    },
+    {
+      "id": "ts_moment",
+      "category": "Operators and Functions API",
+      "sequence": 140,
+      "question": "Could you give me the exact formula which defines ts_moment command?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>The function ts_moment(x, d, k=0) calculates the kth central moment of the vector x, over the last n days. It is calculated as follows:<br/>Let m = mean of x over last n days = (x[date] + x[date-1] + ... + x[date - (n-1)]) / n<br/>Now ts_moment(x, d, k=0) = mean of (x - m)^k over the last n days = ( (x[date] - m)^k + (x[date-1] - m)^k +... + (x[date - (n-1)] - m)^k ) / n</p><p>Observe: Setting k = 2, gives variance of x over last n days. Setting k = 3, gives skewness of x over the last n days and so on. Kth Central Moment is just a generalized concept.</p>\", \"id\": \"edef720c-dde0-4dad-b2a2-2cc4feb734e7\"}]",
+      "lastModified": "2021-12-22T02:24:03.397828-05:00"
+    },
+    {
+      "id": "delay-decay",
+      "category": "Operators and Functions API",
+      "sequence": 141,
+      "question": "Difference between delay and decay in terms of no of days?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>ts_delay(close,5) means the close price 5 day ago. Whereas ts_decay_linear(close,5) is the time averaged value of the close price over the last 5 days.</p>\", \"id\": \"47660af6-d685-4fd3-8471-af61ad01fbaa\"}]",
+      "lastModified": "2021-12-23T01:49:22.280406-05:00"
+    },
+    {
+      "id": "delay-example",
+      "category": "Operators and Functions API",
+      "sequence": 142,
+      "question": "Can you go through the concept of delay again with an example?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>If Alpha=-returns and it is delay 1, then the Alpha vector is dependent on yesterday&#x27;s return. If the delay is et to 0, then the Alpha vector is dependent on today\\u2019s return too.</p>\", \"id\": \"e056f32e-f5f5-4844-800f-191ff0f04f49\"}]",
+      "lastModified": "2022-02-23T02:34:19.607790-05:00"
+    },
+    {
+      "id": "smoothing-factor",
+      "category": "Operators and Functions API",
+      "sequence": 143,
+      "question": "Could you please explain Smoothing Factor in Exponential Decay Function? Was that the bigger the smoothing factor is the faster the variable decay?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Exponential decay function over the past d days, where facctor is the smoothing factor.</p><p>ts_decay_exp_window(x, d, factor = 1) = (x[date] + x[date - 1] * factor + \\u2026 + x[date \\u2013 (d - 1)] * (factor ^ (d \\u2013 1))) / (1 + factor + \\u2026 + factor ^ (d - 1))</p><p>From this definition, it is clear that 0 &lt; factor &lt; 1. For if &#x27;factor&#x27; was greater than 1, then more weight would be assigned to older values than the newer ones. For example, x[today - 1] would be assigned more weight than x[today], which means more recent information is given less weight, and this is probably not what you&#x27;d like.</p><p>If you decrease &#x27;factor&#x27; (bring it closer to 0) then the function would decay faster, assigning much less weight to older value. If you increase &#x27;factor&#x27; (bring it closer to 1) then the function would decay slowly. Setting factor = 1, would mean no decay, all terms would be assigned equal weights and it would be like taking a simple arithmetic mean of all the values.</p>\", \"id\": \"3bd11bbf-7e80-4c27-a5eb-27399cc813bf\"}]",
+      "lastModified": "2021-12-29T07:23:21.793137-05:00"
+    },
+    {
+      "id": "risk-neutral-skewness",
+      "category": "Operators and Functions API",
+      "sequence": 144,
+      "question": "What is Risk Neutral Skewness?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Risk-Neutral Skewness: Evidence from Stock Options is a paper which explains the basic meaning of what is implied by the term risk neutral skewness. </p>\", \"id\": \"21d21cd6-a859-478e-9f84-511813c796d4\"}]",
+      "lastModified": "2021-12-22T02:25:36.564772-05:00"
+    },
+    {
+      "id": "fractional-para-in-decay",
+      "category": "Operators and Functions API",
+      "sequence": 145,
+      "question": "I found that if the f factor in the ts_decay_exp_window  is a fractional number, then the pnl of Alpha (ts_decay_exp_window(Close,5,2/13)) will be 0. When substitute 2/13 to 0.15, it become normal. I think this is a bug in the BRAIN platform",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>No, it&#x27;s not a bug. Subexpressions are not allowed while using BRAIN platform functions. eg: expressions like ts_delay(close,2+1), ts_decay_exp_window(Close,13,2/13) etc give 0 PnL.<br/>We will add the subexpression feature in the next release of BRAIN platform!<br/>Until then, please evaluate and use constants instead.</p>\", \"id\": \"6ccbb438-e720-452c-809d-cf2eeee416b1\"}]",
+      "lastModified": "2021-12-29T07:24:46.076549-05:00"
+    },
+    {
+      "id": "-1-alpha",
+      "category": "Alpha Expressions",
+      "sequence": 147,
+      "question": "What does -1*Alpha imply?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>The final Alpha values (after neutralization etc.) indicate what proportions of the investment pool should be used to go long on (for +ve values) or short on (-ve values) various tickers. Thus it is fairly straightforward to figure out how various manipulations will affect Alpha weights. -1*Alpha would use the exact same amount of capital to go long on a ticker as Alpha would use to go short on the same ticker.</p>\", \"id\": \"01c98081-f499-43ed-ba1e-7fcb60aa16e1\"}]",
+      "lastModified": "2019-01-14T02:29:32.961224-05:00"
+    },
+    {
+      "id": "parabolic-sar",
+      "category": "Alpha Expressions",
+      "sequence": 148,
+      "question": "I want to compute Parabolic SAR value for Alphas. But how to set first SAR value in BRAIN platform? So I can use general formula to get next SAR value.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>I am afraid we cannot provide Parabolic SAR value because price and volume in BRAIN platform are all raw data for each stock. Common technical indicators are mathematic formula, so you can find their explanation and corresponding interpretation in websites like Stock Charts, Incredible Charts, etc. I hope it can help you implement Parabolic SAR using <a href=\\\"http://stockcharts.com/school/doku.php?id=chart_school:technical_indicators:parabolic_sar\\\">stockcharts.com- parabolic sar</a>.</p>\", \"id\": \"77d44f03-3fa0-486b-98c7-898e80bba1c2\"}]",
+      "lastModified": "2021-12-23T03:19:15.189655-05:00"
+    },
+    {
+      "id": "up-down-expression",
+      "category": "Alpha Expressions",
+      "sequence": 149,
+      "question": "Let's say I believe that stocks A and B will go up while C will go down. So I go long A and B and short C. How do I write the expression for the same?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>You model your belief in mathematical terms - for example you think A and B will go up because they were down yesterday and C will go down because it was up yesterday - then you can use the -ts_delta(close,1) expression to model it. Here the negative sign indicates mean reversion. Mean reversion means that whatever goes up must come down, and whatever goes down must come back up \\u2013 ie. Their values always tend to mean.</p>\", \"id\": \"55f51100-9097-4aea-978a-c3b460140f2c\"}]",
+      "lastModified": "2019-01-16T05:16:02.009082-05:00"
+    },
+    {
+      "id": "study-material",
+      "category": "Alpha Expressions",
+      "sequence": 150,
+      "question": "I wanted to request extra study material (if possible) regarding the Alpha generation and how to get higher Sharpe for generated Alphas.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Alpha research is a very broad field and you can apply ideas from various backgrounds to achieve a good signal. You can refer to various papers and articles available over net concerning to alpha research. You can search for papers at SSRN site. You could also start with some technical indicators to get some idea and <a href=\\\"http://www.stockcharts.com/\\\">stockcharts.com</a> is a very good starting point for this.<br/></p><p>If the idea is good, the alpha Sharpe will be high. A good idea is an idea which is robust and which performs well consistently over all the years. As such an alpha will have less standard deviation it will have a higher Sharpe ratio and will be considered a good alpha. Thus try to make alphas which work in all situations. </p>\", \"id\": \"79cdf882-f02a-4065-9b1d-bad845ff3c01\"}]",
+      "lastModified": "2019-01-14T02:30:55.801295-05:00"
+    },
+    {
+      "id": "define-instruments",
+      "category": "Alpha Expressions",
+      "sequence": 151,
+      "question": "Define instruments",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Instrument is a financial term for tradable security (stocks, futures, currencies, bonds, ETFs, options, etc). Please refer\\u00a0Financial Instruments wiki for more details. </p>\", \"id\": \"d3505526-749c-45b6-a37b-f47bec2bd8ae\"}]",
+      "lastModified": "2019-01-14T02:31:32.175751-05:00"
+    },
+    {
+      "id": "technical-indicator-market-indicator",
+      "category": "Alpha Expressions",
+      "sequence": 152,
+      "question": "How the technical indicator and the market indicators are different from each other and which one of them we can use to make Alphas?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> The\\u00a0<a href=\\\"http://www.investopedia.com/terms/t/technicalindicator.asp\\\">technical indicators</a>\\u00a0that are generally aimed at specific stocks. It can also be used on\\u00a0<a href=\\\"http://www.investopedia.com/terms/m/marketindex.asp\\\">market indexes</a>. However, there is also a series of indicators, which were formulated specifically for gauging the direction of the major market indexes and are not used to analyze individual securities.\\u00a0<br/></p><p>The main difference between market indicators and technical indicators is that market indicators are not plotted on the same chart as a security but are plotted on a chart by themselves. The market indicators do not reflect just one security but a large array of securities in the market and vary from measuring market sentiment to the current\\u00a0<a href=\\\"http://www.investopedia.com/terms/m/marketindex.asp\\\">volatility</a>\\u00a0in the market.<br/></p><p>You can use both technical and market indicators to make Alphas. </p>\", \"id\": \"6226ef9b-e72d-46ca-94d3-1bf7ef5eb9f9\"}]",
+      "lastModified": "2019-01-14T02:32:36.847681-05:00"
+    },
+    {
+      "id": "active-portfolio-management",
+      "category": "Alpha Expressions",
+      "sequence": 153,
+      "question": "Could you give me references on Active Portfolio Management?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Please look up the following:</p><p>A Quantitative Approach for Producing Superior Returns and Controlling Risk by Richard Grinold and Ronald Kahn</p><p>Wiki - Market efficiency; Technical indicators; Stat-arb</p><p>Paper - Fama, G. and French, K. (1992) \\u2018The cross-section of expected stock return\\u2019, Journal of Finance, 47, June, pp. 427-65</p>\", \"id\": \"71a56385-d97b-491b-9468-7065f64932e8\"}]",
+      "lastModified": "2019-01-14T02:33:07.026897-05:00"
+    },
+    {
+      "id": "define-intraday-alpha",
+      "category": "Alpha Expressions",
+      "sequence": 154,
+      "question": "Define intraday Alpha",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> It\\u2019s an Alpha that processes market data during the day(intraday trading) and comes up with trading suggestions while the market is open during the day. </p>\", \"id\": \"2c52acb4-8c8f-4d72-acc4-a11deb0cf5f7\"}]",
+      "lastModified": "2019-01-14T02:33:35.778686-05:00"
+    },
+    {
+      "id": "execute-assign-weight",
+      "category": "Alpha Expressions",
+      "sequence": 155,
+      "question": "An Alpha expression is executed on each instrument and assigns weight to the instrument, right?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Yes, the expression creates a weighted vector of instruments. Instrument here could be stocks or future contracts. </p>\", \"id\": \"09ae9d99-594f-444b-b526-ca1ce908411d\"}]",
+      "lastModified": "2019-01-14T02:41:37.051879-05:00"
+    },
+    {
+      "id": "one-line",
+      "category": "Alpha Expressions",
+      "sequence": 156,
+      "question": "Are Alphas one line or full codes?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>An Alpha is basically a mathematic trading model. It is a very generic term and can be realized as a flow chart, formula, code in Python, C++, R, etc. In BRAIN platform, they can be represented in the form of expressions.</p>\", \"id\": \"98d26a67-59f9-41f9-a41e-e29d69eb4120\"}]",
+      "lastModified": "2022-02-22T16:17:45.044120-05:00"
+    },
+    {
+      "id": "decide-short",
+      "category": "Alpha Expressions",
+      "sequence": 157,
+      "question": "Can we decide how much to use on short selling?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Your portfolio is a net dollar hedge portfolio. So, you long and short the same amount. Ie. If 20 million dollars is your Booksize, 10 million is allotted for going long; the other 10 million is allotted for going short (i.e. Short selling). But you can vary the amount of going long/short for each instrument (stock/contract) \\u2013 that is done by your Alpha model. This depends on the weight of each instrument \\u2013 ranking or assigning a percentage value to result helps BRAIN platform to assess how much weight should be given while going long/short.</p>\", \"id\": \"09ea2b5d-2093-4ce3-ba80-5bfbd73713a9\"}]",
+      "lastModified": "2021-12-23T03:20:13.698462-05:00"
+    },
+    {
+      "id": "zero-pnl",
+      "category": "Alpha Expressions",
+      "sequence": 158,
+      "question": "Why am I getting \"0\" PnL for Alpha = ts_decay_exp_window(close, 5, 1)- ts_decay_exp_window(close, 20, 1). This should not be the case.  I am trying MACD oscillator.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> ts_decay_exp_window (close, 5, 1) and  ts_decay_exp_window p(close, 20, 1) are highly correlated with each other and that&#x27;s why on subtraction, you are getting 0 PnL. If smoothing factor=1, then correlation would be infinite. Try lowering it to 0.5. It should be &lt;1.<br/>You will get a PnL graph for  ts_decay_exp_window (close, 5, 0.5) -  ts_decay_exp_window p(close, 20, 0.5)</p>\", \"id\": \"fd28f16c-c7ab-451c-9622-3fa1343bd401\"}]",
+      "lastModified": "2021-12-23T03:23:09.234717-05:00"
+    },
+    {
+      "id": "neutralization-in-settings",
+      "category": "Neutralization",
+      "sequence": 159,
+      "question": "Is it necessary to use 'no' neutralization in simulation settings while testing Alphas? I am generally able to get good Alphas only for sub-industry neutralization.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Market neutralizations determine which groups are used for neutralization of Alpha values \\u2013all tickers that belong to the same sub-industry, or industry, or simply use the entire universe as one group for this purpose. We recommend long/short 1:1 to make sure it is market neutral. Setting neutralization = none is long only which is harder to get good Sharpe and easier to get highly correlated (since they all have betas). </p>\", \"id\": \"fdca3177-d9ce-47f7-ae91-c278e377b19e\"}]",
+      "lastModified": "2019-01-14T21:47:41.819490-05:00"
+    },
+    {
+      "id": "ways-to-reduce-risk",
+      "category": "Neutralization",
+      "sequence": 160,
+      "question": "Do not consider risk when constructing portfolio?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Operations like decay and neutralization help in reducing the risk by smoothing the Alpha values and making the portfolio market neutral. </p>\", \"id\": \"66c4d901-87dd-4dc1-b7b9-1b24bcf48dd7\"}]",
+      "lastModified": "2019-01-14T21:48:59.549057-05:00"
+    },
+    {
+      "id": "difference-between-neutralization-groups",
+      "category": "Neutralization",
+      "sequence": 161,
+      "question": "What\u2019s the difference between the three market neutralization methods? How do you decide which one is better?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Market neutralizations determine which groups are used for neutralization of Alpha values \\u2013all tickers that belong to the same sub-industry, or industry, or simply use the entire universe as one group for this purpose. As for the second question, the correct choice depends on the logic / formula used by the Alpha so there is no specific answer. The results should indicate what to go with. </p>\", \"id\": \"5042c718-8da7-44b3-9b3d-746afabc31f8\"}]",
+      "lastModified": "2019-01-14T21:50:05.162210-05:00"
+    },
+    {
+      "id": "alpha-expression-equal-to-1",
+      "category": "Neutralization",
+      "sequence": 162,
+      "question": "When Alpha expression \u201c1\u201d is entered, it returns nothing for every universe. How does one get rid of the NaNs?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> If you look in the Settings dropdown (hover over the gear-shaped icon on the right of the top navigation bar to see this), you&#x27;ll note that the default neutralization settings is \\u201csubindustry\\u201d. This is why you are seeing NaNs when you use &quot;1&quot; as your expression - the neutralization operation ensures that no position is in fact taken at any point. If you change this setting to &quot;none&quot;, you will see the expected results. </p>\", \"id\": \"cda3b0a9-ff79-4384-9468-bd655dcc8db9\"}]",
+      "lastModified": "2019-01-14T21:51:16.230627-05:00"
+    },
+    {
+      "id": "alpha-definition",
+      "category": "Neutralization",
+      "sequence": 163,
+      "question": "According to CAPM, R[i]= B(R[m]) +Alpha is this the same Alpha that we are trying to calculate here? Is it related to Long-Short Market Neutral Strategies that we ignore the beta and just concentrate on Alpha or something else?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>WorldQuant&#x27;s definition of Alpha is quite different from what you may have studied (the one related to CAPM).<br/>In BRAIN platform, an &#x27;Alpha&#x27; refers to a mathematical model or strategy, written as an expression, which places different bets (weights) on different instruments (stocks), and is expected to be profitable in the long run.<br/>In simple terms, it creates a vector of weights, with each weight corresponding to one of the stocks in the selected universe. These weights may or may not be market neutralized, as per your neutralization setting (market, industry, sub-industry or none).This creates a portfolio for each day in the simulation period, which can then be used to calculate that day&#x27;s PnL.<br/>&#x27;Alpha&#x27; is just a symbolic name and should not be confused with the common definition of Alpha which says that it is a measure of excess or abnormal returns over and above the returns predicted by a strategy (like CAPM).</p>\", \"id\": \"6221dfe1-d1d8-421e-9044-1f1a2cf38666\"}]",
+      "lastModified": "2022-02-22T16:19:15.853976-05:00"
+    },
+    {
+      "id": "russell-3000-alpha-testing",
+      "category": "Neutralization",
+      "sequence": 164,
+      "question": "I was testing BRAIN platform with the Alpha=close*sharesout, with the default settings of universe, etc. To my surprise it gave me POOR result and a negative Sharpe ratio. This is not how Russell 3000 behaved for the past 5 years if you could please look into the anomaly.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Neutralization of default setting is market. In this case, all stocks weights are made to long or short by market neutralization. So please modify the setting to &quot;None&quot;. Please note that the resultant Sharpe and performance will not be good because of the significant dips in the PnL.</p>\", \"id\": \"896be2bc-6e9b-46c7-8586-622a293eb5f8\"}]",
+      "lastModified": "2021-12-23T03:24:01.743610-05:00"
+    },
+    {
+      "id": "how-does-neutralization-work",
+      "category": "Neutralization",
+      "sequence": 165,
+      "question": "Could you please explain me the working of neutralization option? I'm not clear with the option and why we have to keep it none before using.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Neutralization option is really helpful in reducing the risk. Neutralization is done by subtracting the mean of Alpha values of a group from each of the Alpha values for that particular group. After neutralization the values are long and short equal and hence they are more resistant to market crisis situations as there is no bias towards long or short side.</p><p>Neutralization is an operation in which the raw Alpha values are put into various groups, followed by normalization (the mean is subtracted from each value) within each group. The group can be the entire market. Or the groups could be made using other classifications like industry or sub-industry (based on SIC and NAICS codes). This is done so as not to bet in the direction of the chosen group, but only relative stock future return. As a consequence of neutralization, the entire portfolio carries neutral position (half long, half short). Doing this will guard the portfolio from market shocks and eliminate some kinds of false signals.\\u00a0<br/></p><p>I understand that this would raise questions like &#x27;What\\u2019s the difference between the three market neutralization methods? How do you decide which one is better?&#x27;<br/>Market neutralizations determine which groups are used for neutralization of Alpha values \\u2013all tickers that belong to the same sub-industry, or industry, or simply use the entire universe as one group for this purpose. As for the second question, the correct choice depends on the logic / formula used by the Alpha so there is no specific answer. The results should indicate what to go with.</p>\", \"id\": \"5224968d-1dcc-414f-8136-0a9b30e57129\"}]",
+      "lastModified": "2019-01-14T21:57:08.639540-05:00"
+    },
+    {
+      "id": "neutralization-explanation-in-layman-term",
+      "category": "Neutralization",
+      "sequence": 166,
+      "question": "Can you explain neutralization in lay-man terms?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Neutralization is a way to go neutral in $ sense, ie. Allotting the same amount of dollars in long (buying the stocks) and short (selling the stocks). Hence your total investment(called the Booksize in BRAIN platform) will be split down the middle \\u2013 half for short and half for long. That way, when the entire markets goes up or down, you are less exposed to risk.</p>\", \"id\": \"5b2e36bf-137c-4cd1-a50c-9f9974b9c729\"}]",
+      "lastModified": "2021-12-23T03:24:29.688089-05:00"
+    },
+    {
+      "id": "how-does-neutralization-affect-sharpe-ratio",
+      "category": "Neutralization",
+      "sequence": 167,
+      "question": "I know neutralization is subtracting from an array its average, but how does neutralization affects our sharp ratio? Does neutralization decides whether or not to sell in this day?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Neutralization is actually a risk control mechanism. By neutralizing with respect to a group (sub-industry, industry, market), you are trading spreads within the group and not having any exposure to the group itself. So, sometimes, it can help improve performance. Like sub-industry neutralized Alphas give better performance than other Alphas in most cases. </p>\", \"id\": \"50707171-9471-4c06-8e2b-172f9e2914c3\"}]",
+      "lastModified": "2019-01-14T21:58:49.252849-05:00"
+    },
+    {
+      "id": "neutralization-example",
+      "category": "Neutralization",
+      "sequence": 168,
+      "question": "\"If the user specifies Neutralization, the \u2018raw\u2019 values (i.e., the values of the expression) are not used directly, and that operation is applied to calculate the final values.\" It is very hard for me to understand this sentence; could you please give me an example?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Suppose you make an Alpha without specifying neutralization and it wants to buy $100 of Google and to buy $50 of Microsoft. Neutralization says that we have to be long-short neutral to the market as a whole. Now if market neutralization is set for the same Alpha, it would take the average ($75) and subtract from each position, so the final position would be to buy $25 of Google and to sell short $25 of Microsoft.</p><p>Let&#x27;s say you have an Alpha signal which gives weight to all the instruments (according to your Alpha idea) and applies industry neutralization. By industry neutralizing, BRAIN platform separates each industry and reduces the average of the weights from all the instruments in that industry. You can do the same for sub-industry too.</p>\", \"id\": \"489efb1b-683b-44e2-8468-5c80cf17fc25\"}]",
+      "lastModified": "2021-12-23T03:24:57.085174-05:00"
+    },
+    {
+      "id": "neutralization-reduces-standard-deviation-of-return",
+      "category": "Neutralization",
+      "sequence": 169,
+      "question": "Does neutralization always reduce standard deviation of returns?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Standard deviation of return is a measure of risk. Typically neutralization always reduces risk. </p>\", \"id\": \"d0c18b63-6d08-41e0-925d-d613df718ab2\"}]",
+      "lastModified": "2019-01-14T22:01:16.405089-05:00"
+    },
+    {
+      "id": "alpha-with-no-neutralization",
+      "category": "Neutralization",
+      "sequence": 170,
+      "question": "Will good Alpha be developed without neutralization?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Its possible but not recommended because not neutralizing exposes the model to the market. </p>\", \"id\": \"4c4b2897-1628-48d9-93c1-e7a06e7c7250\"}]",
+      "lastModified": "2019-01-14T22:02:26.225677-05:00"
+    },
+    {
+      "id": "decay-explanation",
+      "category": "Operators",
+      "sequence": 171,
+      "question": "Can you explain what decay is again?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Combine today&#x27;s Alpha value with previous days&#x27; values, decay is a smoothing operation.\\u00a0 A linear decay will transform the Alpha vector into one that is the average of the Alpha values over the last X days. It is used to reduce turnover. It smoothens the changes in your position across days. </p>\", \"id\": \"dd6af972-86b7-44ec-a78d-094ef6702a80\"}]",
+      "lastModified": "2019-01-14T22:03:46.037636-05:00"
+    },
+    {
+      "id": "delay-is-in-trading-days",
+      "category": "Operators",
+      "sequence": 172,
+      "question": "Is the delay days in trading days or calendar days?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Delay days is in trading days. </p>\", \"id\": \"dfef9b50-941b-493a-9afd-589bd61af9c3\"}]",
+      "lastModified": "2019-01-14T22:04:24.284279-05:00"
+    },
+    {
+      "id": "delay1-delay0-implication",
+      "category": "Operators",
+      "sequence": 173,
+      "question": "Is there a scenario where delay-1 can be more useful than delay-0?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Delay-1 work on longer duration signals and don\\u2019t have to deal with intra-day noise. Delay-0 tends to have higher turnover and is more expensive to trade. Both have application to different trading scenarios. </p>\", \"id\": \"9eb733cf-5eda-479d-a9f3-871cc90f5f2c\"}]",
+      "lastModified": "2019-01-14T22:05:21.681530-05:00"
+    },
+    {
+      "id": "delay1-delay0-performance-difference",
+      "category": "Operators",
+      "sequence": 174,
+      "question": "Why would we want to use delay-1 while delay 0 has better performance?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Delay 0 has better performance but that performance comes at a cost - transaction cost. Delay 1 has lower transaction cost and can make same or more PNL at a lower performance level. It depends on the Alpha author - does he/she have a better understanding of market microstructure to better use short term signals. </p>\", \"id\": \"0114d49d-ffe5-422a-bd97-d26f7e67e173\"}]",
+      "lastModified": "2019-01-14T22:06:32.364827-05:00"
+    },
+    {
+      "id": "decay-usage",
+      "category": "Operators",
+      "sequence": 175,
+      "question": "Do you recommend greater decays in Alpha or do normally shorter decays lead to better Alphas?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>It depends on the idea. Your final turnover must be &lt;= 40%. Large decays smooth the signal. But all smoothing leads to some information loss from the signal. </p>\", \"id\": \"2099bef0-7a93-4a7d-ab8a-fc7415f4a481\"}]",
+      "lastModified": "2019-01-14T22:07:46.768581-05:00"
+    },
+    {
+      "id": "turnover-reduction-methods",
+      "category": "Operators",
+      "sequence": 177,
+      "question": "I have made some Alphas where I am getting a Sharpe ratio of above 2.9 but my turnover tends to close to 90%, Can you please suggest me ways to reduce it?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>You should try to keep turnover below 40% in your Alphas. One of the ways to reduce turnover is to use Decay simulation setting. If your Alpha is changing very rapidly, using a decay setting equal to N days would average out the Alpha over N days, and reduce the daily turnover. However, the performance could change substantially.<br/>Another way could be to use &quot;Rank&quot; function on your Alpha.</p>\", \"id\": \"e6d0e8c5-6085-4c72-8c5a-2cc51e03fcde\"}]",
+      "lastModified": "2022-02-22T16:01:23.813167-05:00"
+    },
+    {
+      "id": "truncate-operation",
+      "category": "Operators",
+      "sequence": 178,
+      "question": "What is the operation truncate used for?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> In order to avoid\\u00a0investing or betting on one\\u00a0single stock heavily and thus exorbitantly,\\u00a0we had an Alpha operation called \\u201cTruncate\\u201d. Say truncate is settled\\u00a0at 10%, when a stock position\\u00a0moves over 10%, this operation\\u00a0would cut its position to 10%. </p>\", \"id\": \"801f4cfa-8757-4bad-9458-fd0d1c6e2a2c\"}]",
+      "lastModified": "2019-01-14T22:11:11.998817-05:00"
+    },
+    {
+      "id": "rank-operator-explanation",
+      "category": "Operators",
+      "sequence": 179,
+      "question": "Could you explain more about the Rank function? Why it is between 0 and 1? And how to use the return of this function?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Let&#x27;s say you have a vector of values. Rank will sort them and assign uniformly values between 0 and 1 based on its rank in the list. So the values of the resultant vector (i.e. Alpha weights for each instrument) will be in decimal \\u2013 kind of like percentage. Depending on the rank of weight corresponding to each instrument, investment will be allocated to the vector (long and short) and a PnL will be generated. You could say Rank defines depth of investment allocated for each instrument (be it long or short). </p>\", \"id\": \"9a2a0f71-b2e3-4637-9695-be26c393b377\"}]",
+      "lastModified": "2019-01-14T22:11:51.200554-05:00"
+    },
+    {
+      "id": "booksize-allocated-to-long-short-positions",
+      "category": "Operators",
+      "sequence": 180,
+      "question": "Booksize - long and short should be equal at end of day?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> When we neutralize, money allotted for going long and short will be equal at the end of the day. I.e. The total investment (Booksize) will be split in half (one half for long and other half for short). </p>\", \"id\": \"1cc81509-f631-4228-b344-ca41a7f39287\"}]",
+      "lastModified": "2019-01-14T22:14:53.870107-05:00"
+    },
+    {
+      "id": "usage-of-rank",
+      "category": "Operators",
+      "sequence": 181,
+      "question": "What's the use of Rank(x)",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Rank is useful in evenly distributing the Alpha values based on their relative values. This helps in removing outliers which might lead to weight concentration only on a few stocks. By taking rank you can ensure that there is not a lot of money on a single stock.</p>\", \"id\": \"151d0822-66a5-4d41-aa0e-83bdceb6cc14\"}]",
+      "lastModified": "2021-12-29T07:26:13.599428-05:00"
+    },
+    {
+      "id": "how-does-scale-function-work",
+      "category": "Operators",
+      "sequence": 182,
+      "question": "I want to know how scale(x, scale=1, longscale=1, shortscale=1) function can be used? What does it mean by the definition given in the BRAIN platform document?\r\n(((scale(x, scale=1, longscale=1, shortscale=1)-Scale Alpha x so that its Book size is 1, i.e., the sum of abs(x) over all instruments is 1. To scale to a different book size, say 1000, use scale(x, scale =1000, longscale=1, shortscale=1) * 1000)))",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>Let\\u2019s take an example: suppose close data comprises of 4 close prices(for 4 tickers on 1 date). ie. close=(1, 8, 4, 7)<br/>If close is scaled, the each element of close will be divided by the row&#x27;s summation. ie. 1+8+4+7=20<br/>Therefore scale(close)=(1/20, 8/20, 4/20, 7/20)<br/>This can be multiplied by a quantity or left as it is.<br/> Scaling is done for normalization of data.</p>\", \"id\": \"d73a7537-b951-4fdd-9093-aecb259aaec8\"}]",
+      "lastModified": "2021-12-23T02:56:45.989892-05:00"
+    },
+    {
+      "id": "alpha-testing-priority",
+      "category": "Consultant Submission Criteria FAQs",
+      "sequence": 200,
+      "question": "Do alphas backtested over a 10-year period have priority when used to calculate payout or increasing weight or a higher Discretionary Payment over alphas that are backtested over a 5-year period? Since an alpha backtested over 10 years is harder than 5 years would I receive a larger payout per alpha submitted under the new rule?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>No. Previously, the production system (after you submitted an alpha) always simulated your alphas over 10 years even though you submitted the alpha in a 5 year simulation system. Thus, nothing has changed from the production perspective. The new submission rule makes the alpha simulation on cloud closer to the test run internally on consultants\\u2019 alphas and hence will greatly improve the PROD rate of each consultant\\u2019s alphas. Therefore, while you are seeing a different simulation period, the overall process for testing has not changed, so there is no change in the payout either.</p>\", \"id\": \"f17d39ec-b753-4078-ba4b-79b99f938077\"}]",
+      "lastModified": "2019-01-17T03:27:59.866792-05:00"
+    },
+    {
+      "id": "growth-factor",
+      "category": "Consultant Submission Criteria FAQs",
+      "sequence": 201,
+      "question": "How is the growth rate factor affected when applied to the new rules? The number of my alphas will likely reduce dramatically in the first 1-2 months after releasing new rules. Would my payout be reduced?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>No. We expect some difficulties for consultants at the beginning when they are familiarizing themselves with the new (more demanding) rule of submission, however, we know each and every research consultant is intelligent and resourceful and we have no doubt that each of you will adapt quickly. This change is essential for the continued growth and progress of BRAIN as we concentrate more on quality.<br/> Additionally, with the introduction of new Fast Expression simulation will increase the number of simulations at a higher order hence the total number of submission will be expected to grow over time. At the beginning, however, a short-time decline in the number of submissions is expected to be observed.<br/>As all consultants are influenced in the same way, the payout is expected to be stable.</p>\", \"id\": \"4fa14470-c3b5-46d7-b231-5504676a449c\"}]",
+      "lastModified": "2022-02-22T11:38:37.390377-05:00"
+    },
+    {
+      "id": "prod-rate",
+      "category": "Consultant Submission Criteria FAQs",
+      "sequence": 202,
+      "question": "How is Prod rate affected? Is it possible for an alpha to be PROD_DECM when all subuniverse, weight, correlation in 10 years had been checked during alpha\u2019s simulation?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> The PROD rate is expected to greatly improve as the new submission rule becomes closer to the production test. There is always a possibility that an alpha passing all the initial submission tests may fail the production test, but we anticipate that percentage to be much lower than it is currently. Such a failure is more likely to occur if the volatility of the alpha is high around the testing period especially for the alpha that barely passed the threshold. </p>\", \"id\": \"5987ba31-b9a5-4e34-b72c-f52d271d1965\"}]",
+      "lastModified": "2019-01-17T03:29:25.053594-05:00"
+    },
+    {
+      "id": "isladder-test",
+      "category": "Consultant Submission Criteria FAQs",
+      "sequence": 203,
+      "question": "What is ISladder test and how is it constructed?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>The ISLadder test is a proprietary internal test created by WorldQuant, which contains thresholds that are computed analytically based on statistical significant tests to reduce the possibility of false positive random signals and ensure that alphas with a high degree of these false positive random signals do not enter into p</p>\", \"id\": \"e69f62f0-4ffd-42b9-bf76-fc8f8e915f14\"}]",
+      "lastModified": "2019-01-17T03:30:18.264503-05:00"
+    },
+    {
+      "id": "submitalpha",
+      "category": "OS and IS Sharpe",
+      "sequence": 65,
+      "question": "How is the Alpha submitted for out-of-sample testing?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> You can submit alpha by pressing the Submit button if passes the performance criteria described in\\u00a0<a href=\\\"https://www.worldquantvrc.com/en/cms/interpreting-results/alpha-performance/\\\">Alpha Performance</a> </p>\", \"id\": \"f679c4d5-b00b-41c1-ab67-8ccbbfec8b10\"}]",
+      "lastModified": "2019-01-18T05:07:57.446384-05:00"
+    },
+    {
+      "id": "out--sample_time",
+      "category": "OS and IS Sharpe",
+      "sequence": 204,
+      "question": "For Alphas that get selected for Out- Sample testing, how soon can I see statistics?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>You can see the statistics in about a weeks\\u2019 time, because it is done over the weekend.</p>\", \"id\": \"5b0aaf36-6808-460e-8830-63964c736a51\"}]",
+      "lastModified": "2019-01-18T05:09:55.533220-05:00"
+    },
+    {
+      "id": "universe_affect_ir-",
+      "category": "OS and IS Sharpe",
+      "sequence": 205,
+      "question": "How does the universe affect IR of an Alpha?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Answer: Information Ratio (IR) of bigger universes should be better than smaller ones. But this is not always true. Some Alphas perform better for large stocks, for reasons such as:<br/>a) Data of large stocks is cleaner. I.e. Data has fewer jumps.<br/>b) Behaviors of big stocks are different from small ones. </p>\", \"id\": \"919246d6-bc30-4fa2-8d8f-5adba42d4def\"}]",
+      "lastModified": "2019-01-18T05:10:30.884616-05:00"
+    },
+    {
+      "id": "diff_alpha_res",
+      "category": "OS and IS Sharpe",
+      "sequence": 206,
+      "question": "I have been trying out new Alphas since a couple of months with over 109 submissions. A couple of weeks back, BRAIN platform got updated and I tried my favorite Alphas on the new version. I was astonished and disappointed to see the result as the Alphas with about 50% return and a Sharpe ratio of about 2 were now showing return in 10-20% and a Sharpe ratio of 0.3 to 0.4 and their outcomes are now completely different from what it was before. The conditions were absolutely same! In fact an example Alpha shown in the video example in the help tab, was an average Alpha( sharesout*close) but while running it on the BRAIN platform with the conditions mentioned in the example shows poor Alpha with extremely poor results.",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>BRAIN platform has been upgraded to support Futures simulation and is free from some of the bugs the previous version had. However, we have made sure the performance of Alphas doesn&#x27;t vary significantly from version to version.<br/>It is possible, that the simulation period might have changed in the new version, causing some Alphas to perform poorly which were performing good earlier.<br/>For example, if you look at the Alpha from the examples page (sharesout * close) its period of simulation is from (1st Quarter, 2009 to 3rd Quarter 2013), now if you run this Alpha in the current version of BRAIN platform, the performance is definitely poorer, but if you look at the performance just in the above simulation window, it would be essentially the same.<br/>Good Alphas should perform well irrespective of the simulation period, any Alpha performing very good in one period but extremely bad in another, is probably over-fitted for that period and won&#x27;t perform well when tested out of sample.</p><p>BRAIN platform has updated from 1.0 version to 2.0 version. We increase the measurement level of in-sample performance grade of an Alpha as below. But the result of video example is made in BRAIN platform 1.0 version.</p><p>We apologize for the inconvenience caused. The video example will be updated to adapt our new BRAIN platform. For the updated table of performance values for delay 1 and delay 0 Alphas, please refer to <a href=\\\"https://www.worldquantvrc.com/en/cms/interpreting-results/alpha-performance/\\\">Alpha Performance</a>.</p>\", \"id\": \"da51c634-a2cf-4ec1-8a6f-1ad2c6fe6ac7\"}]",
+      "lastModified": "2022-02-23T02:36:05.660737-05:00"
+    },
+    {
+      "id": "decay_overfit",
+      "category": "OS and IS Sharpe",
+      "sequence": 207,
+      "question": "If I change the value of decay from 1 to 5 for the same expression, does it mean I tried to over-fit the parameters?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Changing the decay from 1 to 5 is okay, but not say, changing it from 5 to 6. There is no &#x27;exact&#x27; definition, but you should keep in mind that it is not over-fitting if it makes sense to you. If you think increasing the decay would help your Alpha&#x27;s performance then you should increase it. But trying to choose between decay=5 and decay=6 is probably over-fitting.</p><p>To add to the above answer you should always check how reliable your parameters are by doing a sensitivity analysis over the parameter just to ensure that the current parameter value is not over-fitted as it may be the case that at some random parameter value the Alpha suddenly starts working which may not work in out of sample.</p>\", \"id\": \"e70abd05-74b9-4f70-960f-fb41b72fd2b0\"}]",
+      "lastModified": "2019-01-18T05:12:31.954977-05:00"
+    },
+    {
+      "id": "os_rank",
+      "category": "OS and IS Sharpe",
+      "sequence": 208,
+      "question": "Can we see the ranking or rating of our Alphas in Out sample test?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> You can sort by kinds of performance filed in OS testing such as OS Sharpe, Turnover and so on.\\u00a0 Currently we have not provided total ranking for Alphas. </p>\", \"id\": \"3a9264db-3852-463e-a1bc-0e804a683f6b\"}]",
+      "lastModified": "2019-01-18T05:13:08.095922-05:00"
+    },
+    {
+      "id": "performance_after_upgrade",
+      "category": "OS and IS Sharpe",
+      "sequence": 209,
+      "question": "When the BRAIN platform was upgraded, many of my Alphas got low performance than what they were performing before upgrade. This will be an advantage for those who created Alphas before and disadvantage to the others. Is there any system to check this anomaly?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>The performance of Alpha does not change with different BRAIN platform versions. However, the period of simulation might change. For example, the period of In-Sample simulation is from Feb, 2008 to Mar, 2013. This period might change in a different BRAIN platform version, but your Alpha&#x27;s performance for the same period would never change. If you do see a significant difference in performance across different BRAIN platform version (but observing during the same period), please let us know the concerned Alpha.</p>\", \"id\": \"c39545e1-8d26-4803-9d87-1026e2bda3f7\"}]",
+      "lastModified": "2021-12-23T03:27:47.928984-05:00"
+    },
+    {
+      "id": "if-else_overfit",
+      "category": "OS and IS Sharpe",
+      "sequence": 210,
+      "question": "Recently, when I attended a Webinar, the speaker said that using too many if-else conditions would lower performance. Why is that?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Combining too many Alpha conditions and using too many if-else statements would cause over-fitting since you\\u2019re giving too much weight on a few instruments by focusing on very particular conditions. Over-fitted Alphas may perform well for history data(IS), but will have bad performance during OS test and, that&#x27;s what matters the most. </p>\", \"id\": \"bc0fb899-4285-45f1-af6b-e830488cbdbc\"}]",
+      "lastModified": "2019-01-18T05:14:28.294414-05:00"
+    },
+    {
+      "id": "evaluate_os_alpha",
+      "category": "OS and IS Sharpe",
+      "sequence": 211,
+      "question": "I am curious how to evaluate my OS Alphas? For the OS Sharpe, above which level, the Alpha will be considered as a \"good\" one?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> The criterion for entering an Alpha into Out of Sample testing is that the Sharpe ratio should exceed a certain threshold.\\u00a0Correlation is also important to understand the idea. We already have thousands of Alphas. If your Alpha&#x27;s correlations with existing models are too high (&gt;0.7, for example), your model will probably not add value. From the correlation you can also understand the nature and category of your Alphas. So keep your OS Alpha with high Sharpe and low correlation is helpful. </p>\", \"id\": \"00dc6fab-d4ef-4ec2-8bad-54dbc75c861f\"}]",
+      "lastModified": "2019-01-18T05:14:57.108604-05:00"
+    },
+    {
+      "id": "backtesting",
+      "category": "OS and IS Sharpe",
+      "sequence": 212,
+      "question": "By back testing or simulating for last 2-5 years, are we considering a portfolio to behave similar to as it did back then?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> We believe that past performance will be at least some indication of future performance.\\u00a0 It will NOT be exactly indicative, especially if your Alpha parameters are overfitted; that&#x27;s why we do out-of-sample testing.\\u00a0 But it&#x27;s all we have to go on. </p>\", \"id\": \"80003cd8-a1de-4e59-a21e-b50c4f14daf8\"}]",
+      "lastModified": "2019-01-18T05:15:32.732261-05:00"
+    },
+    {
+      "id": "ir",
+      "category": "OS and IS Sharpe",
+      "sequence": 213,
+      "question": "How does information ratio help in making good Alphas?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Information ratio (IR) can be used as a metric to define the quality of your Alpha. The higher information ratio, the higher the quality of the Alpha .</p>\", \"id\": \"a27a34a2-e724-4f94-9088-2411a91e67e9\"}]",
+      "lastModified": "2019-01-18T05:16:03.264417-05:00"
+    },
+    {
+      "id": "originality_of_idea-",
+      "category": "OS and IS Sharpe",
+      "sequence": 214,
+      "question": "How heavily is originality of idea weighted vs trading/technical understanding?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Both are heavily weighted--we do perform correlation tests to check for originality of idea. It\\u2019s best to move on to a new Alpha idea than sticking with the same idea and trying to improve it. Over-improving an idea will result in overfitting of Alpha signal \\u2013 which will result in poor OS Sharpe. </p>\", \"id\": \"508f7c1b-ff85-4696-b816-10e75807e946\"}]",
+      "lastModified": "2019-01-18T05:16:50.214293-05:00"
+    },
+    {
+      "id": "os_performance",
+      "category": "OS and IS Sharpe",
+      "sequence": 215,
+      "question": "How I can get performance for out of sample data?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Certain Alphas based on successful performance will be testing with out of sample data</p>\", \"id\": \"7f1278f4-4f87-4891-b357-cc24448c1c7c\"}]",
+      "lastModified": "2019-01-18T05:17:27.274812-05:00"
+    },
+    {
+      "id": "increase_sharpe",
+      "category": "OS and IS Sharpe",
+      "sequence": 216,
+      "question": "How can I increase Sharpe ratio?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Sharpe is a function of returns and volatility. Improving your model to increase the returns or decrease the volatility will improve Sharpe. You can also try different operations, like Sub Industry neutralization, or changing the parameters or adding a couple of conditions (but not too many, as it will result in Over-fitting). </p>\", \"id\": \"d61d3816-071f-42bb-84e9-98a1e25bf4da\"}]",
+      "lastModified": "2019-01-18T05:17:56.152983-05:00"
+    },
+    {
+      "id": "insert_alpha_expressions-",
+      "category": "OS and IS Sharpe",
+      "sequence": 217,
+      "question": "I can insert two Alpha expressions using a condition expression?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Yes, but beware that too many conditions would result in overfitting (as explained before) and therefore, poor OS Sharpe. </p>\", \"id\": \"ffafba82-7b8a-4d96-8d0a-9d92f0b04049\"}]",
+      "lastModified": "2019-01-18T05:18:30.622366-05:00"
+    },
+    {
+      "id": "hard_to_explain",
+      "category": "OS and IS Sharpe",
+      "sequence": 218,
+      "question": "I got some well-performing Alphas, but they are hard to explain or tell some reasons behind that. Is that ok?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> It is better to have a reasonable idea behind an Alpha. If you can&#x27;t explain the idea behind your Alpha but it performs well in In-Sample as well as in Out-Sample, then it is still valuable to us. The longer the testing period, the more confidence we can have in that Alpha. </p>\", \"id\": \"04a9bacd-d581-449e-8b1b-ef3136e16c4f\"}]",
+      "lastModified": "2019-01-18T05:19:00.423946-05:00"
+    },
+    {
+      "id": "new_high",
+      "category": "OS and IS Sharpe",
+      "sequence": 219,
+      "question": "Why is my Alpha still showing N/A. It\u2019s been so long my Alpha with 3.5+ sharp is showing N/A. And what does mean a new high in out of sample ?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Out of sample stats are available only after an Alpha has made a &#x27;new high&#x27;, in out sample.</p><p>In-Sample High: When you run a simulation, you see a cumulative PnL graph on the results page. This graph records your Alpha&#x27;s performance in the In-Sample period which is from Apr 9, 2008 to Mar 8, 2013 (For 5 year simulation).</p><p>Now, the highest point in the PnL graph is your In-Sample &#x27;high&#x27;. Let&#x27;s say this In-Sample high occurs on Mar 1, 2013, at a PnL of 7.5 Million.</p><p>Out-Sample PnL: Now, suppose your Alpha gets selected for Out-Sample testing. The Out-Sample simulation begins just after the In-Sample ends, that is Mar 9, 2013, and goes on till today. Now, your PnL continues from where it left off, and Out-Sample PnL is also added to it. And we have an In-Sample + Out-Sample PnL performance of your Alpha.</p><p>Out-Sample High or New High in Out-Sample: Now, we look for a &#x27;new high&#x27; in the Out-Sample period. That is, we look for a point in the Out-Sample portion of the performance(on or after Mar 9, 2013), where it crosses the In-Sample &#x27;high&#x27; (7.5 Million in this example). Suppose it crosses this 7.5 Million mark on Apr 10, 2013. It means, that your Alpha has made its &#x27;First New High&#x27; in Out-Sample on Apr 10, 2013. And now your OSSharpe ratio calculation can begin.</p><p>OS Sharpe Calculation: Sharpe30 would be the Sharpe ratio of your Alpha, for the first 30 days after Apr 10, 2013. That is, first 30 days after the &#x27;First New High&#x27;.</p><p>OSSharpe would be the cumulative Sharpe ratio of your Alpha after the First New High, till today.</p><p>New High Occurring Late: In case, if your Alpha makes its First New High very late into the Out-Sample period. That is, suppose the Alpha in the above example, crosses the 7.5 Million mark on May 1, 2014 instead of Apr 10, 2013. Then there would be only around 50 trading days after May 1, 2014 till July 2014. So your Sharpe30 and Sharpe45 values could be calculated after the first new high, but Sharpe60, Sharpe85,etc could not be calculated, and you would have to wait for them even longer.</p><p>No New High: It could also happen that your Alpha does not make a new high at all. For example, if the above Alpha keeps going down in Out-Sample, and doesn&#x27;t cross the In-Sample high mark of 7.5 Million till July 2014. It means that its First New High has not occurred till date. And its SharpeXX values and OSSharpe value would not get calculated.</p><p>Alphas are checked for New Highs every 2-3 weeks. If a new high has occurred then its OSSharpe values are calculated and displayed on the Out-Sample tab.</p>\", \"id\": \"ff0e6ccf-0842-4359-937c-1665dac4e4e0\"}]",
+      "lastModified": "2019-01-18T05:19:38.009008-05:00"
+    },
+    {
+      "id": "mix_signal",
+      "category": "OS and IS Sharpe",
+      "sequence": 220,
+      "question": "Why not use mixed-signal method to improve sharp ratio and return?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>We have good tools to do that internally and hence we don\\u2019t recommend doing it at the Alpha level.</p>\", \"id\": \"8cbab490-404a-4de5-bbd2-90be85ff34dc\"}]",
+      "lastModified": "2019-01-18T05:20:04.649501-05:00"
+    },
+    {
+      "id": "combine",
+      "category": "OS and IS Sharpe",
+      "sequence": 221,
+      "question": "How to combine Alpha signals more effectively to reach a 1 + 1> 2 result?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> Don\\u2019t combine signals based on backtest. You may want to look at signals which complement each other at the idea level together. </p>\", \"id\": \"0d7d6be2-bf69-4941-becf-582ed349549b\"}]",
+      "lastModified": "2019-01-18T05:20:30.020537-05:00"
+    },
+    {
+      "id": "status",
+      "category": "OS and IS Sharpe",
+      "sequence": 222,
+      "question": "Can you please throw some light on the OS-Tests being performed on the Alphas. I see most of my Alphas have failed OS -Test. Unless I know what tests my Alphas go through I won't be able to improve them. Also does failing OS-Test affect chances of part/full time opportunity ?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> </p><p>Status\\u00a0represents your Alpha&#x27;s current status whether it is IS-FAIL, OSTEST-PASS, OSTEST-PENDING, OSTEST-FAIL etc.\\u00a0<br/>If you simulate an Alpha, but it does not cross the Sharpe threshold then it is marked as IS-FAIL and is not considered for OS testing. If your Alpha does cross the threshold, then it is moved to OS tab and the status is changed to OSTEST-PENDING.</p><p>There are a variety of OS tests conducted on an Alpha, to check whether it is worthy or not. A few of these tests are:</p><p>SelfCorr: Checks the correlation of your Alpha with the rest of your OS Alphas. If an Alpha is uncorrelated, then it passes this test. Otherwise, only one out of a group of highly correlated Alphas passes the test.</p><p>ISSharpe\\u00a0&amp;\\u00a0OSSharpe\\u00a0Ladder tests: The ladder tests are there to determine whether the performance of an Alpha is &quot;significant&quot; or not. That is, whether it is possible to get the same performance from a random noise signal or not. If your Alpha&#x27;s performance beats the performance of the purely random signal by some threshold, then your Alpha passes the ladder test, and we can be confident that it is indeed an Alpha and not just noise.</p><p>Kindly note few important points:</p><ul><li>A status of OSTEST-DECM means that the alphas have failed out sample testing and will no longer be tested. Such alphas will not receive any scores.</li><li>A status of OSTEST-PENDING means that few tests have already been done on your alpha while few are still pending. On the other hand, OSTEST-FAIL implies that it has failed at least one of the tests in out sample testing. In both the cases, the alpha is eligible for scoring.</li></ul>\", \"id\": \"6279421d-0dcb-4df6-874c-377eab5557db\"}]",
+      "lastModified": "2019-01-18T05:20:59.656297-05:00"
+    },
+    {
+      "id": "iqc-scoring-metrics",
+      "category": "IQC 2019",
+      "sequence": 223,
+      "question": "What is the IQC scoring metrics?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Scoring of alphas in a team is based on Merged PNL: team\\u2019s alphas are combined based on their PnL.</p><ul><li>Scoring will based on the IS and OS performance of alphas (50/50 weightage each):</li></ul><p>- Participants will see scores based on IS-test results in the leaderboard</p><p>- After the end of stage all alphas submitted during the stage will be OS-tested.</p><ul><li>Based on final scores top teams from each country will be selected to move to stage 2.</li></ul><p></p>\", \"id\": \"cb6994ed-3a53-4403-9aa7-c112d7a8066e\"}]",
+      "lastModified": "2019-04-12T03:56:52.919487-04:00"
+    },
+    {
+      "id": "iqc-rank-and-score",
+      "category": "IQC 2019",
+      "sequence": 224,
+      "question": "Is the leaderboard score the final score and rank for Stage 1? If not, is there an additional testing used for final evaluation at the end of Stage 1?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  </p><p>As it is described above there is public score which everyone can see any time and there is a private score which will be revealed in the end of the stage . Each of these scores will have 50% weight for Stage 1 evaluation.</p>\", \"id\": \"49d03e84-77ec-414e-87b9-a1a1cdd1d3d5\"}]",
+      "lastModified": "2019-04-12T09:53:06.034212-04:00"
+    },
+    {
+      "id": "score-decrease",
+      "category": "IQC 2019",
+      "sequence": 225,
+      "question": "How can I explain the case where my score decrease after submitting a new alpha?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p> As the scoring is based on merged PnL of all submitted alphas, the score can decrease if this new alpha is not helping the pool. For example if you submit low Sharpe ratio and high turnover alpha most likely your score will decrease. </p>\", \"id\": \"14405983-19dc-4db2-bea7-2da34556a2ae\"}]",
+      "lastModified": "2019-04-12T09:53:47.442900-04:00"
+    },
+    {
+      "id": "score-decrease-multiple-alphas",
+      "category": "IQC 2019",
+      "sequence": 226,
+      "question": "Does it mean that the score may decrease when we submit multiple alphas if performance falls?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  Since the IQC score is based on merged PnL, it evaluates the performance (Sharpe, Turnover, etc.) when we distribute PnL with equal weight to each alpha. It is rare for performance to decrease after merging various signals, unless you submit multiple alphas that all have losses at a specific time. So in general, if you submit more alphas, the chances of final score decreasing is minimal due to diversification.   </p>\", \"id\": \"9659494c-25f3-4d6a-ae63-e937b3e4c1e0\"}]",
+      "lastModified": "2019-04-12T09:54:31.824297-04:00"
+    },
+    {
+      "id": "score-update-frequency",
+      "category": "IQC 2019",
+      "sequence": 227,
+      "question": "After I submit an alpha, how much time does it take for it to be reflected as the score on leaderboard?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p></p><p>Up to 1 hour.</p><p></p>\", \"id\": \"69b1dfe2-0e59-485f-8075-05a9bdaaef36\"}]",
+      "lastModified": "2019-04-12T09:58:30.143581-04:00"
+    },
+    {
+      "id": "iqc-score-update",
+      "category": "IQC 2019",
+      "sequence": 228,
+      "question": "If it takes up to 1 hour for submitted alpha to be reflected on the score, how come sometimes testing status still shows N/A 1 day after submission? Is it server delay?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>The IQC score displayed on the leaderboard depends only on IS performance so it is updated more frequently. The testing status of each alpha is based on OS performance, hence the alpha test result is updated less frequently.</p>\", \"id\": \"2c03634c-6c4b-45a3-8dc2-afd44fdc531a\"}]",
+      "lastModified": "2019-04-12T09:58:40.356365-04:00"
+    },
+    {
+      "id": "individual-score",
+      "category": "IQC 2019",
+      "sequence": 229,
+      "question": "Is there a way to check each score of an Alpha aside from the team score?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>No, you can\\u2019t check score for each Alpha since it is not defined. IQC Scoring algorithm is based only on merged PnL of the team\\u2019s Alpha pool.</p>\", \"id\": \"acc25f0f-69a5-4ca5-bb7f-ffab452afc32\"}]",
+      "lastModified": "2022-02-22T08:17:59.320742-05:00"
+    },
+    {
+      "id": "alpha-testing-status",
+      "category": "IQC 2019",
+      "sequence": 230,
+      "question": "If \u201cTesting status\u201d in My Alphas show as \u201cN/A\u201d, does it mean it has not been evaluated yet?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>  </p><p>Yes, this means the alpha has not yet been tested. </p><p></p>\", \"id\": \"335fe9e7-cdf9-41d3-86d7-d81815fadf2b\"}]",
+      "lastModified": "2019-04-12T09:57:47.084258-04:00"
+    },
+    {
+      "id": "alpha-submission",
+      "category": "IQC 2019",
+      "sequence": 231,
+      "question": "Would it be beneficial to develop alphas for a long time and submit all on the last day of IQC Stage 1?",
+      "answer": "[{\"type\": \"TEXT\", \"value\": \"<p>If you submit alpha earlier, you can test the idea for a longer period, so it may be more beneficial. There is also a possibility that a lot of registrants will submit alphas on the last day so BRAIN platform simulation speed may be slower than usual.</p>\", \"id\": \"e524ea3a-18ff-4b79-8ae4-44dd2f5991c1\"}]",
+      "lastModified": "2021-12-29T07:27:13.903978-05:00"
+    }
+  ]
+}

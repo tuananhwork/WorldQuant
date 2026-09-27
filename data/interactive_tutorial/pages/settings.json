@@ -1,0 +1,144 @@
+{
+  "id": "settings",
+  "title": "Settings",
+  "lastModified": "2026-08-26T01:59:47.009017-04:00",
+  "content": [
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"6kiuh\">Now let's explain each item in the settings. Let's open the settings and take a look.</p>",
+      "id": "7e9df251-4da9-41ce-b80f-54258ebc6814"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udf10 Language / Instrument Type"
+      },
+      "id": "b076100a-e982-4517-a79d-e15b816d0da5"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"hfm3x\">BRAIN supports backtest simulation using a simplified language called Fast Expression, targeting only stocks (Equity). Don't worry about Fast Expression - a detailed explanation will follow later!</p>",
+      "id": "2b00a5df-2573-4900-b343-2d05357fb775"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udf0d Region"
+      },
+      "id": "c62137b6-cafc-4b22-8084-39fe32706269"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ggalw\"><b>Region</b> determines which area's stocks you want to simulate.</p><p data-block-key=\"6cgty\">Currently, you can simulate in United States (USA) region. Once you reach the level and become a BRAIN consultant, you'll be able to run simulations in more regions.</p><p data-block-key=\"em4qm\">Regions supported at the consultant level include Asia (ASI), Europe (EUR), China (CHN), Korea (KOR), Taiwan (TWN), Hong Kong (HKG), Japan (JPN), Americas (AMR), and Global (GLB) which allows simultaneous simulation of stocks from all regions.</p>",
+      "id": "60b25d7d-a5dd-4523-ac09-39cdcf13b9e1"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\ude90 Universe"
+      },
+      "id": "9e637040-748b-4df5-8040-242a9e0fe981"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"4fy0r\"><b>Universe</b> is a group of US stocks defined on the basis of their liquidity.</p><p data-block-key=\"15fa2\">For example, you can select universes targeting TOP N stocks (N can be 3000, 1000, 500, and 200), meaning the simulation will run on N stocks based on most liquid.</p>",
+      "id": "8227cfc1-a966-4e8e-a5a1-629f2bf9f8df"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udc22 Delay"
+      },
+      "id": "a515c6bb-cc24-4f3d-82ff-5c063711ae4c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"h5dlg\"><b>Delay</b> is an option that determines how much delay the data has. Using today's data immediately isn't as easy as you might think.</p><p data-block-key=\"c5049\">For example, considering closing prices, we can't know them until the stock market ends for the day. Due to this constraint, it's common to create Delay1 Alphas that use data accumulated up to yesterday.</p><p data-block-key=\"s9oci\">However, if you want to reflect market changes faster, creating Delay0 Alphas might be a good idea. But Delay0 Alphas have many constraints and require stricter conditions for submission.</p><p data-block-key=\"hypv1\">In Delay0, even data fields with the same names as in Delay1 might have different values. The close price data mentioned above uses actual closing prices in Delay1, but in Delay0, it uses prices from slightly before market close along with middle values.</p>",
+      "id": "79263af4-fffb-41e9-8d5f-5edb3994903d"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udfdb Neutralization"
+      },
+      "id": "ca434566-9732-4aaa-826a-0c35cb6f934d"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"0oim4\">When creating Alphas, positions often concentrate in specific industries. For example, imagine oil prices rose yesterday, causing all oil &amp; gas stocks to rise while airlines industry stocks, which use oil as fuel, all fell.</p><p data-block-key=\"6epcp\">In such situations, in Alphas like rank(-returns) might concentrate long or short positions in those two industries. Like the market risk exposure we looked at earlier, this Alpha becomes exposed to industry risk.</p><p data-block-key=\"63i3l\">While we hedged market risk by taking equal long and short positions, how can we hedge industry risk?</p><p data-block-key=\"b0jfl\">Like hedging market risk, we can hedge through neutralization. However, instead of neutralizing across all stocks, we neutralize only within companies in the same industry.</p><p data-block-key=\"qb7h7\">This way, we can take long positions in petrochemical stocks that rose less and short positions in those that rose more. Similarly, we take long positions in aviation stocks that fell more and short positions in those that fell less.</p>",
+      "id": "ddc186cd-47b9-4fb0-b9f9-faaa98ce148e"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udf42 Decay"
+      },
+      "id": "a2d4a3ab-a425-4e16-bd81-3e028e9606c0"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"lkjmh\"><b>Decay</b> is a setting that determines how much past positions to reflect. As we looked at earlier in detail, higher Decay values lower Alpha turnover. However, note that the Alpha's Sharpe ratio might decrease as information becomes delayed.</p>",
+      "id": "631783e5-7823-4681-9b20-13188f5d5b2f"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2702\ufe0f Truncation"
+      },
+      "id": "4ac0b9c3-1167-4c98-9b3b-de2fda3f3a15"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"zugu3\">When creating Alphas, positions might become concentrated in specific stocks. In such cases, you can use <b>Truncation</b>, which limits the maximum weight a single stock can have. In the TOP3000 universe, using about 0.01(1%) is typical. However, in smaller universes like TOP200, having larger maximum positions might be better.</p>",
+      "id": "1e325750-85ee-4985-b907-f4e362d3d882"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\uddee Pasteurization, Unit Handling, NaN Handling"
+      },
+      "id": "a964e0e6-b061-4a3b-97a5-f86c51f03355"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"4lmd2\">These three options are somewhat difficult concepts to use from the start, but simply put:</p><ul><li data-block-key=\"pa1q1\"><b>Pasteurization</b> determines whether to include stocks not in the universe in calculations or leave them as NaN.</li><li data-block-key=\"eezes\"><b>Unit Handling</b> detects and warns about mismatched data field units during simulation. It only provides warnings without affecting actual simulation, so only the Verify option is available.</li><li data-block-key=\"tofq1\"><b>NaN Handling</b> is an option to choose whether to replace missing values (NaN) in data fields with 0.</li></ul>",
+      "id": "a7e6a0d9-66ed-4f95-87a9-729f16271f91"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u23f3 Test Period"
+      },
+      "id": "09406333-f053-4b43-ab0b-671108fb0873"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"5fip0\"><b>Test Period</b> allows a subset of PnL to be hidden as a validation period. This PnL can be viewed by clicking the '<b>Show test period</b>' button. With this feature, you can check the performance of the hidden period and assess the robustness of the alpha based on the performance during this period.</p>",
+      "id": "6d1ae98a-391f-4b57-884f-9109b407ddd3"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "6dd0d72e-50d7-4365-931f-8fd79f1192c7"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"2eg0w\">Try creating and simulating an Alpha with your preferred settings. You can proceed to the next step once simulation is complete, regardless of the Alpha's content.</p>",
+      "id": "d7c5a673-3e11-49f9-ae79-3de61e2b32a5"
+    }
+  ],
+  "sequence": 1256,
+  "category": "Tutorial"
+}

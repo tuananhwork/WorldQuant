@@ -1,0 +1,116 @@
+{
+  "id": "what-alpha",
+  "title": "What is an Alpha?",
+  "lastModified": "2026-08-26T01:59:19.848367-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\uddd0 What does `-returns` mean?"
+      },
+      "id": "0f003212-216f-4b70-85e8-b29ce1fb84cc"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"3lnpg\">Let's examine the expression we just ran in detail. First, <b>returns</b> is a data field that has the stock's returns for each company on each date.</p>",
+      "id": "478307a7-74f9-4d11-b463-278edb14e6bc"
+    },
+    {
+      "type": "TABLE",
+      "value": {
+        "data": [
+          [
+            "Dates",
+            "MSFT",
+            "HOG",
+            "AAPL",
+            "GOOG",
+            "PG"
+          ],
+          [
+            "20100105",
+            "0.032%",
+            "0.745%",
+            "0.173%",
+            "-0.441%",
+            "0.033%"
+          ],
+          [
+            "20100106",
+            "-0.613%",
+            "-0.234%",
+            "-1.591%",
+            "-2.522%",
+            "-0.474%"
+          ],
+          [
+            "20100107",
+            "-1.033%",
+            "0.820%",
+            "-0.185%",
+            "-2.328%",
+            "-0.542%"
+          ],
+          [
+            "20100108",
+            "0.683%",
+            "-1.047%",
+            "0.665%",
+            "1.333%",
+            "-0.132%"
+          ]
+        ],
+        "firstRowIsTableHeader": true,
+        "firstColIsHeader": true
+      },
+      "id": "6a704f8a-ba2c-4bcf-bd26-648fff28b36f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"qd8h5\">And we added a minus sign to <b>returns</b>, right? This means we're going to <b>bet against returns</b>.</p><p data-block-key=\"u97k2\">Therefore, the formula we just ran expresses the idea of investing opposite to company returns. In other words, we predicted that companies with high returns yesterday will see price decreases, while those with low returns will see price increases.</p><p data-block-key=\"ufzwr\">As you can see, just investing opposite to returns can create an Alpha that generates quite decent returns. We call this Price Reversion. We'll look at this in more detail soon.</p>",
+      "id": "44b4c0a7-be17-47fd-a946-8ffe63d9aae1"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udc4d What is an Alpha?"
+      },
+      "id": "cef1a914-1672-4312-9fb5-5b656e25da4b"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"zqn8a\">To WorldQuant, <b>Alpha</b> is <b>a mathematical model that seeks to predict the future price movement of various financial instruments</b>.</p>",
+      "id": "f6be3434-e279-4e69-b0f8-e5530bba90a4"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd27 Operators"
+      },
+      "id": "b1e245d6-4446-42fb-a594-05bae14286d8"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"9uw82\">Operators transform data fields. You can consider the minus sign placed in front of returns as a type of operator.</p>",
+      "id": "2f01483f-6295-4649-ab91-ca368ed52008"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "3f49bd01-af9f-44a3-b8e7-2e16a97c0aa9"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"5afue\">This time, let's use an operator called <b>rank()</b>. This operator sorts the values within the input and represents them as evenly spaced values. We will see how this operator works precisely in the further step. Try creating an Alpha by applying <b>rank()</b> to the <b>-returns</b> we ran earlier.</p>",
+      "id": "bef06025-7589-41dc-ad30-c826754022ee"
+    }
+  ],
+  "sequence": 1252,
+  "category": "Tutorial"
+}

@@ -1,0 +1,112 @@
+{
+  "id": "whats-going-platform-2",
+  "title": "What's going on in the platform? (2)",
+  "lastModified": "2026-08-26T01:59:41.197501-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2696\ufe0f Market Neutralization"
+      },
+      "id": "c1fd29af-fc9c-40aa-b83b-4fee5b972791"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udc02 long-only portfolio"
+      },
+      "id": "ac145406-c85e-4985-9a60-e5d615e080f3"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Long_Only_Graph.png",
+        "width": 1924,
+        "height": 739,
+        "fileSize": 140371,
+        "url": "https://api.worldquantbrain.com/content/images/e2ZT88-qqY3YkJ1GjxR5Kvumi-4=/387/original/Navigator_Long_Only_Graph.png"
+      },
+      "id": "0d32023a-699a-4f7f-a49f-fd58d5f888e6"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"3m71u\">You can see that even when running <b>rank(returns)</b>, which is opposite to the earlier simulation results, it shows a similar pattern. This means that a portfolio consisting of only long positions struggles to escape market risk influence.</p><p data-block-key=\"oo4gk\">That's why BRAIN allows users to construct a long-short portfolio where half the positions are long positions and half are short positions. This setup helps minimize market risk influence and retain only pure signal effects.</p>",
+      "id": "c66b1e23-814c-4348-bcd6-15dafc8eafd1"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u2696\ufe0f long-short portfolio"
+      },
+      "id": "e15dd0c9-f661-4966-bd00-6a819433a6b3"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ijotg\">Let's return to the table we saw earlier. To neutralize market risk, we go through three main assumptions:</p><ol><li data-block-key=\"8xgr9\">Subtract the mean from each value to center around zero. <b>(Centered around 0)</b></li><li data-block-key=\"78hpd\">Divide each value by the sum of absolute values to create Normalized weights where the total of absolute values equals 1. <b>(Normalized weights)</b></li><li data-block-key=\"yrbxm\">Multiply Normalized weights by book size to get actual positions. <b>(Assign $20Mn capital)</b></li></ol>",
+      "id": "9503c86c-55e6-4fe0-b680-ba20f7d092f5"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Whats_Going_On.png",
+        "width": 1062,
+        "height": 354,
+        "fileSize": 51461,
+        "url": "https://api.worldquantbrain.com/content/images/MbmDbBPhnUIIHmlONixQvzKlCr4=/391/original/Navigator_Whats_Going_On.png"
+      },
+      "id": "6cd8a56f-878a-450d-a7d7-0f20f454ed5f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"v6x1c\">After creating positions through these three processes each day, we calculate each stock's PnL daily and combine them to produce the final PnL.</p><p data-block-key=\"op3f5\">In the table above, we can see that out of 8 stocks, 5 predictions were correct and 2 were wrong, resulting in a final profit of 0.03.</p>",
+      "id": "0321132f-fe23-4970-a6e1-ffec26ad17cf"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udf42 Decay"
+      },
+      "id": "91ad048a-576c-47ec-a274-5494d04adf84"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"zq405\">Sometimes <b>Alpha positions might change too much daily</b>. For example, with <b>rank(-returns)</b>, if the Alpha's premise is true, all stocks' long and short positions need to change every day.</p><p data-block-key=\"rm1ie\">However, changing too many positions in one day can lead to issues with portfolio's stability. In such cases, we can slow down the rate of Alpha position changes through a method called <b>Decay</b>.</p><p data-block-key=\"nk93w\"><b>Decay</b> means bringing forward a part of past positions to the present. When determining today's positions, it means applying a certain percentage of yesterday's or the day before's positions.</p><p data-block-key=\"3ojnq\">Let's see the table below.</p>",
+      "id": "7f41d631-fdbf-440b-86f6-9d4862a060ae"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Decay_Excel.png",
+        "width": 1157,
+        "height": 314,
+        "fileSize": 44796,
+        "url": "https://api.worldquantbrain.com/content/images/Evcwv-Hh-AMw9-svpGREtR2Ntzc=/385/original/Navigator_Decay_Excel.png"
+      },
+      "id": "a4188fb2-880b-49fb-91aa-82ba4e9f7166"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"0aswd\">If applying a 3-day Decay, the final position is a weighted average where today's position (2-Feb) is multiplied by 3, yesterday's position (1-Feb) by 2, and the day before's position (31-Jan) by 1.</p><p data-block-key=\"7nn8j\">Expressed as a formula, it becomes <b>(Position(02Feb)*3 + Position(01Feb)*2 + Position(31Jan)*1)/6</b>. The general form is like below:</p><p data-block-key=\"4r3bc\">Decay_linear(x,n)=(x[date]\u2217n+x[date\u22121]\u2217(n\u22121)+\u2026+x[date\u2212n\u22121]*1)/(n+(n\u22121)+\u2026+1)</p><p data-block-key=\"js006\"><b>Decay</b> allows <b>easy control of the rate of position changes</b>. However, note that applying <b>Decay may weaken signal strength</b> as current Alpha values reflect more slowly. Typically, values under 10 are used for Decay.</p>",
+      "id": "7914155c-7be7-40cb-a25d-ad2cfc6bd4c0"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "87aa499b-a908-4e27-8d71-fe935e3b7305"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"3ummn\">Shall we try creating an Alpha with market neutralization and Decay applied?</p>",
+      "id": "e630bf62-f6d4-4730-8f68-75c12ca91ff8"
+    }
+  ],
+  "sequence": 1525,
+  "category": "Tutorial"
+}

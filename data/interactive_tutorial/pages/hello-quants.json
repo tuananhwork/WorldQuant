@@ -1,0 +1,87 @@
+{
+  "id": "hello-quants",
+  "title": "Hello Quants!",
+  "lastModified": "2026-08-26T01:59:14.338485-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 BRAIN Tutorial"
+      },
+      "id": "3d064299-fd1d-4428-8b12-14880914f491"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"o0877\">Welcome to <b>BRAIN Tutorial</b>! This tutorial offers a step-by-step interactive guide to building your first Alphas. By simply following along, anyone can take first steps into quantitative finance and easily create submittable alphas.</p><p data-block-key=\"8ay9w\">Each module contains <b>tasks</b> that you'll need to complete successfully to advance to the next learning module. Don't worry if you get stuck\u2014we've provided hints and example answers to support your learning journey!</p>",
+      "id": "f788ba2e-ea0b-4ad5-b8ff-ef32a0096ca1"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\udde0 BRAIN Platform"
+      },
+      "id": "b9b43b8b-2cbf-4c84-af7f-eda3d2bc9764"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"b9qh6\">Welcome to <b>BRAIN</b>! <b>BRAIN is a cloud-based simulation platform, used by more than 100,000 emerging quants across 180 countries to develop and test their ideas. With BRAIN, where you can express your quantitative ideas and run backtests</b>.</p><p data-block-key=\"d4p2j\">In BRAIN, we call <b>mathematical models that seek to predict the future price movement of various financial instruments</b> as <b>Alphas</b>. You can backtest these Alphas, verify the results, and even submit promising ones.</p><p data-block-key=\"ukjar\">BRAIN also provides global talent the opportunity to become research consultants in select approved countries and participate in WorldQuant\u2019s greater research efforts.</p>",
+      "id": "1006d716-593b-4ecc-bec4-6afb4c341f7e"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd2c Quantitative investing"
+      },
+      "id": "a35a9cd4-70fe-4bda-a31c-42e80d0c2d6a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"d5zmm\">What's quantitative investing? It means investing through predetermined mathematical models based on stock characteristics, without emotional intervention. It's about defining rules in advance about when, how much, and which stocks to invest in.</p><p data-block-key=\"svuul\">To verify if these rules work well, we need to <b>implement</b> our idea using code and test its potential performance in the market, a process called <b>backtesting</b>.</p>",
+      "id": "b223ed11-4235-48b5-903f-2a0507e63262"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udf0d The Quant Ecosystem"
+      },
+      "id": "7383d693-7d49-4c37-b042-f266dfe84587"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"8wcqm\"><b>Quant ecosystem</b> is the <b>infrastructure or pipeline through which quantitative signals are created, tested, and implemented</b>. For example, WorldQuant BRAIN offers a pool of over 120,000 data-fields for you to test your ideas.</p><p data-block-key=\"iarh5\">You can analyze data on the BRAIN platform and create alphas, the mathematical models that seek to predict the future price movements of various financial instruments.</p>",
+      "id": "0013d94b-ea71-45f6-89ef-d40da97693ba"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u23f3 Notice"
+      },
+      "id": "71cb47ff-b9f3-4fb6-8119-83b47517e920"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"gmigu\">You have <b>30 days (D-30)</b> to complete this tutorial series. If you don't finish within this timeframe, all your progress will be reset.</p>",
+      "id": "92207e63-293e-4a32-ad78-7cbf29380655"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "f2941166-abe2-409b-b504-980bd59bedbe"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"rv357\">In BRAIN, you can <b>write these models as code in the left section</b> of the screen and check the results. Shall we try the simplest example?</p>",
+      "id": "483ac9b8-28aa-4d46-93cc-830ce534415b"
+    }
+  ],
+  "sequence": 1251,
+  "category": "Tutorial"
+}

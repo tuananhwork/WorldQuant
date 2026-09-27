@@ -1,0 +1,198 @@
+[
+  {
+    "dataset_id": "fundamental6",
+    "dataset_name": "Company Fundamental Data for Equity",
+    "category": {
+      "id": "fundamental",
+      "name": "Fundamental"
+    },
+    "papers_count": 9,
+    "papers": [
+      {
+        "type": "research",
+        "title": "Research Paper 03: Cross-Firm Information Flows and the Predictability of Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/14626658089495-Research-Paper-03-Cross-Firm-Information-Flows-and-the-Predictability-of-Stock-Returns"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 04: Are Cash Flows Better Stock Return Predictors than Profits?",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/14932488666903-Research-Paper-04-Are-Cash-Flows-Better-Stock-Return-Predictors-than-Profits"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 06: Penny Wise, Dollar Foolish: Buy-Sell Imbalances On and Around Round Numbers",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15440417945623-Research-Paper-06-Penny-Wise-Dollar-Foolish-Buy-Sell-Imbalances-On-and-Around-Round-Numbers"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 09: The Invisible Burden",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465017312535-Research-Paper-09-The-Invisible-Burden"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 10: Disagreement in Option Market and Cross Section Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465061985047-Research-Paper-10-Disagreement-in-Option-Market-and-Cross-Section-Stock-Returns"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 11: Analyst Following Along the Supply Chain",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15770899735703-Research-Paper-11-Analyst-Following-Along-the-Supply-Chain"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 12: Stock Recommendations from Stochastic Discounted Cash Flows",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15770966939671-Research-Paper-12-Stock-Recommendations-from-Stochastic-Discounted-Cash-Flows"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 13: Valuation Ratios, Surprises, Uncertainty or Sentiment: How Does Financial Machine Learning Predict Returns From Earnings Announcements?",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465058281495-Research-Paper-13-Valuation-Ratios-Surprises-Uncertainty-or-Sentiment-How-Does-Financial-Machine-Learning-Predict-Returns-From-Earnings-Announcements"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 14: What Insiders Know About Future Earnings and How They Use it: Evidence from Insider Trades",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465067937687-Research-Paper-14-What-Insiders-Know-About-Future-Earnings-and-How-They-Use-it-Evidence-from-Insider-Trades"
+      }
+    ]
+  },
+  {
+    "dataset_id": "model16",
+    "dataset_name": "Fundamental Scores",
+    "category": {
+      "id": "model",
+      "name": "Model"
+    },
+    "papers_count": 1,
+    "papers": [
+      {
+        "type": "research",
+        "title": "Research Paper 01: The Momentum of News",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/13954113156503-Research-Paper-01-The-Momentum-of-News"
+      }
+    ]
+  },
+  {
+    "dataset_id": "news18",
+    "dataset_name": "Ravenpack News Data",
+    "category": {
+      "id": "news",
+      "name": "News"
+    },
+    "papers_count": 4,
+    "papers": [
+      {
+        "type": "research",
+        "title": "Research Paper 01: The Momentum of News",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/13954113156503-Research-Paper-01-The-Momentum-of-News"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 05: Predictability of Industry Returns After M&A Announcements",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15236009752215-Research-Paper-05-Predictability-of-Industry-Returns-After-M-A-Announcements"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 11: Analyst Following Along the Supply Chain",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15770899735703-Research-Paper-11-Analyst-Following-Along-the-Supply-Chain"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 13: Valuation Ratios, Surprises, Uncertainty or Sentiment: How Does Financial Machine Learning Predict Returns From Earnings Announcements?",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465058281495-Research-Paper-13-Valuation-Ratios-Surprises-Uncertainty-or-Sentiment-How-Does-Financial-Machine-Learning-Predict-Returns-From-Earnings-Announcements"
+      }
+    ]
+  },
+  {
+    "dataset_id": "option9",
+    "dataset_name": "Options Analytics",
+    "category": {
+      "id": "option",
+      "name": "Option"
+    },
+    "papers_count": 1,
+    "papers": [
+      {
+        "type": "research",
+        "title": "Research Paper 10: Disagreement in Option Market and Cross Section Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465061985047-Research-Paper-10-Disagreement-in-Option-Market-and-Cross-Section-Stock-Returns"
+      }
+    ]
+  },
+  {
+    "dataset_id": "pv1",
+    "dataset_name": "Price Volume Data for Equity",
+    "category": {
+      "id": "pv",
+      "name": "Price Volume"
+    },
+    "papers_count": 9,
+    "papers": [
+      {
+        "type": "research",
+        "title": "Research Paper 01: The Momentum of News",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/13954113156503-Research-Paper-01-The-Momentum-of-News"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 02: Tomorrow's Fish and Chip Paper? Slowly incorporated News and the Cross-section of Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/14302034193687-Research-Paper-02-Tomorrow-s-Fish-and-Chip-Paper-Slowly-incorporated-News-and-the-Cross-section-of-Stock-Returns"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 03: Cross-Firm Information Flows and the Predictability of Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/14626658089495-Research-Paper-03-Cross-Firm-Information-Flows-and-the-Predictability-of-Stock-Returns"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 05: Predictability of Industry Returns After M&A Announcements",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15236009752215-Research-Paper-05-Predictability-of-Industry-Returns-After-M-A-Announcements"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 07: Relative Strength Strategies for Investing",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15602317429655-Research-Paper-07-Relative-Strength-Strategies-for-Investing"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 08: Good Volatility, Bad Volatility and the Cross-Section of Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15765182114071-Research-Paper-08-Good-Volatility-Bad-Volatility-and-the-Cross-Section-of-Stock-Returns"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 09: The Invisible Burden",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465017312535-Research-Paper-09-The-Invisible-Burden"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 10: Disagreement in Option Market and Cross Section Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465061985047-Research-Paper-10-Disagreement-in-Option-Market-and-Cross-Section-Stock-Returns"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 14: What Insiders Know About Future Earnings and How They Use it: Evidence from Insider Trades",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/15465067937687-Research-Paper-14-What-Insiders-Know-About-Future-Earnings-and-How-They-Use-it-Evidence-from-Insider-Trades"
+      }
+    ]
+  },
+  {
+    "dataset_id": "socialmedia12",
+    "dataset_name": "Sentiment Data for Equity",
+    "category": {
+      "id": "socialmedia",
+      "name": "Social Media"
+    },
+    "papers_count": 2,
+    "papers": [
+      {
+        "type": "research",
+        "title": "Research Paper 01: The Momentum of News",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/13954113156503-Research-Paper-01-The-Momentum-of-News"
+      },
+      {
+        "type": "research",
+        "title": "Research Paper 02: Tomorrow's Fish and Chip Paper? Slowly incorporated News and the Cross-section of Stock Returns",
+        "url": "https://support.worldquantbrain.com/hc/en-us/community/posts/14302034193687-Research-Paper-02-Tomorrow-s-Fish-and-Chip-Paper-Slowly-incorporated-News-and-the-Cross-section-of-Stock-Returns"
+      }
+    ]
+  }
+]

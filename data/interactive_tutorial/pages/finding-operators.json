@@ -1,0 +1,126 @@
+{
+  "id": "finding-operators",
+  "title": "Finding Operators",
+  "lastModified": "2026-08-26T01:59:58.115883-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udee0\ufe0f Using Operators in BRAIN"
+      },
+      "id": "6d216f93-481b-4703-abe4-b4558477a18a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"pu1wd\">Just like we applied <b>rank()</b> to <b>-returns</b> to transform values within the matrix, operators process matrices within data fields. BRAIN provides various <a href=\"https://platform.worldquantbrain.com/learn/operators\">operators</a>, including simple arithmetic operations and more complex ones.</p>",
+      "id": "88579e15-148e-4dc3-b74a-b948c7038ec0"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u2797 Arithmetic Operators"
+      },
+      "id": "698d4ed6-77f8-49bb-8692-f9d54fa18fee"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"rch09\"><b>Arithmetic operators</b> enable arithmetic operations including basic math operations and rounding.</p>",
+      "id": "ef9c4ed0-e1d7-4e6c-83be-9a09a43d7c52"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udca1 Logical Operators"
+      },
+      "id": "7d974eb1-933c-4ec7-ad5b-db317f10462b"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"kmlfj\"><b>Logical operators</b> evaluate expressions and return true or false values. In BRAIN, true equals 1 and false equals 0.</p>",
+      "id": "38123bf9-6b4f-4079-8d22-d743083dd23b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u23f0 Time Series Operators"
+      },
+      "id": "b5d50331-f339-45ba-9d18-b78aca30e25f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"uijch\"><b>Time series operators</b> perform operations related to past d-day values for specific stocks. For example, ts_mean(x,d) calculates the average of x over d days.</p>",
+      "id": "6b77759d-d04d-4606-9c71-1ac5dbb3c845"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u274c Cross Sectional Operators"
+      },
+      "id": "57cef229-f046-4496-8a41-509059dc4bc9"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"xbubl\"><b>Cross-sectional operators</b> compare or process values across target stocks at a specific point in time. For example, rank(x) orders x values at a specific time and distributes them from 0 to 1.</p>",
+      "id": "89325611-f1a0-4138-bbdd-777501b7f2c7"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udcd0 Vector Operators"
+      },
+      "id": "ec2273c5-32cf-45b5-821c-d7a268cf814f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"6fot8\">When searching for data fields, you might find <b>vector-type data fields</b>. Instead of having a single value per stock per day, these store multiple values (in vector format). To convert these into Alpha positions, you need to transform them into a single representative value like mean or median. These operators serve this purpose.</p>",
+      "id": "c5f65e68-d2a7-433a-81ab-dddcfc5240ad"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udfad Transformational Operators"
+      },
+      "id": "865681a1-aadc-443e-b0a2-31b5eaccc228"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"5wo2d\"><b>Transformational operators</b> enable transformation of values within matrices through specific operations.</p>",
+      "id": "bbb3dac7-1172-407b-a0aa-f9acc8780368"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udc6a Group Operators"
+      },
+      "id": "cccbbabc-59d6-4a02-93d5-5e9f1298169e"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"c0e89\">When exploring data fields, you might find group-type data fields that group companies based on specific criteria. For example, the industry data field is a group data field that classifies companies by industry. <b>Group operators</b> include operations like calculating representative values (mean/sum/median) within groups or performing neutralization within groups.</p>",
+      "id": "1c1ed0a6-2d8b-496e-92ae-8662c2a0c042"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "10b9f6bd-2408-41e3-aa17-0be685aa8988"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"y419x\">This time let's run a simulation using one of the time series operators. Feel free to search for any data you want and simulate an Alpha you'd like to create.</p>",
+      "id": "7dc11081-0fc2-4ad7-99ea-77324ac54485"
+    }
+  ],
+  "sequence": 1258,
+  "category": "Tutorial"
+}

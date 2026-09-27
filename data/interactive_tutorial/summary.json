@@ -1,0 +1,12 @@
+{
+  "active": true,
+  "expired": false,
+  "startDatetime": "2026-09-04T10:54:14-04:00",
+  "completionDate": null,
+  "expireDatetime": "2026-10-04T10:54:14-04:00",
+  "currentStep": 0,
+  "maxUnlockedStep": 1,
+  "totalSteps": 27,
+  "status": "IN_PROGRESS",
+  "notificationSlug": null
+}

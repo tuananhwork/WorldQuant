@@ -1,0 +1,61 @@
+{
+  "id": "about-sentiment-news-data",
+  "title": "About Sentiment & News data",
+  "lastModified": "2026-08-26T02:01:43.783137-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d Data Sources"
+      },
+      "id": "4e648841-ab9b-4fab-9979-38ef6b232994"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"4jd92\"><b>Sentiment</b>: Social media, news sites, blogs, forums</li><li data-block-key=\"zr3eg\"><b>News</b>: Financial reports, analyst reports, company announcements</li></ul>",
+      "id": "868560f2-4521-431c-8733-9487a8c6adbd"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\uddd0 Implementation Methods"
+      },
+      "id": "78e04f84-6d87-48b9-8ef3-6e617bf479d3"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"t4be9\"><b>Sentiment Analysis</b><ul><li data-block-key=\"pwjjz\">Uses scl12_buzz vs transaction volume</li><li data-block-key=\"xig8a\">Indicates market psychology</li><li data-block-key=\"w2ql5\">Implemented through ts_regression</li></ul></li><li data-block-key=\"tqb8q\"><b>News Analysis</b><ul><li data-block-key=\"cpvv5\">Uses nws12_afterhsz_sl</li><li data-block-key=\"jthee\">Requires vector averaging</li><li data-block-key=\"zggy2\">Combines momentum/reversion idea</li></ul></li></ul>",
+      "id": "4ce1d253-a836-4f13-bd4a-dac1aa4ff8ff"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 Available Alpha Ideas"
+      },
+      "id": "4f4f34f0-a196-42a3-81ec-e36b607559e5"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"t55ac\">Calculate average sentiment</li><li data-block-key=\"25iz7\">Apply time series operators</li><li data-block-key=\"9i15y\">Set rank-based conditions</li><li data-block-key=\"xsu70\">Implement using conditional logic</li></ul><p data-block-key=\"4dst9\">Both approaches require proper data processing and careful condition setting for effective signal generation.</p>",
+      "id": "004fb0bb-6ad8-4a58-85b9-40dd20ebed96"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "7ab9c910-cf86-4cd6-8cda-27307a805ab4"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"2yv9p\">Based on what you've learned about Sentiment &amp; News data, explore your own submittable Alpha.</p><p data-block-key=\"0sxao\"><b>Remember</b>: you can only earn 2,000 challenge points per day. Each Alpha can earn about 1,000 to 2,000 points, so to reach 10,000 points needed for Gold level, you'll need to submit Alphas over 5 days. Please submit considering the maximum points achievable per day.</p>",
+      "id": "540057b2-86cf-41e4-8271-ed387b76c56f"
+    }
+  ],
+  "sequence": 1276,
+  "category": "Tutorial"
+}

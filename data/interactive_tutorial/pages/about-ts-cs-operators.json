@@ -1,0 +1,98 @@
+{
+  "id": "about-ts-cs-operators",
+  "title": "About TS & CS Operators",
+  "lastModified": "2026-08-26T02:00:51.486597-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udcda Types of Operators: Time Series & Cross-Sectional"
+      },
+      "id": "65fca746-4f97-4cea-916d-78e65ce1d107"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ufwba\">Earlier, we saw that there are several types of operators. In this step, we'll look at two ways of examining specific values: <b>Time Series</b> and <b>Cross-Sectional</b> approaches.</p>",
+      "id": "c208b73c-2bef-4ca4-a4a4-45ad9e75909b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u23f0 Time Series Operators"
+      },
+      "id": "2f874612-47a6-4afd-a35c-ac4215a0a740"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"o47mt\">Let's imagine a student who scored 80 points on a test. There are two main ways to evaluate this score: <b>comparing it with their own past scores</b> or <b>comparing it with other students' scores on this test</b>.</p><p data-block-key=\"z5pon\">If the student usually scored 70 points but reached 80 for the first time, that tend to be considered a good achievement. <b>Time Series operators</b> resemble this method of comparing with past scores. <b>Time Series operators</b> include operators that calculate averages (<b>ts_mean</b>) or changes (<b>ts_delta</b>) using past values.</p><p data-block-key=\"7dtca\">Here are some representative <b>Time Series operators</b>:</p><ul><li data-block-key=\"p42xa\"><b>ts_rank(x,d):</b> Ranks x values for each stock over the past d days and distributes them on a 0-1 scale, similar to rank()</li><li data-block-key=\"wlpp5\"><b>ts_zscore(x,d):</b> Shows how far today's x is from the d-day average in standard deviation units (<b>Z-score</b>)</li><li data-block-key=\"qx6iu\"><b>ts_mean(x, d):</b> Returns the average of x values over the past d days</li></ul>",
+      "id": "b6628e1c-3685-481f-a8c2-9768dd86d594"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udf10 Cross-Sectional Operators"
+      },
+      "id": "43ab9120-2f3c-4bbc-be0d-54a938d3e5cf"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"3udnt\">Let's imagine that the student's classmates scored around 90 points on this test. From a comparative perspective, it might be hard to say they achieved an excellent score.</p><p data-block-key=\"h7i9n\">Similarly, <b>Cross-Sectional operators</b> resemble this second method of comparing with other students' current test scores.</p><p data-block-key=\"8ic6r\">Here are some representative Cross-Sectional operators:</p><ul><li data-block-key=\"5t0bi\"><b>rank(x):</b> Returns a uniformly distributed value between 0.0 and 1.0 based on ranking among all stocks</li><li data-block-key=\"8dgcj\"><b>zscore(x):</b> Shows how far an instrument's x value is from the mean in standard deviation units (<b>Z-score</b>)</li><li data-block-key=\"4pbvh\"><b>winsorize(x, std=4):</b> Limits extreme values so all x values fall between upper and lower bounds set by standard deviation multiples</li></ul>",
+      "id": "c986a550-a33d-4889-9ded-db4735622582"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udccb Understanding through Visualization"
+      },
+      "id": "bcf1eb29-b73d-4138-ba1c-abfbcfa8d01c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"jjqck\">The following diagram illustrates this concept. For calculations based on Company1 on January 10, 2020, the red-marked area represents the data used for time series calculations, while the green-marked area represents the data used for cross-sectional calculations.</p>",
+      "id": "7ea788fc-3736-49c9-9210-f18ea4d364ff"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_TS_Table.png",
+        "width": 705,
+        "height": 264,
+        "fileSize": 16827,
+        "url": "https://api.worldquantbrain.com/content/images/I8FALeZ0jaZzo-yzk-FL6MH_l3s=/393/original/Navigator_TS_Table.png"
+      },
+      "id": "7371f934-f2e9-4a84-bb7d-d58a35099796"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udfaf Choosing the Right Operator"
+      },
+      "id": "657d0cb6-f70d-4681-b695-327eff074cca"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"bh25d\"><b>The appropriate operator can vary depending on the situation.</b> Time Series operators might be more appropriate when companies have different scales making cross-sectional comparison difficult. However, for model data where company metrics are already adjusted, <b>Cross-sectional operators might be more suitable</b>.</p><p data-block-key=\"44rwn\">Usually, <b>Time Series operators work better</b> since stock prices often change based on a company's changes from past to present. However, this isn't always the case depending on the data, so it's recommended to explore which comparison method is more appropriate through repeated simulations.</p>",
+      "id": "f0e862c8-63a7-46a3-8a66-e048e373274f"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "10a3adc1-dfb6-4b4c-b456-c4369455ed29"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"u246y\">In earlier step, we looked at comparing <b>operating_income</b> and <b>cap</b>. A common way to compare these two metrics is division, and <b>dividing operating income by cap</b> is widely used as <b>Operating Earnings Yield (OEY)</b> to evaluate company profitability.</p><p data-block-key=\"kvix2\">This <b>OEY</b> metric tends to perform better with time series operators. Try checking the results using <b>ts_rank(oey,N_DAYS)</b>. Since <b>operating_income</b> updates quarterly, it's recommended to <b>use medium to long-term values for N_DAYS like half a year (125) or one year (250)</b>.</p>",
+      "id": "07eede86-cd5d-4447-820a-816f3ee94661"
+    }
+  ],
+  "sequence": 1267,
+  "category": "Tutorial"
+}

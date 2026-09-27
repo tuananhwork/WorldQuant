@@ -1,0 +1,150 @@
+{
+  "id": "what-alpha-2",
+  "title": "What is an Alpha? (2)",
+  "lastModified": "2026-08-26T01:59:27.215661-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\uddd0 Taking a Detailed Look at Alpha Performance Metrics"
+      },
+      "id": "7776b838-0a34-45cb-894c-85e03f6e5126"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"4wylh\">When you simulate an Alpha, you can see various results appearing. Let's examine them one by one.</p>",
+      "id": "563be6c2-c227-4a62-8640-cfc2c953a164"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d PnL Graph"
+      },
+      "id": "531891a7-f389-44b3-808f-7db7c0a14da5"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Graph.png",
+        "width": 281,
+        "height": 224,
+        "fileSize": 11969,
+        "url": "https://api.worldquantbrain.com/content/images/2I3i68uGASog-u7ZDlHu7MY-sMo=/382/original/Navigator_Graph.png"
+      },
+      "id": "f16835f0-5c18-497e-8242-c5fca4f5ef75"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"gw5v6\">When backtesting an Alpha, profits and losses occur based on simulation results. We call the cumulative result over the backtest period PnL (Profit and Loss), which you can view as a graph on the result section, which you can view with checking RESULTS checkbox.</p>",
+      "id": "3c5d46dc-7b6c-4b0b-bb5f-357f90accefc"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udcdd IS Summary"
+      },
+      "id": "2905524d-9e42-4999-81e9-92b29ac798d9"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"m1jsr\">When you simulate an Alpha, BRAIN summarizes key performance values in the IS Summary.</p>",
+      "id": "b50f5f57-b8eb-459a-9ec2-8716ee739158"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Sharpe"
+      },
+      "id": "fd0e5294-d26b-445e-9a02-2ce082016ffe"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"klpvb\">While the amount of profit is important, how consistently you earn it is also an important evaluation factor for Alphas. <b>Sharpe</b> is the measure of risk adjusted returns earned by the alpha. Higher values of Sharpe are better. <b>Sharpe</b> is calculated as the annualized value (*\u221a250) of returns divided by their standard deviation: <b>Sharpe = Avg. Annualized Returns / Annualized Std. Dev. of Returns</b></p>",
+      "id": "31d15405-442d-4339-ac98-9ae6c9e0cb05"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Turnover"
+      },
+      "id": "25386b2f-7a8d-4980-8302-0381b865b8f5"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"puvyx\">When creating an Alpha, positions change daily, and <b>Turnover</b> is the percentage of the capital which the alpha trades each day. More turnover may mean higher transaction costs during trading. the formula <b>Value Traded / Value Held</b> expresses this.</p>",
+      "id": "69046d63-eab8-4f5d-b43c-125c2a655b7e"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Fitness"
+      },
+      "id": "ddbc2981-1b5e-49c2-aa59-306dc14f6973"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"kzj9b\">Fitness of an Alpha is a function of returns, turnover and Sharpe: <b>Fitness=Sharpe * Sqrt(Abs(Returns)) / Max(Turnover,0.125)</b></p><p data-block-key=\"ukaln\">Good Alphas have high fitness. You can optimize the performance of your Alphas by <b>increasing Sharpe (or returns) and reducing turnover</b>. Improving one factor normally has an adverse impact on the other factor. As you work on optimizing your Alpha, an improvement in its fitness is a sign that your changes are having a positive impact.</p>",
+      "id": "9eca3455-b988-4d59-bcb5-93fcc767737f"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Returns"
+      },
+      "id": "ee66c97e-0e53-4839-8b75-0fde046e0cd8"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"wnv2n\"><b>Returns</b> indicates how much profit an Alpha can generate. Since BRAIN simulations assume a long-short portfolio (which we'll explain in the next step), The total investment amount equals half of the book size.</p>",
+      "id": "b2cfdd37-71ed-49f1-b8d9-7487d4cf730c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Drawdown"
+      },
+      "id": "4db96542-32a1-46f8-b8e6-205e95ee15c9"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ntvz6\">Even with good Alpha performance, significant losses can occur during certain periods. Depending on market conditions, large losses might make it difficult to continue investing in that Alpha.</p><p data-block-key=\"cavde\"><b>Drawdown</b> represents the percentage of the largest loss incurred during any year in your backtesting. As a practice, you should target a return-to-drawdown ratio greater than one. The higher the ratio of returns to drawdown, the better it may be for your alpha.</p>",
+      "id": "c9823baa-420c-486c-96d0-321c55ea7e6e"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Margin"
+      },
+      "id": "c2506409-8680-43f1-94bd-fe4da8c43faf"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"lrkuu\"><b>Margin</b> represents how much PnL you obtained relative to the traded amount. It's calculated by dividing total PnL by the total traded amount. Note that Margin uses <b>basis points (bps, \u2031, or ten thousandths)</b> as its unit of measurement, not %!</p>",
+      "id": "7202e960-a561-4923-943f-239441b8a6cd"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "0b73301f-fac4-4699-843b-4bde9683ae6a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"h3ds7\">Feel free to create and simulate Alphas while paying attention to these performance metrics. You can proceed to the next step once the simulation is complete, regardless of the Alpha's content.</p>",
+      "id": "cc7d171f-9f0a-4303-8954-2a02d1824cff"
+    }
+  ],
+  "sequence": 1253,
+  "category": "Tutorial"
+}

@@ -1,0 +1,46 @@
+[
+  {
+    "id": "MACH_1",
+    "name": "Gold Level 3"
+  },
+  {
+    "id": "MACH_2",
+    "name": "Gold Level 2"
+  },
+  {
+    "id": "MACH_3",
+    "name": "Gold Level 1"
+  },
+  {
+    "id": "LEVEL_3",
+    "name": "Gold Level 3"
+  },
+  {
+    "id": "LEVEL_2",
+    "name": "Gold Level 2"
+  },
+  {
+    "id": "LEVEL_1",
+    "name": "Gold Level 1"
+  },
+  {
+    "id": "TOP_SCORER",
+    "name": "Top Scorer"
+  },
+  {
+    "id": "BRONZE",
+    "name": "Bronze"
+  },
+  {
+    "id": "SILVER",
+    "name": "Silver"
+  },
+  {
+    "id": "GOLD",
+    "name": "Gold"
+  },
+  {
+    "id": "NONE",
+    "name": "No Level"
+  }
+]

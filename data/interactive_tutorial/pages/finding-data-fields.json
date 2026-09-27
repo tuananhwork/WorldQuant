@@ -1,0 +1,87 @@
+{
+  "id": "finding-data-fields",
+  "title": "Finding data fields",
+  "lastModified": "2026-08-26T01:59:52.378779-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udcc1 How to Use Data in BRAIN"
+      },
+      "id": "a2df3820-3b33-489a-8d14-fd19aa1e982f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"wh9e3\">BRAIN enables easy access to financial market data using predefined names. In this step, we'll learn how to find the data you want. Let's first look at data classification system in BRAIN.</p><ul><li data-block-key=\"o5089\"><b>Dataset Categories</b></li><li data-block-key=\"tw2ly\"><b>Datasets</b></li><li data-block-key=\"frzo1\"><b>Data fields</b></li></ul>",
+      "id": "991c31e1-386e-419a-a4c2-b365ec6ec547"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udff7\ufe0f Dataset Categories"
+      },
+      "id": "8a3358ab-3f4f-41d3-9ccb-0cc03ce58cf0"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"7q78o\"><b>Dataset Categories</b> divide data into 17 main categories. You can see these categories by clicking \"Data\" at the top of the platform screen. (BRAIN shows only 7 categories before becoming a consultant.) Notable examples include Fundamental data from company financial statements and PV data related to stock prices and transaction volumes.</p>",
+      "id": "bb60c7b1-fc4e-4c74-8cc7-2de827217e64"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udce6 Datasets"
+      },
+      "id": "94b50caf-45e4-4ac0-b025-df25f1cd4b80"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"5bblp\"><b>Datasets</b> are collections of data with the same theme. They're usually named by adding numbers to the dataset category name. For example, PV1 dataset has price/volume-related data from the stock market, including price information like opening, high, low, closing prices, and information like 20-day average transaction volume. The fundamental6 dataset provides extensive data from financial statements including company assets, capital, and liabilities.</p>",
+      "id": "f3c1dbeb-3dab-4de2-8e67-fbe538be6902"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd22 Data fields"
+      },
+      "id": "665d6de3-9373-42d0-9705-0d11de4d7be6"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"1wh0d\"><b>Data fields</b> are the actual matrix-form data used in the platform. You can access the contents within data fields through their names in the simulator. The returns data we used earlier was accessing the returns data field containing return information.</p>",
+      "id": "3cb073a0-51d1-46d8-8797-60567ef9e657"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd0d Finding Desired Data"
+      },
+      "id": "a28a624a-3308-4ec8-8d8d-ae232d491e9c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"42f75\">BRAIN provides a <a href=\"https://platform.worldquantbrain.com/data\"><b>Data Section</b></a> to find desired data fields. You can search by dataset or data field names, or explore from categories.<br/>Remember to set your desired region, delay, and universe in the top right before searching, as available data fields differ by region and universe!</p>",
+      "id": "101966e3-8a0d-4c69-9ef0-9ae6c416a89c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "2fe7714e-2a2c-411c-8248-81ee03c4eab7"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"f9adz\">This time let's run a simulation using data fields different from the earlier example of <b>returns</b>. Feel free to search for any data you want and simulate an Alpha you'd like to create.</p>",
+      "id": "bef753d6-2727-4d6c-a76a-efcfb847b7ee"
+    }
+  ],
+  "sequence": 1257,
+  "category": "Tutorial"
+}

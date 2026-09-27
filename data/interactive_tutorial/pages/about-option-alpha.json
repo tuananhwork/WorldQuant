@@ -1,0 +1,82 @@
+{
+  "id": "about-option-alpha",
+  "title": "About Option Alpha",
+  "lastModified": "2026-08-26T02:01:08.370240-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udfaf Option Basics"
+      },
+      "id": "db372c59-0cf1-4aa7-bc9e-a97b8530f435"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u2753 What are Options?"
+      },
+      "id": "9cd5fb51-1ecd-4a20-8a89-5f9f5bc22714"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"xpbr2\"><b>Options</b> are contracts within the derivatives market, which give <b>the right, but not the obligation</b>, to buy or sell an underlying security at a specific strike price. Since it's a right and not an obligation, the option holder doesn't have to buy or sell the stock when it expires. The amount paid to have this option is called the <b>option premium</b>, which can be simply understood as the <b>price of the option</b>.</p><p data-block-key=\"27z1y\">Options are good indicators of market participants' psychology and can be useful in exploring Alpha signals. Let's learn some basic knowledge needed to use option data for Alpha exploration.</p>",
+      "id": "c1a22601-4b44-4100-9394-d50d2c7301a0"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udcd1 Two Types of Options"
+      },
+      "id": "7049bf12-8857-46d4-b784-dd66e0b6602c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"e5j32\">As mentioned above, there are two categories of options: the right to buy and the right to sell. The right to buy is called a <b>Call Option</b>, and the right to sell is called a <b>Put Option</b>.</p><p data-block-key=\"8q4go\"><b>Call Option</b></p><p data-block-key=\"u0cfi\">A <b>Call Option</b> is <b>the right to buy an asset at a predetermined price</b>.<br/>For example, if Company A's stock is currently $60 and you want to buy it at the same price a week later, you can pay the option premium and buy a $60 call option expiring next week. If Company A's stock price rises to $70 at expiration, you can buy the stock with a $10 profit, right? In this case, as expiration approaches, the call option's price itself will rise significantly, resulting in profit.<br/>Therefore, buying call options can <b>bet on asset price increases (long position)</b>.</p><p data-block-key=\"53yjl\"><b>Put Option</b></p><p data-block-key=\"0cxtm\">A <b>Put Option</b> is <b>the right to sell an asset at a predetermined price</b>.<br/>Think of put options as the opposite of call options - buying put options can <b>bet on asset price decreases (short position)</b>.</p>",
+      "id": "0f61ce30-07b3-4822-be81-d81a5a294457"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd0d Key Terms"
+      },
+      "id": "5463c385-5175-4c02-84ed-aac5058b5028"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"vs4bm\"><b>Strike Price:</b> The price agreed to buy or sell in the future</li><li data-block-key=\"5jv2h\"><b>Breakeven Price:</b> The point where neither profit nor loss occurs</li><li data-block-key=\"gnvu6\"><b>Expiration:</b> The last date to exercise the right</li><li data-block-key=\"1stuq\"><b>Premium:</b> The price of the option</li><li data-block-key=\"answi\"><b>Volatility:</b> Indicator of stock price volatility<ul><li data-block-key=\"xz8t6\"><b>Historical Volatility:</b> Actual past price volatility</li><li data-block-key=\"76pju\"><b>Implied Volatility:</b> Expected future volatility derived from option prices</li></ul></li></ul>",
+      "id": "cccf48e9-4691-44da-b85e-79c76ac91596"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udccf Volatility in Options"
+      },
+      "id": "6e1c9c6a-24a7-4b56-ac1e-ac7e81b0d417"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"mbeyr\"><b>Volatility</b> affects option prices. Higher stock price volatility increases demand for options to hedge risks or bet on price movements, leading to higher option prices. Volatility can be divided into <b>Historical Volatility</b> and <b>Implied Volatility</b>.</p><ul><li data-block-key=\"wx1p6\"><b>Historical Volatility</b> is a lagging indicator calculated from past actual price data, typically by annualizing the standard deviation of daily returns.</li><li data-block-key=\"c8tvf\"><b>Implied Volatility</b> is a leading indicator derived from current market option prices using models like Black-Scholes, reflecting market participants' future expectations. Since it's calculated from option prices, it can also be considered another indicator of option prices.</li></ul><p data-block-key=\"t5chb\">While <b>Historical Volatility</b> comes from existing stock prices, <b>Implied Volatility</b> is derived from option prices. Comparing these two volatilities can help evaluate whether options or stocks are overvalued/undervalued.</p>",
+      "id": "508a80ad-f072-4499-9c3b-00fa7086ba19"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "abffbcbd-733b-4fb7-92b3-9a52e66f6f2e"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"agg61\">In this step, let's create an Alpha using implied volatility. Implied volatility is stored in data fields named <b>implied_volatility_{call/put}_{expiry}</b>. Here are some Alpha ideas related to implied volatility:</p><ul><li data-block-key=\"9k26i\">Compare implied volatility of put/call options</li><li data-block-key=\"6uuvf\">Compare differences between <b>implied volatility</b> and <b>historical volatility</b></li><li data-block-key=\"1kyx6\">Compare implied volatility trends</li></ul>",
+      "id": "8fb337e7-08be-426c-a31a-809432832654"
+    }
+  ],
+  "sequence": 1270,
+  "category": "Tutorial"
+}

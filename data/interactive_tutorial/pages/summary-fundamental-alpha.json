@@ -1,0 +1,61 @@
+{
+  "id": "summary-fundamental-alpha",
+  "title": "Summary: Fundamental Alpha",
+  "lastModified": "2026-08-26T02:01:02.503718-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d Fundamental Data"
+      },
+      "id": "b31ab094-ac11-4abe-9bad-895ffbc344f4"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"zm3ig\">Fundamental data is an important indicator showing a company's actual financial performance.</p><p data-block-key=\"r07sl\">Combining it with PV(Price-Volume) data can create more meaningful Alphas.</p>",
+      "id": "271de892-bb18-48b2-902b-028c5abd1bca"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udca1 Alpha Ideas Exploration"
+      },
+      "id": "f8852e4c-9f36-46ff-8c49-37d104d75382"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"c65el\">When you want to compare data, you can use the following methods:</p><ul><li data-block-key=\"tucrw\"><b>Using subtraction or division:</b> Suitable for simple indicator comparisons</li><li data-block-key=\"yxndj\">Can also compare using various methods like <b>(y - x) / x</b></li></ul><p data-block-key=\"rp6q4\">Analysis Methods</p><ul><li data-block-key=\"e5ycs\"><b>Time Series:</b> Comparing current performance to past</li><li data-block-key=\"al0cn\"><b>Cross-Sectional:</b> Comparison with other companies</li></ul>",
+      "id": "c6543913-d819-473f-a407-81bf68e02d90"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udfaf Recommended Data fields"
+      },
+      "id": "26b974fc-07f2-4fca-9886-27f7707c196a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"3l06g\"><b>operating_income:</b> A company's profit from core business operations, excluding interest and taxes.</p><p data-block-key=\"xxl0e\"><b>cap:</b> The total market value of a company's outstanding shares, calculated by multiplying share price by number of shares.</p><p data-block-key=\"2sjw3\"><b>ebitda:</b> Earnings Before Interest, Taxes, Depreciation, and Amortization; a measure of a company's overall financial performance.</p><p data-block-key=\"35tny\"><b>enterprise_value:</b> The total value of a company, including market cap, debt, and cash; often used in business valuation.</p>",
+      "id": "685208c7-8272-4a46-9b5b-22150d3dda4b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "d64851ff-3e2c-4a3c-88e6-eae6f3408474"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"81qwk\">Based on what you've learned about fundamental data, explore your own submittable Alpha.</p><p data-block-key=\"nku65\"><b>Remember</b>: you can only earn 2,000 points per day. Each Alpha earns about 1,000 to 2,000 points, so to reach 10,000 points needed for Gold level, you'll need to submit Alphas over 5 days. Please consider the maximum daily points when submitting.</p>",
+      "id": "38decc9b-d5f6-4866-b4c9-b5e3af5455c6"
+    }
+  ],
+  "sequence": 1269,
+  "category": "Tutorial"
+}

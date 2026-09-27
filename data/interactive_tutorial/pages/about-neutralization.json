@@ -1,0 +1,87 @@
+{
+  "id": "about-neutralization",
+  "title": "About Neutralization",
+  "lastModified": "2026-08-26T02:01:19.869781-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udfaf What is Neutralization?"
+      },
+      "id": "aaad858c-83ce-440e-bc3a-542317442a84"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"28j81\"><b>Neutralization</b> is a technique to obtain pure Alpha performance by removing or minimizing the influence of specific factors. Through neutralization, you can reduce (or remove) unwanted factor influences in a specific Alpha. Typically, but not always, applying neutralization increases the <b>Sharpe ratio</b> while reducing <b>returns or margins</b>.</p><p data-block-key=\"4hebz\">In BRAIN, you can implement neutralization through <b>Group Neutralize</b> operator.</p>",
+      "id": "b4e225bb-9057-40f1-ad8a-6f2bd7ef07b8"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83e\udd1d Group Neutralize"
+      },
+      "id": "1539dc6b-e08f-4682-9fd6-c4fc6dbd756f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"5wsz3\"><b>Group neutralization</b> standardizes values only within defined groups. The most representative example is industry-based neutralization available in Settings. By dividing into industry groups and standardizing within them, you can neutralize industry-based Alpha performance in your simulation.</p><p data-block-key=\"wvkws\">Beyond industry neutralization in Settings, BRAIN allows group neutralization using various <b>group data</b> and the <b>group_neutralize operator</b>.</p>",
+      "id": "b29e59a0-a404-483c-9646-cd332849fcb7"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\uddc2\ufe0f Group Datafields"
+      },
+      "id": "695b8efc-adc8-42a2-90a2-465bc23f9605"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"l3q55\">The second input of <b>group_neutralize(x,group)</b> allows you to input group data. Group data fields are data that classify each instrument based on specific criteria. You can use various data fields, including <b>sector</b>, <b>industry</b>, and <b>subindustry</b>, which can be found in the settings, as well as additional datafields like <b>exchange</b>. You can find many group datafields in <a href=\"https://platform.worldquantbrain.com/data/data-sets/pv1?delay=1&amp;instrumentType=EQUITY&amp;limit=20&amp;offset=0&amp;region=USA&amp;universe=TOP3000\">Price Volume Data for Equity</a> and <a href=\"https://platform.worldquantbrain.com/data/data-sets/pv13?delay=1&amp;instrumentType=EQUITY&amp;limit=20&amp;offset=0&amp;region=USA&amp;universe=TOP3000\">Relationship Data for Equity</a>, so take a look for useful datafields that suit your needs.</p>",
+      "id": "8b660e2d-8898-4e72-a41d-6e9903eb5c80"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\uded2 Bucket() Operator"
+      },
+      "id": "61a846ea-4848-433b-a59a-118e3ce12cd0"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"t3xln\">If there's no suitable existing group for your idea, you can create your own using the <b>bucket operator</b> as shown below:</p><p data-block-key=\"mocko\"><b>bucket(X, range=\"{start},{end},{step}\")</b></p><p data-block-key=\"19nyi\">For example, if you want to divide into 10 groups based on market capitalization size, you can create group variables using <b>bucket(rank(cap),range=\"0,1,0.1\")</b> which creates 10 groups from 0~0.1, 0.1~0.2, \u2026, 0.9~1.0 based on rank(cap) values.</p>",
+      "id": "5562c0d4-c796-48f8-b5aa-80bb7f1a9271"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udee0\ufe0f Densify() Operator"
+      },
+      "id": "c80f7782-d33b-4f73-91de-2a0f5970edde"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"bxqpl\">When using group datafields, you may encounter situations where excessive computation leads to simulation failures. This can happen when the values of the group datafields are <b>sparsely distributed</b>, making the computation inefficient. In such cases, applying <b>densify(x) operator</b> to the group datafields can help resolve the issue. More detailed information can be found in the description of densify(x) in the <a href=\"https://platform.worldquantbrain.com/learn/operators/detailed-operator-descriptions\">Operator Explorer</a>.</p>",
+      "id": "4ee7dde6-b2b8-44a3-9a2d-7a96d3bdfbf8"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "7fa76120-d6f6-4285-ac85-ee22ced2f999"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ood1e\">Let's create an Alpha that group-neutralizes the difference between put and call option implied volatility. First, let's assign the following formula to iv_difference:</p><p data-block-key=\"rs6p0\"><b>iv_difference = implied_volatility_call_{expiry} - implied_volatility_put_{expiry};</b></p><p data-block-key=\"riqzj\">The difference in implied volatility can be affected by the stock's capitalization. Since stocks with lower cap will have high volatility, neutralizing stock cap might help catch purer option demand differences. Let's create volatility groups named <b>cap_group</b>.</p><p data-block-key=\"0dra2\"><b>cap_group = bucket(rank(cap),range=\"0.1,1,0.1\");</b></p><p data-block-key=\"6neuz\">Now let's perform group neutralization using this group:</p><p data-block-key=\"ba839\"><b>group_neutralize(iv_difference,cap_group)</b></p><p data-block-key=\"7st4g\">Create an Alpha incorporating all of these elements!</p>",
+      "id": "85cb48fa-3ef4-47ad-813e-875a7de08d31"
+    }
+  ],
+  "sequence": 1272,
+  "category": "Tutorial"
+}

@@ -1,0 +1,79 @@
+{
+  "id": "expanding-alpha-ideas",
+  "title": "Expanding Alpha Ideas",
+  "lastModified": "2026-08-26T02:01:49.626952-04:00",
+  "content": [
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"piiff\">We've learned about the basic ideas of creating Alpha. The BRAIN platform ensures you create new ideas different from previously submitted Alphas through a self-correlation check process. However, you don't necessarily have to create just one Alpha from a single idea. You can expand your idea to create and submit multiple viable Alphas using the following methods.</p><p data-block-key=\"5f0su\">Moreover, if you can create multiple viable Alphas from one idea, this might indicate that it's a robust idea that works well under various constraints. However, be careful not to overfit by fine-tuning too many details to increase In-Sample performance, as this could lead to poor Out-Sample performance.</p>",
+      "id": "ebd6733d-66c7-4686-91a7-2063bc231861"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\ude90 Try Different Universes"
+      },
+      "id": "108ab8cb-aec0-466c-91d7-8ac9e0cc73f7"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"vvo79\">Changing the universe alters the instruments within it and their position allocations. Generally, Alphas that maintain consistently good performance across multiple universes are considered high-quality.</p>",
+      "id": "d9baf899-e7ba-4d6d-9beb-ba028ee5143b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2696\ufe0f Experiment with Various Neutralizations"
+      },
+      "id": "b7b58947-f3be-43ed-a7f6-09e545cba425"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"fp4oe\">Alphas created from basic ideas may be exposed to various factors and risks. You can significantly alter Alpha characteristics by neutralizing different risks.</p><p data-block-key=\"ggbbc\">In Settings' Neutralization options, you can neutralize sector or industry-related risks.</p><p data-block-key=\"53yb5\">For non-industry risks, you can use operators for neutralization. Try using <b>Group_neutralize</b> or <b>regression_neut</b> operators to neutralize various risks like Size, Beta, Momentum, etc.</p>",
+      "id": "fc035763-5fbb-47ab-b63b-881f68ddda91"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udcd0 Modify Position Distribution through Operators"
+      },
+      "id": "bb7e80e9-1b48-4501-a4b0-a673a43e8451"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"o0hyo\">Alpha signals can vary depending on position allocation. Operators like <b>rank, signed_power</b>, and <b>log</b> change how Alpha distributes positions. Generally, distributions with more extreme values tend to have higher volatility and returns. Be careful of overfitting risk when positions are too concentrated in few instruments.</p>",
+      "id": "889a5c39-0939-42fd-a51e-da442dbf51de"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2697\ufe0f Look for Synergies Between Alphas"
+      },
+      "id": "80f4dffa-8bf4-46c2-a2c1-abe6a059b32f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"zpo8n\">Well-performing Alphas often have economic significance, and combining multiple Alphas can create synergies. This approach can help build more robust Alphas.</p><p data-block-key=\"sy7xn\">Try using Alphas in Trade_when's entry and exit conditions. With Alphas A1 and A2, you can write formulas like:</p><p data-block-key=\"1ziol\"><b>Trade_when(A1&gt;x, A2, A1&lt;=x)</b></p><p data-block-key=\"cxixs\">However, simply linearly combining unrelated Alphas (like 3A1+4A2) isn't good for Alpha pool diversification. Good diversification should be judged by \"drawdown diversification\" - whether other Alphas can compensate when one experiences drawdown. Always approach Alpha research from an Alpha pool diversification perspective.</p><p data-block-key=\"jt0fp\">If you're struggling to come up with Alpha ideas, refer to the <b>Example Answers</b> from previous Steps. You can also check <b>Example</b> Alphas by clicking the \"Example\" button at the <b>bottom left of the simulation screen</b>.</p>",
+      "id": "48c6f077-7bb2-4763-9de1-bb4df5f3012c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "3f613b93-12eb-4371-83e3-ea93f065ffeb"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"07crq\">Based on what you've learned, try to make and submit more alphas.</p><p data-block-key=\"x9c6b\"><b>Remember</b>: you can only earn 2,000 challenge points per day. Each Alpha can earn about 1,000-2,000 points, so to reach 10,000 points needed for Gold level, you'll need to submit Alphas over 5 days. Please submit considering the maximum points achievable per day.</p><p data-block-key=\"3k9bj\">Remaining challenge score: <b>{remaining_challenge_score = 10000-current_score}</b>, Required number of Alphas: <b>{remaining_challenge_score/2000}</b> <b>-</b> <b>{remaining_challenge_score/1000}</b> Alphas, depending on individual alpha performance</p><p data-block-key=\"2umm7\">(Success criteria to move to the next module: User reaches 10K Challenge score / Gold level)</p>",
+      "id": "8a2eef3a-5fc8-460e-a367-69e7456d740d"
+    }
+  ],
+  "sequence": 1277,
+  "category": "Tutorial"
+}

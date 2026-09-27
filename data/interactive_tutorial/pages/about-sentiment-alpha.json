@@ -1,0 +1,61 @@
+{
+  "id": "about-sentiment-alpha",
+  "title": "About Sentiment Alpha",
+  "lastModified": "2026-08-26T02:01:30.968790-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2764\ufe0f Sentiment Alpha"
+      },
+      "id": "34a37b06-8a02-43e7-848d-0ab5d0b0b5de"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"fpu2q\"><b>Sentiment data</b> quantifies the <b>emotions of the masses towards a stock or market in general</b>. This is based on data collected from various online platforms including newspapers, news websites, social media (Facebook, Twitter), blogs, and discussion forums.</p><p data-block-key=\"f7qew\">This investor psychology can be a leading indicator of stock price movements.</p><p data-block-key=\"xd9my\">BRAIN provides <b>sentiment</b> and <b>social media data</b>, which are data fields that quantify whether mentions of companies across various sources or SNS are negative/positive through natural language processing analysis.</p>",
+      "id": "3271974a-ec69-4f5c-bed4-01646310d32a"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd0a Volume-Based Sentiment Alpha"
+      },
+      "id": "caf147cc-51bc-4bb3-9d1b-ab1c8b9ed483"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"nfe7l\">You can find effective signals by utilizing the relationship between volume and sentiment. Abnormally frequent mentions of a particular stock in internet spaces, compared to its trading volume, might be a signal of future price movements. This hypothesis is based on the insight that excessive attention can often be a signal of overheating/undervaluation.</p>",
+      "id": "2df6f0e5-6054-47eb-be6b-a00fe86a5d1d"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83e\uddee ts_regression(y, x, lookback_days, rettype=0) Operator"
+      },
+      "id": "d2e5a7ae-0642-452a-84db-71ee50189c18"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"7h030\">Given a set of two variables\u2019 values (<b>X: the independent variable</b>, <b>Y: the dependent variable</b>) over a course of lookback_days, an approximating linear function can be defined, such that sum of squared errors on this set assumes minimal value. Through this operation, you can determine the level of Y in relation to X, considering the trend over the lookback_days. By setting the <b>rettype</b> (the default is 0), you can use other parameters related to linear regression in addition to the Error Term.</p>",
+      "id": "5fb7a2ca-991d-40b3-ac8d-6c06d9721d37"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "6af8cf3c-b87b-4ab4-89bd-785b661f7be8"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"hrnj9\"><b>scl12_buzz</b> is a data field that quantifies the amount of sentiment. It represents how frequently each stock is being mentioned on the internet. While there can be various ways to compare how much sentiment exists compared to <b>transaction</b> <b>volume (volume)</b> over the lookback_days, as we've seen before, in this case, using <b>ts_regression(y, x, lookback_days)</b> is the most effective method. Try comparing these two data fields using <b>ts_regression</b>. If the direction is different from what you expected, you can flip the PnL shape by adding a - in front of the Alpha.</p>",
+      "id": "f8434677-9233-4894-8010-8f5c35c7033b"
+    }
+  ],
+  "sequence": 1274,
+  "category": "Tutorial"
+}

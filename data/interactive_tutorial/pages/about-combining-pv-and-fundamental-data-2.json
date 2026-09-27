@@ -1,0 +1,126 @@
+{
+  "id": "about-combining-pv-and-fundamental-data-2",
+  "title": "About Combining PV and Fundamental Data (2)",
+  "lastModified": "2026-08-26T02:00:44.266025-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udccb Creating Price-Fundamental Combined Alpha: EBITDA/Enterprise Value"
+      },
+      "id": "bfc832e1-0444-4c9a-924b-b6ada7a0bace"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"q6fcn\">You can create more meaningful Alphas by combining PV (Price-Volume) data with fundamental data. Let's examine an Alpha that utilizes company valuation metrics by combining Enterprise Value, a PV-related metric, with EBITDA, a fundamental data point.</p>",
+      "id": "da5d1104-19c7-4e25-a78b-5d0a45c9ec7a"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d Data Characteristics"
+      },
+      "id": "6c895018-a8b0-47c3-b85b-5d1e57280b9a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"d5b6q\">These two types of data have different characteristics. Before creating an Alpha, let's review their features.</p>",
+      "id": "72d1812f-d0e7-4cd5-a821-48ef6a499d8c"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "EBITDA (Earnings Before Interest, Taxes, Depreciation, and Amortization)"
+      },
+      "id": "5138b38d-6b5a-4acc-b5fb-eac5a4cec535"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"75o4q\">Updated on quarterly/annual basis</li><li data-block-key=\"f2i72\">Measures a company's overall financial performance</li><li data-block-key=\"fuk5n\">Provides a clearer picture of operating profitability</li><li data-block-key=\"dftb1\">Useful for comparing companies with different capital structures or tax rates</li></ul>",
+      "id": "0c08b7a5-746b-4425-8489-0a6b31786e3b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "Enterprise Value (EV)"
+      },
+      "id": "72c29653-d9ca-4423-bb1a-7aa581cc2d22"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"9h7mh\">Represents the total value of a company</li><li data-block-key=\"0lbs2\">Calculated as market cap plus debt, minority interest, and preferred shares, minus cash and cash equivalents</li><li data-block-key=\"9sljp\">Updated frequently based on stock price changes</li><li data-block-key=\"ui0l5\">Considers a company's debt and cash position, unlike market cap alone</li></ul>",
+      "id": "690fa5d0-1876-4d96-be40-8453f5843a4e"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 Alpha Ideas"
+      },
+      "id": "12290375-7e7b-4c7c-976c-d7ac071e7b9b"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"01mie\">Enterprise Value shows the total value the market assigns to a company, including its debt. EBITDA represents a company's earning power from ongoing operations. By comparing these two, we can assess whether a company is potentially undervalued or overvalued relative to its ability to generate earnings.</p>",
+      "id": "b863ebea-84c5-4afa-883e-d3f46c2dbe64"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u2696\ufe0f Comparing Two Data Points"
+      },
+      "id": "a01e7a41-405b-4e90-8c49-56b160fa178d"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"d28cu\">The most common way to compare these metrics is by calculating the EV/EBITDA ratio. This is often referred to as the \"enterprise multiple.\"</p>",
+      "id": "9f38a811-ae91-49d0-bd07-5561002becd3"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\u2797 Why Division is Appropriate"
+      },
+      "id": "e8cd92dc-404b-4c0b-ac16-daea9d0f3c6d"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"c5ndd\">Division is particularly suitable here because:</p><ol><li data-block-key=\"ne0i2\">It allows for comparison across companies of different sizes</li><li data-block-key=\"sdtse\">It creates a standardized metric (the enterprise multiple) widely used in financial analysis</li><li data-block-key=\"evqo2\">It provides a measure of how many years it would take for a company's EBITDA to pay off its Enterprise Value</li></ol>",
+      "id": "375061e6-da1f-4f53-9bb6-dd0b8d55a3fd"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udcad Interpreting the Ratio"
+      },
+      "id": "8084f999-52f8-4534-b1b8-33be6f169184"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"43nmd\">A lower EV/EBITDA ratio might suggest that a company is undervalued</li><li data-block-key=\"8aedt\">A higher ratio might indicate overvaluation or high growth expectations</li><li data-block-key=\"gcmoa\">Industry comparisons are important, as typical ratios can vary significantly between sectors</li></ul>",
+      "id": "5ffdd400-5b94-49ea-9606-18a4aabea9f3"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "d1c3efd2-8c5b-42d4-8d67-19cec4dd1962"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"s68lk\">Let's create an Alpha using <b>Enterprise Value</b> <b>(enterprise_value)</b> and <b>EBITDA</b>. Try creating an Alpha using your preferred comparison method. The most straightforward approach is to simply calculate EV/EBITDA for each company and rank them, with lower values potentially indicating more attractive investments.</p>",
+      "id": "91cc32e5-baed-459a-9b4c-62bfe772e814"
+    }
+  ],
+  "sequence": 1266,
+  "category": "Tutorial"
+}

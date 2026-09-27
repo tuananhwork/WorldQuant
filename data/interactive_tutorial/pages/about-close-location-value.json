@@ -1,0 +1,87 @@
+{
+  "id": "about-close-location-value",
+  "title": "About Close Location Value",
+  "lastModified": "2026-08-26T02:00:09.973972-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d Understanding Technical Analysis"
+      },
+      "id": "384ec14c-546e-4335-923b-398425ee43c0"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"etnl7\"><b>Technical Analysis</b> is an analysis method that seeks to predict future price movements based on historical price and volume data. It's based on the assumption that market participants' psychology and behavior patterns repeat, using various indicators such as chart patterns, price trends, momentum indicators, and moving averages. Here are some representative indicators you can use in Alpha exploration:</p><ul><li data-block-key=\"zpq9f\"><b>RSI (Relative Strength Index):</b> A momentum indicator showing the degree of price increase/decrease</li><li data-block-key=\"52r7i\"><b>Bollinger Bands:</b> Sets upper/lower bands using standard deviation around a moving average</li><li data-block-key=\"k26go\"><b>MACD (Moving Average Convergence Divergence):</b> A trend indicator using the difference between short-term and long-term moving averages</li></ul>",
+      "id": "6c796879-16bc-436c-abe4-23a09b1b73a1"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\uddd0 Alpha Using CLV"
+      },
+      "id": "723cb859-2b73-4eb9-821a-b21c99a67061"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"hb4h1\">One of the technical indicators that can be easily used when creating Alphas is <b>CLV</b>.</p><p data-block-key=\"gbxml\"><b>CLV (Close Location Value)</b> is an indicator that shows the closing price's position within the day's price range. Like the earlier vwap/close, this indicator can help understand market psychology at the last moment of the day's price movement.</p>",
+      "id": "74ec9851-a442-4d50-af86-dedf4b933cd9"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udfaf How to Calculate CLV"
+      },
+      "id": "0f213eb8-ac08-446c-a2c0-716ee43eef75"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"tk8g0\"><b>CLV = ((Close - Low) - (High - Close)) / (High - Low)</b></p><p data-block-key=\"cd68n\">The <b>CLV</b> value ranges from <b>1 to -1</b>, with these characteristics:</p><ul><li data-block-key=\"jdp2o\">CLV close to 1 means closing price is near the high</li><li data-block-key=\"f7zft\">CLV close to -1 means closing price is near the low</li></ul>",
+      "id": "7428fd38-a6a9-4cf4-a563-432054ebc264"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 Alpha Ideas"
+      },
+      "id": "c1aa79c2-3422-41a0-adca-42d9a7a3d65c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"tsr36\"><b>CLV</b> is an indicator that captures price changes over a day (short-term period). Therefore, it might be more suitable for creating reversion Alphas among the two main branches of PV Alpha (momentum and reversion). Thus, the following idea might be effective:</p><p data-block-key=\"7il1l\"><b>When CLV is low (close to -1) \u2192 Buy position</b><br/><b>When CLV is high (close to 1) \u2192 Sell position</b></p>",
+      "id": "2ad978d8-a33d-4a8a-aa17-99577f10171d"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udd0d Combining CLV with Volume"
+      },
+      "id": "68ab884e-6e9e-463e-98a0-d69f4e9c2ab2"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"at8md\">Using <b>CLV</b> together with <b>volume</b> can create more meaningful signals:</p>",
+      "id": "6dc95f89-3b50-4f7c-941a-2351c543eebd"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "ec94524f-5c58-4ca4-8d69-0b653d6e3b4a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"4v62c\">Try creating an Alpha with a Sharpe ratio above 1.4 using <b>CLV</b> and <b>volume</b>. You can change CLV as needed, and we'll set the passing criteria as using all four data fields: high, low, close, and volume.</p>",
+      "id": "cf8991a4-0dfd-479f-b89c-8bc6f3203c64"
+    }
+  ],
+  "sequence": 1260,
+  "category": "Tutorial"
+}

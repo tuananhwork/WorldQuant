@@ -1,0 +1,98 @@
+{
+  "id": "about-news-alpha",
+  "title": "About News Alpha",
+  "lastModified": "2026-08-26T02:01:38.368613-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udcf0 News Dataset Overview"
+      },
+      "id": "e964ef15-09e9-416a-9355-006dd5095f42"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"tp24c\">In BRAIN, News data provides the latest financial news driving market movements. News data is from various sources:</p><ul><li data-block-key=\"m02dc\"><b>Financial reports</b> (earnings, investments, dividends)</li><li data-block-key=\"p4jzl\"><b>Analysts' recommendations</b> (expectations, ratings, opinions)</li><li data-block-key=\"7ciid\"><b>Company products</b> (new products, approvals)</li><li data-block-key=\"1lggh\"><b>Legal events</b> (investigations, bankruptcies)</li></ul><p data-block-key=\"2h9ks\">Combining news and stock prices provides more comprehensive insight.</p>",
+      "id": "87c57552-9ff5-4987-a0f0-b32313b341ea"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u23f0 Trading Sessions"
+      },
+      "id": "b98a5671-87a6-485f-97d5-923f8ab318ba"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"u4wf2\">USA stock market has three sessions:</p><ol><li data-block-key=\"ug0tc\"><b>Pre</b> session: 4:00 am to 9:30 am</li><li data-block-key=\"o733f\"><b>Main</b> session: 9:30 am to 4:00 pm</li><li data-block-key=\"zcwcn\"><b>Post</b> session: 4:00 pm to 8:00 pm</li></ol><p data-block-key=\"l6gzn\">News is usually released during the pre- and post sessions.</p>",
+      "id": "7ce76040-87a1-40aa-a8c3-761b8cc0c89f"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd20 Vector data fields"
+      },
+      "id": "5cf36bfc-a91a-41ec-96e6-c18504cb6534"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"d9kh5\">Vector Data are data fields without fixed size, where the number of events per day per instrument varies. <b>Unlike matrix data</b> with one value per day per instrument, <b>vector data can store many values</b>, like news data with different numbers of events per instrument. This allows for capturing more detailed information.</p><p data-block-key=\"y3zrx\">When writing an Alpha expression, the result is a matrix of Alpha values representing market positions. Platform operators are designed for matrix input, so <b>use vec_~ operators to convert vector data to matrix form before applying matrix operators.</b> This is done by aggregating vector data for each day and instrument into a single value, as illustrated in the figure below.</p>",
+      "id": "553de7d3-d1d8-41f4-adf1-708fc6280577"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Vector.png",
+        "width": 1181,
+        "height": 480,
+        "fileSize": 69557,
+        "url": "https://api.worldquantbrain.com/content/images/hH2qGvfDkTE-A-NZVpUrRE5t80g=/383/original/Navigator_Vector.png"
+      },
+      "id": "628ea084-24e1-495f-ae8f-464722858d6d"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 Alpha Ideas"
+      },
+      "id": "7e8f829d-ba37-42a7-b69c-63f56b30e249"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"edt8v\"><b>nws12_afterhsz_sl</b> data field indicates whether a long or short position would be more beneficial following each news release. This information is stored in a vector-type field, as a company may have multiple news releases. Stocks with more 'long position advantage' news events might exhibit strong momentum, while companies with fewer such events could exhibit a potential reversion.</p><p data-block-key=\"61zp0\">In brief, this approach combines momentum and reversion Alpha idea. Under specific conditions (more 'long position advantage' news events), the Alpha applies a momentum effect; otherwise, it uses a reversion signal. The expression of this idea might look like this:</p><p data-block-key=\"n7vww\"><b>&lt;condition: more 'long position advantage' news events&gt;? &lt;momentum signal (long position)&gt; : &lt;reversion signal (short position)&gt;</b></p>",
+      "id": "88033597-be16-47e8-a4d5-5ae8ae8e6e6e"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udc68\u200d\ud83c\udfebImplementation"
+      },
+      "id": "e8c31136-eea0-4926-ad3a-4105114a11c3"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"65vtl\">Let's begin by identifying stocks with more 'long position advantage' news events. Since nws12_afterhsz_sl has multiple daily values per company, we'll aggregate these into a single representative value using the <b>vec_avg</b> operator.</p><p data-block-key=\"q6q9c\"><b>vec_avg(nws12_afterhsz_sl)</b> indicates whether the overall news sentiment for a company is positive or negative.</p><p data-block-key=\"w5cr7\">To reduce noise in this daily data and extract a clearer signal, apply time series operators like ts_sum or ts_mean with an appropriate period.</p><ul><li data-block-key=\"i02vk\">Apply <b>time series operators</b> with a suitable period to reduce noise in this daily data. <b>ts_sum</b> or <b>ts_mean</b> work well for this purpose.</li><li data-block-key=\"beuy4\"><b>Rank</b> the data and set a threshold. For example, to classify half the stocks as True and the rest as False, use a condition like <b>rank(X) &gt; 0.5</b>.</li></ul><p data-block-key=\"dzy1i\">After establishing your condition, set up your momentum and reversion signals as you learned in the PV alphas section. Keep in mind:</p><ul><li data-block-key=\"kvtnz\">The conditions based on <b>vec_avg(nws12_afterhsz_sl)</b> already incorporate momentum. For stocks meeting the condition, simply taking a long position (using a constant <b>1</b>) can represent the momentum signal.</li><li data-block-key=\"9ha9l\">Carefully balance the scale of your momentum signal and reversion signal to ensure your implementation aligns with your intended strategy.</li></ul>",
+      "id": "83bfc9d8-3330-4fc0-a6fe-30ac89cdef5b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "966cdd5a-2b6c-487c-8943-97b16ce8af1a"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"fdm6h\"><b>nws12_afterhsz_sl</b> indicates whether a long or short position would be more beneficial following each news release. This information is stored in a <b>vector-type field</b>, as a company may have multiple news releases. Stocks with more 'long position advantage' news events might exhibit momentum, while companies with fewer such events could exhibit a potential reversion.</p>",
+      "id": "6722e5b2-f566-4854-a2ce-8c4f48d275e4"
+    }
+  ],
+  "sequence": 1275,
+  "category": "Tutorial"
+}

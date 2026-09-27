@@ -1,0 +1,86 @@
+[
+  {
+    "id": "SIMULATION_20",
+    "name": "20 Simulations",
+    "description": "Ran 20 Simulations",
+    "total": 20
+  },
+  {
+    "id": "SIMULATION_100",
+    "name": "100 Simulations",
+    "description": "Ran 100 Simulations",
+    "total": 100
+  },
+  {
+    "id": "SUBMIT_1",
+    "name": "First Submission",
+    "description": "Submitted your first alpha",
+    "total": 1
+  },
+  {
+    "id": "SUBMIT_10",
+    "name": "10 Submissions",
+    "description": "Submitted 10 alphas",
+    "total": 10
+  },
+  {
+    "id": "ALPHA_PERF_GOOD",
+    "name": "Good Alpha",
+    "description": "Made an alpha with Good performance",
+    "total": null
+  },
+  {
+    "id": "ALPHA_PERF_EXCELLENT",
+    "name": "Excellent Alpha",
+    "description": "Made an alpha with Excellent performance",
+    "total": null
+  },
+  {
+    "id": "ALPHA_PERF_SPECTACULAR",
+    "name": "Spectacular Alpha",
+    "description": "Made an alpha with Spectacular performance",
+    "total": null
+  },
+  {
+    "id": "SUPER_ALPHA",
+    "name": "SuperAlpha",
+    "description": "Unlocked consultant access to SuperAlpha",
+    "total": null
+  },
+  {
+    "id": "CONSULTANT_SUBMIT",
+    "name": "First Consultant Submission",
+    "description": "Submitted your first consultant alpha",
+    "total": null
+  },
+  {
+    "id": "TUTORIAL",
+    "name": "Complete Tutorial",
+    "description": "Completed tutorial and achieved GOLD level",
+    "total": null
+  },
+  {
+    "id": "CONSULTANT_TUTORIAL",
+    "name": "Complete Consultant Tutorial",
+    "description": "Completed Consultant tutorial",
+    "total": null
+  },
+  {
+    "id": "OSMOSIS_PIONEER",
+    "name": "Osmosis Pioneer",
+    "description": "Earned Osmosis Rank on Consultant Leaderboard by allocating 100k points each to 3 scopes (Region x Delay)",
+    "total": null
+  },
+  {
+    "id": "PYTHON_ALPHA_SUBMIT",
+    "name": "First Python Alpha Submission",
+    "description": "Submitted your first Python Alphas as a consultant",
+    "total": null
+  },
+  {
+    "id": "SUBMIT_SPC",
+    "name": "First SPC Prompt Submission",
+    "description": "Submitted your first SPC Prompt as a consultant",
+    "total": null
+  }
+]

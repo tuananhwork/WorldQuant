@@ -1,0 +1,239 @@
+{
+  "count": 7,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": "discover-brain",
+      "category": "Getting Started",
+      "pages": [
+        {
+          "title": "*Read this First * - Starter Pack",
+          "duration": "PT19M",
+          "id": "read-first-starter-pack",
+          "lastModified": "2026-09-18T01:07:51.342851-04:00"
+        },
+        {
+          "title": "10 Steps to Start on BRAIN",
+          "duration": "PT1M",
+          "id": "10-steps-start-brain-platform",
+          "lastModified": "2026-09-18T01:13:45.184165-04:00"
+        },
+        {
+          "title": "Introduction to Alphas",
+          "duration": "PT6M",
+          "id": "about-brain-platform",
+          "lastModified": "2026-09-18T01:05:03.487985-04:00"
+        },
+        {
+          "title": "Intermediate Pack - Understand Results [1/2]",
+          "duration": "PT5M",
+          "id": "intermediate-pack-part-1",
+          "lastModified": "2026-09-18T01:08:08.426704-04:00"
+        },
+        {
+          "title": "Intermediate Pack - Improve your Alpha [2/2]",
+          "duration": "PT5M",
+          "id": "intermediate-pack-part-2",
+          "lastModified": "2026-09-18T01:08:14.065867-04:00"
+        },
+        {
+          "title": "WorldQuant Challenge",
+          "duration": "PT3M",
+          "id": "challenge-help",
+          "lastModified": "2026-09-18T01:05:43.678677-04:00"
+        },
+        {
+          "title": "Intermediate Pack - Conditional Operators [3/3] \ud83e\udd49",
+          "duration": null,
+          "id": "intermediate-pack-part-3",
+          "lastModified": "2026-08-26T07:10:28.166238-04:00"
+        }
+      ],
+      "duration": "PT39M",
+      "title": "Discover BRAIN",
+      "sequence": 0,
+      "lastModified": "2023-03-30T10:03:04.259135-04:00"
+    },
+    {
+      "id": "create-alphas",
+      "category": "Getting Started",
+      "pages": [
+        {
+          "title": "Simulate your first Alpha",
+          "duration": "PT3M",
+          "id": "running-your-first-alpha",
+          "lastModified": "2026-09-18T01:05:22.569263-04:00"
+        },
+        {
+          "title": "Test Period",
+          "duration": "PT3M",
+          "id": "test-period",
+          "lastModified": "2026-09-18T01:08:45.395363-04:00"
+        },
+        {
+          "title": "How to choose the Simulation Settings",
+          "duration": "PT6M",
+          "id": "simulation-settings",
+          "lastModified": "2026-09-18T01:05:17.445496-04:00"
+        },
+        {
+          "title": "\u2b50 How BRAIN works",
+          "duration": "PT12M",
+          "id": "how-brain-platform-works",
+          "lastModified": "2026-09-18T01:05:29.331504-04:00"
+        },
+        {
+          "title": "Introduction to BRAIN Expression Language",
+          "duration": "PT3M",
+          "id": "introduction-brain-expression-language",
+          "lastModified": "2026-09-18T01:08:00.825929-04:00"
+        }
+      ],
+      "duration": "PT27M",
+      "title": "Create Alphas",
+      "sequence": 2,
+      "lastModified": "2023-03-30T10:03:40.153233-04:00"
+    },
+    {
+      "id": "examples",
+      "category": "Getting Started",
+      "pages": [
+        {
+          "title": "\u2b50 Alpha Examples for Beginners",
+          "duration": "PT4M",
+          "id": "19-alpha-examples",
+          "lastModified": "2026-09-18T01:08:19.354595-04:00"
+        },
+        {
+          "title": "\u2b50 Alpha Examples for Bronze Users \ud83e\udd49",
+          "duration": "PT2M",
+          "id": "sample-alpha-concepts",
+          "lastModified": "2026-09-18T01:05:38.752717-04:00"
+        },
+        {
+          "title": "\u2b50 Alpha Examples for Silver Users\ud83e\udd48",
+          "duration": "PT3M",
+          "id": "example-expression-alphas",
+          "lastModified": "2026-09-18T01:05:34.168648-04:00"
+        }
+      ],
+      "duration": "PT9M",
+      "title": "Examples",
+      "sequence": 3,
+      "lastModified": "2026-01-07T00:59:41.390915-05:00"
+    },
+    {
+      "id": "interpret-results",
+      "category": "Interpreting Results",
+      "pages": [
+        {
+          "title": "Clear these tests before submitting an Alpha",
+          "duration": "PT11M",
+          "id": "alpha-submission",
+          "lastModified": "2026-09-18T01:05:12.054962-04:00"
+        },
+        {
+          "title": "Parameters in the Simulation results",
+          "duration": "PT6M",
+          "id": "parameters-simulation-results",
+          "lastModified": "2026-09-18T01:08:25.382865-04:00"
+        },
+        {
+          "title": "How to pass the Sub-universe test? \ud83e\udd48",
+          "duration": null,
+          "id": "how-pass-sub-universe-test",
+          "lastModified": "2026-08-26T07:10:34.904134-04:00"
+        }
+      ],
+      "duration": "PT17M",
+      "title": "Interpret Results",
+      "sequence": 4,
+      "lastModified": "2026-01-07T00:58:45.866729-05:00"
+    },
+    {
+      "id": "understanding-data",
+      "category": "Data",
+      "pages": [
+        {
+          "title": "Understanding Data in BRAIN: Key Concepts and Tips",
+          "duration": "PT4M",
+          "id": "data",
+          "lastModified": "2026-09-18T01:09:09.809074-04:00"
+        },
+        {
+          "title": "How to use the Data Explorer",
+          "duration": "PT3M",
+          "id": "how-use-data-explorer",
+          "lastModified": "2026-09-18T01:09:43.494166-04:00"
+        },
+        {
+          "title": "Vector Data Fields \ud83e\udd49",
+          "duration": "PT4M",
+          "id": "vector-datafields",
+          "lastModified": "2026-09-18T01:07:17.613362-04:00"
+        },
+        {
+          "title": "Group Data Fields \ud83e\udd48",
+          "duration": "PT3M",
+          "id": "group-data-fields",
+          "lastModified": "2026-09-18T01:09:48.748228-04:00"
+        },
+        {
+          "title": "Option6 Implied volatility (IV)",
+          "duration": "PT2M",
+          "id": "getting-started-option6-implied-volatility-iv",
+          "lastModified": "2026-09-18T04:22:33.103173-04:00"
+        }
+      ],
+      "duration": "PT16M",
+      "title": "Understanding Data",
+      "sequence": 5,
+      "lastModified": "2026-01-07T00:58:25.404498-05:00"
+    },
+    {
+      "id": "advanced-topics",
+      "category": "Getting Started",
+      "pages": [
+        {
+          "title": "Must-read posts: How to improve your Alphas\ud83e\udd49",
+          "duration": "PT2M",
+          "id": "list-must-read-posts-how-improve-your-alphas-are-submitted",
+          "lastModified": "2026-09-18T01:07:26.470767-04:00"
+        },
+        {
+          "title": "Neutralization \ud83e\udd49",
+          "duration": "PT5M",
+          "id": "neut-cons",
+          "lastModified": "2026-09-18T01:07:13.356667-04:00"
+        },
+        {
+          "title": "D0",
+          "duration": "PT4M",
+          "id": "getting-started-d0",
+          "lastModified": "2026-09-18T01:08:40.484331-04:00"
+        }
+      ],
+      "duration": "PT11M",
+      "title": "Advanced Topics",
+      "sequence": 6,
+      "lastModified": "2026-01-07T00:58:08.807554-05:00"
+    },
+    {
+      "id": "regions-and-universes",
+      "category": "Regions and Universes",
+      "pages": [
+        {
+          "title": "China Alphas: Understand the market \ud83e\udd48",
+          "duration": null,
+          "id": "china-region",
+          "lastModified": "2026-09-24T11:52:45.439006-04:00"
+        }
+      ],
+      "duration": null,
+      "title": "Regions and Universes",
+      "sequence": 7,
+      "lastModified": "2026-01-07T00:57:41.708317-05:00"
+    }
+  ]
+}

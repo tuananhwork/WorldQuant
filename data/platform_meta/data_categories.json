@@ -1,0 +1,244 @@
+[
+  {
+    "id": "analyst",
+    "name": "Analyst",
+    "datasetCount": 1,
+    "fieldCount": 1374,
+    "alphaCount": 1987572,
+    "userCount": 52480,
+    "valueScore": 5.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "analyst-analyst-estimates",
+        "name": "Analyst Estimates",
+        "datasetCount": 1,
+        "fieldCount": 1374,
+        "alphaCount": 1849214,
+        "userCount": 52389,
+        "valueScore": 3.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fundamental",
+    "name": "Fundamental",
+    "datasetCount": 2,
+    "fieldCount": 1758,
+    "alphaCount": 1795249,
+    "userCount": 93028,
+    "valueScore": 3.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "fundamental-footnotes",
+        "name": "Footnotes",
+        "datasetCount": 1,
+        "fieldCount": 766,
+        "alphaCount": 160158,
+        "userCount": 38686,
+        "valueScore": 2.0,
+        "region": [
+          "USA"
+        ]
+      },
+      {
+        "id": "fundamental-fundamental-data",
+        "name": "Fundamental Data",
+        "datasetCount": 1,
+        "fieldCount": 992,
+        "alphaCount": 1636390,
+        "userCount": 91562,
+        "valueScore": 2.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "model",
+    "name": "Model",
+    "datasetCount": 2,
+    "fieldCount": 40,
+    "alphaCount": 2115441,
+    "userCount": 29241,
+    "valueScore": 7.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "model-risk-models",
+        "name": "Risk Models",
+        "datasetCount": 1,
+        "fieldCount": 16,
+        "alphaCount": 60010,
+        "userCount": 12724,
+        "valueScore": 2.0,
+        "region": [
+          "USA"
+        ]
+      },
+      {
+        "id": "model-valuation-models",
+        "name": "Valuation Models",
+        "datasetCount": 1,
+        "fieldCount": 24,
+        "alphaCount": 673446,
+        "userCount": 17579,
+        "valueScore": 3.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "news",
+    "name": "News",
+    "datasetCount": 2,
+    "fieldCount": 1021,
+    "alphaCount": 428379,
+    "userCount": 37928,
+    "valueScore": 4.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "news-news",
+        "name": "News",
+        "datasetCount": 1,
+        "fieldCount": 900,
+        "alphaCount": 273441,
+        "userCount": 34331,
+        "valueScore": 2.0,
+        "region": [
+          "USA"
+        ]
+      },
+      {
+        "id": "news-news-sentiment",
+        "name": "News Sentiment",
+        "datasetCount": 1,
+        "fieldCount": 121,
+        "alphaCount": 167207,
+        "userCount": 13966,
+        "valueScore": 3.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "option",
+    "name": "Option",
+    "datasetCount": 2,
+    "fieldCount": 138,
+    "alphaCount": 364555,
+    "userCount": 40246,
+    "valueScore": 6.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "option-option-analytics",
+        "name": "Option Analytics",
+        "datasetCount": 1,
+        "fieldCount": 74,
+        "alphaCount": 99886,
+        "userCount": 24414,
+        "valueScore": 4.0,
+        "region": [
+          "USA"
+        ]
+      },
+      {
+        "id": "option-option-volatility",
+        "name": "Option Volatility",
+        "datasetCount": 1,
+        "fieldCount": 64,
+        "alphaCount": 271230,
+        "userCount": 37206,
+        "valueScore": 5.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pv",
+    "name": "Price Volume",
+    "datasetCount": 3,
+    "fieldCount": 202,
+    "alphaCount": 4915309,
+    "userCount": 94650,
+    "valueScore": 2.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "pv-price-volume",
+        "name": "Price Volume",
+        "datasetCount": 2,
+        "fieldCount": 32,
+        "alphaCount": 4838654,
+        "userCount": 94111,
+        "valueScore": 1.0,
+        "region": [
+          "USA"
+        ]
+      },
+      {
+        "id": "pv-relationship",
+        "name": "Relationship",
+        "datasetCount": 1,
+        "fieldCount": 170,
+        "alphaCount": 244327,
+        "userCount": 22929,
+        "valueScore": 4.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "socialmedia",
+    "name": "Social Media",
+    "datasetCount": 2,
+    "fieldCount": 22,
+    "alphaCount": 126836,
+    "userCount": 29488,
+    "valueScore": 2.0,
+    "region": [
+      "USA"
+    ],
+    "children": [
+      {
+        "id": "socialmedia-social-media",
+        "name": "Social Media",
+        "datasetCount": 2,
+        "fieldCount": 22,
+        "alphaCount": 126836,
+        "userCount": 29488,
+        "valueScore": 1.0,
+        "region": [
+          "USA"
+        ]
+      }
+    ]
+  }
+]

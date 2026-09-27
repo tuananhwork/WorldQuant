@@ -1,0 +1,142 @@
+{
+  "id": "about-price-volume-alpha",
+  "title": "About Price Volume Alpha",
+  "lastModified": "2026-08-26T02:00:04.380703-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\u2712\ufe0fAlpha Using PV Data"
+      },
+      "id": "73f81ee4-bc83-4311-a767-8f69e6dbcb4c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ror1f\">Great job getting familiar with the platform! \ud83d\udc4f Now let's look at what kinds of Alphas we can create. \ud83d\ude01</p><p data-block-key=\"6t9yd\"><b>PV data</b> has information related to price and volume. Since it includes price itself, which is essential for predicting stock prices, it's one of the most useful data types when first creating Alphas.</p>",
+      "id": "d4adea3c-da4c-44ae-a791-e320674cbcb4"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udcb8 Price data"
+      },
+      "id": "8ebad480-6a5a-452c-a4a7-842c4e73d88e"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"d3pis\"><b>PV data</b> includes stock prices \u2013 open, high, low, close- and other trading related information like volume of shares traded and market capitalization. These values are well represented in candlestick charts.</p><p data-block-key=\"46v42\"></p>",
+      "id": "ad65a01c-9576-460d-af79-1504029d4da4"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_PV_data.png",
+        "width": 331,
+        "height": 431,
+        "fileSize": 4534,
+        "url": "https://api.worldquantbrain.com/content/images/4_k4-3qVP9igbW3C5HVB3HloNvs=/384/original/Navigator_PV_data.png"
+      },
+      "id": "0b35d399-e9fb-471c-a17b-1562189074cb"
+    },
+    {
+      "type": "TEXT",
+      "value": "<ul><li data-block-key=\"mc4f1\"><b>Open</b> is the first traded price when the stock market opens for the day.</li><li data-block-key=\"xkkcp\"><b>Close</b> is the last traded price when the stock market ends for the day.</li><li data-block-key=\"alh9l\"><b>High</b> is the highest price traded during the day.</li><li data-block-key=\"y3had\"><b>Low</b> is the lowest price traded during the day.</li></ul>",
+      "id": "59c7f17d-0ee5-41a7-92c0-1cc93c1678ce"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udce6 Volume"
+      },
+      "id": "31acd89f-aa6e-4bc8-9b3f-80ca91614960"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"hud56\"><b>Volume</b> indicates the number of shares investors transacted that day.</p><p data-block-key=\"576ly\">You can use the <b>adv20</b> data field to access the 20-day average volume. If you want to calculate the average for a different number of days, you can use <b>ts_mean(volume,N)</b>.</p>",
+      "id": "82832b90-1d6a-424e-b16a-d4ca7aa75450"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83d\udccb VWAP (Volume-Weighted Average Price)"
+      },
+      "id": "4787135b-9841-4ed7-8c01-370970b4ff88"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"gtxsy\">Additionally, <b>VWAP</b> can represent a day's stock price, which is the volume-weighted average price. Since low-volume trades might give a false picture of other price indicators like closing price, <b>VWAP</b> can be a better measure of that day's price. Let's look at this table:</p>",
+      "id": "25fe4b08-f1bd-4adc-a18d-f836345a7070"
+    },
+    {
+      "type": "TABLE",
+      "value": {
+        "data": [
+          [
+            "Price",
+            "Volume"
+          ],
+          [
+            "10",
+            "100"
+          ],
+          [
+            "11",
+            "120"
+          ],
+          [
+            "12",
+            "80"
+          ],
+          [
+            "13",
+            "10"
+          ],
+          [
+            "VWAP",
+            "11"
+          ]
+        ],
+        "firstRowIsTableHeader": true,
+        "firstColIsHeader": false
+      },
+      "id": "d7cdd8bc-701a-4cc4-9dde-ec353352e16d"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"y0z3h\">Here, the VWAP is 11, resulting from dividing the sum of price times volume by the total volume sum. In formula terms, it's <b>sum(price*volume)/sum(volume)</b>.</p>",
+      "id": "0701cfd4-3d3d-4451-8e9b-0a3ba8b453b6"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udca1 Alpha Ideas"
+      },
+      "id": "55e73a9d-e6e4-407f-91e2-8a871ad2c13c"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"ke61v\">Most Alphas using PV data come from these two main ideas:</p><ul><li data-block-key=\"iwpr1\"><b>Momentum</b> -Assume that stocks which have performed well in the past will continue to perform well, while stocks that have performed poorly will continue to do so.<ul><li data-block-key=\"u6e9y\"><b>Momentum effect</b> typically appears over longer periods (several months or more).</li></ul></li><li data-block-key=\"p6qgm\"><b>Reversion</b> -The hypothesis is that if something increases today, it will fall tomorrow. And if something decreases today, it will increase tomorrow. This something can be anything: price, volume, correlation between two things or the other indicators/variables that you can think of while developing your alpha.<ul><li data-block-key=\"5qj8w\"><b>Reversion effect</b> appears over shorter periods (days or weeks).</li></ul></li></ul><p data-block-key=\"8wmlu\">The <b>rank(-returns)</b> we created first is a simple example of implementing the reversion effect.</p>",
+      "id": "5a0090cb-be82-4dcd-9aa0-25927f5ccdb2"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "d1ee367e-ba91-441f-af82-327d79981385"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"hrq5k\">Shall we try implementing a <b>reversion Alpha</b> using <b>VWAP</b>? VWAP is the average price weighted by volume for the day, while closing price is the last traded price. By comparing VWAP and closing price, we can understand how the last traded price compares to the day's average. For example, if the closing price is much higher than VWAP, we can interpret that the price rose near market close. The opposite tend to be true as well.</p><p data-block-key=\"j7b3z\">Since <b>reversion</b> theory assumes prices return to their mean, we can implement an Alpha using the formula \"<b>vwap/close</b>\". This takes long positions when closing prices fall below VWAP, and short positions when they rise above it.</p><p data-block-key=\"uhznr\">When you simulate this, you'll notice that while the Sharpe ratio is high, the turnover is excessive. According to submission criteria, turnover should be below 70% for submission. You can adjust turnover by applying operators (ex. trade_when) or changing settings (ex. Decay). Let's simulate an Alpha that meets the following conditions:</p>",
+      "id": "07dec715-3463-4fdb-9fcd-a475476bb09a"
+    }
+  ],
+  "sequence": 1259,
+  "category": "Tutorial"
+}

@@ -1,0 +1,91 @@
+{
+  "id": "whats-going-platform",
+  "title": "What's going on in the platform?",
+  "lastModified": "2026-08-26T01:59:34.499485-04:00",
+  "content": [
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd0d What Happens in the Platform When Running a Simulation"
+      },
+      "id": "82b4a45e-b28b-4fb9-bde5-a17111447fc3"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "2",
+        "content": "\ud83c\udfdb Position"
+      },
+      "id": "c24eb7d7-4b4c-40ed-acf5-42089c74478f"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"oy594\">When starting a simulation, BRAIN calculates how much to invest in each stock by setting positions.</p><p data-block-key=\"rmgs7\">Positions consist mainly of <b>long positions</b> and <b>short positions</b>. In BRAIN, a long position means <b>buying stocks</b>, betting that the stock price will rise. Conversely, a short position means <b>selling stocks</b>, betting that the stock price will fall.</p><p data-block-key=\"d4bvh\">When you press the simulate button, BRAIN calculates positions for each stock through the process shown in the table below. Don't worry if it looks complicated! It's simple when you look at it step by step.</p>",
+      "id": "3528b192-b299-45e9-8209-81a54762d66f"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Whats_Going_On.png",
+        "width": 1062,
+        "height": 354,
+        "fileSize": 51461,
+        "url": "https://api.worldquantbrain.com/content/images/MbmDbBPhnUIIHmlONixQvzKlCr4=/391/original/Navigator_Whats_Going_On.png"
+      },
+      "id": "0dc7a7d0-09b6-4358-9499-a635428cf5c6"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83e\uddee Expression Calculation"
+      },
+      "id": "bbf9ca2b-0a00-4afa-9fb1-1ef7287d8fd4"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"gbp77\">Let's examine each step. First, the simulator calculates the results of the expression formula.</p><p data-block-key=\"w7bd6\"><b>rank()</b> ranks the input values and arranges them evenly from 1 to 0 in descending order. For example, if there are 5 stocks, it returns 5 values like <b>0, 0.25, 0.5, 0.75, 1</b> according to the input value order.</p><p data-block-key=\"ki0v9\">In the table above, column D, <b>Alpha value on 2-Feb: rank(-returns)</b>, shows this process.</p><p data-block-key=\"fr6rv\">After calculating <b>rank()</b>, it goes through a process called <b>neutralization</b>.</p>",
+      "id": "fbde76ec-957c-4706-a845-3acf45b203a8"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83c\udf10 Market Neutralization"
+      },
+      "id": "9cd4652b-7fa3-448f-b283-8fbb3e3c4bee"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"3xsul\"><b>Neutralization</b> means <b>removing specific influences from an Alpha</b>. Since overall market movements often influence stock prices, having only long positions for many stocks carries a high risk of market exposure.</p><p data-block-key=\"s3e3i\">Therefore, BRAIN assumes the construction of a <b>long-short portfolio</b> where half the positions are long positions and the other half are short positions.</p><p data-block-key=\"6o5y1\">Before constructing a long-short portfolio, let's see what happens when we only take long positions. Click on Settings, then change <b>Neutralization</b> to <b>None</b> and check the results.</p>",
+      "id": "d29f5e67-e2b9-45bb-82ac-03df4b966a57"
+    },
+    {
+      "type": "IMAGE",
+      "value": {
+        "title": "Navigator_Market_Neutralization_None.png",
+        "width": 684,
+        "height": 445,
+        "fileSize": 28453,
+        "url": "https://api.worldquantbrain.com/content/images/RgRWklm-wIGrsldmSpKxqcIFxXc=/392/original/Navigator_Market_Neutralization_None.png"
+      },
+      "id": "9ec50837-ed96-4541-a99f-8ef700d635e5"
+    },
+    {
+      "type": "TEXT",
+      "value": "<p data-block-key=\"2oj8j\">As we saw earlier, applying the rank operator gives values from minimum 0 to maximum 1, allowing us to construct a long-only portfolio..</p>",
+      "id": "9fe3f741-1b7a-47ea-bd62-6d9b0a00957b"
+    },
+    {
+      "type": "HEADING",
+      "value": {
+        "level": "1",
+        "content": "\ud83d\udd25 Let's try it out!"
+      },
+      "id": "16496e2f-9dba-4499-a14b-3f6716310011"
+    }
+  ],
+  "sequence": 1254,
+  "category": "Tutorial"
+}
