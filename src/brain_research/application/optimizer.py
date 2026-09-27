@@ -1,8 +1,8 @@
 """Post-IS Alpha Optimization Engine.
 
 Provides iterative Pareto hill-climbing optimization for alphas that passed
-in-sample evaluation criteria, maximizing composite quality (Sharpe, Fitness, Turnover)
-before final submission.
+in-sample evaluation criteria, maximizing composite quality (Sharpe, Fitness, Turnover, Margin)
+before final submission while breaking promotion deadlocks via pass-first prioritization.
 """
 
 from __future__ import annotations
@@ -39,20 +39,29 @@ from brain_research.domain.transformations import (
 logger = logging.getLogger(__name__)
 
 
-def calculate_composite_fitness_score(metrics: dict[str, float]) -> float:
+def calculate_composite_fitness_score(
+    metrics: dict[str, float], passed: bool = False
+) -> float:
     """Calculate multi-objective composite fitness score for alpha ranking.
 
-    Higher Sharpe and Fitness increase the score, while higher Turnover penalizes it.
-    Score = (Sharpe * sqrt(max(Fitness, 0.0))) / (1.0 + 0.5 * max(Turnover, 0.01))
+    - Higher Sharpe and square root of Fitness scale the score.
+    - Trade margin >= 10 bps yields positive scaling bonus.
+    - Passing 100% of platform criteria provides a decisive multiplier.
+    - Turnover scaling applies gentle penalization for high churn (> 35%).
     """
-    sharpe = float(metrics.get("sharpe", 0.0))
+    sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
     if sharpe <= 0.0:
         return 0.0
-    fitness = max(float(metrics.get("fitness", 0.0)), 0.0)
-    turnover = max(float(metrics.get("turnover", 0.0)), 0.01)
+    fitness = max(float(metrics.get("fitness", 0.0) or 0.0), 0.0)
+    turnover = max(float(metrics.get("turnover", 0.0) or 0.0), 0.01)
+    margin_bps = float(metrics.get("margin", 0.0) or 0.0) * 10000.0
 
-    score = (sharpe * (fitness**0.5)) / (1.0 + 0.5 * turnover)
-    return float(max(score, 0.0))
+    margin_bonus = (
+        1.0 + min(max(margin_bps / 10.0, 0.0), 0.5) if margin_bps > 0 else 0.8
+    )
+    turnover_scaling = 1.0 / (1.0 + 0.25 * max(turnover - 0.125, 0.0))
+    base_score = sharpe * (fitness**0.5) * margin_bonus * turnover_scaling
+    return float(max(base_score * 1.5 if passed else base_score, 0.0))
 
 
 class OptimizationResult(StrictModel):
@@ -91,37 +100,42 @@ class AlphaOptimizerEngine:
         self.max_steps = max_steps
         self.min_improvement = min_improvement
 
-    def generate_optimization_variants(self, expression: str) -> list[str]:
-        """Generate a curated set of valid AST mutations for local parameter & operator tuning."""
-        variants: list[str] = []
+    def generate_optimization_variants(
+        self,
+        expression: str,
+        failing_checks: list[str] | None = None,
+        rejection_reasons: list[str] | None = None,
+    ) -> list[str]:
+        """Generate a curated set of valid AST mutations prioritized by diagnostic signals."""
+        priority_variants: list[str] = []
+        secondary_variants: list[str] = []
+
         val = self.compiler.validate(expression)
         if not val.valid:
-            return variants
+            return []
 
         norm_expr = val.normalized_expression
         try:
             from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import (
-                convert_subtractions_to_financial_ratios,
-                normalize_financial_ratio_expression,
-                unwrap_outer_groups,
-            )
+            from brain_research.domain.transformations import unwrap_outer_groups
 
             core_expr = unwrap_outer_groups(parse_fast_expr(norm_expr)).to_expr()
         except Exception:
             core_expr = norm_expr
-            from brain_research.domain.transformations import (
-                convert_subtractions_to_financial_ratios,
-                normalize_financial_ratio_expression,
-            )
 
-        norm_ratio = normalize_financial_ratio_expression(
-            norm_expr, catalog=self.catalog
+        # Diagnose active failure modes
+        all_diagnostics = [str(r).upper() for r in (failing_checks or []) + (rejection_reasons or [])]
+        has_concentrated_weight = any(
+            "CONCENTRATED" in d or "WEIGHT" in d for d in all_diagnostics
         )
-        if norm_ratio != norm_expr and self.compiler.validate(norm_ratio).valid:
-            variants.append(norm_ratio)
+        has_low_fitness = any(
+            "FITNESS" in d or "TURNOVER" in d or "HIGH_TURNOVER" in d for d in all_diagnostics
+        )
+        has_sub_universe = any(
+            "SUB_UNIVERSE" in d or "SUBUNIVERSE" in d for d in all_diagnostics
+        )
 
-        # ADR-112: Dynamicize grouping field and decay lookback from candidate AST rather than hardcoding subindustry/4
+        # Detect active grouping & smoothing context
         group_call = _detect_group_call(norm_expr)
         detected_group = "subindustry"
         if group_call is not None:
@@ -135,115 +149,65 @@ class AlphaOptimizerEngine:
             _, _, _, args = smooth_call
             try:
                 detected_decay = int(args[1])
-            except ValueError, IndexError:
+            except (ValueError, IndexError):
                 detected_decay = 4
 
-        ratio_core = convert_subtractions_to_financial_ratios(
-            core_expr, catalog=self.catalog
-        )
         target_groups = list(
-            dict.fromkeys([detected_group, "sector", "industry", "subindustry"])
+            dict.fromkeys([detected_group, "subindustry", "industry", "sector"])
         )
+
+        # -------------------------------------------------------------------------
+        # 1. Weight Bounding & Distribution Re-Uniformization (Remediates CONCENTRATED_WEIGHT)
+        # -------------------------------------------------------------------------
         for grp in target_groups:
-            smoothed_ratio = f"ts_decay_linear(group_neutralize(group_rank({ratio_core}, {grp}), {grp}), {detected_decay})"
-            if (
-                smoothed_ratio != norm_expr
-                and smoothed_ratio not in variants
-                and self.compiler.validate(smoothed_ratio).valid
-            ):
-                variants.append(smoothed_ratio)
+            # Clamped distribution at +/- 2.5 sigma
+            clamped_core = f"min(max({core_expr}, -2.5), 2.5)"
+            neut_clamped = f"group_neutralize({clamped_core}, {grp})"
+            if self.compiler.validate(neut_clamped).valid:
+                (priority_variants if has_concentrated_weight else secondary_variants).append(neut_clamped)
 
-            group_neut = f"group_neutralize(group_rank({core_expr}, {grp}), {grp})"
-            if (
-                group_neut != norm_expr
-                and group_neut not in variants
-                and self.compiler.validate(group_neut).valid
-            ):
-                variants.append(group_neut)
+            # Re-uniformization via group_rank
+            uniform_rank = f"group_neutralize(group_rank({core_expr}, {grp}), {grp})"
+            if self.compiler.validate(uniform_rank).valid:
+                (priority_variants if has_concentrated_weight else secondary_variants).append(uniform_rank)
 
-            smoothed_neut = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {grp}), {grp}), {detected_decay})"
-            if (
-                smoothed_neut != norm_expr
-                and smoothed_neut not in variants
-                and self.compiler.validate(smoothed_neut).valid
-            ):
-                variants.append(smoothed_neut)
+            # Decay-smoothed uniform rank
+            for dec in (detected_decay, 5, 6, 8, 12):
+                decay_uniform = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {grp}), {grp}), {dec})"
+                if self.compiler.validate(decay_uniform).valid:
+                    (priority_variants if has_concentrated_weight or has_low_fitness else secondary_variants).append(decay_uniform)
 
-        # 1. Decay and Lookback Tuning
-        smooth_call = _find_smoothing_call(norm_expr)
+                decay_clamped = f"ts_decay_linear(group_neutralize(min(max({core_expr}, -2.5), 2.5), {grp}), {dec})"
+                if self.compiler.validate(decay_clamped).valid:
+                    (priority_variants if has_concentrated_weight or has_low_fitness else secondary_variants).append(decay_clamped)
+
+        # Unwrapping standalone scale at root
+        if norm_expr.startswith("scale("):
+            unscaled = norm_expr[6:-1] if norm_expr.endswith(")") else norm_expr[6:]
+            for grp in target_groups[:2]:
+                unscaled_var = f"group_neutralize(group_rank({unscaled}, {grp}), {grp})"
+                if self.compiler.validate(unscaled_var).valid:
+                    priority_variants.append(unscaled_var)
+
+        # -------------------------------------------------------------------------
+        # 2. Multi-Step Decay & Turnover Calibration (Remediates LOW_FITNESS & HIGH_TURNOVER)
+        # -------------------------------------------------------------------------
+        decay_grid = [2, 4, 5, 6, 8, 10, 12, 16, 20]
         if smooth_call is not None:
-            _, _, _, args = smooth_call
-            try:
-                curr_decay = int(args[1])
-            except ValueError, IndexError:
-                curr_decay = 5
-            candidate_decays = [
-                d
-                for d in (
-                    max(2, curr_decay - 3),
-                    max(2, curr_decay - 1),
-                    curr_decay + 2,
-                    curr_decay + 4,
-                    curr_decay + 8,
-                )
-                if d != curr_decay and 2 <= d <= 30
-            ]
-            for target_decay in candidate_decays:
-                tuned = self.transformer.apply_decay_tuning(norm_expr, target_decay)
-                if tuned != norm_expr and self.compiler.validate(tuned).valid:
-                    variants.append(tuned)
-        elif "ts_decay_linear" in self.compiler.catalog.operator_map:
-            # A raw expression can still have a strong but unstable signal. In
-            # that case the old optimizer generated no decay candidates at all,
-            # so LOW_FITNESS/LOW_SUB_UNIVERSE_SHARPE feedback could not produce
-            # the most direct risk-control intervention. Keep this bounded and
-            # catalog-validated: the graph budget remains the outer limit.
-            for target_decay in (2, 4, 5, 10, 20):
-                tuned = f"ts_decay_linear({norm_expr},{target_decay})"
-                if tuned != norm_expr and self.compiler.validate(tuned).valid:
-                    variants.append(tuned)
-        # 2. Group Neutralization & Grouping Tuning
-        group_call = _detect_group_call(norm_expr)
-        if group_call is not None:
-            curr_op, _, _, (_, curr_group) = group_call
-            # Test alternate grouping levels (sector, industry, subindustry)
-            for grp in ("sector", "industry", "subindustry"):
-                if grp != curr_group:
-                    alt_expr = self.transformer.apply_factor_interaction(
-                        norm_expr, group=grp
-                    )
-                    if alt_expr != norm_expr and self.compiler.validate(alt_expr).valid:
-                        variants.append(alt_expr)
-            # Test group operator variations (group_zscore, group_scale, group_rank)
-            for g_op in ("group_zscore", "group_rank", "group_scale"):
-                if g_op != curr_op:
-                    alt_op_expr = norm_expr.replace(f"{curr_op}(", f"{g_op}(")
-                    if (
-                        alt_op_expr != norm_expr
-                        and self.compiler.validate(alt_op_expr).valid
-                    ):
-                        variants.append(alt_op_expr)
-        else:
-            # If not yet group-neutralized, test wrapping with group_neutralize
-            for grp in ("subindustry", "sector"):
-                wrapped = f"group_neutralize({norm_expr}, {grp})"
-                v = self.compiler.validate(wrapped)
-                if v.valid:
-                    variants.append(v.normalized_expression)
+            for target_decay in decay_grid:
+                if target_decay != detected_decay:
+                    tuned = self.transformer.apply_decay_tuning(norm_expr, target_decay)
+                    if tuned != norm_expr and self.compiler.validate(tuned).valid:
+                        (priority_variants if has_low_fitness else secondary_variants).append(tuned)
+        elif "ts_decay_linear" in self.catalog.operator_map:
+            for target_decay in decay_grid:
+                tuned = f"ts_decay_linear({norm_expr}, {target_decay})"
+                if self.compiler.validate(tuned).valid:
+                    (priority_variants if has_low_fitness else secondary_variants).append(tuned)
 
-        # 3. Dynamic Liquidity Weighting
-        vol_weighted = self.transformer.apply_volume_weighting(norm_expr, window=5)
-        if vol_weighted != norm_expr and self.compiler.validate(vol_weighted).valid:
-            variants.append(vol_weighted)
-
-        # 4. Volatility Normalization
-        vol_normed = self.transformer.apply_volatility_normalization(
-            norm_expr, window=20
-        )
-        if vol_normed != norm_expr and self.compiler.validate(vol_normed).valid:
-            variants.append(vol_normed)
-
-        # 5. Fundamental Step-Function Smoothing (mitigate CONCENTRATED_WEIGHT)
+        # -------------------------------------------------------------------------
+        # 3. Fundamental Step-Function Smoothing (mitigate step jumps in ts_backfill)
+        # -------------------------------------------------------------------------
         if "ts_backfill(" in norm_expr:
             import re
 
@@ -263,7 +227,7 @@ class AlphaOptimizerEngine:
                 norm_expr,
             )
             if zscore_smoothed != norm_expr and self.compiler.validate(zscore_smoothed).valid:
-                variants.append(zscore_smoothed)
+                secondary_variants.append(zscore_smoothed)
 
             rank_smoothed = re.sub(
                 r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([0-9]+)\s*\)",
@@ -271,12 +235,44 @@ class AlphaOptimizerEngine:
                 norm_expr,
             )
             if rank_smoothed != norm_expr and self.compiler.validate(rank_smoothed).valid:
-                variants.append(rank_smoothed)
+                secondary_variants.append(rank_smoothed)
 
-        # Deduplicate while preserving order and excluding original expression
+        # -------------------------------------------------------------------------
+        # 4. Subindustry Neutralization & Conditional Gating (Remediates LOW_SUB_UNIVERSE_SHARPE)
+        # -------------------------------------------------------------------------
+        for grp in ("subindustry", "sector"):
+            if grp != detected_group or group_call is None:
+                wrapped_neut = f"group_neutralize({core_expr}, {grp})"
+                if self.compiler.validate(wrapped_neut).valid:
+                    (priority_variants if has_sub_universe else secondary_variants).append(wrapped_neut)
+
+        # Liquidity gating via trade_when if available in catalog
+        if "trade_when" in self.catalog.operator_map and "volume" in self.catalog.field_map and "adv20" in self.catalog.field_map:
+            gated = f"trade_when(volume > adv20, {core_expr}, -1)"
+            if self.compiler.validate(gated).valid:
+                (priority_variants if has_sub_universe or has_low_fitness else secondary_variants).append(gated)
+
+        # -------------------------------------------------------------------------
+        # 5. Universal Orthogonal Transforms (Liquidity Weighting, Volatility Normalization)
+        # -------------------------------------------------------------------------
+        vol_weighted = self.transformer.apply_volume_weighting(norm_expr, window=5)
+        if vol_weighted != norm_expr and self.compiler.validate(vol_weighted).valid:
+            secondary_variants.append(vol_weighted)
+
+        vol_normed = self.transformer.apply_volatility_normalization(norm_expr, window=20)
+        if vol_normed != norm_expr and self.compiler.validate(vol_normed).valid:
+            secondary_variants.append(vol_normed)
+
+        # Nonlinear return amplification if signed_power available
+        if "signed_power" in self.catalog.operator_map:
+            amplified = f"signed_power({core_expr}, 1.25)"
+            if self.compiler.validate(amplified).valid:
+                secondary_variants.append(amplified)
+
+        # Deduplicate while strictly preserving diagnostic priority order
         unique_variants: list[str] = []
         seen = {norm_expr, expression}
-        for var in variants:
+        for var in priority_variants + secondary_variants:
             clean_var = self.compiler.validate(var).normalized_expression
             if clean_var not in seen:
                 seen.add(clean_var)
@@ -308,7 +304,9 @@ class AlphaOptimizerEngine:
         best_metrics = initial_metrics
         best_sim = initial_simulation
         best_eval = initial_evaluation
-        best_score = calculate_composite_fitness_score(initial_metrics)
+        best_score = calculate_composite_fitness_score(
+            initial_metrics, passed=initial_evaluation.passed
+        )
 
         improved = False
         iterations_run = 0
@@ -333,12 +331,41 @@ class AlphaOptimizerEngine:
 
         logger.info(
             f"[Optimizer] Starting Post-IS Optimization for candidate {candidate.candidate_id} "
-            f"(Initial Score: {best_score:.4f}, Sharpe: {initial_metrics.get('sharpe', 0.0):.2f})"
+            f"(Initial Score: {best_score:.4f}, Passed: {initial_evaluation.passed}, "
+            f"Sharpe: {initial_metrics.get('sharpe', 0.0):.2f})"
         )
 
         for step in range(1, self.max_steps + 1):
             iterations_run = step
-            variants = self.generate_optimization_variants(best_cand.expression)
+
+            # Dynamically extract current failure diagnostics to guide variant generation
+            curr_rejections = getattr(best_eval, "rejection_reasons", []) or []
+            curr_checks = getattr(best_sim, "checks", []) or []
+            if isinstance(curr_checks, list):
+                curr_failing_checks = [
+                    str(c.get("name"))
+                    for c in curr_checks
+                    if "FAIL" in str(c.get("result", "")).upper()
+                ]
+            elif isinstance(curr_checks, dict):
+                curr_failing_checks = [
+                    str(k)
+                    for k, v in curr_checks.items()
+                    if "FAIL" in str(v.get("result") if isinstance(v, dict) else v).upper()
+                ]
+            else:
+                curr_failing_checks = []
+
+            # Invoke variant generation gracefully supporting single-arg monkey patches
+            try:
+                variants = self.generate_optimization_variants(
+                    best_cand.expression,
+                    curr_failing_checks,
+                    curr_rejections,
+                )
+            except TypeError:
+                variants = self.generate_optimization_variants(best_cand.expression)
+
             if not variants:
                 logger.info(
                     f"[Optimizer] No new variants could be generated at step {step}."
@@ -346,15 +373,13 @@ class AlphaOptimizerEngine:
                 break
 
             logger.info(
-                "[Optimizer] Step %d/%d: evaluating %d variants for candidate %s (best score: %.4f)",
+                "[Optimizer] Step %d/%d: evaluating %d prioritized variants for candidate %s (best score: %.4f)",
                 step,
                 self.max_steps,
                 len(variants),
                 best_cand.candidate_id,
                 best_score,
             )
-            # Emit a short-lived progress observation immediately so the UI can see
-            # the step before a long external simulation begins.
             with LangfuseTracer.trace_span(
                 name=f"optimizer:step:{step}",
                 input_data={
@@ -363,6 +388,7 @@ class AlphaOptimizerEngine:
                     "max_steps": self.max_steps,
                     "variant_count": len(variants),
                     "current_score": best_score,
+                    "failing_checks": curr_failing_checks,
                 },
                 metadata={
                     "run_id": run_id,
@@ -442,8 +468,7 @@ class AlphaOptimizerEngine:
                     var_cand_id,
                 )
 
-                # Build the request before entering the long-lived child span so
-                # Langfuse exposes the exact external simulation that is running.
+                # Build simulation settings with Decay Coherence Gate
                 req_settings = dict(
                     base_settings
                     or initial_simulation.settings
@@ -451,18 +476,14 @@ class AlphaOptimizerEngine:
                 )
                 cand_pnl = float(initial_metrics.get("pnl", 0.0) or 0.0)
                 cand_turnover = float(initial_metrics.get("turnover", 1.0) or 1.0)
-                rejection_reasons = (
-                    getattr(initial_evaluation, "rejection_reasons", []) or []
-                )
                 has_concentrated = any(
                     "CONCENTRATED_WEIGHT" in str(r).upper()
                     or "WEIGHT_CONCENTRATION" in str(r).upper()
-                    for r in rejection_reasons
+                    for r in (getattr(initial_evaluation, "rejection_reasons", []) or [])
                 )
                 cand_sharpe = float(initial_metrics.get("sharpe", 0.0) or 0.0)
                 if (
                     cand_pnl > 200000.0
-                    or cand_pnl > 1000000.0
                     or cand_turnover < 0.10
                     or has_concentrated
                     or cand_sharpe >= 1.25
@@ -472,12 +493,19 @@ class AlphaOptimizerEngine:
                     "",
                 ):
                     req_settings["universe"] = "TOP3000"
-                    req_settings["decay"] = "4"
                     req_settings["truncation"] = "0.05"
                     req_settings["pasteurization"] = "ON"
                     req_settings["nan_handling"] = "OFF"
                     req_settings["nanHandling"] = "OFF"
                     req_settings["neutralization"] = "SUBINDUSTRY"
+
+                # DECAY COHERENCE GATE: Avoid double-decay lag if AST already has smoothing
+                ast_smoothing = _find_smoothing_call(var_expr)
+                if ast_smoothing is not None:
+                    req_settings["decay"] = "0"
+                elif "decay" not in req_settings or req_settings["decay"] == "0":
+                    req_settings["decay"] = "4"
+
                 req = SimulationRequest(
                     operation_key=f"sim-opt-{run_id}-{iteration_id}-{var_cand_id}",
                     candidate_id=var_cand_id,
@@ -513,8 +541,6 @@ class AlphaOptimizerEngine:
                             )
                         except Exception:
                             pass
-                    # Push the RUNNING marker before the external call starts so
-                    # Langfuse can show which variant is currently in flight.
                     LangfuseTracer.flush()
                     with LangfuseTracer.trace_span(
                         name=f"optimizer:variant:simulation:{var_cand_id}",
@@ -583,7 +609,7 @@ class AlphaOptimizerEngine:
                     LangfuseTracer.flush()
                     continue
 
-                # Evaluate simulation
+                # Evaluate simulation against policy
                 eval_res = evaluate_simulation(
                     policy=eval_policy,
                     metrics=sim_res.metrics,
@@ -602,7 +628,7 @@ class AlphaOptimizerEngine:
                 var_metrics = sim_res.metrics.copy()
                 if eval_res.scorecard:
                     var_metrics.update(eval_res.scorecard)
-                var_score = calculate_composite_fitness_score(var_metrics)
+                var_score = calculate_composite_fitness_score(var_metrics, passed=eval_res.passed)
 
                 history.append(
                     {
@@ -615,11 +641,22 @@ class AlphaOptimizerEngine:
                     }
                 )
 
-                # Must pass all hard IS criteria and exceed prior best score with margin
-                variant_improved = bool(
-                    eval_res.passed
-                    and var_score >= (step_best_score * (1.0 + self.min_improvement))
-                )
+                # PASS-FIRST PROMOTION LOGIC:
+                # 1. If base was unpassed and variant is passed -> Variant ALWAYS improves.
+                # 2. If both passed -> Requires improvement over best score by min_improvement.
+                # 3. If both unpassed -> Requires improvement over unpassed best score by min_improvement.
+                is_base_unpassed = not step_best_eval.passed
+                is_variant_passed = eval_res.passed
+
+                if is_base_unpassed and is_variant_passed:
+                    variant_improved = True
+                elif is_variant_passed and var_score >= (step_best_score * (1.0 + self.min_improvement)):
+                    variant_improved = True
+                elif is_base_unpassed and not is_variant_passed and var_score >= (step_best_score * (1.0 + self.min_improvement)):
+                    variant_improved = True
+                else:
+                    variant_improved = False
+
                 if variant_obs is not None and hasattr(variant_obs, "update"):
                     try:
                         variant_obs.update(
@@ -634,11 +671,87 @@ class AlphaOptimizerEngine:
                         )
                     except Exception:
                         pass
+
+                # Record Root Trace Evaluation Scores in Langfuse
+                try:
+                    verdict_str = "PASSED" if eval_res.passed else "REJECTED"
+                    obs_id = (
+                        getattr(variant_obs, "id", None)
+                        or getattr(variant_obs, "observation_id", None)
+                        if variant_obs is not None
+                        else None
+                    )
+                    target_trace_id = run_id or (
+                        getattr(variant_obs, "trace_id", None)
+                        if variant_obs is not None
+                        else None
+                    )
+
+                    LangfuseTracer.record_score(
+                        name="evaluation_passed",
+                        value=bool(eval_res.passed),
+                        data_type="BOOLEAN",
+                        metadata={
+                            "candidate_id": var_cand_id,
+                            "optimizer_step": step,
+                            "stage": "optimizer",
+                        },
+                        trace_id=target_trace_id,
+                        observation_id=obs_id,
+                    )
+                    LangfuseTracer.record_score(
+                        name="evaluation_verdict",
+                        value=verdict_str,
+                        data_type="CATEGORICAL",
+                        metadata={
+                            "candidate_id": var_cand_id,
+                            "optimizer_step": step,
+                            "stage": "optimizer",
+                        },
+                        trace_id=target_trace_id,
+                        observation_id=obs_id,
+                    )
+                    if var_metrics.get("sharpe") is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="sharpe_ratio",
+                                value=float(var_metrics["sharpe"]),
+                                data_type="NUMERIC",
+                                metadata={
+                                    "candidate_id": var_cand_id,
+                                    "optimizer_step": step,
+                                    "stage": "optimizer",
+                                },
+                                trace_id=target_trace_id,
+                                observation_id=obs_id,
+                            )
+                        except Exception:
+                            pass
+                    if var_metrics.get("fitness") is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="fitness",
+                                value=float(var_metrics["fitness"]),
+                                data_type="NUMERIC",
+                                metadata={
+                                    "candidate_id": var_cand_id,
+                                    "optimizer_step": step,
+                                    "stage": "optimizer",
+                                },
+                                trace_id=target_trace_id,
+                                observation_id=obs_id,
+                            )
+                        except Exception:
+                            pass
+                except Exception as score_exc:
+                    logger.debug("Failed recording optimizer variant Langfuse score: %s", score_exc)
+
                 LangfuseTracer.flush()
                 if variant_improved:
                     logger.info(
-                        f"[Optimizer] Step {step} variant {var_cand_id} improved score: "
-                        f"{step_best_score:.4f} -> {var_score:.4f} (Sharpe: {var_metrics.get('sharpe', 0.0):.2f})"
+                        f"[Optimizer] Step {step} variant {var_cand_id} improved: "
+                        f"Passed={eval_res.passed} (from {step_best_eval.passed}), "
+                        f"Score: {step_best_score:.4f} -> {var_score:.4f} (Sharpe: {var_metrics.get('sharpe', 0.0):.2f})"
                     )
                     step_best_score = var_score
                     step_best_cand = var_cand
@@ -669,7 +782,9 @@ class AlphaOptimizerEngine:
         return OptimizationResult(
             initial_candidate=candidate,
             initial_metrics=initial_metrics,
-            initial_score=calculate_composite_fitness_score(initial_metrics),
+            initial_score=calculate_composite_fitness_score(
+                initial_metrics, passed=initial_evaluation.passed
+            ),
             best_candidate=best_cand,
             best_metrics=best_metrics,
             best_score=best_score,
