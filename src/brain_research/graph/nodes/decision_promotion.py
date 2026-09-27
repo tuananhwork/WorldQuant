@@ -44,6 +44,7 @@ from brain_research.domain.models import (
     SimulationRequest,
     SubmissionRequest,
     SubmissionStatus,
+    utc_now,
 )
 from brain_research.domain.readiness import (
     CandidateReadiness,
@@ -957,6 +958,55 @@ def _browser_submit(
                     "alpha_id": result.external_id or current.candidate.alpha_id,
                 }
             )
+            # Instantly persist newly submitted alpha to known_os_daily_pnl cache (ADR-117)
+            sub_alpha_id = result.external_id or current.candidate.alpha_id
+            if sub_alpha_id and hasattr(browser, "fetch_alpha_daily_pnl"):
+                try:
+                    pnl_series = browser.fetch_alpha_daily_pnl(sub_alpha_id)
+                    if pnl_series:
+                        from brain_research.config import load_settings
+                        from brain_research.persistence.models import (
+                            KnownOsDailyPnlRecord,
+                        )
+                        from brain_research.persistence.runtime import (
+                            create_session_factory,
+                        )
+                        settings_cfg = load_settings()
+                        metrics_map = (
+                            current.simulation.metrics if current.simulation else {}
+                        )
+                        session_factory = create_session_factory(
+                            settings_cfg.database_url
+                        )
+                        with session_factory() as db_sess:
+                            pnl_rec = KnownOsDailyPnlRecord(
+                                alpha_id=sub_alpha_id,
+                                name=f"alpha-{sub_alpha_id}",
+                                expression=request.expression
+                                or current.candidate.expression,
+                                date_submitted=utc_now(),
+                                region=settings_cfg.simulation_region,
+                                universe=settings_cfg.simulation_universe,
+                                sharpe=float(metrics_map.get("sharpe", 0.0) or 0.0),
+                                fitness=float(metrics_map.get("fitness", 0.0) or 0.0),
+                                turnover=float(metrics_map.get("turnover", 0.0) or 0.0),
+                                returns=float(metrics_map.get("returns", 0.0) or 0.0),
+                                daily_pnl_json=pnl_series,
+                                trading_days_count=len(pnl_series),
+                            )
+                            db_sess.merge(pnl_rec)
+                            db_sess.commit()
+                            logger.info(
+                                "Auto-persisted submitted alpha %s to known_os_daily_pnl cache (%d days)",
+                                sub_alpha_id,
+                                len(pnl_series),
+                            )
+                except Exception as sync_exc:
+                    logger.warning(
+                        "Auto-sync of submitted alpha %s daily PnL skipped: %s",
+                        sub_alpha_id,
+                        sync_exc,
+                    )
         output.update(
             {
                 "submission": result.model_dump(mode="json"),

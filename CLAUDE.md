@@ -162,6 +162,13 @@ When the user requests to successfully create/submit an alpha ("tạo thành cô
 - **Authoritative Status on WQ Brain**: Success is ONLY established after confirming that the alpha has been received by WorldQuant Brain and is officially listed in the Out-of-Sample (OS) tracking state on `https://platform.worldquantbrain.com/alphas/submitted` (or verified via live API probe with a valid external WorldQuant alpha ID).
 - **Strict Distinction between Simulation vs Real Submission**: Explicitly distinguish between local unit/integration simulation (`SIMULATED`) and live production submission (`REAL`). Never state or imply that an alpha has been submitted to WorldQuant unless real platform API evidence exists.
 
+### Objective, Full-Spectrum Metrics Reporting (Anti-Hyperbole & No Cherry-Picking Standard)
+
+When discussing, reporting, or auditing research runs, iterations, and simulated alpha candidates:
+- **Full Spectrum Metrics Required**: The agent MUST report the complete, unvarnished quantitative truth across ALL relevant metrics and checks (`Sharpe`, `Fitness`, `Turnover`, `Returns`, `Drawdown`, `Margin`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `UNITS`, `SELF_CORRELATION`). Never cherry-pick 1 or 2 high numbers (e.g. citing only a high Sharpe) while glossing over failing checks.
+- **Anti-Hyperbole & Strict Honesty**: Never praise or describe an alpha as "successful", "ready", "elite", or "top-tier" if it fails any platform checks (such as `CONCENTRATED_WEIGHT`, `LOW_FITNESS`, or `HIGH_TURNOVER`). Clearly label candidates that fail checks as non-submittable / needing remediation.
+- **Population-Level Failure Transparency**: Explicitly report aggregate failure distributions across the simulation population (e.g., % of simulations failing `LOW_FITNESS`, % failing `CONCENTRATED_WEIGHT`, % with `UNITS` warnings) to give an accurate diagnosis of pipeline health.
+
 ## Architecture & Codebase Map
 
 The system is organized into modular vertical components under `src/brain_research/`:

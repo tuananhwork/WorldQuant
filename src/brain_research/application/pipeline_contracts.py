@@ -1267,6 +1267,32 @@ class ExpressionFeasibilityGate:
         if field_norm == intent_norm:
             return True
 
+        standard_price_volume_fields = {
+            "open",
+            "close",
+            "high",
+            "low",
+            "volume",
+            "vwap",
+            "returns",
+            "adv20",
+            "adv60",
+            "turnover",
+            "cap",
+            "market_cap",
+        }
+        if intent_norm in (
+            "returns",
+            "price",
+            "price_volume",
+            "volume",
+            "liquidity",
+            "volatility",
+            "cross_sectional_factor",
+            "momentum",
+        ) and field_norm in standard_price_volume_fields:
+            return True
+
         if field_norm in FieldIntentMapper._approved_proxy_names.get(intent_norm, set()):
             return True
 
@@ -1290,8 +1316,39 @@ class ExpressionFeasibilityGate:
         if intent_tokens and (intent_tokens & field_tokens):
             return True
 
+        standard_price_volume_fields = {
+            "open",
+            "close",
+            "high",
+            "low",
+            "volume",
+            "vwap",
+            "returns",
+            "adv20",
+            "adv60",
+            "turnover",
+            "cap",
+            "market_cap",
+        }
+
         category_upper = str(f_obj.category or "").upper()
         if intent_norm in (
+            "returns",
+            "price",
+            "price_volume",
+            "volume",
+            "liquidity",
+            "volatility",
+            "cross_sectional_factor",
+            "momentum",
+        ):
+            if field_norm in standard_price_volume_fields or category_upper in (
+                "PRICE_VOLUME",
+                "TECHNICAL",
+                "MODEL",
+            ):
+                return True
+        elif intent_norm in (
             "earnings",
             "analyst_estimates",
             "revision_velocity",
@@ -1327,15 +1384,6 @@ class ExpressionFeasibilityGate:
                 "FINANCIAL_RATIOS",
                 "ANALYST_ESTIMATES",
             ):
-                return True
-        elif intent_norm in (
-            "price_volume",
-            "liquidity",
-            "volatility",
-            "cross_sectional_factor",
-            "momentum",
-        ):
-            if category_upper in ("PRICE_VOLUME", "TECHNICAL", "MODEL"):
                 return True
         elif intent_norm in ("sentiment", "sentiment_score", "social", "news"):
             if category_upper in ("SENTIMENT", "NEWS", "SOCIAL"):

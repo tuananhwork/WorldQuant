@@ -1332,7 +1332,9 @@ def _expression_agent(
                         )
                         if last_coverage_result
                         else {},
-                        "status": RunStatus.BLOCKED.value,
+                        "status": RunStatus.RUNNING.value,
+                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                        "research_decision_reason": "EXPRESSION_GATE_NO_VALID_CANDIDATE",
                         "candidate": candidates[0]
                         .model_copy(update={"status": CandidateStatus.BLOCKED})
                         .model_dump(mode="json")
