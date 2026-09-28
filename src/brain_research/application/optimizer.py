@@ -391,7 +391,7 @@ class AlphaOptimizerEngine:
 
             from brain_research.config import load_settings
             app_settings = load_settings()
-            batch_size = parallel_workers if parallel_workers is not None else (1 if deadline_at is not None else getattr(app_settings, "optimizer_parallel_simulations", 4))
+            batch_size = parallel_workers if parallel_workers is not None else getattr(app_settings, "optimizer_parallel_simulations", 4)
 
             with LangfuseTracer.trace_span(
                 name=f"optimizer:step:{step}",
@@ -548,11 +548,12 @@ class AlphaOptimizerEngine:
                                         return None
 
                                 futures = [executor.submit(_run_single, r) for r in batch_requests]
-                                simulations_run += len(batch_requests)
                                 for f in futures:
                                     res = f.result()
                                     if res is None:
                                         variants_skipped += 1
+                                    else:
+                                        simulations_run += 1
                                     batch_sim_results.append(res)
                         else:
                             for r in batch_requests:

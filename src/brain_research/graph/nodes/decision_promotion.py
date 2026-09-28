@@ -179,6 +179,7 @@ def _optimize_agent(
                     current, candidate
                 ),
                 deadline_at=deadline_at,
+                parallel_workers=getattr(settings, "optimizer_parallel_simulations", 4),
             )
         except BrowserOperationTimeoutError as exc:
             logger.warning(
