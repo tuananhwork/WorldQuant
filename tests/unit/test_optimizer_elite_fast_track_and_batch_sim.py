@@ -59,11 +59,11 @@ def test_optimizer_elite_fast_track_early_exit():
         max_simulations=16,
     )
 
-    # Should stop early on variant 1 (simulations_run == 1 instead of running all 16)
+    # Should stop early on first batch of 4 (simulations_run <= 4 instead of running all 16)
     assert result.improved is True
     assert result.best_metrics.get("sharpe") == 2.75
-    assert result.simulations_run == 1
-    assert result.termination_reason == "ELITE_PEAK_REACHED" or result.termination_reason == "COMPLETED"
+    assert result.simulations_run <= 4
+    assert result.termination_reason == "ELITE_PEAK_REACHED"
 
 
 def test_optimizer_preserves_trade_when_ast_structure():
