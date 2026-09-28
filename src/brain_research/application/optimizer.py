@@ -678,11 +678,11 @@ class AlphaOptimizerEngine:
                                     if variant_obs is not None
                                     else None
                                 )
-                                target_trace_id = run_id or (
+                                target_trace_id = (
                                     getattr(variant_obs, "trace_id", None)
                                     if variant_obs is not None
                                     else None
-                                )
+                                ) or run_id
 
                                 LangfuseTracer.record_score(
                                     name="evaluation_passed",
