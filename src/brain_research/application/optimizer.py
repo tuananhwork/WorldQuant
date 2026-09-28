@@ -106,6 +106,8 @@ class AlphaOptimizerEngine:
         expression: str,
         failing_checks: list[str] | None = None,
         rejection_reasons: list[str] | None = None,
+        observed_turnover: float | None = None,
+        max_variants: int | None = None,
     ) -> list[str]:
         """Generate a curated set of valid AST mutations prioritized by diagnostic signals."""
         priority_variants: list[str] = []
@@ -153,9 +155,21 @@ class AlphaOptimizerEngine:
             except (ValueError, IndexError):
                 detected_decay = 4
 
-        target_groups = list(
-            dict.fromkeys([detected_group, "subindustry", "industry", "sector"])
-        )
+        # ADR-127: Prioritize detected_group, subindustry, and industry; do not inject redundant sector unless in base
+        target_groups = list(dict.fromkeys([detected_group, "subindustry", "industry"]))[:2]
+
+        # ADR-127: Adaptive monotonic decay grid based on observed_turnover
+        if observed_turnover is not None:
+            if observed_turnover > 0.45:
+                adaptive_decays = [8, 12, 16]
+            elif observed_turnover >= 0.25:
+                adaptive_decays = [5, 8, 10]
+            elif observed_turnover < 0.15:
+                adaptive_decays = [2, 4]
+            else:
+                adaptive_decays = [5, 10, 20]
+        else:
+            adaptive_decays = [5, 10, 20]
 
         # -------------------------------------------------------------------------
         # 1. Weight Bounding & Distribution Re-Uniformization (Remediates CONCENTRATED_WEIGHT)
@@ -173,7 +187,7 @@ class AlphaOptimizerEngine:
                 (priority_variants if has_concentrated_weight else secondary_variants).append(uniform_rank)
 
             # Decay-smoothed uniform rank
-            for dec in (detected_decay, 5, 6, 8, 12):
+            for dec in adaptive_decays:
                 decay_uniform = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {grp}), {grp}), {dec})"
                 if self.compiler.validate(decay_uniform).valid:
                     (priority_variants if has_concentrated_weight or has_low_fitness else secondary_variants).append(decay_uniform)
@@ -193,7 +207,7 @@ class AlphaOptimizerEngine:
         # -------------------------------------------------------------------------
         # 2. Multi-Step Decay & Turnover Calibration (Remediates LOW_FITNESS & HIGH_TURNOVER)
         # -------------------------------------------------------------------------
-        decay_grid = [2, 4, 5, 6, 8, 10, 12, 16, 20]
+        decay_grid = adaptive_decays
         if smooth_call is not None:
             for target_decay in decay_grid:
                 if target_decay != detected_decay:
@@ -228,7 +242,7 @@ class AlphaOptimizerEngine:
                 norm_expr,
             )
             if zscore_smoothed != norm_expr and self.compiler.validate(zscore_smoothed).valid:
-                secondary_variants.append(zscore_smoothed)
+                priority_variants.append(zscore_smoothed)
 
             rank_smoothed = re.sub(
                 r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([0-9]+)\s*\)",
@@ -236,12 +250,12 @@ class AlphaOptimizerEngine:
                 norm_expr,
             )
             if rank_smoothed != norm_expr and self.compiler.validate(rank_smoothed).valid:
-                secondary_variants.append(rank_smoothed)
+                priority_variants.append(rank_smoothed)
 
         # -------------------------------------------------------------------------
         # 4. Subindustry Neutralization & Conditional Gating (Remediates LOW_SUB_UNIVERSE_SHARPE)
         # -------------------------------------------------------------------------
-        for grp in ("subindustry", "sector"):
+        for grp in ("subindustry", "industry"):
             if grp != detected_group or group_call is None:
                 wrapped_neut = f"group_neutralize({core_expr}, {grp})"
                 if self.compiler.validate(wrapped_neut).valid:
@@ -270,7 +284,11 @@ class AlphaOptimizerEngine:
             if self.compiler.validate(amplified).valid:
                 secondary_variants.append(amplified)
 
-        # Deduplicate while strictly preserving diagnostic priority order
+        # ADR-127: Deduplicate while strictly preserving diagnostic priority order and capping at limit
+        from brain_research.config import load_settings
+        app_settings = load_settings()
+        limit = max_variants or getattr(app_settings, "optimizer_max_variants_per_step", 12)
+
         unique_variants: list[str] = []
         seen = {norm_expr, expression}
         for var in priority_variants + secondary_variants:
@@ -278,6 +296,8 @@ class AlphaOptimizerEngine:
             if clean_var not in seen:
                 seen.add(clean_var)
                 unique_variants.append(clean_var)
+                if len(unique_variants) >= limit:
+                    break
 
         return unique_variants
 
@@ -358,12 +378,14 @@ class AlphaOptimizerEngine:
             else:
                 curr_failing_checks = []
 
-            # Invoke variant generation gracefully supporting single-arg monkey patches
+            # Invoke variant generation gracefully supporting single-arg monkey patches and adaptive turnover pruning (ADR-127)
+            curr_to = float(best_metrics.get("turnover", 0.0) or 0.0)
             try:
                 variants = self.generate_optimization_variants(
                     best_cand.expression,
                     curr_failing_checks,
                     curr_rejections,
+                    observed_turnover=curr_to,
                 )
             except TypeError:
                 variants = self.generate_optimization_variants(best_cand.expression)
@@ -811,6 +833,26 @@ class AlphaOptimizerEngine:
                                     f"Margin={(var_metrics.get('margin', 0.0) or 0.0)*10000:.1f} bps. Triggering Fast-Track Early Exit."
                                 )
                                 termination_reason = "ELITE_PEAK_REACHED"
+                                early_exit_triggered = True
+                                break
+
+                            # ADR-127: Pass-First Step Early Exit (Stop remaining batches for this step)
+                            is_pass_step_exit = bool(
+                                getattr(app_settings, "optimizer_pass_early_exit_enabled", True)
+                                and eval_res.passed
+                                and float(var_metrics.get("sharpe", 0.0) or 0.0)
+                                >= getattr(app_settings, "optimizer_pass_early_exit_sharpe", 1.70)
+                                and float(var_metrics.get("fitness", 0.0) or 0.0)
+                                >= getattr(app_settings, "optimizer_pass_early_exit_fitness", 1.00)
+                                and (float(var_metrics.get("margin", 0.0) or 0.0) * 10000)
+                                >= getattr(app_settings, "optimizer_pass_early_exit_margin_bps", 5.0)
+                            )
+                            if is_pass_step_exit:
+                                logger.info(
+                                    f"[Optimizer] Step {step} reached pass early exit hurdle with variant {var_cand_id}: "
+                                    f"Sharpe={var_metrics.get('sharpe', 0.0):.2f}, Fitness={var_metrics.get('fitness', 0.0):.2f}, "
+                                    f"Margin={(var_metrics.get('margin', 0.0) or 0.0)*10000:.1f} bps. Terminating remaining batches for this step."
+                                )
                                 early_exit_triggered = True
                                 break
 

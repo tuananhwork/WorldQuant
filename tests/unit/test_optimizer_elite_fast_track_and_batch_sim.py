@@ -108,7 +108,7 @@ def test_optimizer_parallel_batch_simulation():
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode="SIMULATED",
-            metrics={"sharpe": 1.80, "fitness": 1.10, "turnover": 0.18, "margin": 0.0008, "pnl": 300000.0, "returns": 0.10},
+            metrics={"sharpe": 1.50, "fitness": 1.10, "turnover": 0.18, "margin": 0.0008, "pnl": 300000.0, "returns": 0.10},
             checks=[{"name": "LOW_SHARPE", "result": "PASS", "passed": True}],
         )
     browser.simulate.side_effect = mock_simulate

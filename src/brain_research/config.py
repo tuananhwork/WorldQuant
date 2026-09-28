@@ -292,6 +292,11 @@ class Settings(BaseSettings):
     optimizer_elite_margin_bps_threshold: float = Field(default=10.0, ge=0.0)
     optimizer_elite_max_drawdown_threshold: float = Field(default=0.08, ge=0.0, le=1.0)
     optimizer_parallel_simulations: int = Field(default=4, ge=1, le=16)
+    optimizer_max_variants_per_step: int = Field(default=12, ge=4, le=48)
+    optimizer_pass_early_exit_enabled: bool = Field(default=True)
+    optimizer_pass_early_exit_sharpe: float = Field(default=1.70, ge=1.25)
+    optimizer_pass_early_exit_fitness: float = Field(default=1.00, ge=0.5)
+    optimizer_pass_early_exit_margin_bps: float = Field(default=5.0, ge=0.0)
 
     # -------------------------------------------------------------------------
     # 7. LLM MODEL PRICING MATRIX ($ / 1M TOKENS)

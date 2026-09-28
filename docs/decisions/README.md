@@ -125,6 +125,7 @@
 | **2026-09-27** | [`124-strict-optimizer-viability-gating-and-mathematical-bounding-foundations.md`](124-strict-optimizer-viability-gating-and-mathematical-bounding-foundations.md) | **APPROVED** | Siết chặt Cổng 1 kích hoạt Optimizer (Strict Viability Gate) và chuẩn hóa cơ sở toán học cho phân phối Bounding [-2.5, 2.5] và lưới Decay. | `decision_promotion.py`, `optimizer.py`, `tests/` |
 | **2026-09-27** | [`125-optimizer-langfuse-step-hierarchy-and-visual-metric-chips.md`](125-optimizer-langfuse-step-hierarchy-and-visual-metric-chips.md) | **APPROVED** | Tái cấu trúc cây Trace Langfuse theo Step Parent Hierarchy, hiển thị Metric Score Chips và làm nổi bật biến thể thắng cuộc ([WINNER]). | `optimizer.py`, `tests/` |
 | **2026-09-27** | [`126-optimizer-elite-fast-track-ast-sovereignty-and-batch-parallel-simulation.md`](126-optimizer-elite-fast-track-ast-sovereignty-and-batch-parallel-simulation.md) | **APPROVED** | Triển khai Elite Fast-Track Early Exit, bảo toàn chủ quyền AST cho biểu thức điều kiện và hỗ trợ mô phỏng song song theo batch. | `config.py`, `optimizer.py`, `tests/` |
+| **2026-09-28** | [`127-optimizer-adaptive-pruning-subindustry-priority-and-pass-early-exit.md`](127-optimizer-adaptive-pruning-subindustry-priority-and-pass-early-exit.md) | **APPROVED** | Tinh gọn không gian tối ưu hóa: Ưu tiên subindustry, lưới decay thích ứng đơn điệu, khóa trần 12 biến thể/step và Pass-First Step Early Exit. | `config.py`, `optimizer.py`, `tests/` |
 
 ---
 
