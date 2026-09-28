@@ -293,6 +293,7 @@ class AlphaOptimizerEngine:
         max_simulations: int | None = None,
         candidate_gate: Callable[[AlphaCandidate], AlphaCandidate | None] | None = None,
         deadline_at: datetime | None = None,
+        parallel_workers: int | None = None,
     ) -> OptimizationResult:
         """Run iterative Pareto hill-climbing optimization on the candidate."""
         eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
@@ -791,6 +792,25 @@ class AlphaOptimizerEngine:
                         step_best_eval = eval_res
                         step_best_metrics = var_metrics
                         step_improved = True
+
+                        from brain_research.config import load_settings
+                        settings = load_settings()
+
+                        is_elite_peak = bool(
+                            getattr(settings, "optimizer_elite_fast_track_enabled", True)
+                            and eval_res.passed
+                            and float(var_metrics.get("sharpe", 0.0) or 0.0) >= getattr(settings, "optimizer_elite_sharpe_threshold", 2.50)
+                            and float(var_metrics.get("fitness", 0.0) or 0.0) >= getattr(settings, "optimizer_elite_fitness_threshold", 1.30)
+                            and (float(var_metrics.get("margin", 0.0) or 0.0) * 10000) >= getattr(settings, "optimizer_elite_margin_bps_threshold", 10.0)
+                        )
+                        if is_elite_peak:
+                            logger.info(
+                                f"[Optimizer] Elite peak reached by variant {var_cand_id}: "
+                                f"Sharpe={var_metrics.get('sharpe', 0.0):.2f}, Fitness={var_metrics.get('fitness', 0.0):.2f}, "
+                                f"Margin={(var_metrics.get('margin', 0.0) or 0.0)*10000:.1f} bps. Triggering Fast-Track Early Exit."
+                            )
+                            termination_reason = "ELITE_PEAK_REACHED"
+                            break
 
             if deadline_exceeded:
                 break

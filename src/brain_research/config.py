@@ -286,6 +286,12 @@ class Settings(BaseSettings):
     optimized_neutralization: str = Field(default="SUBINDUSTRY")
     optimizer_max_steps: int = Field(default=3, ge=1, le=20)
     optimizer_min_improvement: float = Field(default=0.02, ge=0.0, le=1.0)
+    optimizer_elite_fast_track_enabled: bool = Field(default=True)
+    optimizer_elite_sharpe_threshold: float = Field(default=2.50, ge=1.0)
+    optimizer_elite_fitness_threshold: float = Field(default=1.30, ge=0.5)
+    optimizer_elite_margin_bps_threshold: float = Field(default=10.0, ge=0.0)
+    optimizer_elite_max_drawdown_threshold: float = Field(default=0.08, ge=0.0, le=1.0)
+    optimizer_parallel_simulations: int = Field(default=4, ge=1, le=16)
 
     # -------------------------------------------------------------------------
     # 7. LLM MODEL PRICING MATRIX ($ / 1M TOKENS)
