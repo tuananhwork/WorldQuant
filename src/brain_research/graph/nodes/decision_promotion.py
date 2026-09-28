@@ -111,15 +111,28 @@ def _optimize_agent(
             if current.evaluation
             else 0.0
         )
+        eval_fitness = (
+            float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0)
+            if current.evaluation
+            else 0.0
+        )
+        min_sh_policy = float(
+            getattr(current.evaluation_policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25
+        )
+        min_fit_policy = float(
+            getattr(current.evaluation_policy, "min_fitness", settings.evaluation_min_fitness) or 1.0
+        )
+
+        # ADR-124 Strict 3-Way Viability Gate:
+        # 1. Passed candidate (refine further to maximize PnL/Sharpe/Fitness)
+        # 2. Near-Pass candidate: Sharpe >= 0.90 * min_sh_policy AND Fitness >= 0.70 * min_fit_policy
+        # 3. High economic signal: PnL >= $1,000,000 with Sharpe >= 1.00
         is_candidate_viable = bool(
             current.evaluation
             and (
                 current.evaluation.passed
-                or eval_sharpe >= 0.65
-                or eval_sharpe >= 1.25
-                or cand_pnl > 1000000.0
-                or (cand_pnl > 200000.0 and eval_sharpe >= 0.30)
-                or (cand_pnl > 1000000.0 and cand_turnover < 0.10)
+                or (eval_sharpe >= 0.90 * min_sh_policy and eval_fitness >= 0.70 * min_fit_policy)
+                or (cand_pnl >= 1000000.0 and eval_sharpe >= 1.00)
             )
         )
         if (
