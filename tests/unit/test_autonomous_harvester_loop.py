@@ -121,3 +121,15 @@ def test_run_loop_breaks_on_other_blocked_reasons(tmp_path, monkeypatch):
     # Should break on iteration-1
     assert calls == ["iteration-1"]
     assert len(results) == 1
+
+
+def test_iteration_simulation_budget_defaults_to_500():
+    """Verify that the default simulation/experiment budget per iteration is 500."""
+    from brain_research.domain.manager import ResearchBudget
+    from brain_research.graph.state import initial_state
+
+    budget = ResearchBudget()
+    assert budget.max_total_experiments == 500
+
+    state = initial_state(run_id="run-budget-500")
+    assert state["research_budget"]["max_total_experiments"] == 500

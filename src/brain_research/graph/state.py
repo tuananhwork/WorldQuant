@@ -647,7 +647,7 @@ def initial_state(
         parent_candidate=parent_candidate,
         quarantined_fields=list(quarantined_fields or []),
         research_budget=ResearchBudget(
-            max_total_experiments=200,
+            max_total_experiments=500,
             experiments_consumed=0,
             max_hypotheses=20,
             per_hypothesis_budget=25,

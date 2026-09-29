@@ -226,7 +226,7 @@ def _research_manager(
             prior_consumed,
         )
         budget = current.research_budget or ResearchBudget(
-            max_total_experiments=current.policy.limits.max_iterations * 4 or 20,
+            max_total_experiments=max(current.policy.limits.max_iterations * 5, 500),
             experiments_consumed=consumed_exps,
             max_hypotheses=goal.max_hypotheses,
             per_hypothesis_budget=goal.max_experiments_per_hypothesis,
