@@ -128,6 +128,7 @@
 | **2026-09-28** | [`127-optimizer-adaptive-pruning-subindustry-priority-and-pass-early-exit.md`](127-optimizer-adaptive-pruning-subindustry-priority-and-pass-early-exit.md) | **APPROVED** | Tinh gọn không gian tối ưu hóa: Ưu tiên subindustry, lưới decay thích ứng đơn điệu, khóa trần 12 biến thể/step và Pass-First Step Early Exit. | `config.py`, `optimizer.py`, `tests/` |
 | **2026-09-28** | [`128-metric-dynamics-fitness-prompt-injection-and-horizon-alignment.md`](128-metric-dynamics-fitness-prompt-injection-and-horizon-alignment.md) | **APPROVED** | Tiêm bối cảnh toán học động lực học Fitness và đồng bộ cửa sổ lookback/decay theo chu kỳ cập nhật dữ liệu vào Prompt LLM để hạ Turnover và nâng Fitness >= 1.00. | `generation.py`, `alpha_agent.py`, `tests/` |
 | **2026-09-29** | [`129-optimizer-batch-evaluation-completion-before-early-exit.md`](129-optimizer-batch-evaluation-completion-before-early-exit.md) | **APPROVED** | Đánh giá trọn vẹn toàn bộ biến thể đã mô phỏng trong batch hiện tại trước khi ngắt vòng lặp tối ưu hóa, đảm bảo đầy đủ score chips và không bỏ sót Winner. | `optimizer.py`, `tests/` |
+| **2026-09-29** | [`130-dynamic-opportunity-slot-based-field-curation-and-horizon-health-checks.md`](130-dynamic-opportunity-slot-based-field-curation-and-horizon-health-checks.md) | **APPROVED** | Động hóa phân bổ cơ hội nghiên cứu từ ResearchPacket, định vị trường theo vai trò cấu trúc (Slot-based) và kiểm định đồng bộ tần số dữ liệu theo chân trời đầu tư. | `manager.py`, `generation.py`, `context_compiler.py`, `tests/` |
 
 ---
 

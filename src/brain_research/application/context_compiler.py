@@ -1226,7 +1226,14 @@ def retrieve_semantic_fields(
     def tokens(value: object) -> set[str]:
         return _expand_concept_tokens(value)
 
-    # Extract target keywords and categories with THEME_CATEGORY_MAPPING
+    # ADR-130: Extract target horizon for frequency alignment
+    target_horizon_days: int | None = None
+    if hasattr(packet, "horizon") and packet.horizon:
+        val = getattr(packet.horizon, "value", None)
+        if isinstance(val, int):
+            target_horizon_days = val
+    if target_horizon_days is None:
+        target_horizon_days = getattr(packet, "target_horizon_days", None)
     effective_keywords: list[str] = list(target_keywords or [])
     if hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
         effective_keywords.extend(packet.target_field_keywords)
@@ -1393,8 +1400,29 @@ def retrieve_semantic_fields(
             if cat not in {"UNKNOWN", "OTHER"}:
                 score += 1.0
 
-        return score
+        # ADR-130: Horizon & Update Frequency Alignment
+        if target_horizon_days is not None and has_meta:
+            freq = str(getattr(meta, "update_frequency", "") or "").lower()
+            nature = str(getattr(meta, "nature", "") or "").lower()
+            is_daily = "daily" in freq or "market_daily" in nature or cat in {"PRICE VOLUME", "MODEL"}
+            is_quarterly = "quarterly" in freq or "flow_quarterly" in nature or "fundamental" in cat.lower()
 
+            if target_horizon_days <= 10:
+                # Short horizon: boost daily market/model signals, penalize static quarterly fields
+                if is_daily:
+                    score += 3.5
+                elif is_quarterly and not any(term in name_lower for term in ("revision", "surprise", "velocity", "drift")):
+                    score -= 2.5
+            elif target_horizon_days >= 30:
+                # Long horizon: boost structural fundamental quality anchors
+                if is_quarterly:
+                    score += 3.0
+
+        # ADR-130: Low Coverage Health Penalty
+        if cov_val is not None and float(cov_val) < 0.60:
+            score -= 4.0
+
+        return score
     # Deterministic semantic projection: expand controlled concept aliases and
     # compare them with field metadata. RRF combines this rank with the
     # lexical/BM25-like rank without adding a model/dependency to retrieval.

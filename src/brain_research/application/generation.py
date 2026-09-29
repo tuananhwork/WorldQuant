@@ -1728,8 +1728,49 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
     )
 
     lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
-    return "Allowed fields by Category:\n" + "\n".join(lines)
 
+    # ADR-130: Functional Structural Slots Classification
+    slot_core_signals: list[str] = []
+    slot_scale_denominators: list[str] = []
+    slot_regime_filters: list[str] = []
+    slot_groupings: list[str] = []
+
+    for name in sorted(set(field_names)):
+        name_lower = name.lower()
+        if (
+            name_lower in ("subindustry", "industry", "sector", "market", "country", "exchange")
+            or "sector" in name_lower
+            or "industry" in name_lower
+        ):
+            slot_groupings.append(name)
+        elif any(
+            term in name_lower
+            for term in ("cap", "adv", "shares", "equity", "sales", "ebitda", "assets", "debt", "enterprise_value")
+        ):
+            slot_scale_denominators.append(name)
+        elif any(
+            term in name_lower
+            for term in ("risk", "beta", "corr", "volatility", "std_dev", "skew", "kurtosis")
+        ):
+            slot_regime_filters.append(name)
+        elif name_lower == "volume":
+            slot_core_signals.append(name)
+            slot_scale_denominators.append(name)
+        else:
+            slot_core_signals.append(name)
+
+    if not slot_groupings:
+        slot_groupings = ["subindustry", "industry", "sector"]
+
+    slots_header = (
+        "FUNCTIONAL STRUCTURAL SLOTS (Role-Based Expression Architecture):\n"
+        f"- Core Signal: {', '.join(slot_core_signals) if slot_core_signals else 'returns'}\n"
+        f"- Scale Denominator: {', '.join(slot_scale_denominators) if slot_scale_denominators else 'cap'}\n"
+        f"- Regime Risk Filter: {', '.join(slot_regime_filters) if slot_regime_filters else 'beta_last_30_days_spy'}\n"
+        f"- Grouping Classification: {', '.join(slot_groupings)}"
+    )
+
+    return "Allowed fields by Category:\n" + "\n".join(lines) + "\n\n" + slots_header + "\n"
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
     """Extract expression, simulation, evaluation, and rejection reasons safely."""

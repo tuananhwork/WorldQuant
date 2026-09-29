@@ -1672,6 +1672,25 @@ class ResearchManager:
                     if getattr(packet, "hypothesis", None):
                         opp_metadata["hypothesis"] = packet.hypothesis
 
+                    # ADR-130: Dynamic Opportunity Enrichment with packet categories & keywords
+                    pkt_cats = getattr(packet, "target_categories", None)
+                    pkt_kws = getattr(packet, "target_field_keywords", None)
+                    if top_opp is not None:
+                        opp_updates: dict[str, Any] = {}
+                        if pkt_cats:
+                            combined_cats = list(
+                                dict.fromkeys(list(pkt_cats) + list(top_opp.target_categories))
+                            )
+                            opp_updates["target_categories"] = combined_cats
+                        if pkt_kws:
+                            combined_kws = list(
+                                dict.fromkeys(list(pkt_kws) + list(top_opp.target_keywords))
+                            )
+                            opp_updates["target_keywords"] = combined_kws
+                        if opp_updates:
+                            top_opp = top_opp.model_copy(update=opp_updates)
+                            opp_metadata.update(opp_updates)
+
                 return ResearchAllocation(
                     allocation_id=alloc_id,
                     action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
