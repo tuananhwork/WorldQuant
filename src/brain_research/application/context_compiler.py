@@ -715,41 +715,100 @@ MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {
 CORE_CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset(
     {
         "sales",
+        "revenue",
         "equity",
         "assets",
+        "assets_curr",
         "liabilities",
+        "liabilities_curr",
         "capex",
+        "cash",
+        "cash_st",
+        "cashflow",
         "cashflow_op",
         "operating_income",
-        "net_income",
-        "debt",
+        "ebit",
         "ebitda",
+        "net_income",
+        "income",
+        "pretax_income",
+        "debt",
+        "debt_st",
+        "debt_lt",
+        "interest_expense",
+        "enterprise_value",
+        "invested_capital",
         "working_capital",
+        "retained_earnings",
+        "receivable",
+        "inventory",
+        "ppent",
+        "cogs",
         "gross_margin",
         "net_margin",
         "gross_profit",
         "roe",
         "roic",
+        "return_assets",
+        "return_equity",
+        "current_ratio",
         "asset_turnover",
+        "bookvalue_ps",
+        "eps",
     }
 )
 
 CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset(
     {
         "sales",
+        "revenue",
+        "sales_growth",
+        "sales_ps",
         "equity",
         "assets",
+        "assets_curr",
         "liabilities",
+        "liabilities_curr",
         "capex",
+        "cash",
+        "cash_st",
+        "cashflow",
         "cashflow_op",
+        "cashflow_fin",
+        "cashflow_invst",
+        "cashflow_dividends",
         "operating_income",
-        "net_income",
-        "debt",
+        "operating_expense",
+        "ebit",
         "ebitda",
+        "depre_amort",
+        "net_income",
+        "income",
+        "income_beforeextra",
+        "income_tax",
+        "pretax_income",
+        "debt",
+        "debt_st",
+        "debt_lt",
+        "interest_expense",
+        "enterprise_value",
+        "invested_capital",
+        "retained_earnings",
+        "receivable",
+        "inventory",
+        "inventory_turnover",
+        "ppent",
+        "goodwill",
+        "cogs",
         "pb",
         "pe",
         "roic",
         "roe",
+        "return_assets",
+        "return_equity",
+        "current_ratio",
+        "bookvalue_ps",
+        "eps",
         "fnd_pb",
         "fnd_pe",
         "working_capital",
@@ -834,8 +893,27 @@ CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "asset turnover",
         "working capital",
     ),
+    "short_term_debt": (
+        "short term debt",
+        "debt_st",
+        "current debt",
+        "debt in current liabilities",
+        "floating debt",
+        "debt",
+    ),
+    "long_term_debt": (
+        "long term debt",
+        "debt_lt",
+        "debt",
+    ),
+    "interest_coverage": (
+        "interest coverage",
+        "ebitda",
+        "ebit",
+        "operating_income",
+        "interest_expense",
+    ),
 }
-
 
 def _field_matches_concept(
     name: str, description: str, category: str, concept: str
@@ -1209,10 +1287,26 @@ def retrieve_semantic_fields(
             if universe and f_universe:
                 if not _universe_covers(f_universe, universe):
                     continue
-            # Check coverage threshold
+            # ADR-132: Block noisy/sparse Footnote disclosures (fundamental2 / fn_* / deferred_tax_*)
+            f_ds = str(getattr(item, "dataset_id", "") or "").lower()
+            f_subcat = str(getattr(item, "subcategory", "") or "").lower()
+            name_low_s1 = name.lower()
+            if (
+                f_ds == "fundamental2"
+                or "footnote" in f_subcat
+                or name_low_s1.startswith("fn_")
+                or "deferred_tax" in name_low_s1
+            ) and name_low_s1 not in req_intent_set:
+                continue
+            # Check coverage threshold with ADR-132 canonical fundamental6 calibration
             f_cov = getattr(item, "coverage", None)
             if min_coverage is not None and f_cov is not None:
-                if float(f_cov) < float(min_coverage):
+                eff_cov = (
+                    0.90
+                    if name_low_s1 in CANONICAL_FUNDAMENTAL_FIELDS and float(f_cov) >= 0.50
+                    else float(f_cov)
+                )
+                if eff_cov < float(min_coverage):
                     continue
         available.add(name)
 
@@ -1341,8 +1435,10 @@ def retrieve_semantic_fields(
                 kw_tokens.update(tokens(keyword))
             score += 4.0 * len(kw_tokens & tokens(name))
 
-        # Coverage bonus (favour high universe coverage)
+        # Coverage bonus (favour high universe coverage; ADR-132 calibrates canonical fundamental6 0.50 placeholder to 0.90)
         cov_val = getattr(meta, "coverage", None) if has_meta else None
+        if cov_val is not None and name.lower() in CANONICAL_FUNDAMENTAL_FIELDS and float(cov_val) >= 0.50:
+            cov_val = 0.90
         if cov_val is not None:
             score += 2.0 * float(cov_val)
 
@@ -1841,10 +1937,23 @@ def retrieve_semantic_fields(
             return False
         if f.lower() in excluded_set:
             return False
-        # ADR-131: Hard Low-Coverage Filter (< 0.65) to prevent NaN dropouts
+        # ADR-131 / ADR-132: Hard Low-Coverage Filter (< 0.65) with Canonical Fundamental6 Calibration and Footnote Exclusion
         meta_f = metadata.get(f)
+        f_low_try = f.lower()
+        if meta_f is not None:
+            f_ds_try = str(getattr(meta_f, "dataset_id", "") or "").lower()
+            f_sub_try = str(getattr(meta_f, "subcategory", "") or "").lower()
+            if (
+                f_ds_try == "fundamental2"
+                or "footnote" in f_sub_try
+                or f_low_try.startswith("fn_")
+                or "deferred_tax" in f_low_try
+            ) and f_low_try not in req_intent_set:
+                return False
         cov_f = getattr(meta_f, "coverage", None) if meta_f else None
-        if cov_f is not None and float(cov_f) < 0.65 and f.lower() not in req_intent_set:
+        if cov_f is not None and f_low_try in CANONICAL_FUNDAMENTAL_FIELDS and float(cov_f) >= 0.50:
+            cov_f = 0.90
+        if cov_f is not None and float(cov_f) < 0.65 and f_low_try not in req_intent_set:
             return False
         s_stem = _simple_stem(f)
         if simple_stem_counts.get(s_stem, 0) >= 3:
