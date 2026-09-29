@@ -834,9 +834,8 @@ class AlphaOptimizerEngine:
                                 )
                                 termination_reason = "ELITE_PEAK_REACHED"
                                 early_exit_triggered = True
-                                break
 
-                            # ADR-127: Pass-First Step Early Exit (Stop remaining batches for this step)
+                            # ADR-127 / ADR-129: Pass-First Step Early Exit (Stop remaining batches for this step)
                             is_pass_step_exit = bool(
                                 getattr(app_settings, "optimizer_pass_early_exit_enabled", True)
                                 and eval_res.passed
@@ -854,9 +853,10 @@ class AlphaOptimizerEngine:
                                     f"Margin={(var_metrics.get('margin', 0.0) or 0.0)*10000:.1f} bps. Terminating remaining batches for this step."
                                 )
                                 early_exit_triggered = True
-                                break
 
+                    # ADR-129: Complete evaluating all simulated variants in the active batch before terminating subsequent batches
                     if early_exit_triggered:
+                        variants_skipped += len(prepared_variants) - var_ptr
                         break
 
                 if deadline_exceeded:

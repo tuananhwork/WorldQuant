@@ -95,3 +95,69 @@ def test_optimizer_pass_first_step_early_exit():
     assert result.improved is True
     assert result.best_metrics.get("sharpe") == 1.75
     assert len(sim_calls) == 4
+
+def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit():
+    """Verify that when early exit is met, all simulated variants in the active batch are evaluated
+
+    before stopping subsequent batches, ensuring no simulated results are dropped.
+    """
+    engine = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+
+    cand = AlphaCandidate(candidate_id="cand-batch-eval", expression="rank(close)", fingerprint="fp-batch")
+    init_sim = CandidateSimulation(
+        operation_key="op-init",
+        candidate_id="cand-batch-eval",
+        status=ExternalOperationStatus.SUCCEEDED,
+        execution_mode="SIMULATED",
+        metrics={"sharpe": 1.20, "fitness": 0.80, "turnover": 0.20, "margin": 0.0006},
+    )
+    init_eval = CandidateEvaluation(
+        candidate_id="cand-batch-eval",
+        policy_version="v1",
+        passed=False,
+        scorecard={"sharpe": 1.20, "fitness": 0.80, "turnover": 0.20},
+    )
+    policy = EvaluationPolicy(version="v1", min_sharpe=1.25, min_fitness=1.0)
+
+    sim_calls = []
+    browser = MagicMock()
+    # Batch has 4 variants, each progressively better
+    def mock_simulate(req):
+        sim_calls.append(req.candidate_id)
+        idx = len(sim_calls)
+        # s1v0: Sharpe 1.72, s1v1: Sharpe 1.76, s1v2: Sharpe 1.82, s1v3: Sharpe 1.95
+        sh = 1.70 + idx * 0.05
+        fit = 1.00 + idx * 0.10
+        return SimulationResult(
+            operation_key=req.operation_key,
+            candidate_id=req.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode="SIMULATED",
+            metrics={"sharpe": round(sh, 2), "fitness": round(fit, 2), "turnover": 0.20, "margin": 0.0008, "pnl": 500000.0, "returns": 0.10},
+            checks=[
+                {"name": "LOW_SHARPE", "result": "PASS", "passed": True},
+                {"name": "LOW_FITNESS", "result": "PASS", "passed": True},
+                {"name": "CONCENTRATED_WEIGHT", "result": "PASS", "passed": True},
+            ],
+        )
+    browser.simulate.side_effect = mock_simulate
+
+    result = engine.optimize(
+        candidate=cand,
+        initial_evaluation=init_eval,
+        initial_simulation=init_sim,
+        browser=browser,
+        evaluation_policy=policy,
+        max_simulations=16,
+        parallel_workers=4,
+    )
+
+    # 1. Exactly 1 batch of 4 was simulated (subsequent batches were skipped)
+    assert len(sim_calls) == 4
+    # 2. ALL 4 simulated variants in step 1 were evaluated and recorded into history
+    step1_variants = [h for h in result.history if h["step"] == 1]
+    assert len(step1_variants) == 4
+    # 3. The best variant among the entire batch was chosen (s1v3 with Sharpe 1.90 / Fitness 1.40)
+    assert result.best_metrics.get("sharpe") == 1.90
+    assert result.best_metrics.get("fitness") == 1.40
+
