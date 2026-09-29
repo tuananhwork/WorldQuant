@@ -1616,10 +1616,40 @@ class AlphaAgent:
             ):
                 continue
 
-            # Preserve parent expression fields; intent labels are not field names.
+            # Soft Lineage Anchor: Grouping fields (subindustry, industry, sector),
+            # decay operators, and risk-conditioning fields can be freely substituted or added,
+            # but refined candidate must preserve at least one core feature/signal field from parent
+            # or match parent's declared field_intents.
             parent_fields = set(compiler.validate(cand_expr).referenced_fields)
-            if parent_fields and not parent_fields.issubset(set(val.referenced_fields)):
-                continue
+            group_fields = {
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "country",
+                "exchange",
+            }
+            parent_feature_fields = {
+                f.lower()
+                for f in parent_fields
+                if f.lower() not in group_fields and not f.lower().startswith("pv13_")
+            }
+            child_feature_fields = {
+                f.lower()
+                for f in val.referenced_fields
+                if f.lower() not in group_fields and not f.lower().startswith("pv13_")
+            }
+            if parent_feature_fields and child_feature_fields:
+                has_feature_overlap = bool(parent_feature_fields & child_feature_fields)
+                has_intent_overlap = bool(
+                    cand_intents
+                    and any(
+                        str(intent).lower() in child_feature_fields
+                        for intent in cand_intents
+                    )
+                )
+                if not has_feature_overlap and not has_intent_overlap:
+                    continue
             seen_normalized.add(norm_expr)
             compiled_cand = compiler.compile(
                 candidate_id=_safe_candidate_id(
@@ -2375,8 +2405,10 @@ class AlphaAgent:
             "1. Strategic Directive Execution: Strictly adhere to the economic diagnosis and strategic directives provided by the Strategist. "
             "Translate strategic concepts (e.g. cross-sectional rank interaction, decay smoothing, volatility conditioning) into concise, elegant mathematical formulas.\n"
             "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
-            "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). When Turnover < 12.5% (0.125), the denominator is floored at 0.125. "
-            "The model must focus on optimizing annualized returns to achieve required Fitness and Sharpe policy hurdles.\n"
+            "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING: "
+            "Fitness is mathematically driven by Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
+            "To maximize Fitness, balance signal strength with transaction efficiency. Ultra-short lookbacks (e.g. 1-5 days) on accounting or forecast estimate metrics spike turnover needlessly; "
+            "prefer medium lookback windows (10-30 days) and controlled decay (10-20 days) for fundamental and analyst estimates to achieve lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
             "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations (ts_zscore, group_zscore, rank, volatility scaling). Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
             "4. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
@@ -2576,10 +2608,40 @@ class AlphaAgent:
             ):
                 continue
 
+            # Soft Lineage Anchor: Grouping fields (subindustry, industry, sector),
+            # decay operators, and risk-conditioning fields can be freely substituted or added,
+            # but refined candidate must preserve at least one core feature/signal field from parent
+            # or match parent's declared field_intents.
             parent_fields = set(compiler.validate(cand_expr).referenced_fields)
-            if parent_fields and not parent_fields.issubset(set(val.referenced_fields)):
-                continue
-
+            group_fields = {
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "country",
+                "exchange",
+            }
+            parent_feature_fields = {
+                f.lower()
+                for f in parent_fields
+                if f.lower() not in group_fields and not f.lower().startswith("pv13_")
+            }
+            child_feature_fields = {
+                f.lower()
+                for f in val.referenced_fields
+                if f.lower() not in group_fields and not f.lower().startswith("pv13_")
+            }
+            if parent_feature_fields and child_feature_fields:
+                has_feature_overlap = bool(parent_feature_fields & child_feature_fields)
+                has_intent_overlap = bool(
+                    cand_intents
+                    and any(
+                        str(intent).lower() in child_feature_fields
+                        for intent in cand_intents
+                    )
+                )
+                if not has_feature_overlap and not has_intent_overlap:
+                    continue
             seen_normalized.add(norm_expr)
             compiled_cand = compiler.compile(
                 candidate_id=_safe_candidate_id(

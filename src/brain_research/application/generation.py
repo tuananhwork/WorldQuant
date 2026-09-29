@@ -2180,7 +2180,7 @@ def _build_prior_feedback(
             if value is not None:
                 try:
                     threshold_values[attr] = float(value)
-                except TypeError, ValueError:
+                except (TypeError, ValueError):
                     pass
         max_turnover = threshold_values["max_turnover"]
         min_turnover = threshold_values["min_turnover"]
@@ -2920,7 +2920,13 @@ class AlphaGenerator:
             )
         intent_contract_section = ""
         if intent_contract_lines:
-            intent_contract_instruction = "Construct FASTEXPR candidate expressions incorporating the target economic intents listed below using catalog-supported fields. Combine complementary factors where appropriate. Keep AST depth <= 8.\n"
+            intent_contract_instruction = (
+                "Construct FASTEXPR candidate expressions incorporating the target economic intents listed below using catalog-supported fields. "
+                "Combine complementary factors where appropriate. Keep AST depth <= 8.\n"
+                "RECOMMENDED INTENT GUIDANCE:\n"
+                "The economic hypothesis suggests focusing on concepts related to the mapped intents below.\n"
+                "Use these fields if they directly express the anomaly, but you are free to combine any allowed fields from the catalog.\n"
+            )
             intent_contract_section = (
                 "SEMANTIC INTENT CONTRACT:\n"
                 + intent_contract_instruction
@@ -3117,7 +3123,10 @@ class AlphaGenerator:
             "METRIC OPTIMIZATION & FORMULATION DIRECTIVES:\n"
             f"- Evaluation Policy Requirements: Target Sharpe ratio >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, and Turnover <= {max_to:.2f}. Optimize against policy targets dynamically.\n"
             "- Time-Series & Cross-Sectional Transformations: Explore diverse statistical, rolling, rank, and normalization transformations to capture market inefficiencies, persist momentum, or reduce noise.\n"
-            "- Signal Hygiene & Risk Controls: Balance signal selectivity and turnover by combining complementary factors and applying appropriate scaling or cross-sectional normalization where helpful.\n"
+            "- Signal Hygiene & Risk Controls: Balance signal selectivity and turnover by combining complementary factors and applying appropriate scaling or cross-sectional normalization where helpful.\n\n"
+            "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:\n"
+            "- Metric Coupling & Fitness Intuition: Fitness is mathematically proportional to Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).\n"
+            "- Lookback Horizon for Accounting & Estimates: Fundamental disclosures and analyst consensus revisions change at medium-to-long horizons. Applying ultra-short lookbacks (e.g. 1-5 days) on forecast metrics introduces excessive transaction noise, high turnover (>25%), and suppresses Fitness. For fundamental, balance sheet, and analyst estimate fields, prefer medium lookback windows (10-30 days) and controlled portfolio decay (10-20 days) to lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
         )
 
         system_prompt = (
