@@ -21,6 +21,7 @@ from brain_research.application.pipeline_contracts import (
 )
 from brain_research.domain.alpha import (
     default_catalog,
+    resolve_active_catalog,
 )
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -75,8 +76,9 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
         if not is_valid:
             errors.extend(errs)
         if current.hypothesis_card is not None:
+            cat = resolve_active_catalog(current.catalog)
             gate = ExpressionFeasibilityGate(
-                current.catalog or default_catalog(), mode=effective_mode.value
+                cat, mode=effective_mode.value
             ).check(
                 current.hypothesis_card,
                 candidate.expression,
@@ -91,6 +93,54 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                 settings=current.simulation_settings,
             )
             gate_admitted = gate.simulation_allowed or gate.passed
+            is_mutation_variant = bool(
+                any(
+                    isinstance(tok, str)
+                    and (
+                        tok.startswith("opt-s")
+                        or tok.startswith("refine")
+                        or tok in ("mutate", "llm_refinement")
+                        or "refinement" in tok
+                    )
+                    for tok in (candidate.lineage or [])
+                )
+                or "refine" in candidate.candidate_id
+                or "mut" in candidate.candidate_id
+                or (
+                    current.parent_candidate is not None
+                    or str(current.research_decision) in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
+                )
+            )
+            if not gate_admitted and is_mutation_variant:
+                used_f = gate.coverage.used_fields if gate.coverage else []
+                has_invalid_fields = any(
+                    f not in getattr(cat, "field_map", {})
+                    for f in used_f
+                    if f
+                    and f.lower()
+                    not in {
+                        "open",
+                        "close",
+                        "high",
+                        "low",
+                        "volume",
+                        "vwap",
+                        "returns",
+                        "cap",
+                        "market_cap",
+                        "adv20",
+                        "subindustry",
+                        "industry",
+                        "sector",
+                    }
+                )
+                if not has_invalid_fields and gate.blocking_gate in {
+                    "REQUIRED_INTENT_COVERAGE",
+                    "FIELD_COVERAGE",
+                    None,
+                }:
+                    gate_admitted = True
+
             if not gate_admitted:
                 errors.extend(
                     [

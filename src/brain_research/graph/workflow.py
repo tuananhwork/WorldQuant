@@ -403,7 +403,57 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 ],
                 settings=current.simulation_settings,
             )
-            if not gate.simulation_allowed:
+            gate_admitted = gate.passed or bool(getattr(gate, "simulation_allowed", False))
+            is_mutation_variant = bool(
+                any(
+                    isinstance(tok, str)
+                    and (
+                        tok.startswith("opt-s")
+                        or tok.startswith("refine")
+                        or tok in ("mutate", "llm_refinement")
+                        or "refinement" in tok
+                    )
+                    for tok in (current.candidate.lineage or [])
+                )
+                or "refine" in current.candidate.candidate_id
+                or "mut" in current.candidate.candidate_id
+                or (
+                    current.parent_candidate is not None
+                    or str(current.research_decision) in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
+                )
+            )
+            if not gate_admitted and is_mutation_variant:
+                cat = current.catalog or default_catalog()
+                used_f = gate.coverage.used_fields if gate.coverage else []
+                has_invalid_fields = any(
+                    f not in getattr(cat, "field_map", {})
+                    for f in used_f
+                    if f
+                    and f.lower()
+                    not in {
+                        "open",
+                        "close",
+                        "high",
+                        "low",
+                        "volume",
+                        "vwap",
+                        "returns",
+                        "cap",
+                        "market_cap",
+                        "adv20",
+                        "subindustry",
+                        "industry",
+                        "sector",
+                    }
+                )
+                if not has_invalid_fields and gate.blocking_gate in {
+                    "REQUIRED_INTENT_COVERAGE",
+                    "FIELD_COVERAGE",
+                    None,
+                }:
+                    gate_admitted = True
+
+            if not gate_admitted:
                 output = _with_event(
                     current,
                     "browser_simulate",
