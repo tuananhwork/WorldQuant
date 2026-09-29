@@ -2729,7 +2729,14 @@ class AlphaGenerator:
             allocation_diagnostics.append(
                 {"field": name, "reason": "event_field_excluded"}
             )
-        sim_min_cov = kwargs.get("min_coverage", 0.30)
+        # ADR-131: Enforce hard minimum coverage (0.65 for TOP3000 / standard universes)
+        # to eliminate low-coverage datafields that cause NaN dropping on large cross-sections.
+        default_min_cov = (
+            0.65
+            if str(sim_universe).upper() in ("TOP3000", "TOP2000", "TOP1000", "TOP500", "")
+            else 0.50
+        )
+        sim_min_cov = kwargs.get("min_coverage", default_min_cov)
         sim_excluded_fields = (
             excluded_field_names
             if excluded_field_names is not None

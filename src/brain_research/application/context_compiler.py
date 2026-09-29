@@ -1418,9 +1418,11 @@ def retrieve_semantic_fields(
                 if is_quarterly:
                     score += 3.0
 
-        # ADR-130: Low Coverage Health Penalty
-        if cov_val is not None and float(cov_val) < 0.60:
-            score -= 4.0
+        # ADR-131: Hard Low-Coverage Health Exclusion
+        # In WorldQuant Brain cross-sectional alphas, fields with coverage < 0.65 cause fatal NaN dropouts.
+        # Penalize with -100.0 so that keyword matching cannot overcome low coverage, unless explicitly required.
+        if cov_val is not None and float(cov_val) < 0.65 and name_lower not in req_intent_set:
+            score -= 100.0
 
         return score
     # Deterministic semantic projection: expand controlled concept aliases and
@@ -1838,6 +1840,11 @@ def retrieve_semantic_fields(
         if f in selected:
             return False
         if f.lower() in excluded_set:
+            return False
+        # ADR-131: Hard Low-Coverage Filter (< 0.65) to prevent NaN dropouts
+        meta_f = metadata.get(f)
+        cov_f = getattr(meta_f, "coverage", None) if meta_f else None
+        if cov_f is not None and float(cov_f) < 0.65 and f.lower() not in req_intent_set:
             return False
         s_stem = _simple_stem(f)
         if simple_stem_counts.get(s_stem, 0) >= 3:
