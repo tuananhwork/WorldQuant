@@ -914,7 +914,25 @@ class AutonomousRunService:
                     RunStatus.AUTH_REQUIRED,
                     RunStatus.FAILED,
                 }:
-                    break
+                    # ADR-134: Autonomous Harvester Mode (Loop Continuation on Policy-Deferred Submission)
+                    # When an iteration successfully qualifies an alpha but submission is deferred solely
+                    # due to POLICY_DISABLED (WQB_AUTONOMOUS_SUBMIT_ENABLED=false), the alpha has been
+                    # safely harvested and marked PENDING_APPROVAL in the repository.
+                    # Do not break the research loop; continue to the next iteration to harvest more!
+                    is_policy_submit_blocked = (
+                        result.status == RunStatus.BLOCKED
+                        and any(
+                            (isinstance(e, dict) and (e.get("payload", {}) or {}).get("reason") == "POLICY_DISABLED")
+                            or (getattr(e, "payload", {}) or {}).get("reason") == "POLICY_DISABLED"
+                            for e in (result.audit_events or [])
+                        )
+                    )
+                    if not is_policy_submit_blocked:
+                        break
+                    logger.info(
+                        "Autonomous Harvester: Alpha %s harvested and queued for manual approval. Continuing loop to next iteration...",
+                        getattr(result.candidate, "candidate_id", "unknown"),
+                    )
             if run_obs is not None and hasattr(run_obs, "update"):
                 try:
                     run_obs.update(

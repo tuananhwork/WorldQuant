@@ -113,6 +113,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--alpha-id", dest="alpha_id_opt", default=None, help="Alpha ID to check"
     )
     check_sub.set_defaults(handler=_check_submit)
+    harvested_cmd = subparsers.add_parser(
+        "harvested",
+        help="List qualified alphas harvested across research loops ready for manual submission",
+    )
+    harvested_cmd.add_argument(
+        "--min-sharpe",
+        type=float,
+        default=1.25,
+        help="minimum Sharpe ratio filter (default: 1.25)",
+    )
+    harvested_cmd.add_argument(
+        "--limit",
+        type=int,
+        default=20,
+        help="maximum number of alphas to display (default: 20)",
+    )
+    harvested_cmd.set_defaults(handler=_list_harvested)
     probe = subparsers.add_parser("probe")
     probe.add_argument(
         "--live",
@@ -721,6 +738,60 @@ def _sync_os_pnl(args: argparse.Namespace) -> int:
         else:
             print(json.dumps({"status": "SKIPPED", "reason": "adapter does not support sync_os_daily_pnl"}))
             return 0
+    except Exception as exc:
+        print(json.dumps({"status": "FAILED", "error": str(exc)}))
+        return 1
+    finally:
+        service.close()
+
+
+def _list_harvested(args: argparse.Namespace) -> int:
+    service = AutonomousRunService(load_settings())
+    try:
+        from sqlalchemy import text
+
+        with service.engine.connect() as conn:
+            query = text(
+                """
+                SELECT DISTINCT s.candidate_id, s.metrics, s.result_json, s.observed_at
+                FROM simulations s
+                JOIN evaluations e ON s.candidate_id = e.candidate_id
+                WHERE e.passed = 1
+                ORDER BY s.observed_at DESC
+                """
+            )
+            rows = conn.execute(query).fetchall()
+
+        items = []
+        for r in rows:
+            metrics = json.loads(r[1]) if r[1] else {}
+            res = json.loads(r[2]) if r[2] else {}
+            alpha_id = res.get("alpha_id")
+            sh = float(metrics.get("sharpe", 0.0) or 0.0)
+            if sh < args.min_sharpe:
+                continue
+            items.append(
+                {
+                    "alpha_id": alpha_id,
+                    "candidate_id": r[0],
+                    "sharpe": round(sh, 2),
+                    "fitness": round(float(metrics.get("fitness", 0.0) or 0.0), 2),
+                    "turnover": round(float(metrics.get("turnover", 0.0) or 0.0), 4),
+                    "returns": round(float(metrics.get("returns", 0.0) or 0.0), 4),
+                    "margin": round(float(metrics.get("margin", 0.0) or 0.0), 6),
+                    "pnl": round(float(metrics.get("pnl", 0.0) or 0.0), 0),
+                    "observed_at": str(r[3]),
+                    "approve_command": (
+                        f"uv run python main.py approve-submit {alpha_id}"
+                        if alpha_id
+                        else None
+                    ),
+                }
+            )
+            if len(items) >= args.limit:
+                break
+        print(json.dumps({"harvested_alphas": items, "count": len(items)}, indent=2))
+        return 0
     except Exception as exc:
         print(json.dumps({"status": "FAILED", "error": str(exc)}))
         return 1

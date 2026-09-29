@@ -132,6 +132,7 @@
 | **2026-09-29** | [`131-hard-minimum-coverage-gating-and-anti-nan-datafield-filtering.md`](131-hard-minimum-coverage-gating-and-anti-nan-datafield-filtering.md) | **APPROVED** | Thiết lập cổng cứng độ phủ dữ liệu tối thiểu min_coverage >= 0.65 và loại trừ dứt điểm (-100.0) trường thưa thớt để chống ô nhiễm NaN trên TOP3000. | `generation.py`, `context_compiler.py`, `tests/` |
 | **2026-09-29** | [`132-fundamental6-canonical-coverage-calibration-and-footnote-exclusion.md`](132-fundamental6-canonical-coverage-calibration-and-footnote-exclusion.md) | **APPROVED** | Hiệu chỉnh độ phủ hiệu dụng (eff_cov = 0.90) cho các trường BCTC chính của fundamental6 (placeholder 0.5) và chặn đứng dữ liệu chú thích phụ lục fundamental2 Footnotes. | `context_compiler.py`, `tests/` |
 | **2026-09-29** | [`133-event-field-exclusion-in-research-synthesis-and-allocation-contract.md`](133-event-field-exclusion-in-research-synthesis-and-allocation-contract.md) | **APPROVED** | Lọc bỏ trường is_event trong tổng hợp vector research_synthesis và đồng bộ hóa cổng kiểm tra _allocation_contract_mismatches để giải phóng browser_simulate. | `research_synthesis.py`, `hypothesis_contract.py`, `tests/` |
+| **2026-09-29** | [`134-autonomous-harvester-loop-continuation-on-qualified-alpha.md`](134-autonomous-harvester-loop-continuation-on-qualified-alpha.md) | **APPROVED** | Chế độ thu hoạch tự hành liên tục: tiếp nối vòng lặp khi nộp bài bị hoãn do policy, không ngắt loop và bổ sung CLI harvested. | `service.py`, `decision_promotion.py`, `workflow.py`, `main.py`, `tests/` |
 
 ---
 

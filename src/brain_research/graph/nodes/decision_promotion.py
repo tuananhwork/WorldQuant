@@ -631,7 +631,8 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         output = _with_event(
             current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
         )
-        output["status"] = RunStatus.BLOCKED.value
+        # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
+        output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
         return output
     if (
         current.research_packet is not None

@@ -693,7 +693,8 @@ def _submit_preflight(state: GraphState) -> GraphState:
             "SUBMISSION_BLOCKED",
             reason="POLICY_DISABLED",
         )
-        result["status"] = RunStatus.BLOCKED.value
+        # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
+        result["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
         return result
     if current.simulation is None or not current.simulation.evidence_refs:
         result = _with_event(

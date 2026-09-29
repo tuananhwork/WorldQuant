@@ -122,8 +122,20 @@ def test_run_loop_does_not_overwrite_completed_without_submission(
     finally:
         service.close()
 
-    assert [result.iteration_id for result in results] == ["iteration-1"]
-    assert calls == ["iteration-1"]
+    assert [result.iteration_id for result in results] == [
+        "iteration-1",
+        "iteration-2",
+        "iteration-3",
+        "iteration-4",
+        "iteration-5",
+    ]
+    assert calls == [
+        "iteration-1",
+        "iteration-2",
+        "iteration-3",
+        "iteration-4",
+        "iteration-5",
+    ]
 
 
 def test_service_default_simulation_settings_includes_decay(tmp_path, monkeypatch):
