@@ -598,6 +598,36 @@ def assemble_research_packet_from_llm_idea(
     now = datetime.now(timezone.utc)
 
     # 1. Search WorldQuant Catalog Datafields using vector semantics
+    from brain_research.application.context_compiler import CANONICAL_FUNDAMENTAL_FIELDS
+
+    cat_field_map = {
+        getattr(f, "name", ""): f for f in (getattr(cat, "fields", []) or [])
+    }
+
+    def _is_valid_synthesis_field(fname: str) -> bool:
+        f_obj = cat_field_map.get(fname)
+        if f_obj is not None:
+            if getattr(f_obj, "is_event", False) is True:
+                return False
+            ds_id = str(getattr(f_obj, "dataset_id", "") or "").lower()
+            subcat = str(getattr(f_obj, "subcategory", "") or "").lower()
+            if ds_id == "fundamental2" or "footnote" in subcat:
+                return False
+            cov = getattr(f_obj, "coverage", None)
+            if cov is not None:
+                f_low = fname.lower()
+                eff_cov = (
+                    0.90
+                    if f_low in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
+                    else float(cov)
+                )
+                if eff_cov < 0.65:
+                    return False
+        f_low = fname.lower()
+        if f_low.startswith(("fn_", "fnd2_")) or "deferred_tax" in f_low:
+            return False
+        return True
+
     matched_fields: list[str] = []
     queries = [
         *idea.target_data_descriptions,
@@ -609,7 +639,11 @@ def assemble_research_packet_from_llm_idea(
             hits = search_vector_datafields(q, top_k=5)
             for hit in hits:
                 fname = hit.get("name") or hit.get("id")
-                if fname and fname not in matched_fields:
+                if (
+                    fname
+                    and fname not in matched_fields
+                    and _is_valid_synthesis_field(str(fname))
+                ):
                     matched_fields.append(str(fname))
         except Exception:
             pass

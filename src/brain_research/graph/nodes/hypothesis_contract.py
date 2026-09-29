@@ -532,17 +532,37 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     if callable(catalog_field_names):
         catalog_field_names = catalog_field_names()
     catalog_field_keys = normalized(catalog_field_names)
+    catalog_fields_list = getattr(current.catalog, "fields", None)
+    if callable(catalog_fields_list):
+        catalog_fields_list = catalog_fields_list()
+    event_field_keys: set[str] = set()
+    if catalog_fields_list:
+        for f_obj in catalog_fields_list:
+            f_name = getattr(f_obj, "name", None) or (
+                f_obj.get("name") if isinstance(f_obj, dict) else None
+            )
+            is_ev = (
+                getattr(f_obj, "is_event", False)
+                if not isinstance(f_obj, dict)
+                else f_obj.get("is_event", False)
+            )
+            if f_name and is_ev is True:
+                event_field_keys.update(normalized([f_name]))
     if catalog_field_keys:
         # ``candidate_fields`` is the original opportunity vocabulary.  Only
         # names that resolve in the active catalog are required allocation
-        # fields; conceptual hints remain telemetry and must not block a run.
-        expected_candidate_field_keys = allocation_hint_keys & catalog_field_keys
+        # fields; conceptual hints and excluded event fields must not block a run.
+        expected_candidate_field_keys = (
+            (allocation_hint_keys & catalog_field_keys)
+            - unresolved_allocation_keys
+            - event_field_keys
+        )
     else:
         # Legacy checkpoints may not carry a catalog snapshot.  Preserve the
         # explicit resolved/unresolved split instead of treating every hint as
         # an exact field name.
         expected_candidate_field_keys = (
-            allocation_hint_keys - unresolved_allocation_keys
+            allocation_hint_keys - unresolved_allocation_keys - event_field_keys
         )
     mismatches: list[str] = []
     hypothesis = current.current_hypothesis
