@@ -554,6 +554,52 @@ COMMON_STOPWORDS: set[str] = {
     "your",
 }
 
+# ADR-135: Execution Environment Scaffolding Stopwords
+# Simulation parameters and scope scaffolding that describe the execution harness
+# rather than economic alpha concepts. Cleansing these prevents lexical false matches
+# against vendor internal naming schemes (e.g. pv13_h_min10_top3000_sector).
+DOMAIN_SCAFFOLDING_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "top3000",
+        "top2000",
+        "top1000",
+        "top500",
+        "top200",
+        "top100",
+        "universe",
+        "universes",
+        "equities",
+        "equity",
+        "stock",
+        "stocks",
+        "security",
+        "securities",
+        "holding",
+        "holdings",
+        "horizon",
+        "horizons",
+        "day",
+        "days",
+        "cross",
+        "sectional",
+        "cross_sectional",
+        "cross_sectional_equities",
+        "us",
+        "usa",
+        "united",
+        "states",
+        "delay",
+        "delays",
+        "region",
+        "regions",
+        "market_neutral",
+        "instrument",
+        "instrument_type",
+        "parameter",
+        "parameters",
+    }
+)
+
 
 def _metric_stem(name: str) -> str:
     """Extract canonical economic concept stem across all catalog vendor naming conventions.
@@ -1381,7 +1427,7 @@ def retrieve_semantic_fields(
         " ".join(effective_keywords),
         " ".join(target_data_descs),
     ]
-    query = tokens(" ".join(query_parts)) - COMMON_STOPWORDS
+    query = tokens(" ".join(query_parts)) - COMMON_STOPWORDS - DOMAIN_SCAFFOLDING_STOPWORDS
 
     # Calculate token document frequency for BM25-like weighting
     documents: dict[str, set[str]] = {}
@@ -1862,20 +1908,25 @@ def retrieve_semantic_fields(
                 return True
         return False
 
+    # ADR-135: Canonical GICS Classification Hierarchy Priority
+    # Subindustry (Tier 1) and Industry (Tier 2) are universally supported GICS groupings
+    # in WorldQuant Brain for sub-universe risk evaluation. Prioritize them over vendor-specific
+    # experimental clusters (Tier 10) to prevent degenerate partitions.
     _group_tier = {
         "subindustry": 1,
         "industry": 2,
         "sector": 3,
-        "country": 4,
-        "exchange": 5,
+        "market": 4,
+        "country": 5,
+        "exchange": 6,
     }
 
     all_group_fields = sorted(
         [name for name in available if is_group(name)],
         key=lambda n: (
-            -len(query & tokens(n)),
             _group_tier.get(n.lower(), 10),
             -score_field(n),
+            -len(query & tokens(n)),
             n,
         ),
     )

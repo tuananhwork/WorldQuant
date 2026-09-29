@@ -1729,20 +1729,24 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
 
     lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
 
-    # ADR-130: Functional Structural Slots Classification
+    # ADR-130 / ADR-135: Functional Structural Slots Classification
     slot_core_signals: list[str] = []
     slot_scale_denominators: list[str] = []
     slot_regime_filters: list[str] = []
-    slot_groupings: list[str] = []
+
+    # ADR-135: Canonical GICS Taxonomy Anchoring
+    # The GICS classification hierarchy (subindustry, industry, sector, market) is a fundamental
+    # structural topology of the investment universe. It is permanently anchored in the Grouping
+    # Classification slot rather than being polluted by vendor-specific empirical clusters (pv13_*).
+    slot_groupings: list[str] = ["subindustry", "industry", "sector", "market"]
 
     for name in sorted(set(field_names)):
         name_lower = name.lower()
-        if (
-            name_lower in ("subindustry", "industry", "sector", "market", "country", "exchange")
-            or "sector" in name_lower
-            or "industry" in name_lower
-        ):
-            slot_groupings.append(name)
+        if name_lower in ("subindustry", "industry", "sector", "market"):
+            continue
+        elif name_lower in ("country", "exchange"):
+            if name not in slot_groupings:
+                slot_groupings.append(name)
         elif any(
             term in name_lower
             for term in ("cap", "adv", "shares", "equity", "sales", "ebitda", "assets", "debt", "enterprise_value")
@@ -1758,9 +1762,6 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             slot_scale_denominators.append(name)
         else:
             slot_core_signals.append(name)
-
-    if not slot_groupings:
-        slot_groupings = ["subindustry", "industry", "sector"]
 
     slots_header = (
         "FUNCTIONAL STRUCTURAL SLOTS (Role-Based Expression Architecture):\n"
