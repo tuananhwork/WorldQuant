@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import logging
 import os
 from pathlib import Path
@@ -17,24 +18,41 @@ _MODEL_CACHE: dict[str, SentenceTransformer] = {}
 _CLIENT_CACHE: dict[str, QdrantClient] = {}
 
 
+def _close_all_vector_clients() -> None:
+    """Close all cached Qdrant clients gracefully before interpreter teardown."""
+    for path_str, client in list(_CLIENT_CACHE.items()):
+        try:
+            client.close()
+        except Exception:
+            pass
+    _CLIENT_CACHE.clear()
+
+
+atexit.register(_close_all_vector_clients)
+
+
 def get_vector_store_client(
-    path: str | Path = "data/qdrant_datafield_catalog",
+    path: str | Path | None = None,
 ) -> QdrantClient:
     """Get or initialize a local persistent QdrantClient instance (cached by path).
 
     Args:
-        path: Storage directory path or special value ':memory:'.
+        path: Storage directory path, ':memory:', or None (defaults to VECTOR_STORE_PATH env/config).
 
     Returns:
         Configured QdrantClient instance.
     """
+    if path is None:
+        path = os.environ.get("VECTOR_STORE_PATH", "data/qdrant_datafield_catalog")
     path_str = str(path)
     if path_str in _CLIENT_CACHE:
         return _CLIENT_CACHE[path_str]
 
-    if path_str != ":memory:":
+    if path_str == ":memory:":
+        client = QdrantClient(location=":memory:")
+    else:
         os.makedirs(path_str, exist_ok=True)
-    client = QdrantClient(path=path_str)
+        client = QdrantClient(path=path_str)
     _CLIENT_CACHE[path_str] = client
     return client
 

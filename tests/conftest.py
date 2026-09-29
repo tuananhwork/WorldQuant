@@ -55,6 +55,20 @@ def isolate_test_database() -> Generator[None, None, None]:
             os.environ.pop("DATABASE_URL", None)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def isolate_test_vector_store() -> Generator[None, None, None]:
+    """Isolate VECTOR_STORE_PATH so tests use in-memory Qdrant and never lock the live runtime vector DB."""
+    old_vec_path = os.environ.get("VECTOR_STORE_PATH")
+    os.environ["VECTOR_STORE_PATH"] = ":memory:"
+    try:
+        yield
+    finally:
+        if old_vec_path is not None:
+            os.environ["VECTOR_STORE_PATH"] = old_vec_path
+        else:
+            os.environ.pop("VECTOR_STORE_PATH", None)
+
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
