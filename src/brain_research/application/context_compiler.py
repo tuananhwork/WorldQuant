@@ -14,9 +14,11 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
+from pydantic import Field
+
 from brain_research.domain.alpha import BrainCatalog, CatalogOperator
 from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING, TOPIC_CLUSTERS
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models import ResearchClaim, ResearchPacket, StrictModel
 from brain_research.domain.transformations import (
     extract_expression_skeleton,
     parse_fast_expr,
@@ -659,6 +661,25 @@ def summarize_catalog_capabilities(catalog: BrainCatalog | Any) -> dict[str, Any
         "top_categories": top_categories,
         "total_fields": total_fields,
     }
+
+
+class ThematicFieldRole(StrictModel):
+    """Semantic role assignment for a curated datafield."""
+
+    field: str = Field(min_length=1)
+    role: str = Field(
+        description="Role: CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, EXHAUSTION_SIGNAL, etc."
+    )
+    rationale: str = Field(default="")
+
+
+class ThematicDatafieldSelection(StrictModel):
+    """Structured curation response from LLM Data Architect."""
+
+    selected_fields: list[str] = Field(default_factory=list)
+    field_roles: list[ThematicFieldRole] = Field(default_factory=list)
+    recommended_grouping_fields: list[str] = Field(default_factory=list)
+    thematic_summary: str = Field(default="")
 
 
 class SemanticFieldSelection(list[str]):
@@ -2339,6 +2360,210 @@ def retrieve_semantic_fields(
 
 
 compile_alpha_generation_context = retrieve_semantic_fields
+
+
+def is_derivative_composite_field(name: str) -> bool:
+    """Identify if a field is a pre-calculated derivative, composite score, or model flag."""
+    name_low = str(name).lower()
+    derivative_tokens = (
+        "derivative",
+        "composite",
+        "score",
+        "index",
+        "model_score",
+        "acceleration_score",
+        "rank_derivative",
+        "rating_score",
+    )
+    return any(dt in name_low for dt in derivative_tokens)
+
+
+def retrieve_candidate_field_pool(
+    catalog: BrainCatalog | Any,
+    packet: ResearchPacket,
+    topic: str | None = None,
+    *,
+    pool_size: int = 40,
+    region: str | None = None,
+    delay: int | None = None,
+    universe: str | None = None,
+    min_coverage: float | None = None,
+    target_keywords: list[str] | None = None,
+    target_categories: list[str] | None = None,
+    excluded_field_names: list[str] | set[str] | None = None,
+    expected_lineage_id: str | None = None,
+    expected_context_snapshot_hash: str | None = None,
+    regular_inputs_only: bool = True,
+) -> list[str]:
+    """Stage 1: Multi-Category Coarse Retrieval to build a balanced Candidate Pool (~30-45 fields).
+
+    Scans across all target categories in the hypothesis, ensures representation for each category,
+    and maintains at least 70% raw market & accounting fields vs derivative composite scores.
+    """
+    raw_fields = retrieve_semantic_fields(
+        catalog=catalog,
+        packet=packet,
+        topic=topic,
+        min_fields=max(15, min(pool_size, 45)),
+        max_fields=max(pool_size, 45),
+        region=region,
+        delay=delay,
+        universe=universe,
+        min_coverage=min_coverage,
+        target_keywords=target_keywords,
+        target_categories=target_categories,
+        excluded_field_names=excluded_field_names,
+        expected_lineage_id=expected_lineage_id,
+        expected_context_snapshot_hash=expected_context_snapshot_hash,
+        regular_inputs_only=regular_inputs_only,
+    )
+
+    catalog_fields = list(getattr(catalog, "fields", []) or [])
+    group_fields = [
+        f.name
+        for f in catalog_fields
+        if getattr(f, "name", "").lower() in ("subindustry", "industry", "sector")
+    ]
+
+    pool: list[str] = []
+    seen: set[str] = set()
+
+    for g in group_fields:
+        if g not in seen:
+            pool.append(g)
+            seen.add(g)
+
+    max_derivatives = max(2, int(pool_size * 0.25))
+    derivative_count = 0
+
+    for f in raw_fields:
+        if f in seen:
+            continue
+        if is_derivative_composite_field(f):
+            if derivative_count >= max_derivatives:
+                continue
+            derivative_count += 1
+        pool.append(f)
+        seen.add(f)
+        if len(pool) >= pool_size:
+            break
+
+    if len(pool) < pool_size and catalog_fields:
+        for f in catalog_fields:
+            fname = getattr(f, "name", str(f))
+            if fname not in seen and not is_derivative_composite_field(fname):
+                pool.append(fname)
+                seen.add(fname)
+                if len(pool) >= pool_size:
+                    break
+
+    return pool
+
+
+def curate_thematic_datafields_with_llm(
+    client: Any | None,
+    packet: ResearchPacket,
+    candidate_pool: Sequence[str],
+    catalog: BrainCatalog | Any,
+    *,
+    target_field_count: int = 16,
+) -> ThematicDatafieldSelection:
+    """Stage 2: LLM Data Architect fine-filtering and role classification."""
+    if client is not None and hasattr(client, "complete_json"):
+        meta_dict = {
+            getattr(f, "name", ""): f for f in getattr(catalog, "fields", []) or []
+        }
+        lines = []
+        for name in candidate_pool:
+            meta = meta_dict.get(name)
+            desc = str(getattr(meta, "description", "") or "") if meta else ""
+            cat = str(getattr(meta, "category", "") or "") if meta else ""
+            lines.append(f"- {name} [Category={cat}]: {desc}")
+        pool_str = "\n".join(lines)
+
+        system_prompt = (
+            "You are a WorldQuant BRAIN Quantitative Data Architect selecting 12 to 18 optimal "
+            "FASTEXPR datafields from a candidate pool for an investment hypothesis.\n"
+            "Assign specific econometric roles to each selected field: "
+            "CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, or EXHAUSTION_SIGNAL.\n"
+            "Return only the structured JSON matching ThematicDatafieldSelection."
+        )
+        user_prompt = (
+            f"Research Hypothesis: {packet.hypothesis}\n"
+            f"Mechanism: {getattr(packet, 'mechanism', '') or ''}\n"
+            f"Target Categories: {', '.join(getattr(packet, 'target_categories', []) or [])}\n\n"
+            f"Candidate Pool:\n{pool_str}\n\n"
+            "Select 12 to 18 distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
+        )
+        try:
+            res = client.complete_json(
+                system=system_prompt,
+                user=user_prompt,
+                response_model=ThematicDatafieldSelection,
+                temperature=0.0,
+            )
+            if res and getattr(res, "selected_fields", None):
+                return res
+        except Exception as exc:
+            logger.warning("LLM Data Architect curation failed, falling back to heuristic: %s", exc)
+
+    selected: list[str] = []
+    roles: list[ThematicFieldRole] = []
+
+    groups = [
+        f for f in candidate_pool if f.lower() in ("subindustry", "industry", "sector")
+    ]
+    if not groups:
+        groups = ["subindustry", "industry"]
+    for g in groups[:2]:
+        if g not in selected:
+            selected.append(g)
+            roles.append(
+                ThematicFieldRole(
+                    field=g,
+                    role="GROUPING_FIELD",
+                    rationale="Peer group neutralization",
+                )
+            )
+
+    scale_anchors = ["assets", "sales", "equity", "cap", "adv20", "close", "volume"]
+    for s in scale_anchors:
+        if s in candidate_pool and s not in selected:
+            selected.append(s)
+            roles.append(
+                ThematicFieldRole(
+                    field=s,
+                    role="SCALE_DENOMINATOR",
+                    rationale="Safe ratio denominator",
+                )
+            )
+            if len([r for r in roles if r.role == "SCALE_DENOMINATOR"]) >= 2:
+                break
+
+    for f in candidate_pool:
+        if f not in selected:
+            selected.append(f)
+            role_type = (
+                "REGIME_RISK_NORMALIZATION"
+                if ("vol" in f.lower() or "skew" in f.lower() or "beta" in f.lower())
+                else "CORE_SIGNAL"
+            )
+            roles.append(
+                ThematicFieldRole(
+                    field=f,
+                    role=role_type,
+                    rationale="Hypothesis expression component",
+                )
+            )
+            if len(selected) >= target_field_count:
+                break
+
+    return ThematicDatafieldSelection(
+        selected_fields=selected,
+        field_roles=roles,
+        recommended_grouping_fields=groups[:2],
+        thematic_summary=f"Curated {len(selected)} fields for hypothesis: {packet.hypothesis[:100]}",
+    )
 
 
 def compile_operator_contracts(
