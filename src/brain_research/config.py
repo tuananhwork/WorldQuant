@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     wqb_reconciliation_page_size: int = Field(default=50, ge=1, le=100)
     wqb_max_expression_depth: int = Field(default=6, ge=2, le=20)
     wqb_max_rank_nesting: int = Field(default=2, ge=1, le=5)
-    wqb_autonomous_submit_enabled: bool = True
+    wqb_autonomous_submit_enabled: bool = False
     wqb_submit_contract_verified: bool = True
     wqb_request_timeout_seconds: float = Field(default=300.0, gt=0, le=300)
     wqb_api_min_request_interval_seconds: float = Field(default=0.4, ge=0.1, le=5.0)
