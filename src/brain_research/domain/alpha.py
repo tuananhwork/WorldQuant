@@ -199,7 +199,15 @@ class BrainCatalog(StrictModel):
     @property
     def grouping_fields(self) -> list[str]:
         """Return names of valid categorical or group fields in the catalog."""
-        canonical_order = ["subindustry", "industry", "sector"]
+        canonical_order = [
+            "subindustry",
+            "industry",
+            "sector",
+            "market",
+            "exchange",
+            "country",
+            "currency",
+        ]
         discovered: list[str] = []
         for field in self.fields:
             name_low = field.name.lower()
@@ -210,7 +218,7 @@ class BrainCatalog(StrictModel):
                 dtype in {"group", "classification"}
                 or cat in {"CLASSIFICATION", "GROUP"}
                 or role in {"group", "classification"}
-                or any(k in name_low for k in ("subindustry", "industry", "sector"))
+                or name_low in canonical_order
             ):
                 if field.name not in discovered:
                     discovered.append(field.name)
@@ -222,6 +230,16 @@ class BrainCatalog(StrictModel):
             return (10, name)
 
         return sorted(discovered, key=_sort_key)
+
+    @property
+    def curated_grouping_fields(self) -> list[str]:
+        """Return clean canonical grouping fields for LLM prompts without pv13_* bloat."""
+        curated = [
+            name
+            for name in self.grouping_fields
+            if not name.lower().startswith("pv13_")
+        ]
+        return curated[:8] or ["subindustry", "industry", "sector"]
 
     def get_subset(self, topic: str | None = None, limit: int = 50) -> list[str]:
         """Return subset of available field names matching topic cluster up to limit."""

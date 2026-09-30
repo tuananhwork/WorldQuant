@@ -598,24 +598,48 @@ def assemble_research_packet_from_llm_idea(
     now = datetime.now(timezone.utc)
 
     # 1. Search WorldQuant Catalog Datafields using vector semantics
-    from brain_research.application.context_compiler import CANONICAL_FUNDAMENTAL_FIELDS
+    import re
+
+    from brain_research.application.context_compiler import (
+        CANONICAL_FUNDAMENTAL_FIELDS,
+        _metric_stem,
+    )
 
     cat_field_map = {
         getattr(f, "name", ""): f for f in (getattr(cat, "fields", []) or [])
     }
+    allowed_cat_keys = {
+        re.sub(r"[^a-z0-9]+", "_", str(c).lower()).strip("_")
+        for c in (idea.target_categories or [])
+        if str(c).strip()
+    }
 
-    def _is_valid_synthesis_field(fname: str) -> bool:
+    def _is_valid_synthesis_field(fname: str, hit_cat: str = "") -> bool:
+        f_low = fname.lower()
+        if (
+            f_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
+            or f_low.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
+            or "deferred_tax" in f_low
+        ):
+            return False
         f_obj = cat_field_map.get(fname)
         if f_obj is not None:
             if getattr(f_obj, "is_event", False) is True:
                 return False
             ds_id = str(getattr(f_obj, "dataset_id", "") or "").lower()
             subcat = str(getattr(f_obj, "subcategory", "") or "").lower()
-            if ds_id == "fundamental2" or "footnote" in subcat:
+            desc_low = str(getattr(f_obj, "description", "") or "").lower()
+            if ds_id == "fundamental2" or "footnote" in subcat or "forecast type" in desc_low:
                 return False
+            f_cat = str(getattr(f_obj, "category", "") or hit_cat or "").strip()
+            if allowed_cat_keys and f_cat:
+                f_cat_key = re.sub(r"[^a-z0-9]+", "_", f_cat.lower()).strip("_")
+                if f_cat_key and f_cat_key not in ("unknown", "other") and not any(
+                    ac in f_cat_key or f_cat_key in ac for ac in allowed_cat_keys
+                ):
+                    return False
             cov = getattr(f_obj, "coverage", None)
             if cov is not None:
-                f_low = fname.lower()
                 eff_cov = (
                     0.90
                     if f_low in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
@@ -623,12 +647,16 @@ def assemble_research_packet_from_llm_idea(
                 )
                 if eff_cov < 0.65:
                     return False
-        f_low = fname.lower()
-        if f_low.startswith(("fn_", "fnd2_")) or "deferred_tax" in f_low:
-            return False
+        elif allowed_cat_keys and hit_cat:
+            h_cat_key = re.sub(r"[^a-z0-9]+", "_", hit_cat.lower()).strip("_")
+            if h_cat_key and h_cat_key not in ("unknown", "other") and not any(
+                ac in h_cat_key or h_cat_key in ac for ac in allowed_cat_keys
+            ):
+                return False
         return True
 
     matched_fields: list[str] = []
+    seen_matched_stems: set[str] = set()
     queries = [
         *idea.target_data_descriptions,
         *idea.target_field_keywords,
@@ -639,12 +667,12 @@ def assemble_research_packet_from_llm_idea(
             hits = search_vector_datafields(q, top_k=5)
             for hit in hits:
                 fname = hit.get("name") or hit.get("id")
-                if (
-                    fname
-                    and fname not in matched_fields
-                    and _is_valid_synthesis_field(str(fname))
-                ):
-                    matched_fields.append(str(fname))
+                hit_cat = str(hit.get("category", "") or "")
+                if fname and fname not in matched_fields and _is_valid_synthesis_field(str(fname), hit_cat):
+                    f_stem = _metric_stem(str(fname))
+                    if f_stem not in seen_matched_stems:
+                        matched_fields.append(str(fname))
+                        seen_matched_stems.add(f_stem)
         except Exception:
             pass
 

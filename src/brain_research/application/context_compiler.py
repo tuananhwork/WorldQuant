@@ -420,15 +420,15 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
                 continue
             if not s.endswith((".", "!", "?")):
                 s += "."
-            if len(s) > 200:
-                s = truncate_at_sentence_boundary(s, max_chars=200)
-            if total_chars + len(s) > 350 and cleaned_sentences:
+            if len(s) > 450:
+                s = truncate_at_sentence_boundary(s, max_chars=450)
+            if total_chars + len(s) > 550 and cleaned_sentences:
                 break
             cleaned_sentences.append(s)
             total_chars += len(s)
-            if total_chars >= 300:
+            if total_chars >= 500:
                 break
-        if total_chars >= 300:
+        if total_chars >= 500:
             break
 
     empirical_text = (
@@ -772,6 +772,7 @@ CORE_CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset(
         "cash_st",
         "cashflow",
         "cashflow_op",
+        "cash_flow_from_operations",
         "operating_income",
         "ebit",
         "ebitda",
@@ -820,6 +821,7 @@ CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset(
         "cash_st",
         "cashflow",
         "cashflow_op",
+        "cash_flow_from_operations",
         "cashflow_fin",
         "cashflow_invst",
         "cashflow_dividends",
@@ -945,12 +947,10 @@ CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "current debt",
         "debt in current liabilities",
         "floating debt",
-        "debt",
     ),
     "long_term_debt": (
         "long term debt",
         "debt_lt",
-        "debt",
     ),
     "interest_coverage": (
         "interest coverage",
@@ -1333,15 +1333,18 @@ def retrieve_semantic_fields(
             if universe and f_universe:
                 if not _universe_covers(f_universe, universe):
                     continue
-            # ADR-132: Block noisy/sparse Footnote disclosures (fundamental2 / fn_* / deferred_tax_*)
+            # ADR-132 / ADR-137: Block noisy/sparse Footnote disclosures, metadata flags, and vendor bloat
             f_ds = str(getattr(item, "dataset_id", "") or "").lower()
             f_subcat = str(getattr(item, "subcategory", "") or "").lower()
+            f_desc_low = str(getattr(item, "description", "") or "").lower()
             name_low_s1 = name.lower()
             if (
                 f_ds == "fundamental2"
                 or "footnote" in f_subcat
-                or name_low_s1.startswith("fn_")
+                or name_low_s1.startswith(("fn_", "fnd6_new", "fnd6_cptnew", "pv13_"))
+                or name_low_s1.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
                 or "deferred_tax" in name_low_s1
+                or "forecast type" in f_desc_low
             ) and name_low_s1 not in req_intent_set:
                 continue
             # Check coverage threshold with ADR-132 canonical fundamental6 calibration
@@ -2078,6 +2081,7 @@ def retrieve_semantic_fields(
             kw_clean = str(kw).strip().lower()
             if not kw_clean or len(kw_clean) < 2:
                 continue
+            kw_snake = re.sub(r"[^a-z0-9]+", "_", kw_clean).strip("_")
             best_kw_match: tuple[float, str] | None = None
             for f in available:
                 if f in selected or f.lower() in excluded_set:
@@ -2087,21 +2091,27 @@ def retrieve_semantic_fields(
                 f_desc = (
                     str(getattr(meta, "description", "") or "").lower() if meta else ""
                 )
-                if kw_clean in f_low or kw_clean in f_desc:
+                if kw_clean in f_low or (kw_snake and kw_snake in f_low) or kw_clean in f_desc:
                     cov = float(getattr(meta, "coverage", 0.0) or 0.0) if meta else 0.0
+                    if f_low in CANONICAL_FUNDAMENTAL_FIELDS and cov >= 0.50:
+                        cov = max(cov, 0.90)
                     kw_score = cov
-                    if f_low == kw_clean:
+                    if f_low == kw_clean or (kw_snake and f_low == kw_snake):
                         kw_score += 10.0
-                    elif f_low.startswith(kw_clean + "_") or f_low.endswith(
-                        "_" + kw_clean
+                    elif (
+                        f_low.startswith(kw_clean + "_")
+                        or f_low.endswith("_" + kw_clean)
+                        or (kw_snake and (f_low.startswith(kw_snake + "_") or f_low.endswith("_" + kw_snake)))
                     ):
                         kw_score += 5.0
-                    elif kw_clean in f_low:
+                    elif kw_clean in f_low or (kw_snake and kw_snake in f_low):
                         kw_score += 3.0
                     else:
                         kw_score += 1.0
                     if "guidance" in f_low and "guidance" not in kw_clean:
                         kw_score -= 10.0
+                    if f_low.endswith(("_flag", "_ft")) or "forecast type" in f_desc:
+                        kw_score -= 20.0
                     if best_kw_match is None or kw_score > best_kw_match[0]:
                         best_kw_match = (kw_score, f)
             if best_kw_match and best_kw_match[0] > 0.0:

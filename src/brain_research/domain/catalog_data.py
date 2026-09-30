@@ -2233,23 +2233,23 @@ def infer_field_handling_hint(name: str, category: str = "", nature: str = "") -
         nature = infer_field_nature(name, category)
 
     if nature == "FLOW_QUARTERLY":
-        return "Use ts_backfill(..., 60) for quarterly fundamental data; use max(abs(x), 1e-4) as denominator"
+        return "Apply ts_backfill for sparse quarterly reporting; normalize by scale denominator or cross-sectional rank"
     elif nature == "POINT_IN_TIME_STOCK":
-        return "Use ts_backfill(..., 60) for point-in-time balance sheet data; use max(abs(x), 1e-4) as scale denominator"
+        return "Apply ts_backfill for point-in-time balance sheet reporting; suitable as scale denominator"
     elif nature in ("OPTIONS_IMPLIED_VOLATILITY", "OPTIONS_MARKET"):
-        return "Smooth daily implied volatility; protect ratios with max(abs(x), 1e-4)"
+        return "Smooth daily implied volatility surface; normalize cross-sectionally or protect ratio denominator"
     elif nature == "DAILY_HIGH_NOISE":
         return "Apply rolling average smoothing to suppress noise; normalize with rank or group_zscore"
     elif nature == "POINT_IN_TIME_ESTIMATE":
-        return "Measure revision momentum with ts_delta or ts_zscore; protect denominators with max(abs(x), 1e-4)"
+        return "Measure revision momentum with ts_delta or ts_zscore; normalize by scale denominator"
     elif nature == "GROUP_CLASSIFICATION":
         return "Use as classification identifier in group_rank, group_neutralize, or group_mean"
     elif nature == "FINANCIAL_RATIO":
-        return "Pre-computed ratio; protect denominators with max(abs(x), 1e-4) or apply ts_zscore"
+        return "Pre-computed ratio; apply cross-sectional rank or time-series standardization"
     elif nature == "MARKET_DAILY":
         return "Smooth daily noise with ts_decay_linear or ts_mean; normalize cross-sectionally with rank or group_rank"
     else:
-        return "Use max(abs(x), 1e-4) for denominator"
+        return "Normalize cross-sectionally or protect scale denominator"
 
 
 def infer_field_metadata(name: str) -> tuple[str, str, str]:
