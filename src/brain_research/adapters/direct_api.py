@@ -1209,7 +1209,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         operation_key: str | None = None,
     ) -> Any:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
-        max_retries = 3
+        max_retries = 5
         for attempt in range(max_retries):
             self._rate_pacer.acquire()
             request_timeout = self._request_timeout(
@@ -1225,8 +1225,17 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     raise BrowserContractError(
                         f"HTTP GET {path} network failure: {exc}"
                     ) from exc
+                backoff_delay = min(15.0, 2.0 * (2 ** attempt))
+                logger.warning(
+                    "Transient network error on GET %s: %s; retrying in %.1fs (attempt %d/%d)...",
+                    path,
+                    exc,
+                    backoff_delay,
+                    attempt + 1,
+                    max_retries,
+                )
                 self._sleep_with_deadline(
-                    1.5 * (attempt + 1),
+                    backoff_delay,
                     deadline=deadline,
                     operation_key=operation_key,
                 )
@@ -1311,7 +1320,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         operation_key: str | None = None,
     ) -> httpx.Response:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
-        max_retries = 3
+        max_retries = 5
         for attempt in range(max_retries):
             self._rate_pacer.acquire()
             request_timeout = self._request_timeout(
@@ -1330,8 +1339,17 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     raise BrowserContractError(
                         f"HTTP POST {path} network failure: {exc}"
                     ) from exc
+                backoff_delay = min(15.0, 2.0 * (2 ** attempt))
+                logger.warning(
+                    "Transient network error on POST %s: %s; retrying in %.1fs (attempt %d/%d)...",
+                    path,
+                    exc,
+                    backoff_delay,
+                    attempt + 1,
+                    max_retries,
+                )
                 self._sleep_with_deadline(
-                    1.5 * (attempt + 1),
+                    backoff_delay,
                     deadline=deadline,
                     operation_key=operation_key,
                 )

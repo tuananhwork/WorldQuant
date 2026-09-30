@@ -768,8 +768,7 @@ def _submit_preflight(state: GraphState) -> GraphState:
 
 
 def _route_after_preflight(state: GraphState) -> Literal["browser_submit", "end"]:
-    return "browser_submit" if "submission_request" in state else "end"
-
+    return "browser_submit" if state.get("submission_request") is not None else "end"
 
 def _browser_submit(
     browser: BrowserAdapter, store: SubmissionStore

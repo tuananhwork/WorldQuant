@@ -21,6 +21,72 @@ _SECRET_KEY = re.compile(
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
 
 
+def prune_state_for_logging(state: Any) -> Any:
+    """Prune bulky state fields (like thousands of catalog fields and memory logs) to prevent log explosion."""
+    if not isinstance(state, dict):
+        if hasattr(state, "model_dump"):
+            try:
+                state = state.model_dump(mode="json")
+            except Exception:
+                return state
+        elif hasattr(state, "dict"):
+            try:
+                state = state.dict()
+            except Exception:
+                return state
+        else:
+            return state
+
+    if not isinstance(state, dict):
+        return state
+
+    pruned = dict(state)
+    # 1. Prune bulky catalog
+    if "catalog" in pruned:
+        cat = pruned["catalog"]
+        if isinstance(cat, dict):
+            fields = cat.get("fields", [])
+            operators = cat.get("operators", [])
+            pruned["catalog"] = {
+                "catalog_version": cat.get("catalog_version"),
+                "field_count": len(fields) if isinstance(fields, list) else None,
+                "operator_count": len(operators) if isinstance(operators, list) else None,
+            }
+        elif hasattr(cat, "catalog_version"):
+            pruned["catalog"] = {
+                "catalog_version": getattr(cat, "catalog_version", None),
+                "field_count": len(getattr(cat, "fields", [])),
+            }
+
+    # 2. Prune bulky research memory
+    if "research_memory" in pruned:
+        mem = pruned["research_memory"]
+        if isinstance(mem, dict):
+            findings = mem.get("findings", [])
+            snapshots = mem.get("snapshots", [])
+            pruned["research_memory"] = {
+                "findings_count": len(findings) if isinstance(findings, list) else 0,
+                "snapshot_count": len(snapshots) if isinstance(snapshots, list) else 0,
+            }
+        elif hasattr(mem, "findings"):
+            pruned["research_memory"] = {
+                "findings_count": len(getattr(mem, "findings", [])),
+                "snapshot_count": len(getattr(mem, "snapshots", [])) if hasattr(mem, "snapshots") else 0,
+            }
+
+    # 3. Prune bulky audit events
+    if "audit_events" in pruned and isinstance(pruned["audit_events"], list) and len(pruned["audit_events"]) > 5:
+        total_evts = len(pruned["audit_events"])
+        pruned["audit_events"] = [{"total_events": total_evts}] + pruned["audit_events"][-3:]
+
+    # 4. Prune bulky experiments list
+    if "experiments" in pruned and isinstance(pruned["experiments"], list) and len(pruned["experiments"]) > 5:
+        total_exps = len(pruned["experiments"])
+        pruned["experiments"] = [{"total_experiments": total_exps}] + pruned["experiments"][-3:]
+
+    return pruned
+
+
 def safe_value(value: Any, key: str = "") -> Any:
     """Convert runtime objects to JSON-compatible data while redacting credentials."""
     if _SECRET_KEY.search(key):
@@ -105,6 +171,10 @@ class RunLog:
             pass
 
     def write(self, event: str, **fields: Any) -> None:
+        sanitized_fields = dict(fields)
+        for state_key in ("input_state", "output_state", "output_delta"):
+            if state_key in sanitized_fields:
+                sanitized_fields[state_key] = prune_state_for_logging(sanitized_fields[state_key])
         self._write_raw(
             {
                 "event": event,
@@ -112,7 +182,7 @@ class RunLog:
                 "trace_id": self.trace_id,
                 "run_id": self.run_id,
                 "iteration_id": self.iteration_id,
-                **fields,
+                **sanitized_fields,
             }
         )
 

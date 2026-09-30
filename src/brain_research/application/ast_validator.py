@@ -451,6 +451,44 @@ def check_derivative_zscore_safety(expression: str) -> tuple[bool, str | None]:
     return True, None
 
 
+def check_event_operator_compatibility(
+    expression: str, catalog: BrainCatalog | None = None
+) -> tuple[bool, str | None]:
+    """Check if time-series operators like ts_backfill are improperly applied to event fields.
+
+    WorldQuant Brain throws a hard simulation error:
+    'Operator ts_backfill does not support event inputs'.
+    """
+    field_map: dict[str, CatalogField] = {}
+    if catalog is not None and hasattr(catalog, "fields"):
+        for f in catalog.fields:
+            if hasattr(f, "name"):
+                field_map[f.name.lower()] = f
+
+    pattern = r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,"
+    for match in re.finditer(pattern, expression, re.IGNORECASE):
+        field_name = match.group(1).lower()
+        is_event = False
+        fld = field_map.get(field_name)
+        if fld is not None:
+            if is_event_field(fld):
+                is_event = True
+            elif getattr(fld, "data_type", "") == "vector" and (
+                "event" in field_name or getattr(fld, "category", "").lower() in ("news", "event")
+            ):
+                is_event = True
+        if not is_event:
+            # Fallback heuristic: event in field name or known event naming conventions
+            if "event" in field_name or "qevent" in field_name:
+                is_event = True
+        if is_event:
+            return True, (
+                f"INCOMPATIBLE_EVENT_OPERATOR: Operator 'ts_backfill' does not support event inputs for field '{field_name}'. "
+                f"Event inputs must not be passed to continuous matrix time-series operators."
+            )
+    return False, None
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
 
@@ -493,6 +531,12 @@ class StrictAstPreflightValidator:
         has_rank_err, rank_err = check_rank_hygiene(expression)
         if has_rank_err and rank_err:
             return False, [rank_err]
+
+        has_event_err, event_err = check_event_operator_compatibility(
+            expression, self.catalog
+        )
+        if has_event_err and event_err:
+            return False, [event_err]
 
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:
