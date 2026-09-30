@@ -1585,7 +1585,10 @@ class ResearchManager:
                 target_theme_source = preferred_theme or (
                     getattr(packet, "theme", None) if packet else None
                 )
-                if target_theme_source and not theme_stalled:
+                if target_theme_source and (
+                    not theme_stalled
+                    or is_fresh_packet_exploration
+                ):
                     preferred_key = str(target_theme_source).strip().upper()
                     preferred_key = {
                         "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
@@ -1672,19 +1675,24 @@ class ResearchManager:
                     if getattr(packet, "hypothesis", None):
                         opp_metadata["hypothesis"] = packet.hypothesis
 
-                    # ADR-130: Dynamic Opportunity Enrichment with packet categories & keywords
+                    # ADR-130 / ADR-137: Dynamic Opportunity Enrichment with packet categories & keywords
                     pkt_cats = getattr(packet, "target_categories", None)
                     pkt_kws = getattr(packet, "target_field_keywords", None)
+                    pkt_theme_explicit = bool(getattr(packet, "theme", None))
                     if top_opp is not None:
                         opp_updates: dict[str, Any] = {}
                         if pkt_cats:
-                            combined_cats = list(
-                                dict.fromkeys(list(pkt_cats) + list(top_opp.target_categories))
+                            combined_cats = (
+                                list(dict.fromkeys(list(pkt_cats)))
+                                if pkt_theme_explicit
+                                else list(dict.fromkeys(list(pkt_cats) + list(top_opp.target_categories)))
                             )
                             opp_updates["target_categories"] = combined_cats
                         if pkt_kws:
-                            combined_kws = list(
-                                dict.fromkeys(list(pkt_kws) + list(top_opp.target_keywords))
+                            combined_kws = (
+                                list(dict.fromkeys(list(pkt_kws)))
+                                if pkt_theme_explicit
+                                else list(dict.fromkeys(list(pkt_kws) + list(top_opp.target_keywords)))
                             )
                             opp_updates["target_keywords"] = combined_kws
                         if opp_updates:

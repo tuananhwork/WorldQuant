@@ -854,7 +854,7 @@ def _hypothesis_agent(
                 "relevant dataset categories chosen strictly from the available platform dataset categories list above, "
                 "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
                 f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
-                "Every target_intents value must come from this catalog-backed list; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
+                "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
                 "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
                 "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
                 "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
@@ -1062,7 +1062,13 @@ def _hypothesis_agent(
 
             if next_hyp is None:
                 fallback_claim = _fallback_packet_claim(current_packet)
-                if current_packet.hypothesis and not is_pivot:
+                existing_stmts = {
+                    h.statement.strip().lower()
+                    for h in current.hypotheses
+                    if getattr(h, "statement", None)
+                }
+                pkt_hyp_clean = (current_packet.hypothesis or "").strip().lower()
+                if current_packet.hypothesis and not is_pivot and pkt_hyp_clean not in existing_stmts:
                     sanitized_title = "Research Packet Hypothesis"
                     sanitized_stmt = current_packet.hypothesis
                 else:
@@ -1074,6 +1080,11 @@ def _hypothesis_agent(
                     sanitized_title, sanitized_stmt = (
                         _sanitize_fallback_hypothesis_statement(claim_text)
                     )
+                    if sanitized_stmt.strip().lower() in existing_stmts:
+                        sanitized_stmt = (
+                            f"{sanitized_stmt} (Orthogonal variant {len(current.hypotheses) + 1} "
+                            "addressing cross-sectional concentration)"
+                        )
                 hyp_id = f"hyp-{hashlib.sha256(f'{sanitized_stmt}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
                 raw_fallback_intents = list(
                     current_packet.target_intents or current_packet.conditioning
@@ -1328,7 +1339,7 @@ def _hypothesis_agent(
                     "target_categories, assumptions. "
                     "expected_direction must be exactly positive, negative, or null. "
                     "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
-                    "Every target_intents value must come from the catalog-backed list supplied in user context; if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
+                    "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
                     "Prefer a distinct and orthogonal mechanism to prior hypotheses."
                 )
                 user_prompt = (

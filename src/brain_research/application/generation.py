@@ -1292,18 +1292,26 @@ def _resolve_catalog_fields(
             if name not in resolved:
                 resolved.append(name)
             continue
-        # 2. Case-insensitive match
+        # 2. Case-insensitive and snake_case exact match
         name_lower = name.lower()
+        snake_name = re.sub(r"[^a-z0-9]+", "_", name_lower).strip("_")
         if name_lower in lower_map:
             canon = lower_map[name_lower]
             if canon not in resolved:
                 resolved.append(canon)
             continue
+        if snake_name and snake_name in lower_map:
+            canon = lower_map[snake_name]
+            if canon not in resolved:
+                resolved.append(canon)
+            continue
         # 3. Mapped intent or proxy pool match
-        mapped_proxies = proxy_map.get(name_lower)
+        mapped_proxies = proxy_map.get(name_lower) or (
+            proxy_map.get(snake_name) if snake_name else None
+        )
         if mapped_proxies:
             matched_any = False
-            for p in mapped_proxies:
+            for p in sorted(mapped_proxies):
                 if p in available and p not in resolved:
                     resolved.append(p)
                     matched_any = True
@@ -1315,7 +1323,8 @@ def _resolve_catalog_fields(
 
         # 4. Partial concept / description / role match against catalog fields
         # Require word boundary matching on field name or description.
-        # Skip cross-category false positives (e.g. trading volume 'turnover' matching accounting 'Sales/Turnover').
+        # Skip cross-category false positives (e.g. trading volume 'turnover' matching accounting 'Sales/Turnover')
+        # and exclude metadata flags (*_flag, *_ft) and obscure vendor fields (fnd6_new*, pv13_*).
         matched_field_names: list[str] = []
         clean_name = re.sub(r"[^a-z0-9]", "", name_lower)
         word_boundary_pattern = re.compile(
@@ -1323,24 +1332,33 @@ def _resolve_catalog_fields(
         )
         for f in catalog_fields:
             fname = str(getattr(f, "name", "") or "")
+            fname_low = fname.lower()
             fdesc = str(getattr(f, "description", "") or "")
+            fdesc_low = fdesc.lower()
             fcat = str(getattr(f, "category", "") or "").upper()
-            clean_fname = re.sub(r"[^a-z0-9]", "", fname.lower())
+            clean_fname = re.sub(r"[^a-z0-9]", "", fname_low)
+
+            if (
+                fname_low.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
+                or fname_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
+                or "forecast type" in fdesc_low
+            ):
+                continue
 
             # Guard against accounting sales matching trading turnover
             if name_lower == "turnover" and (
-                "sale" in fname.lower() or fcat == "FUNDAMENTAL"
+                "sale" in fname_low or fcat == "FUNDAMENTAL"
             ):
                 continue
             # Guard against debt basis spread matching bid-ask spread
             if name_lower == "spread" and (
-                "debt" in fname.lower() or fcat == "FUNDAMENTAL"
+                "debt" in fname_low or fcat == "FUNDAMENTAL"
             ):
                 continue
 
             if fname in available and clean_name:
-                if clean_name == clean_fname or name_lower in fname.lower().split("_"):
-                    matched_field_names.append(fname)
+                if clean_name == clean_fname or name_lower in fname_low.split("_"):
+                    matched_field_names.insert(0, fname)
                 elif (
                     word_boundary_pattern.search(fdesc) and len(matched_field_names) < 2
                 ):
@@ -1851,9 +1869,25 @@ def _build_cartography_feedback(
             )
         explored_fields = getattr(cartography, "explored_field_tokens", [])
         if isinstance(explored_fields, list) and explored_fields:
-            lines.append(
-                f"- Explored fields so far: {', '.join([str(f) for f in explored_fields[:8]])}"
-            )
+            _skip_grp = {
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "exchange",
+                "country",
+                "currency",
+            }
+            clean_explored = [
+                str(f)
+                for f in explored_fields
+                if not str(f).lower().startswith("pv13_")
+                and str(f).lower() not in _skip_grp
+            ]
+            if clean_explored:
+                lines.append(
+                    f"- Explored fields so far: {', '.join(clean_explored[:8])}"
+                )
         lines.append(
             "- Prioritize orthogonal signals across diverse catalog domains tailored to the hypothesis."
         )
@@ -2613,7 +2647,7 @@ class AlphaGenerator:
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using safe bounding such as max(abs(denom), 1000) or max(abs(denom), 1) or max(abs(denom), 0.001) to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds, cross-sectional rank normalization, or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Never use raw unconstrained denominators like divide(x, denom) without protection.\n"
@@ -3148,11 +3182,21 @@ class AlphaGenerator:
                 for value in raw_keywords
                 if str(value).strip().lower() not in unresolved_lower
             ]
+            prompt_field_set_lower = {str(f).lower() for f in prompt_fields}
+            visible_allocation_candidate_fields = [
+                f for f in regular_allocation_candidate_fields
+                if str(f).lower() in prompt_field_set_lower
+            ] or [
+                str(f) for f in prompt_fields
+                if str(f).lower() not in {
+                    "subindustry", "industry", "sector", "market", "exchange", "country", "currency"
+                }
+            ][:6]
             allocation_contract_section = (
                 "IMMUTABLE OPPORTUNITY ALLOCATION CONTRACT:\n"
                 f"- Categories: {', '.join(str(value) for value in allocation_contract_data.get('target_categories', []))}\n"
                 f"- Keywords: {', '.join(safe_keywords)}\n"
-                f"- Candidate fields: {', '.join(regular_allocation_candidate_fields)}\n"
+                f"- Candidate fields: {', '.join(visible_allocation_candidate_fields)}\n"
                 "Preserve this contract in the generated context; use only catalog-supported fields."
             )
 
@@ -3197,7 +3241,7 @@ class AlphaGenerator:
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using safe bounding such as max(abs(denom), 1000) or max(abs(denom), 1) or max(abs(denom), 0.001) to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds, cross-sectional rank normalization, or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Never use raw unconstrained denominators like divide(x, denom) without protection.\n"
@@ -3206,13 +3250,18 @@ class AlphaGenerator:
             "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
             + structural_guidance
-            + (f"\n\n{intent_contract_section}" if intent_contract_section else "")
         )
 
         horizon_guidance = (
             "LOOKBACK HORIZON ALIGNMENT GUIDELINES: Select temporal lookback parameters dynamically to align with research horizon and catalog operator contracts; "
             "do not assume static lookback recipes."
         )
+
+        curated_groups = getattr(self.compiler.catalog, "curated_grouping_fields", None) or [
+            g
+            for g in getattr(self.compiler.catalog, "grouping_fields", ["subindustry", "industry", "sector"])
+            if not str(g).lower().startswith("pv13_")
+        ][:8] or ["subindustry", "industry", "sector"]
 
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
@@ -3223,7 +3272,7 @@ class AlphaGenerator:
                 self.compiler.catalog,
                 sorted(self.compiler.catalog.operator_map),
             ),
-            f"Allowed Grouping Fields for group operators (group_neutralize, group_rank, group_scale): {', '.join(getattr(self.compiler.catalog, 'grouping_fields', ['subindustry', 'industry', 'sector']))}",
+            f"Allowed Grouping Fields for group operators (group_neutralize, group_rank, group_scale): {', '.join(curated_groups)}",
             dynamic_exploration_section,
             horizon_guidance,
         ]
@@ -3499,7 +3548,6 @@ class AlphaGenerator:
                 ):
                     historical_expressions.append(prior_expression)
         historical_fingerprints: set[str] = set()
-        historical_structural_fingerprints: set[str] = set()
         for historical_expression in historical_expressions:
             historical_validation = self.compiler.validate(historical_expression)
             if historical_validation.valid:
@@ -3508,11 +3556,57 @@ class AlphaGenerator:
                         historical_validation.normalized_expression.encode("utf-8")
                     ).hexdigest()
                 )
-                structural_fingerprint = extract_signal_structural_fingerprint(
-                    historical_validation.normalized_expression
+
+        # Historical structural fingerprints (topology skeletons) should only track
+        # prior experiments belonging to the active hypothesis scope.
+        # Global excluded_expressions from unrelated historical packets/themes must not ban
+        # standard group_neutralize/decay wrappers for a brand new hypothesis exploring fresh datafields!
+        active_card = kwargs.get("canonical_hypothesis_card")
+        active_hyp_id = (
+            getattr(active_card, "hypothesis_id", None)
+            or getattr(active_card, "lineage_id", None)
+            or hypothesis_id
+        )
+        historical_structural_fingerprints: set[str] = set()
+        for prior in prior_experiments or []:
+            if isinstance(prior, dict):
+                prior_cand = prior.get("candidate") or {}
+                p_hyp = prior.get("hypothesis_id") or prior_cand.get("hypothesis_id")
+                p_expr = prior_cand.get("expression") or prior.get("expression")
+            else:
+                prior_cand = getattr(prior, "candidate", None)
+                p_hyp = getattr(prior, "hypothesis_id", None) or (
+                    getattr(prior_cand, "hypothesis_id", None) if prior_cand else None
                 )
-                if structural_fingerprint:
-                    historical_structural_fingerprints.add(structural_fingerprint)
+                p_expr = getattr(prior, "expression", None) or (
+                    getattr(prior_cand, "expression", None) if prior_cand else None
+                )
+            if not p_expr:
+                continue
+            is_matching_scope = True
+            if active_hyp_id:
+                if p_hyp and p_hyp not in (None, "", "default-hypothesis"):
+                    is_matching_scope = p_hyp == active_hyp_id
+                elif prior_cand:
+                    cand_hyp = (
+                        getattr(prior_cand, "hypothesis_id", None)
+                        if hasattr(prior_cand, "hypothesis_id")
+                        else prior_cand.get("hypothesis_id")
+                    )
+                    if (
+                        cand_hyp
+                        and cand_hyp not in (None, "", "default-hypothesis")
+                        and not str(cand_hyp).startswith("default")
+                    ):
+                        is_matching_scope = cand_hyp == active_hyp_id
+            if is_matching_scope:
+                historical_validation = self.compiler.validate(str(p_expr).strip())
+                if historical_validation.valid:
+                    structural_fingerprint = extract_signal_structural_fingerprint(
+                        historical_validation.normalized_expression
+                    )
+                    if structural_fingerprint:
+                        historical_structural_fingerprints.add(structural_fingerprint)
 
         def _is_historical_expression(expression: str) -> bool:
             validation = self.compiler.validate(expression)

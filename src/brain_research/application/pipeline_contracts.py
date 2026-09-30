@@ -315,14 +315,24 @@ def _field_authoritative(field: CatalogField) -> bool:
     field_name = str(getattr(field, "field_name", "") or "").strip().lower()
 
     authoritative_categories = {
+        "fundamental",
         "fundamental_basic",
         "financial_ratios",
+        "analyst",
         "analyst_estimates",
         "price_volume",
+        "price volume",
         "classification",
+        "group",
         "macro_market",
         "esg_sustainability",
+        "news",
         "news_sentiment",
+        "social",
+        "social_media",
+        "option",
+        "options",
+        "model",
     }
     authoritative_fundamental_fields = {
         "sales",
@@ -892,6 +902,7 @@ class FieldIntentMapper:
     def _proxy_is_approved(
         card: CanonicalHypothesisCard,
         candidate: tuple[CatalogField, MappingKind, float, str],
+        intent: str = "",
     ) -> bool:
         _field, kind, _, _ = candidate
         if kind is not MappingKind.APPROVED_PROXY:
@@ -905,6 +916,10 @@ class FieldIntentMapper:
             _norm(_field.name) in approved
             or _norm(_field.field_name) in approved
             or _norm(_field.field_role) in approved
+            or (intent and _norm(intent) in approved)
+            # If card's allowed_proxy_intents contains abstract economic intents (from target_intents[4:])
+            # rather than explicit catalog field names, allow catalog-approved proxies for the required intent.
+            or any(_norm(value) in FieldIntentMapper._approved_proxy_names for value in card.allowed_proxy_intents)
         )
 
     @staticmethod
@@ -922,6 +937,7 @@ class FieldIntentMapper:
         self,
         card: CanonicalHypothesisCard,
         candidates: list[tuple[CatalogField, MappingKind, float, str]],
+        intent: str = "",
     ) -> list[tuple[CatalogField, MappingKind, float, str]]:
         return [
             candidate
@@ -930,7 +946,7 @@ class FieldIntentMapper:
             and str(candidate[0].metadata_status or "").strip().lower()
             not in {"unknown", ""}
             and candidate[0].is_event is not True
-            and self._proxy_is_approved(card, candidate)
+            and self._proxy_is_approved(card, candidate, intent=intent)
         ]
 
     def _select_candidate(
@@ -945,7 +961,7 @@ class FieldIntentMapper:
 
         if len(candidates) < 2:
             return candidates[0]
-        eligible = self._authoritative_regular_candidates(card, candidates)
+        eligible = self._authoritative_regular_candidates(card, candidates, intent=intent)
         target_pool = eligible if eligible else candidates
         pool = target_pool[: self._authoritative_rotation_pool_size]
         seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}"
@@ -1004,7 +1020,7 @@ class FieldIntentMapper:
         required_intent_fields_set = set()
         for intent in required:
             raw_cands = self._candidates(intent, regular_only=regular_only)
-            auth_cands = self._authoritative_regular_candidates(card, raw_cands)
+            auth_cands = self._authoritative_regular_candidates(card, raw_cands, intent=intent)
             for f in auth_cands:
                 required_intent_fields_set.add(_norm(f))
 
@@ -1029,10 +1045,10 @@ class FieldIntentMapper:
                 regular_only=regular_only,
             )
             raw_authoritative_regular = self._authoritative_regular_candidates(
-                card, raw_candidates
+                card, raw_candidates, intent=intent
             )
             remaining_authoritative_regular = self._authoritative_regular_candidates(
-                card, candidates
+                card, candidates, intent=intent
             )
             if raw_authoritative_regular and not remaining_authoritative_regular:
                 reason = f"EXCLUDED_FIELD_POOL_EMPTY:{_norm(intent)}"
@@ -1103,8 +1119,10 @@ class FieldIntentMapper:
             authoritative = _field_authoritative(field)
             if kind is MappingKind.APPROVED_PROXY:
                 approved = {_norm(value) for value in card.allowed_proxy_intents}
+                has_abstract_proxies = any(_norm(value) in FieldIntentMapper._approved_proxy_names for value in card.allowed_proxy_intents)
                 if (
                     approved
+                    and not has_abstract_proxies
                     and _norm(field.name) not in approved
                     and _norm(intent) not in approved
                 ):
@@ -1387,6 +1405,33 @@ class ExpressionFeasibilityGate:
                 return True
         elif intent_norm in ("sentiment", "sentiment_score", "social", "news"):
             if category_upper in ("SENTIMENT", "NEWS", "SOCIAL"):
+                return True
+        elif intent_norm in (
+            "volatility",
+            "option",
+            "options",
+            "skew",
+            "implied_volatility",
+            "variance",
+        ):
+            if category_upper in ("OPTION", "VOLATILITY"):
+                return True
+        elif intent_norm in (
+            "debt_equity",
+            "fnd_debt_to_equity",
+            "leverage",
+            "solvency",
+            "debt",
+            "interest",
+        ):
+            if category_upper in (
+                "FUNDAMENTAL",
+                "FUNDAMENTAL_BASIC",
+                "FINANCIAL_RATIOS",
+            ):
+                return True
+        elif intent_norm in ("liquidity", "turnover", "volume_liquidity", "adv"):
+            if category_upper in ("PRICE_VOLUME", "LIQUIDITY"):
                 return True
 
         return False

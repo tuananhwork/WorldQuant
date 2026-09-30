@@ -1452,47 +1452,6 @@ def _inner_research_decision_impl(
             ),
         )
 
-        cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
-        sim_sharpe = float(cand_metrics.get("sharpe", -999.0) or -999.0)
-        sim_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
-        eval_sharpe = (
-            float(current.evaluation.scorecard.get("sharpe", -999.0) or -999.0)
-            if current.evaluation and current.evaluation.scorecard
-            else -999.0
-        )
-        eff_sharpe = max(sim_sharpe, eval_sharpe)
-        is_near_pass = (
-            (eff_sharpe >= 1.20 or sim_pnl > 1_000_000.0)
-            and current.evaluation is not None
-            and not current.evaluation.passed
-            and current.simulation is not None
-        )
-        if (
-            is_near_pass
-            and current.evaluation is not None
-            and current.simulation is not None
-        ):
-            output_sim = (
-                current.simulation.model_dump(mode="json")
-                if hasattr(current.simulation, "model_dump")
-                else dict(current.simulation)
-            )
-            output_eval = (
-                current.evaluation.model_dump(mode="json")
-                if hasattr(current.evaluation, "model_dump")
-                else dict(current.evaluation)
-            )
-            if isinstance(output_eval, dict):
-                sc = output_eval.setdefault("scorecard", {})
-                if isinstance(sc, dict):
-                    sharpe_sc_val = sc.get("sharpe")
-                    if sharpe_sc_val is None or float(sharpe_sc_val) <= 0.0:
-                        if eff_sharpe > 0.0:
-                            sc["sharpe"] = eff_sharpe
-        else:
-            output_sim = cast(Any, None)
-            output_eval = cast(Any, None)
-
         output.update(
             {
                 "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -1541,8 +1500,10 @@ def _inner_research_decision_impl(
                         ],
                     ]
                 )(),
-                "simulation": output_sim,
-                "evaluation": output_eval,
+                "simulation": None,
+                "evaluation": None,
+                "optimization_report": None,
+                "robustness_report": None,
                 "submission_request": cast(Any, None),
                 "parent_candidate": (
                     target_cand.model_dump(mode="json")

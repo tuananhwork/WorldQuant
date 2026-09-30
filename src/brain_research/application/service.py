@@ -1164,6 +1164,31 @@ class AutonomousRunService:
                 candidate=state.candidate,
             )
             persisted_candidates.add(state.candidate.candidate_id)
+            if (
+                state.simulation is not None
+                and getattr(state.simulation, "candidate_id", None)
+                == state.candidate.candidate_id
+            ):
+                self.repository.save_simulation(
+                    simulation_id=(
+                        state.simulation.external_id
+                        or state.simulation.operation_key
+                    ),
+                    candidate_id=state.candidate.candidate_id,
+                    operation_key=state.simulation.operation_key,
+                    result=state.simulation,
+                    settings=state.simulation.settings
+                    or dict(DEFAULT_SIMULATION_SETTINGS),
+                )
+            if (
+                state.evaluation is not None
+                and getattr(state.evaluation, "candidate_id", None)
+                == state.candidate.candidate_id
+            ):
+                self.repository.save_evaluation(
+                    candidate_id=state.candidate.candidate_id,
+                    decision=state.evaluation,
+                )
         if state.candidate_batch:
             for batch_c in state.candidate_batch:
                 if (

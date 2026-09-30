@@ -1331,6 +1331,8 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         d_clean = str(directive).strip()
         if d_clean and d_clean not in updated_directives:
             updated_directives.append(d_clean)
+    if len(updated_directives) > 4:
+        updated_directives = updated_directives[-4:]
 
     extracted_culprit: str | None = None
     if (
@@ -1472,10 +1474,14 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
                 if canonical_name not in offending_fields:
                     offending_fields.append(canonical_name)
             else:
+                _protected_group_and_market_fields = {
+                    "subindustry", "industry", "sector", "market", "exchange", "country", "currency",
+                    "close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "cap", "sharesout",
+                }
                 culprit_tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", culprit_str)
                 for tok in culprit_tokens:
                     tok_lower = tok.lower()
-                    if tok_lower in all_target_field_names:
+                    if tok_lower in all_target_field_names and tok_lower not in _protected_group_and_market_fields:
                         canonical_name = catalog_field_names_lower.get(
                             tok_lower, tok_lower
                         )
@@ -1489,24 +1495,31 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
             else (latest_exp.candidate.expression if latest_exp.candidate else "")
         )
         if cand_expr and (has_concentrated_weight or has_severe_negative):
+            _protected_group_and_market_fields = {
+                "subindustry", "industry", "sector", "market", "exchange", "country", "currency",
+                "close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "cap", "sharesout",
+            }
             is_scale_normalized = has_division_operator(cand_expr)
             tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", cand_expr)
             for tok in tokens:
                 tok_lower = tok.lower()
-                if tok_lower in unnormalized_accounting_fields or (
-                    not is_scale_normalized
-                    and tok_lower in all_target_field_names
-                    and tok_lower
-                    not in {"close", "open", "high", "low", "volume", "vwap", "returns"}
-                ):
+                if (
+                    tok_lower in unnormalized_accounting_fields
+                    or (not is_scale_normalized and tok_lower in all_target_field_names)
+                ) and tok_lower not in _protected_group_and_market_fields:
                     canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
                     if canonical_name not in offending_fields:
                         offending_fields.append(canonical_name)
 
         for f in offending_fields:
             f_clean = str(f).strip()
-            if f_clean and f_clean not in updated_excluded_fields:
-                updated_excluded_fields.append(f_clean)
+            _protected_fields_lower = {
+                "subindustry", "industry", "sector", "market", "exchange", "country", "currency",
+                "close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "cap", "sharesout",
+            }
+            if f_clean and f_clean.lower() not in _protected_fields_lower:
+                if f_clean not in updated_excluded_fields:
+                    updated_excluded_fields.append(f_clean)
             if f_clean and f_clean not in updated_culprits:
                 updated_culprits.append(f_clean)
 

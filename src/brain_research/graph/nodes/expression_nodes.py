@@ -2011,6 +2011,8 @@ def _dedupe(
                     )
                     p_state = current.to_state()
                     p_state["candidate"] = cand_valid.model_dump(mode="json")
+                    p_state["evaluation"] = None
+                    p_state["simulation"] = None
                     try:
                         persist(GraphStateModel.from_state(p_state))
                     except Exception:

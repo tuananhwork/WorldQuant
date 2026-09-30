@@ -868,12 +868,17 @@ class DomainStateRepository:
     ) -> None:
         with Session(self.engine) as session, session.begin():
             existing = session.execute(
-                select(EvaluationRecord.evaluation_id)
+                select(EvaluationRecord)
                 .where(EvaluationRecord.candidate_id == candidate_id)
                 .where(EvaluationRecord.policy_version == decision.policy_version)
                 .limit(1)
-            ).first()
+            ).scalars().first()
             if existing is not None:
+                # Update if new decision has passed=True or more recent outcome
+                if decision.passed or not existing.passed:
+                    existing.passed = decision.passed
+                    existing.scorecard = decision.scorecard
+                    existing.rejection_reasons = decision.rejection_reasons
                 return
             session.add(
                 EvaluationRecord(

@@ -84,21 +84,38 @@ def _planner_agent(
                     if current.current_hypothesis
                     else None
                 )
+                updated_packet = (
+                    current.research_packet.model_copy(
+                        update={
+                            "hypothesis": pivoted.statement,
+                            "statement": pivoted.statement,
+                            "target_intents": list(pivoted.required_intents),
+                            "card_hash": pivoted.card_hash,
+                        }
+                    )
+                    if current.research_packet
+                    else None
+                )
                 synced_pivoted_contract = _sync_allocation_contract_with_hypothesis(
                     current.allocation_contract,
                     updated_hyp,
-                    current.research_packet,
+                    updated_packet or current.research_packet,
                 )
                 current = current.model_copy(
                     update={
                         "hypothesis_card": pivoted,
                         "current_hypothesis": updated_hyp,
+                        "research_packet": updated_packet,
                         "allocation_contract": synced_pivoted_contract,
                     }
                 )
                 pivoted_update["hypothesis_card"] = pivoted.model_dump(mode="json")
                 if updated_hyp is not None:
                     pivoted_update["current_hypothesis"] = updated_hyp.model_dump(
+                        mode="json"
+                    )
+                if updated_packet is not None:
+                    pivoted_update["research_packet"] = updated_packet.model_dump(
                         mode="json"
                     )
                 pivoted_update["allocation_contract"] = synced_pivoted_contract
@@ -153,18 +170,22 @@ def _planner_agent(
                 or getattr(b, "mapping_kind", None) == "UNSUPPORTED"
             ]
 
+            unresolved_intents_count = (
+                len(missing_intents)
+                + len(unresolved_intents)
+                + len(unsupported_bindings)
+            )
             total_intents_count = (
                 len(missing_intents) + len(unresolved_intents) + len(bindings)
             )
 
-            if missing_intents or unresolved_intents or unsupported_bindings:
+            if total_intents_count > 0 and (
+                unresolved_intents_count == total_intents_count
+                or (unresolved_intents_count / total_intents_count > 0.5)
+            ):
                 is_unsupported = True
             elif (
-                intent_map.status
-                in (
-                    IntentMapStatus.UNSUPPORTED_METADATA,
-                    IntentMapStatus.UNSUPPORTED,
-                )
+                intent_map.status == IntentMapStatus.UNSUPPORTED
                 and total_intents_count > 0
             ):
                 is_unsupported = True

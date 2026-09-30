@@ -620,7 +620,7 @@ def _curate_grouping_fields(catalog: Any, max_fields: int = 8) -> list[str]:
         if len(curated) >= max_fields:
             break
 
-    if len(curated) < max_fields:
+    if not curated:
         for f in raw_fields:
             f_str = str(f)
             if f_str not in curated:
@@ -712,8 +712,19 @@ def _resolve_thematic_fields(
         except Exception:
             pass
 
-    def _is_event_field(name: str, obj: Any) -> bool:
-        if name in EVENT_TYPE_FIELDS:
+    from brain_research.application.context_compiler import (
+        CANONICAL_FUNDAMENTAL_FIELDS,
+        _metric_stem,
+    )
+
+    def _is_invalid_thematic_field(name: str, obj: Any) -> bool:
+        f_low = name.lower()
+        if (
+            name in EVENT_TYPE_FIELDS
+            or f_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
+            or f_low.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
+            or "deferred_tax" in f_low
+        ):
             return True
         if obj is not None:
             if getattr(obj, "is_event", False) or getattr(obj, "event", False):
@@ -723,8 +734,22 @@ def _resolve_thematic_fields(
                 .strip()
                 .lower()
             )
-            if dtype in {"event", "event_type", "event-type"}:
+            if dtype in {"event", "event_type", "event-type", "vector", "group", "classification"}:
                 return True
+            ds_id = str(getattr(obj, "dataset_id", "") or "").lower()
+            subcat = str(getattr(obj, "subcategory", "") or "").lower()
+            desc_low = str(getattr(obj, "description", "") or "").lower()
+            if ds_id == "fundamental2" or "footnote" in subcat or "forecast type" in desc_low:
+                return True
+            cov = getattr(obj, "coverage", None)
+            if cov is not None:
+                eff_cov = (
+                    0.90
+                    if f_low in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
+                    else float(cov)
+                )
+                if eff_cov < 0.65:
+                    return True
         return False
 
     target_cats: set[str] = set()
@@ -749,7 +774,13 @@ def _resolve_thematic_fields(
             )
             or []
         )
-        target_kws.update(str(k).lower() for k in kws if k)
+        for k in kws:
+            if k:
+                k_low = str(k).lower().strip()
+                target_kws.add(k_low)
+                k_snake = re.sub(r"[^a-z0-9]+", "_", k_low).strip("_")
+                if k_snake:
+                    target_kws.add(k_snake)
     if packet and not target_cats:
         cats = (
             getattr(packet, "target_categories", None)
@@ -760,22 +791,35 @@ def _resolve_thematic_fields(
 
     prioritized: list[str] = []
     regular: list[str] = []
+    stem_counts: dict[str, int] = {}
 
-    # First add vector search results if not event / excluded
+    # First add vector search results if valid and not stem-saturated
     for name in vector_field_names:
         if name.lower() in excluded_set:
             continue
         f_obj = field_map.get(name) if isinstance(field_map, dict) else None
-        if _is_event_field(name, f_obj):
+        if _is_invalid_thematic_field(name, f_obj):
+            continue
+        stem = _metric_stem(name)
+        if stem_counts.get(stem, 0) >= 2:
             continue
         prioritized.append(name)
+        stem_counts[stem] = stem_counts.get(stem, 0) + 1
 
-    # Then check metadata matches from all_names
-    for name in all_names:
+    # Then check metadata matches from all_names (canonical fundamental fields and keyword matches first)
+    sorted_all_names = sorted(
+        all_names,
+        key=lambda n: (
+            0 if n.lower() in CANONICAL_FUNDAMENTAL_FIELDS else 1,
+            0 if target_kws and any(kw in n.lower() for kw in target_kws) else 1,
+            n,
+        ),
+    )
+    for name in sorted_all_names:
         if name.lower() in excluded_set or name in prioritized:
             continue
         f_obj = field_map.get(name) if isinstance(field_map, dict) else None
-        if _is_event_field(name, f_obj):
+        if _is_invalid_thematic_field(name, f_obj):
             continue
         f_cat = str(getattr(f_obj, "category", "") or "").lower()
         is_match = False
@@ -785,7 +829,10 @@ def _resolve_thematic_fields(
             is_match = True
 
         if is_match:
-            prioritized.append(name)
+            stem = _metric_stem(name)
+            if stem_counts.get(stem, 0) < 2:
+                prioritized.append(name)
+                stem_counts[stem] = stem_counts.get(stem, 0) + 1
         else:
             regular.append(name)
 
@@ -1527,7 +1574,7 @@ class AlphaAgent:
                     )
                 if any("EVENT" in str(e) for e in val.errors):
                     hints.append(
-                        "EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field."
+                        "EVENT data type cannot be passed to continuous matrix or time-series operators such as ts_backfill. Select a continuous matrix field from the catalog instead."
                     )
                 if has_unconstrained_divide(raw_expr) or any(
                     "UNCONSTRAINED" in str(e) for e in val.errors
@@ -1552,6 +1599,10 @@ class AlphaAgent:
                 ):
                     hints.append(
                         "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
+                    )
+                if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
+                    hints.append(
+                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers (e.g. replace multiply(-1, x) with reverse(x) or remove nested group_scale inside group_neutralize) while strictly preserving denominator protection on all divide() calls."
                     )
 
                 hint_text = (
@@ -2519,7 +2570,7 @@ class AlphaAgent:
                     )
                 if any("EVENT" in str(e) for e in val.errors):
                     hints.append(
-                        "EVENT data type cannot be passed to arithmetic or time-series operators. Wrap with ts_backfill(field, lookback) or select a continuous matrix field."
+                        "EVENT data type cannot be passed to continuous matrix or time-series operators such as ts_backfill. Select a continuous matrix field from the catalog instead."
                     )
                 if has_unconstrained_divide(raw_expr) or any(
                     "UNCONSTRAINED" in str(e) for e in val.errors
@@ -2544,6 +2595,10 @@ class AlphaAgent:
                 ):
                     hints.append(
                         "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
+                    )
+                if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
+                    hints.append(
+                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers (e.g. replace multiply(-1, x) with reverse(x) or remove nested group_scale inside group_neutralize) while strictly preserving denominator protection on all divide() calls."
                     )
 
                 hint_text = (

@@ -659,11 +659,18 @@ def _align_hypothesis_to_allocation(
         catalog,
         allocation,
     )
+    raw_llm_intents = list(getattr(hypothesis, "target_intents", []) or [])
+    from brain_research.graph.nodes.hypothesis_formulation import (
+        _catalog_backed_intents,
+    )
+
+    valid_llm_intents = _catalog_backed_intents(catalog, raw_llm_intents)
+    merged_intents = list(dict.fromkeys([*valid_llm_intents, *intents]))[:8]
     return hypothesis.model_copy(
         update={
             "target_categories": categories[:16],
             "target_field_keywords": keywords,
-            "target_intents": intents,
+            "target_intents": merged_intents or intents,
             "tags": list(dict.fromkeys([*hypothesis.tags, theme.value])),
         }
     )
@@ -761,13 +768,24 @@ def pivot_hypothesis_to_catalog_domain(
         pattern = re.compile(re.escape(kw), re.IGNORECASE)
         statement = pattern.sub("equity cross-sectional market", statement)
 
-    pivoted_intents = ["sentiment_score", "analyst_estimates", "returns", "volume"]
+    existing_req = list(
+        getattr(hypothesis, "required_intents", [])
+        or getattr(hypothesis, "target_intents", [])
+        or []
+    )
     if catalog is not None:
         from brain_research.graph.nodes.hypothesis_formulation import (
             _catalog_backed_intents,
         )
 
-        pivoted_intents = _catalog_backed_intents(catalog, pivoted_intents)[:4]
+        valid_existing = _catalog_backed_intents(catalog, existing_req)
+        pivoted_intents = (
+            valid_existing[:4]
+            if valid_existing
+            else _catalog_backed_intents(catalog, ["returns", "volume"])[:2]
+        )
+    else:
+        pivoted_intents = existing_req[:4] or ["returns", "volume"]
 
     if hasattr(hypothesis, "model_copy"):
         return hypothesis.model_copy(

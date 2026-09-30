@@ -359,22 +359,27 @@ def _route_after_research_decision(
     # 1. Post-IS Optimization Gate (Decision 41 & Decision 105):
     # Any candidate that passes IS evaluation is routed into optimize_agent for Pareto Hill-Climbing
     # before final submission, unless optimization has already completed or is explicitly disabled.
+    opt_rep = state.get("optimization_report")
+    curr_cid = getattr(current.candidate, "candidate_id", None) if current.candidate else None
+    has_candidate_optimized = (
+        (isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid)
+        or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
+    )
     if current.evaluation is not None and current.evaluation.passed:
-        has_optimized = state.get("optimization_report") is not None or (
-            current.candidate is not None
-            and getattr(current.candidate, "is_optimized", False)
-        )
-        if getattr(settings, "enable_post_is_optimization", True) and not has_optimized:
+        if getattr(settings, "enable_post_is_optimization", True) and not has_candidate_optimized:
             return "optimize_agent"
         return "submit_preflight"
 
     # 2. Near-Pass & High-Performing Optimization Route (ADR-116):
     # Evaluated BEFORE NEW_HYPOTHESIS to prevent shadowing high-Sharpe or high-PnL candidates.
-    has_already_optimized = state.get("optimization_report") is not None or (
-        current.candidate is not None
-        and getattr(current.candidate, "is_optimized", False)
-    )
-    if current.evaluation is not None and not current.evaluation.passed and not has_already_optimized:
+    eval_cid = getattr(current.evaluation, "candidate_id", None) if current.evaluation else None
+    eval_belongs_to_candidate = bool(eval_cid and curr_cid and eval_cid == curr_cid)
+    if (
+        current.evaluation is not None
+        and not current.evaluation.passed
+        and not has_candidate_optimized
+        and eval_belongs_to_candidate
+    ):
         eval_sharpe = (
             float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
             if current.evaluation and current.evaluation.scorecard
@@ -398,7 +403,7 @@ def _route_after_research_decision(
         if (
             eval_sharpe >= 1.20
             or eval_sharpe >= near_pass_threshold
-            or cand_pnl > 1_000_000.0
+            or (cand_pnl >= 1_000_000.0 and eval_sharpe >= 1.00)
             or (
                 cand_pnl > 1_000_000.0
                 and eval_sharpe >= target_sharpe * 0.5
@@ -438,7 +443,13 @@ def _route_after_optimize(
     }
     if current.status in terminal_statuses:
         return "persist_memory"
-    return "robustness_agent"
+    # Only test robustness if candidate passed evaluation or optimizer produced an improved candidate
+    if current.evaluation is not None and current.evaluation.passed:
+        return "robustness_agent"
+    opt_rep = state.get("optimization_report")
+    if isinstance(opt_rep, dict) and opt_rep.get("improved"):
+        return "robustness_agent"
+    return "persist_memory"
 
 
 def _should_refresh_packet_for_queue(current: GraphStateModel) -> bool:
@@ -681,7 +692,11 @@ def _route_after_promotion(
 def _route_after_preflight(
     state: GraphState,
 ) -> Literal["browser_submit", "persist_memory"]:
-    return "browser_submit" if "submission_request" in state else "persist_memory"
+    return (
+        "browser_submit"
+        if state.get("submission_request") is not None
+        else "persist_memory"
+    )
 
 
 def _persist_memory(

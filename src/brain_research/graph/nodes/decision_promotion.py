@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
+from typing import Any, cast
 
 from brain_research.application.contracts import (
     BrowserAdapter,
@@ -250,12 +251,35 @@ def _optimize_agent(
             0, result.simulations_run
         )
         if result.improved:
-            output["candidate"] = result.best_candidate.model_dump(mode="json")
-            output["candidate_id"] = result.best_candidate.candidate_id
+            from brain_research.domain.models import (
+                CandidateExperiment,
+                CandidateStatus,
+            )
+            eval_status = (
+                CandidateStatus.EVALUATED
+                if result.best_evaluation is not None
+                else getattr(result.best_candidate, "status", CandidateStatus.STATIC_VALID)
+            )
+            best_cand = result.best_candidate.model_copy(update={"status": eval_status})
+            output["candidate"] = best_cand.model_dump(mode="json")
+            output["candidate_id"] = best_cand.candidate_id
             if result.best_simulation is not None:
                 output["simulation"] = result.best_simulation.model_dump(mode="json")
             if result.best_evaluation is not None:
                 output["evaluation"] = result.best_evaluation.model_dump(mode="json")
+
+            opt_exp = CandidateExperiment(
+                candidate=best_cand,
+                simulation=result.best_simulation,
+                evaluation=result.best_evaluation,
+            )
+            existing_exps = list(current.experiments or [])
+            formatted_exps: list[dict[str, Any]] = [
+                e.model_dump(mode="json") if hasattr(e, "model_dump") else cast(dict[str, Any], e)
+                for e in existing_exps
+            ]
+            formatted_exps.append(opt_exp.model_dump(mode="json"))
+            output["experiments"] = formatted_exps
 
         output["status"] = RunStatus.RUNNING.value
         return output
@@ -373,7 +397,16 @@ def _robustness_agent(
                     expression=variant.expression,
                     settings=current.simulation_settings,
                 )
-                sim_res = browser.simulate(req)
+                try:
+                    sim_res = browser.simulate(req)
+                except BrowserOperationTimeoutError as exc:
+                    logger.warning(
+                        "[Robustness] Simulation timed out for variant %s: %s; early stopping robustness testing",
+                        variant.candidate_id,
+                        exc,
+                    )
+                    early_stopped = True
+                    break
                 eval_dec = evaluate_simulation(
                     policy=current.evaluation_policy,
                     metrics=sim_res.metrics,

@@ -266,6 +266,10 @@ class HypothesisFormulation(StrictModel):
                 data["holding_horizon_days"] = max(numeric_horizons)
         if data.get("expected_direction") is None:
             data["expected_direction"] = "null"
+        elif isinstance(data.get("expected_direction"), str):
+            exp_dir = str(data["expected_direction"]).strip()
+            if len(exp_dir) > 256:
+                data["expected_direction"] = exp_dir[:256]
 
         for list_field in (
             "falsification_criteria",
@@ -297,6 +301,8 @@ class HypothesisFormulation(StrictModel):
                     data[list_field] = [
                         str(item).strip() for item in raw_val if str(item).strip()
                     ]
+        if "target_intents" in data and isinstance(data["target_intents"], list):
+            data["target_intents"] = data["target_intents"][:8]
         return data
 
     title: str = Field(min_length=1, max_length=256)
