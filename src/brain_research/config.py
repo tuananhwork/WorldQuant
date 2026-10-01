@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     vector_store_path: Path = Path("data/qdrant_datafield_catalog")
     datasets_snapshot_path: Path = Path("data/datasets/datasets.json")
     llm_base_url: str = "http://127.0.0.1:8317/v1"
-    llm_model_name: str = "gemini-3.7-flash-high"
+    llm_model_name: str = "gemini-3.8-flash-high"
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None
     llm_timeout_seconds: float = Field(default=120.0, gt=0, le=600)

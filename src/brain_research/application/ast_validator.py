@@ -762,3 +762,61 @@ def check_rank_hygiene(
             f"EXCESSIVE_PARALLEL_RANK: excessive parallel rank count ({count} > {max_parallel} distinct rank transforms)",
         )
     return False, None
+
+
+SAFE_LARGE_CAP_DENOMINATORS: frozenset[str] = frozenset(
+    {
+        "cap",
+        "market_capitalization",
+        "assets",
+        "total_assets",
+        "equity",
+        "total_equity",
+        "debt",
+        "total_debt",
+        "sales",
+        "revenue",
+    }
+)
+
+
+def detect_unconstrained_denominators(
+    expression: str,
+    *,
+    universe: str | None = None,
+) -> list[str]:
+    """Detect unconstrained or volatile near-zero denominator fields in an expression.
+
+    In large-cap equity universes (TOP500, TOP1000, TOP3000), balance sheet scale and
+    market capitalization metrics (cap, assets, equity) are strictly positive scalars
+    and not unconstrained zero-division risks.
+    """
+    if not expression or not isinstance(expression, str):
+        return []
+    import re
+
+    is_large_cap = bool(
+        universe and str(universe).upper() in {"TOP500", "TOP1000", "TOP3000"}
+    )
+    denominators: list[str] = []
+
+    # Match divide(x, y)
+    for match in re.finditer(
+        r"divide\s*\(\s*[^,]+,\s*([a-zA-Z0-9_]+)\s*\)", expression
+    ):
+        denom = match.group(1).lower().strip()
+        if is_large_cap and denom in SAFE_LARGE_CAP_DENOMINATORS:
+            continue
+        if denom not in denominators:
+            denominators.append(denom)
+
+    # Match x / y
+    for match in re.finditer(r"/\s*([a-zA-Z0-9_]+)\b", expression):
+        denom = match.group(1).lower().strip()
+        if is_large_cap and denom in SAFE_LARGE_CAP_DENOMINATORS:
+            continue
+        if denom not in denominators:
+            denominators.append(denom)
+
+    return denominators
+

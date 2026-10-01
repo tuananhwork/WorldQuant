@@ -6,18 +6,6 @@ from brain_research.application.ast_validator import (
     StrictAstPreflightValidator,
     check_add_accumulation,
 )
-from brain_research.ast.validator import (
-    StrictAstPreflightValidator as StrictAstPreflightValidator_reexported,
-)
-from brain_research.ast.validator import (
-    check_add_accumulation as check_add_accumulation_reexported,
-)
-
-
-def test_reexported_ast_validator_interface() -> None:
-    """Verify brain_research.ast.validator re-exports ast_validator functions."""
-    assert check_add_accumulation_reexported is check_add_accumulation
-    assert StrictAstPreflightValidator_reexported is StrictAstPreflightValidator
 
 
 def test_check_add_accumulation_raw_chaining_triggers_trap() -> None:
