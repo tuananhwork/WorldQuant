@@ -98,9 +98,10 @@ def test_route_after_research_decision_clean_routing() -> None:
         rejection_reasons=[],
     ).model_dump(mode="json")
     # Pre-optimization routes to optimize_agent (Decision 41/105)
+    state["candidate"] = {"candidate_id": "cand-pass", "expression": "rank(close)", "fingerprint": "fp-pass"}
     assert _route_after_research_decision(state) == "optimize_agent"
     # Post-optimization routes to submit_preflight
-    state["optimization_report"] = {"improved": True, "best_score": 1.9}
+    state["optimization_report"] = {"candidate_id": "cand-pass", "improved": True, "best_score": 1.9}
     assert _route_after_research_decision(state) == "submit_preflight"
 
     # 3. CONTINUE_HYPOTHESIS -> expression_agent

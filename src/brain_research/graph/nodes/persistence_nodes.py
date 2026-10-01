@@ -361,19 +361,19 @@ def _route_after_research_decision(
     # before final submission, unless optimization has already completed or is explicitly disabled.
     opt_rep = state.get("optimization_report")
     curr_cid = getattr(current.candidate, "candidate_id", None) if current.candidate else None
+    eval_cid = getattr(current.evaluation, "candidate_id", None) if current.evaluation else None
+    eval_belongs_to_candidate = bool(not eval_cid or (curr_cid and eval_cid == curr_cid))
     has_candidate_optimized = (
         (isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid)
         or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
     )
-    if current.evaluation is not None and current.evaluation.passed:
+    if current.evaluation is not None and current.evaluation.passed and eval_belongs_to_candidate:
         if getattr(settings, "enable_post_is_optimization", True) and not has_candidate_optimized:
             return "optimize_agent"
         return "submit_preflight"
 
     # 2. Near-Pass & High-Performing Optimization Route (ADR-116):
     # Evaluated BEFORE NEW_HYPOTHESIS to prevent shadowing high-Sharpe or high-PnL candidates.
-    eval_cid = getattr(current.evaluation, "candidate_id", None) if current.evaluation else None
-    eval_belongs_to_candidate = bool(eval_cid and curr_cid and eval_cid == curr_cid)
     if (
         current.evaluation is not None
         and not current.evaluation.passed
@@ -637,9 +637,7 @@ def _route_after_persist(
     }:
         if current.candidate_queue or current.next_candidate_queued:
             return "static_validate"
-        if cand_status in {CandidateStatus.BLOCKED, CandidateStatus.BLOCKED.value}:
-            return "expression_agent"
-        # Hàng đợi trống sau khi duplicate / rejected early / failed sim -> chuyển sang sinh giả thuyết mới
+        # Hàng đợi trống sau khi duplicate / rejected early / blocked / failed sim -> chuyển sang sinh giả thuyết mới
         if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"
         return "research_agent"

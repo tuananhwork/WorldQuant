@@ -1996,6 +1996,7 @@ def _dedupe(
                     update={"status": CandidateStatus.DUPLICATE}
                 ).model_dump(mode="json")
                 output["candidate_batch"] = []
+                output["candidate_queue"] = []
                 output["next_candidate_queued"] = False
                 output["consecutive_duplicates"] = current.consecutive_duplicates + 1
                 output["excluded_expressions"] = new_excluded
@@ -2029,6 +2030,9 @@ def _dedupe(
             output["candidate_id"] = unique_batch[0].candidate_id
             output["candidate_batch"] = [
                 c.model_dump(mode="json") for c in unique_batch
+            ]
+            output["candidate_queue"] = [
+                c.model_dump(mode="json") for c in unique_batch[1:]
             ]
             output["next_candidate_queued"] = False
             output["consecutive_duplicates"] = 0

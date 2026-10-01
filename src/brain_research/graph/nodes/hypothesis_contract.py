@@ -664,7 +664,9 @@ def _align_hypothesis_to_allocation(
         _catalog_backed_intents,
     )
 
-    valid_llm_intents = _catalog_backed_intents(catalog, raw_llm_intents)
+    valid_llm_intents = (
+        _catalog_backed_intents(catalog, raw_llm_intents) if raw_llm_intents else []
+    )
     merged_intents = list(dict.fromkeys([*valid_llm_intents, *intents]))[:8]
     return hypothesis.model_copy(
         update={

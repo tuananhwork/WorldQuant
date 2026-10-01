@@ -723,8 +723,10 @@ class FieldIntentMapper:
                 "asset_turnover",
             ):
                 if str(field.category or "").upper() in (
+                    "FUNDAMENTAL",
                     "FUNDAMENTAL_BASIC",
                     "FINANCIAL_RATIOS",
+                    "ANALYST",
                     "ANALYST_ESTIMATES",
                 ):
                     proxies.append(
@@ -919,7 +921,11 @@ class FieldIntentMapper:
             or (intent and _norm(intent) in approved)
             # If card's allowed_proxy_intents contains abstract economic intents (from target_intents[4:])
             # rather than explicit catalog field names, allow catalog-approved proxies for the required intent.
-            or any(_norm(value) in FieldIntentMapper._approved_proxy_names for value in card.allowed_proxy_intents)
+            or any(
+                _norm(_field.name) in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
+                or _norm(_field.field_role) in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
+                for value in card.allowed_proxy_intents
+            )
         )
 
     @staticmethod
@@ -1119,7 +1125,10 @@ class FieldIntentMapper:
             authoritative = _field_authoritative(field)
             if kind is MappingKind.APPROVED_PROXY:
                 approved = {_norm(value) for value in card.allowed_proxy_intents}
-                has_abstract_proxies = any(_norm(value) in FieldIntentMapper._approved_proxy_names for value in card.allowed_proxy_intents)
+                has_abstract_proxies = any(
+                    _norm(field.name) in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
+                    for value in card.allowed_proxy_intents
+                )
                 if (
                     approved
                     and not has_abstract_proxies
@@ -1398,13 +1407,22 @@ class ExpressionFeasibilityGate:
             "asset_turnover",
         ):
             if category_upper in (
+                "FUNDAMENTAL",
                 "FUNDAMENTAL_BASIC",
                 "FINANCIAL_RATIOS",
+                "ANALYST",
                 "ANALYST_ESTIMATES",
             ):
                 return True
         elif intent_norm in ("sentiment", "sentiment_score", "social", "news"):
-            if category_upper in ("SENTIMENT", "NEWS", "SOCIAL"):
+            if category_upper in (
+                "SENTIMENT",
+                "NEWS",
+                "NEWS_SENTIMENT",
+                "SOCIAL",
+                "SOCIAL MEDIA",
+                "SOCIAL_MEDIA",
+            ):
                 return True
         elif intent_norm in (
             "volatility",
@@ -1414,7 +1432,7 @@ class ExpressionFeasibilityGate:
             "implied_volatility",
             "variance",
         ):
-            if category_upper in ("OPTION", "VOLATILITY"):
+            if category_upper in ("OPTION", "OPTIONS", "VOLATILITY"):
                 return True
         elif intent_norm in (
             "debt_equity",
@@ -1431,7 +1449,7 @@ class ExpressionFeasibilityGate:
             ):
                 return True
         elif intent_norm in ("liquidity", "turnover", "volume_liquidity", "adv"):
-            if category_upper in ("PRICE_VOLUME", "LIQUIDITY"):
+            if category_upper in ("PRICE_VOLUME", "PRICE VOLUME", "LIQUIDITY"):
                 return True
 
         return False

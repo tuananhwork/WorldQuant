@@ -132,8 +132,15 @@ def _optimize_agent(
             current.evaluation
             and (
                 current.evaluation.passed
+                or eval_sharpe >= 1.20
+                or eval_sharpe >= 0.95 * min_sh_policy
                 or (eval_sharpe >= 0.90 * min_sh_policy and eval_fitness >= 0.70 * min_fit_policy)
                 or (cand_pnl >= 1000000.0 and eval_sharpe >= 1.00)
+                or (
+                    cand_pnl > 1000000.0
+                    and eval_sharpe >= 0.50 * min_sh_policy
+                    and cand_turnover <= 0.35
+                )
             )
         )
         if (

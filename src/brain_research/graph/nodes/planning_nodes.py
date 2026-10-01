@@ -162,33 +162,39 @@ def _planner_agent(
             )
             bindings = list(getattr(intent_map, "bindings", []) or [])
 
-            unsupported_bindings = [
-                b
+            unsupported_bindings_intents = {
+                str(getattr(b, "intent", ""))
                 for b in bindings
                 if str(getattr(b, "mapping_kind", "")).upper()
                 in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
                 or getattr(b, "mapping_kind", None) == "UNSUPPORTED"
-            ]
-
-            unresolved_intents_count = (
-                len(missing_intents)
-                + len(unresolved_intents)
-                + len(unsupported_bindings)
+            }
+            unresolved_intents_set = (
+                set(missing_intents)
+                | set(unresolved_intents)
+                | unsupported_bindings_intents
             )
-            total_intents_count = (
-                len(missing_intents) + len(unresolved_intents) + len(bindings)
+            supported_bindings_count = sum(
+                1
+                for b in bindings
+                if str(getattr(b, "mapping_kind", "")).upper()
+                not in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
+                and getattr(b, "mapping_kind", None) != "UNSUPPORTED"
+            )
+            card_intents_total = (
+                len(current.hypothesis_card.required_intents)
+                if current.hypothesis_card and current.hypothesis_card.required_intents
+                else len(bindings)
             )
 
-            if total_intents_count > 0 and (
-                unresolved_intents_count == total_intents_count
-                or (unresolved_intents_count / total_intents_count > 0.5)
-            ):
-                is_unsupported = True
-            elif (
-                intent_map.status == IntentMapStatus.UNSUPPORTED
-                and total_intents_count > 0
-            ):
-                is_unsupported = True
+            # Hypothesis is only considered completely unsupported if 0 intents are supported
+            # or all intents are completely unresolved. If at least 1 intent is supported,
+            # allow planning and downstream expression generation to proceed.
+            if card_intents_total > 0:
+                if supported_bindings_count == 0 or len(unresolved_intents_set) >= card_intents_total:
+                    is_unsupported = True
+                elif len(unresolved_intents_set) / card_intents_total >= 0.75:
+                    is_unsupported = True
 
         popped_hypothesis_update = {}
         if is_unsupported:
@@ -250,18 +256,24 @@ def _planner_agent(
                 output = _with_event(
                     current,
                     "planner_agent",
-                    "EARLY_UNSUPPORTED_DATA_GATE_NO_FALLBACK",
+                    "EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS",
                     unsupported_hypothesis_id=curr_hyp_id,
                     reason="NO_SUPPORTED_HYPOTHESIS_IN_QUEUE",
                 )
                 output.update(
                     {
-                        "status": RunStatus.BLOCKED.value,
-                        "errors": bound_errors(
-                            [
-                                *current.errors,
-                                f"Hypothesis {curr_hyp_id} requires unsupported data (>50% unresolved intents) and no supported hypothesis remains in queue.",
-                            ]
+                        "status": RunStatus.RUNNING.value,
+                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                        "research_decision_reason": f"Hypothesis {curr_hyp_id} unsupported by catalog and queue empty; pivoting to new hypothesis.",
+                        "candidate_batch": [],
+                        "candidate_queue": [],
+                        "hypothesis_queue": [],
+                        "current_hypothesis": (
+                            current.current_hypothesis.model_copy(
+                                update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+                            ).model_dump(mode="json")
+                            if current.current_hypothesis
+                            else None
                         ),
                     }
                 )

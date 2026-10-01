@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import httpx
@@ -261,7 +262,10 @@ def test_simulation_store_lookup_failed_simulation_returns_failed(tmp_path: Path
     assert res2.error_code != "SIMULATION_RESERVATION_REQUIRES_RECONCILIATION"
 
 
-def test_network_failure_completes_real_simulation_reservation(tmp_path: Path):
+def test_network_failure_completes_real_simulation_reservation(
+    tmp_path: Path, monkeypatch: Any
+):
+    monkeypatch.setattr("time.sleep", lambda _: None)
     db_path = tmp_path / "runtime-network-failure.sqlite"
     settings = Settings(
         database_url=f"sqlite:///{db_path}",

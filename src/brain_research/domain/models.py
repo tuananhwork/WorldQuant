@@ -595,6 +595,33 @@ class CanonicalHypothesisCard(StrictModel):
     )
     assumptions: list[str] = Field(default_factory=list, max_length=32)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_compat_fields(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            d = dict(data)
+            thesis_val = d.pop("economic_thesis", None)
+            title_val = d.pop("title", None)
+            if "statement" not in d:
+                d["statement"] = str(thesis_val or title_val or "hypothesis statement")
+            if "economic_mechanism" not in d and "causal_mechanism" in d:
+                d["economic_mechanism"] = str(d.pop("causal_mechanism"))
+            else:
+                d.pop("causal_mechanism", None)
+            if "lineage_id" not in d:
+                d["lineage_id"] = str(d.get("hypothesis_id") or "lineage-default")
+            if "holding_horizon_days" not in d and "horizon" in d:
+                val = getattr(d.pop("horizon"), "value", None)
+                d["holding_horizon_days"] = int(val if val is not None else 20)
+            else:
+                d.pop("horizon", None)
+            if "falsification_criteria" not in d and "falsifiers" in d:
+                d["falsification_criteria"] = list(d.pop("falsifiers"))
+            else:
+                d.pop("falsifiers", None)
+            return d
+        return data
+
     @field_validator("required_intents", mode="before")
     @classmethod
     def _validate_required_intents(cls, value: Any) -> list[str]:
@@ -802,6 +829,14 @@ class FieldIntentMap(StrictModel):
     missing_intents: list[str] = Field(default_factory=list, max_length=64)
     status: IntentMapStatus
     reasons: list[str] = Field(default_factory=list, max_length=64)
+
+    @property
+    def mapped_fields(self) -> list[str]:
+        fields: list[str] = []
+        for binding in self.bindings:
+            if binding.selected_fields:
+                fields.extend(binding.selected_fields)
+        return list(dict.fromkeys(fields))
 
 
 class ExpressionCoverage(StrictModel):

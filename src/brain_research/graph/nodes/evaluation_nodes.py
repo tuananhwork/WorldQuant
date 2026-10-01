@@ -845,6 +845,42 @@ def _evaluate_impl(
         output["batch_summary"] = batch_summary
         output["batch_count"] = len(batch_evals)
         output["passing_count"] = len(passing_evals)
+        batch_quarantined = list(current.quarantined_fields or [])
+        for b_cand, b_sim, b_dec, _ in batch_evals:
+            if not b_dec.passed:
+                b_checks = (
+                    [
+                        str(chk.get("name", "")).upper()
+                        for chk in (b_sim.checks or [])
+                        if chk.get("result") == "FAIL" or chk.get("passed") is False
+                    ]
+                    if b_sim and b_sim.checks
+                    else []
+                )
+                b_metrics = b_sim.metrics if b_sim else {}
+                b_pnl = float(b_metrics.get("pnl", 0.0) or 0.0)
+                b_sharpe = float(b_metrics.get("sharpe", 0.0) or 0.0) if b_sim else 0.0
+                if is_quarantine_trigger_failure(
+                    b_dec.rejection_reasons,
+                    b_checks,
+                    pnl=b_pnl,
+                    sharpe=b_sharpe,
+                ) and b_cand:
+                    b_culprits = extract_quarantine_culprits(
+                        expression=b_cand.expression,
+                        fault_culprit=(
+                            getattr(b_dec.diagnostic_feedback, "fault_culprit", None)
+                            if b_dec.diagnostic_feedback
+                            else None
+                        ),
+                        reasons=b_dec.rejection_reasons,
+                        failed_checks=b_checks,
+                        catalog=current.catalog or default_catalog(),
+                    )
+                    for c in b_culprits:
+                        if c not in batch_quarantined:
+                            batch_quarantined.append(c)
+        output["quarantined_fields"] = batch_quarantined
         if not best_dec.passed:
             best_fc = best_dec.failure_context or _build_evaluation_failure_context(
                 current, best_dec.rejection_reasons, best_sim.metrics, best_sim.checks

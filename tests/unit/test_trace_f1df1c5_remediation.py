@@ -333,14 +333,14 @@ def test_post_eval_routing_and_optimization_report_scoping() -> None:
         operation_key="op-a",
         execution_mode=ExecutionMode.SIMULATED,
         status="SUCCEEDED",
-        metrics={"sharpe": 1.30, "fitness": 0.50, "pnl": 2000000.0, "turnover": 0.20},
+        metrics={"sharpe": 0.85, "fitness": 0.50, "pnl": 100000.0, "turnover": 0.20},
     )
     eval_a = EvaluationDecision(
         candidate_id="cand-a",
         policy_version="v1",
         passed=False,
         rejection_reasons=["LOW_FITNESS"],
-        scorecard={"sharpe": 1.30, "fitness": 0.50, "pnl": 2000000.0},
+        scorecard={"sharpe": 0.85, "fitness": 0.50, "pnl": 100000.0},
     )
 
     state = {

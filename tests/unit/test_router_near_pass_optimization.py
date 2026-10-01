@@ -98,7 +98,7 @@ def test_already_optimized_candidate_routes_to_research_agent():
     )
 
     state_dict = state_model.model_dump(mode="json")
-    state_dict["optimization_report"] = {"dummy": True}
+    state_dict["optimization_report"] = {"candidate_id": cand.candidate_id, "dummy": True}
 
     route = _route_after_research_decision(state_dict)
     assert route == "research_agent", f"Expected research_agent, got {route}"

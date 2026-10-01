@@ -584,4 +584,6 @@ def test_batch_simulation_rate_limit_exhausted_error_logging(tmp_path: Path) -> 
         4,
         8,
         12,
-    )  # 1 initial + 3 retries (or 8 with internal _api_post 429 retry)
+        16,
+        20,
+    )  # 1 initial + 3 retries (or 8-20 with internal _api_post 429 exponential retry)

@@ -26,10 +26,14 @@ __all__ = [
     "StrictAstPreflightValidator",
     "check_add_accumulation",
     "check_derivative_zscore_safety",
+    "check_derivative_timeseries_safety",
+    "check_group_operator_nesting",
+    "compute_group_operator_depth",
     "check_group_operator_unit_and_arity",
     "check_normalize_arity",
     "check_rank_hygiene",
     "compute_rank_topology",
+    "has_incompatible_vector_operator",
     "validate_ast_expression",
     "validate_densify_units",
     "validate_event_compatibility",
@@ -277,8 +281,9 @@ def check_group_logical_operators(
                 or cat in {"group", "classification"}
             ):
                 group_fields_set.add(f.name)
-                if getattr(f, "field_name", None):
-                    group_fields_set.add(f.field_name)
+                fname = getattr(f, "field_name", None)
+                if fname:
+                    group_fields_set.add(str(fname))
 
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|[(),]", expression)
     for i, tok in enumerate(tokens):
@@ -347,8 +352,9 @@ def check_group_operator_unit_and_arity(
                 or cat in {"group", "classification"}
             ):
                 group_allowlist.add(f.name.lower())
-                if getattr(f, "field_name", None):
-                    group_allowlist.add(f.field_name.lower())
+                fname = getattr(f, "field_name", None)
+                if fname:
+                    group_allowlist.add(str(fname).lower())
 
     tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[(),]", expression)
     for i, tok in enumerate(tokens):
@@ -430,25 +436,74 @@ def check_normalize_arity(expression: str) -> tuple[bool, str | None]:
     return False, None
 
 
-def check_derivative_zscore_safety(expression: str) -> tuple[bool, str | None]:
-    """Check if expression applies direct ts_zscore on sparse derivative fields prone to zero variance.
+def check_derivative_timeseries_safety(expression: str) -> tuple[bool, str | None]:
+    """Check if expression applies direct ts_delta or ts_zscore on discrete step/derivative fields prone to zero variance.
 
     Returns:
         (True, None) if safe.
-        (False, error_message) if expression directly wraps ts_zscore over discrete step/derivative fields.
+        (False, error_message) if expression directly wraps ts_delta/ts_zscore over discrete step/derivative fields
+        without smoothing (e.g. ts_decay_linear or ts_mean).
     """
-    pattern = r"ts_zscore\s*\(\s*([a-zA-Z0-9_]+)\s*,"
+    pattern = r"\b(ts_zscore|ts_delta)\s*\(\s*([a-zA-Z0-9_]+)\s*,"
     for match in re.finditer(pattern, expression, re.IGNORECASE):
-        field_name = match.group(1).lower()
+        op_name = match.group(1).lower()
+        field_name = match.group(2).lower()
         if any(
             suffix in field_name
             for suffix in ("_derivative", "_diff", "_change", "revision_rank", "sparse")
         ):
             return False, (
-                f"SPARSE_DERIVATIVE_ZSCORE: Field '{field_name}' has discrete step-variance; "
-                f"use ts_rank({field_name}, window) or regularized division instead of ts_zscore."
+                f"DISCRETE_DERIVATIVE_TIMESERIES_UNSTABLE (SPARSE_DERIVATIVE_ZSCORE): Field '{field_name}' in '{op_name}' has discrete step-variance; "
+                f"smooth using ts_decay_linear/ts_mean or use ts_rank({field_name}, window) instead."
             )
     return True, None
+
+
+def check_derivative_zscore_safety(expression: str) -> tuple[bool, str | None]:
+    """Backward-compatible alias for check_derivative_timeseries_safety."""
+    return check_derivative_timeseries_safety(expression)
+
+
+def compute_group_operator_depth(expression: str) -> int:
+    """Compute the maximum nesting depth of group operators along any AST branch."""
+    if not expression or "group_" not in expression.lower():
+        return 0
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return 0
+
+    group_ops = {"group_neutralize", "group_rank", "group_zscore", "group_scale"}
+
+    def _walk(node: ASTNode) -> int:
+        val = (getattr(node, "value", "") or getattr(node, "name", "") or "").lower()
+        is_group = val in group_ops and (
+            getattr(node, "kind", "") in ("function", "operator")
+            or getattr(node, "node_type", "") == "operator"
+        )
+        children = node.children or node.args or []
+        child_depths = [_walk(c) for c in children]
+        max_child_depth = max(child_depths) if child_depths else 0
+        return (1 + max_child_depth) if is_group else max_child_depth
+
+    return _walk(ast)
+
+
+def check_group_operator_nesting(
+    expression: str,
+    max_depth: int = 2,
+) -> tuple[bool, str | None]:
+    """Reject expressions nesting group operators more than max_depth levels deep.
+
+    Stacking 3+ group operators destroys underlying cross-sectional variance and dilutes signal.
+    """
+    depth = compute_group_operator_depth(expression)
+    if depth > max_depth:
+        return True, (
+            f"EXCESSIVE_GROUP_OPERATOR_NESTING: group operator nesting depth ({depth} > {max_depth}) "
+            "destroys cross-sectional variance and dilutes true alpha signal"
+        )
+    return False, None
 
 
 def check_event_operator_compatibility(
@@ -489,6 +544,102 @@ def check_event_operator_compatibility(
     return False, None
 
 
+def has_incompatible_vector_operator(
+    expression: str, catalog: BrainCatalog | None = None
+) -> tuple[bool, str | None]:
+    """Check if continuous matrix/time-series operators receive un-aggregated vector fields.
+
+    WorldQuant Brain vector fields (e.g. analyst estimates or multi-value event records)
+    must be aggregated into continuous matrix series using vec_avg(x) or vec_sum(x)
+    before being passed to time-series or cross-sectional operators.
+    """
+    if not expression:
+        return False, None
+
+    active_catalog = catalog
+    if active_catalog is None:
+        try:
+            from brain_research.domain.alpha import resolve_active_catalog
+
+            active_catalog = resolve_active_catalog()
+        except Exception:
+            active_catalog = default_catalog()
+
+    vector_fields: dict[str, str] = {}
+    if active_catalog and hasattr(active_catalog, "fields"):
+        for f in active_catalog.fields:
+            if str(getattr(f, "data_type", "") or "").strip().lower() == "vector":
+                name = getattr(f, "name", None)
+                if name:
+                    vector_fields[name.lower()] = name
+                field_name = getattr(f, "field_name", None)
+                if field_name:
+                    vector_fields[field_name.lower()] = field_name
+    if active_catalog and hasattr(active_catalog, "field_map"):
+        for fname, f in active_catalog.field_map.items():
+            if str(getattr(f, "data_type", "") or "").strip().lower() == "vector":
+                vector_fields[fname.lower()] = fname
+                name = getattr(f, "name", None)
+                if name:
+                    vector_fields[name.lower()] = name
+
+    if not vector_fields:
+        return False, None
+
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        for vf_lower, vf_orig in vector_fields.items():
+            pattern = rf"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\s*{re.escape(vf_lower)}\b"
+            for m in re.finditer(pattern, expression, re.IGNORECASE):
+                op_name = m.group(1)
+                if not op_name.lower().startswith("vec_"):
+                    return True, (
+                        f"INCOMPATIBLE_VECTOR_OPERATOR: Operator '{op_name}' does not support raw vector input '{vf_orig}'. "
+                        f"Aggregate vector fields with vec_avg({vf_orig}) or vec_sum({vf_orig}) first."
+                    )
+        return False, None
+
+    def _walk(node: ASTNode) -> tuple[bool, str | None]:
+        children = node.children or node.args or []
+        op_name = (node.value or node.name or "").strip()
+        op_lower = op_name.lower()
+        is_op = (
+            getattr(node, "kind", "") in ("function", "operator", "binary_op", "unary_op")
+            or getattr(node, "node_type", "") == "operator"
+            or bool(children)
+        )
+
+        if is_op and not op_lower.startswith("vec_"):
+            for child in children:
+                child_children = child.children or child.args or []
+                child_kind = getattr(child, "kind", "")
+                child_type = getattr(child, "node_type", "")
+                is_leaf = (
+                    not child_children
+                    and (child_kind in ("field", "") or child_type in ("field", ""))
+                    and child_kind not in ("number", "constant")
+                    and child_type not in ("constant", "operator")
+                )
+                if is_leaf:
+                    field_name = (child.value or child.name or "").strip()
+                    if field_name.lower() in vector_fields:
+                        orig_name = vector_fields.get(field_name.lower(), field_name)
+                        return True, (
+                            f"INCOMPATIBLE_VECTOR_OPERATOR: Operator '{op_name}' does not support raw vector input '{orig_name}'. "
+                            f"Aggregate vector fields with vec_avg({orig_name}) or vec_sum({orig_name}) first."
+                        )
+
+        for child in children:
+            has_err, err = _walk(child)
+            if has_err:
+                return True, err
+
+        return False, None
+
+    return _walk(ast)
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
 
@@ -510,9 +661,9 @@ class StrictAstPreflightValidator:
         if has_add_trap and add_err:
             return False, [add_err]
 
-        is_safe_zscore, zscore_err = check_derivative_zscore_safety(expression)
-        if not is_safe_zscore and zscore_err:
-            return False, [zscore_err]
+        is_safe_ts, ts_err = check_derivative_timeseries_safety(expression)
+        if not is_safe_ts and ts_err:
+            return False, [ts_err]
 
         has_grp_err, grp_err = check_group_logical_operators(expression, self.catalog)
         if has_grp_err and grp_err:
@@ -528,6 +679,10 @@ class StrictAstPreflightValidator:
         if has_grp_unit_err and grp_unit_err:
             return False, [grp_unit_err]
 
+        has_grp_nest_err, grp_nest_msg = check_group_operator_nesting(expression, max_depth=2)
+        if has_grp_nest_err and grp_nest_msg:
+            return False, [grp_nest_msg]
+
         has_rank_err, rank_err = check_rank_hygiene(expression)
         if has_rank_err and rank_err:
             return False, [rank_err]
@@ -537,6 +692,12 @@ class StrictAstPreflightValidator:
         )
         if has_event_err and event_err:
             return False, [event_err]
+
+        has_vec_err, vec_err = has_incompatible_vector_operator(
+            expression, self.catalog
+        )
+        if has_vec_err and vec_err:
+            return False, [vec_err]
 
         validation = ExpressionCompiler(self.catalog).validate(expression)
         if not validation.valid:

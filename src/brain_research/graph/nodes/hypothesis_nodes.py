@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from typing import Any, cast
 
@@ -674,7 +675,11 @@ def _hypothesis_agent(
     )
 
     client = llm_client
-    if client is None:
+    if (
+        client is None
+        and current.adapter_mode != "fixture"
+        and os.environ.get("VECTOR_STORE_PATH") != ":memory:"
+    ):
         try:
             settings = Settings()
             if settings.llm_base_url or settings.llm_api_key:
@@ -1325,9 +1330,7 @@ def _hypothesis_agent(
                     "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
                     "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
                     "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-                    "Multi-Horizon Signal Dynamics: When evaluating slow fundamental quality disclosures (earnings, book value, capital expenditures), "
-                    "explicitly combine structural corporate quality anchors with dynamic market catalysts (analyst revision velocity, order flow, or short-term momentum) "
-                    "to align low turnover with high information velocity and daily factor timing. "
+                    "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
                     "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
                     "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
                     f"The hypothesis must target cross-sectional equities in {prompt_target_univ} ({prompt_target_reg}). "
@@ -1387,8 +1390,14 @@ def _hypothesis_agent(
                         formulation = batch_res.hypotheses[0]
                         for extra_f in batch_res.hypotheses[1:]:
                             try:
+                                norm_extra = normalize_hypothesis_formulation(
+                                    extra_f, build_evidence_dossier(current_packet)
+                                )
+                                norm_extra = _reconcile_formulation_intents(
+                                    norm_extra, current.catalog
+                                )
                                 extra_h, _ = _build_hypothesis_from_formulation(
-                                    extra_f,
+                                    norm_extra,
                                     goal_id=goal.goal_id,
                                     packet=current_packet,
                                     tags=[

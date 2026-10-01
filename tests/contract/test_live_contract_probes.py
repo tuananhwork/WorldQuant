@@ -22,19 +22,25 @@ from brain_research.domain.models import (
 @pytest.mark.contract
 def test_probe_catalog_controlled_mock(tmp_path: Path) -> None:
     """Verify catalog probe parses fields, operators, arities, and fallback caching."""
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    cat = BrainCatalog(
+        catalog_version="mock-1",
+        fields=[
+            CatalogField(name=f, category="price", description=f, data_type="matrix", metadata_status="authoritative")
+            for f in ["close", "open", "volume", "returns"]
+        ],
+        operators=[
+            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", description="rank"),
+            CatalogOperator(name="ts_delta", min_args=2, max_args=2, category="Time Series", description="delta"),
+            CatalogOperator(name="group_neutralize", min_args=2, max_args=2, category="Group", description="neutralize"),
+        ],
+    )
+    (artifacts_dir / "catalog_snapshot.json").write_text(cat.model_dump_json())
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/operators"):
-            return httpx.Response(
-                200,
-                json=[
-                    {"name": "rank", "minArgs": 1, "maxArgs": 1},
-                    {"name": "ts_delta", "minArgs": 2, "maxArgs": 2},
-                    {"name": "group_neutralize", "minArgs": 2, "maxArgs": 2},
-                ],
-            )
-        if request.url.path.endswith("/data-fields/summary"):
-            return httpx.Response(200, json=["close", "open", "volume", "returns"])
         return httpx.Response(404)
 
     client = httpx.Client(transport=httpx.MockTransport(mock_handler))
@@ -44,7 +50,7 @@ def test_probe_catalog_controlled_mock(tmp_path: Path) -> None:
         wqb_cookie_string=SecretStr("token=mock_session_token"),
         emergency_stop_path=tmp_path / "stop",
         pause_path=tmp_path / "pause",
-        artifact_root=tmp_path / "artifacts",
+        artifact_root=artifacts_dir,
     )
     probe = LiveContractProbe(settings, http_client=client)
 
@@ -238,6 +244,20 @@ def test_probe_submit_preflight_safety_gates(tmp_path: Path) -> None:
 def test_probe_run_all_probes_summary(tmp_path: Path) -> None:
     """Verify run_all_probes aggregates all probe checks into a clean summary."""
 
+    artifacts_dir = tmp_path / "artifacts"
+    artifacts_dir.mkdir(parents=True, exist_ok=True)
+    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    cat = BrainCatalog(
+        catalog_version="mock-all",
+        fields=[
+            CatalogField(name="close", category="price", description="close", data_type="matrix", metadata_status="authoritative")
+        ],
+        operators=[
+            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", description="rank")
+        ],
+    )
+    (artifacts_dir / "catalog_snapshot.json").write_text(cat.model_dump_json())
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/authentication"):
             return httpx.Response(200, json={"user": {"id": "usr-all"}})
@@ -256,7 +276,7 @@ def test_probe_run_all_probes_summary(tmp_path: Path) -> None:
         wqb_cookie_string=SecretStr("valid_token=abc"),
         emergency_stop_path=tmp_path / "stop",
         pause_path=tmp_path / "pause",
-        artifact_root=tmp_path / "artifacts",
+        artifact_root=artifacts_dir,
     )
     probe = LiveContractProbe(settings, http_client=client)
 

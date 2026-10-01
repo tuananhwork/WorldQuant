@@ -246,7 +246,7 @@ def test_hypothesis_agent_deduplicates_existing_statements():
         claims=[
             ResearchClaim(
                 claim_id="clm-1",
-                text="Reversion claim",
+                text="Reversion claim on cross-sectional liquidity and price returns.",
                 source_ids=["source-1"],
                 as_of=datetime.now(timezone.utc),
                 leakage_checked=True,

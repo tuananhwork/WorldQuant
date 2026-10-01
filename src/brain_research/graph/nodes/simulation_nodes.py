@@ -32,6 +32,7 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     RunStatus,
     SimulationRequest,
+    SimulationResult,
 )
 from brain_research.domain.transformations import (
     sanitize_ast_root_wrappers,
@@ -483,39 +484,90 @@ def _browser_simulate(
             if not sim_results:
                 sim_results = [browser.simulate(req) for req in requests]
         except BrowserOperationTimeoutError as exc:
-            operation = ExternalOperation(
-                operation_key=exc.operation_key,
-                operation_type="SIMULATE",
-                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                request_hash=_simulation_request_hash(requests[0]),
-            )
-            output = _with_event(
-                current,
-                "browser_simulate",
-                "EXTERNAL_RESULT_UNKNOWN",
-                reason="BROWSER_TIMEOUT",
-            )
-            output.update(
-                {
-                    "simulation": {
-                        "operation_key": exc.operation_key,
-                        "candidate_id": current.candidate.candidate_id,
-                        "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                        "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
-                        "error_code": "BROWSER_TIMEOUT",
-                    },
-                    "last_external_operation": operation.model_dump(mode="json"),
-                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "extraction_status": "UNKNOWN",
-                    "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(
-                        current, "BROWSER_TIMEOUT"
-                    ).model_dump(mode="json"),
-                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                }
-            )
-            return output
+            if len(requests) > 1:
+                sim_results = []
+                for req in requests:
+                    try:
+                        single_res = browser.simulate(req)
+                        sim_results.append(single_res)
+                    except BrowserOperationTimeoutError:
+                        sim_results.append(
+                            SimulationResult(
+                                operation_key=req.operation_key,
+                                candidate_id=req.candidate_id,
+                                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                                execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                                error_code="BROWSER_TIMEOUT",
+                            )
+                        )
+                if not any(r.status == ExternalOperationStatus.SUCCEEDED for r in sim_results):
+                    operation = ExternalOperation(
+                        operation_key=exc.operation_key,
+                        operation_type="SIMULATE",
+                        status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                        request_hash=_simulation_request_hash(requests[0]),
+                    )
+                    output = _with_event(
+                        current,
+                        "browser_simulate",
+                        "EXTERNAL_RESULT_UNKNOWN",
+                        reason="BROWSER_TIMEOUT",
+                    )
+                    output.update(
+                        {
+                            "simulation": {
+                                "operation_key": exc.operation_key,
+                                "candidate_id": current.candidate.candidate_id,
+                                "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                                "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
+                                "error_code": "BROWSER_TIMEOUT",
+                            },
+                            "last_external_operation": operation.model_dump(mode="json"),
+                            "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                            "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                            "extraction_status": "UNKNOWN",
+                            "evaluation_status": "SKIPPED",
+                            "failure_context": make_failure_context(
+                                current, "BROWSER_TIMEOUT"
+                            ).model_dump(mode="json"),
+                            "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                        }
+                    )
+                    return output
+            else:
+                operation = ExternalOperation(
+                    operation_key=exc.operation_key,
+                    operation_type="SIMULATE",
+                    status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                    request_hash=_simulation_request_hash(requests[0]),
+                )
+                output = _with_event(
+                    current,
+                    "browser_simulate",
+                    "EXTERNAL_RESULT_UNKNOWN",
+                    reason="BROWSER_TIMEOUT",
+                )
+                output.update(
+                    {
+                        "simulation": {
+                            "operation_key": exc.operation_key,
+                            "candidate_id": current.candidate.candidate_id,
+                            "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                            "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
+                            "error_code": "BROWSER_TIMEOUT",
+                        },
+                        "last_external_operation": operation.model_dump(mode="json"),
+                        "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                        "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                        "extraction_status": "UNKNOWN",
+                        "evaluation_status": "SKIPPED",
+                        "failure_context": make_failure_context(
+                            current, "BROWSER_TIMEOUT"
+                        ).model_dump(mode="json"),
+                        "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    }
+                )
+                return output
         except QuotaExceededError:
             output = _with_event(
                 current,
