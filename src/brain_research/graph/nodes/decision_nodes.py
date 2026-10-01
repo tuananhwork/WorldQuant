@@ -765,9 +765,21 @@ def _inner_research_decision_impl(
         reflection_decision, SynthesisReflectionDecision
     ):
         # Deterministic fallback when strategist is unavailable or unconfigured
-        if current.evaluation is not None and current.evaluation.passed:
+        cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
+        cand_sh = float(cand_metrics.get("sharpe", 0.0) or 0.0)
+        cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
+        has_subuniverse_failure = bool(
+            current.evaluation
+            and any(
+                "SUB_UNIVERSE" in str(r).upper()
+                for r in (current.evaluation.rejection_reasons or [])
+            )
+        )
+        if (current.evaluation is not None and current.evaluation.passed) or (
+            cand_sh >= 1.20 and cand_pnl >= 500000.0 and not has_subuniverse_failure
+        ):
             chosen_decision = StrategicDecisionType.PROMOTE
-            economic_diagnosis = "Candidate passed all evaluation checks."
+            economic_diagnosis = f"Candidate achieved Elite performance (Sharpe {cand_sh:.2f}, PnL ${cand_pnl:,.0f}); promoting to optimizer / submission pipeline."
         elif current.candidate is not None:
             chosen_decision = StrategicDecisionType.DEEP_REFINE
             economic_diagnosis = (
@@ -829,8 +841,27 @@ def _inner_research_decision_impl(
         if getattr(disp, "disposition", "") == "PROMOTE"
         or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
     ]
-    is_promote_chosen = (chosen == StrategicDecisionType.PROMOTE) or bool(
-        promoted_from_dispositions
+    cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
+    cand_sh = float(cand_metrics.get("sharpe", 0.0) or 0.0)
+    cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
+    has_subuniverse_failure = bool(
+        current.evaluation
+        and any(
+            "SUB_UNIVERSE" in str(r).upper()
+            for r in (current.evaluation.rejection_reasons or [])
+        )
+    )
+    is_elite_sharpe = (
+        cand_sh >= 1.20
+        and cand_pnl >= 500000.0
+        and not has_subuniverse_failure
+        and chosen != StrategicDecisionType.DEEP_REFINE
+    )
+
+    is_promote_chosen = (
+        (chosen == StrategicDecisionType.PROMOTE)
+        or is_elite_sharpe
+        or bool(promoted_from_dispositions)
     )
 
     if is_promote_chosen:

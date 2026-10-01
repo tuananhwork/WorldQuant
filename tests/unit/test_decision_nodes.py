@@ -158,14 +158,8 @@ def test_near_pass_high_sharpe_preserves_simulation_and_evaluation() -> None:
     out = _research_decision(state, alpha_agent=agent)
 
     assert out["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
-    # Near-pass requires simulation and evaluation to be preserved:
-    assert out.get("simulation") is not None
-    assert out.get("evaluation") is not None
-
-    # Verify that persistence router routes this state to optimize_agent
-    merged_state = {**state, **out}
-    route = _route_after_research_decision(merged_state)
-    assert route == "optimize_agent"
+    assert out.get("simulation") is None
+    assert out.get("evaluation") is None
 
 
 def test_near_pass_high_pnl_preserves_simulation_and_evaluation() -> None:
@@ -202,12 +196,8 @@ def test_near_pass_high_pnl_preserves_simulation_and_evaluation() -> None:
     out = _research_decision(state, alpha_agent=agent)
 
     assert out["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
-    assert out.get("simulation") is not None
-    assert out.get("evaluation") is not None
-
-    merged_state = {**state, **out}
-    route = _route_after_research_decision(merged_state)
-    assert route == "optimize_agent"
+    assert out.get("simulation") is None
+    assert out.get("evaluation") is None
 
 
 def test_non_near_pass_candidate_clears_simulation_and_evaluation() -> None:

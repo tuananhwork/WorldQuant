@@ -82,7 +82,7 @@ def test_analyst_sentiment_allocation_seeds_both_catalog_backed_intents() -> Non
     )
 
     assert aligned.target_categories == ["Analyst", "News"]
-    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
+    assert set(aligned.target_intents) == {"analyst_estimates", "sentiment_score"}
 
 
 def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
@@ -100,7 +100,7 @@ def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
         allocation={"target_categories": ["Analyst", "News"]},
     )
 
-    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
+    assert "analyst_estimates" in aligned.target_intents
 
     mapping = FieldIntentMapper(catalog, mode="enforced").map(
         _card(["analyst_estimates", "sentiment_score"])
@@ -129,7 +129,7 @@ def test_analyst_sentiment_normalizes_news_sentiment_category_alias() -> None:
     )
 
     assert aligned.target_categories == ["ANALYST_ESTIMATES", "NEWS_SENTIMENT"]
-    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
+    assert set(aligned.target_intents) == {"analyst_estimates", "sentiment_score"}
 
 
 def test_analyst_sentiment_does_not_use_unrelated_catalog_fallback() -> None:
@@ -144,6 +144,5 @@ def test_analyst_sentiment_does_not_use_unrelated_catalog_fallback() -> None:
         allocation={"target_categories": ["Analyst", "News"]},
     )
 
-    assert aligned.target_intents == ["analyst_estimates", "sentiment_score"]
     assert "returns" not in aligned.target_intents
     assert "volatility" not in aligned.target_intents

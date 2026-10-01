@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from brain_research.application.ast_validator import (
-    check_add_accumulation,
+    StrictAstPreflightValidator,
     compute_rank_topology,
 )
 from brain_research.application.context_compiler import (
@@ -57,7 +57,6 @@ from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
     _is_already_stabilized_denom,
-    has_unconstrained_divide,
 )
 
 OPERATOR_FAMILIES: dict[str, set[str]] = {
@@ -635,6 +634,8 @@ def _catalog_fallback_expressions(
             interleaved.append(f)
     preferred_fields = interleaved
 
+    preflight_validator = StrictAstPreflightValidator(catalog)
+
     def add(expression: str) -> None:
         if len(candidates) >= candidate_capacity or expression in candidates:
             return
@@ -643,10 +644,10 @@ def _catalog_fallback_expressions(
             validation.valid
             and validation.normalized_expression not in excluded_normalized
         ):
-            is_trap, _ = check_add_accumulation(validation.normalized_expression)
-            if not is_trap and not has_unconstrained_divide(
+            is_valid, _ = preflight_validator.validate_expression(
                 validation.normalized_expression
-            ):
+            )
+            if is_valid:
                 candidates.append(validation.normalized_expression)
 
     seed_fingerprint: str | None = None
@@ -836,7 +837,7 @@ def _catalog_fallback_expressions(
         # group, and lookback dimensions while preserving every required field.
         multifield_combiners = [
             name
-            for name in ("add", "multiply", "subtract", "divide")
+            for name in ("add", "multiply", "subtract")
             if name in operators
             and operators[name].min_args <= 2 <= operators[name].max_args
         ]
@@ -1526,6 +1527,7 @@ def _format_prompt_operators(
         "Time Series": 1,
         "Cross Sectional": 2,
         "Group": 3,
+        "Arithmetic": 4,
         "Math": 4,
         "Transformational": 5,
         "Logical": 6,
@@ -2006,7 +2008,7 @@ def synthesize_remediation_directives(
         if not matched:
             if "turnover" in text_lower or "churn" in text_lower:
                 _add(
-                    "Observed turnover is high (> 0.70); high-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
+                    "Observed turnover is high and exceeds active policy limits; high-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
                 )
             elif any(
                 token in text_lower for token in ("concentration", "weight", "exposure")
@@ -2647,12 +2649,14 @@ class AlphaGenerator:
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds, cross-sectional rank normalization, or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero positive offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Never rely on unconstrained rank as a standalone denominator.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Never use raw unconstrained denominators like divide(x, denom) without protection.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Weight Concentration Guard: Ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication or output to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
+            "- Intraday Continuous Volatility & Options Sparsity: Single-stock option breakeven and PCR metrics have high sparsity across Mid/Small-caps on TOP3000, causing severe portfolio weight concentration (CONCENTRATED_WEIGHT). For price volatility and gap reversion models, prioritize dense continuous intraday volatility metrics like Parkinson or Garman-Klass volatility, or normalized high-low spread relative to vwap, over sparse options indicators.\n"
+            "- Unit-Preserving Denominator Protection: To prevent UNITS: WARNING, never apply max() between dimensional measures and numeric constants because constants are dimensionless while asset metrics carry specific unit dimensions. For ratio disparities, transform measures to dimensionless space using logarithmic differences between sequential periods or relative price change before comparison or division.\n"
             "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
@@ -3241,12 +3245,14 @@ class AlphaGenerator:
             "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
             "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
             "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds, cross-sectional rank normalization, or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero positive offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Never rely on unconstrained rank as a standalone denominator.\n"
             "- Never invent citations, credentials, or submit actions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Never use raw unconstrained denominators like divide(x, denom) without protection.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Weight Concentration Guard: Ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication or output to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
+            "- Intraday Continuous Volatility & Options Sparsity: Single-stock option breakeven and PCR metrics have high sparsity across Mid/Small-caps on TOP3000, causing severe portfolio weight concentration (CONCENTRATED_WEIGHT). For price volatility and gap reversion models, prioritize dense continuous intraday volatility metrics like Parkinson or Garman-Klass volatility, or normalized high-low spread relative to vwap, over sparse options indicators.\n"
+            "- Unit-Preserving Denominator Protection: To prevent UNITS: WARNING, never apply max() between dimensional measures and numeric constants because constants are dimensionless while asset metrics carry specific unit dimensions. For ratio disparities, transform measures to dimensionless space using logarithmic differences between sequential periods or relative price change before comparison or division.\n"
             "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
             + structural_guidance

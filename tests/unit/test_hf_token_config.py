@@ -33,8 +33,18 @@ def test_load_settings_syncs_env_token(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_get_embedding_model_ensures_hf_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+
     monkeypatch.setenv("HF_TOKEN", "hf_test_vector_store")
-    # Clear model cache for clean test
+    saved_cache = dict(_MODEL_CACHE)
     _MODEL_CACHE.clear()
-    model = get_embedding_model("BAAI/bge-small-en-v1.5")
-    assert model is not None
+    try:
+        monkeypatch.setattr(
+            "brain_research.adapters.vector_store.SentenceTransformer",
+            lambda *args, **kwargs: MagicMock(),
+        )
+        model = get_embedding_model("BAAI/bge-small-en-v1.5")
+        assert model is not None
+    finally:
+        _MODEL_CACHE.clear()
+        _MODEL_CACHE.update(saved_cache)

@@ -2074,24 +2074,26 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     """Heuristically infer economic data nature (flow vs stock, market daily, options, etc.)."""
     low = name.lower().strip()
     cat_upper = str(getattr(category, "value", category) or "").upper()
+    data_type_clean = str(data_type or "").strip().lower()
     words = set(re.split(r"[^a-zA-Z0-9]+", low))
+
+    # 0. Vector Fields
+    if data_type_clean == "vector":
+        return "VECTOR_AGGREGATE"
 
     # 1. Group / Classification
     if (
-        cat_upper == "CLASSIFICATION"
-        or data_type == "group"
-        or any(
-            k in words or low == k
-            for k in (
-                "country",
-                "exchange",
-                "sector",
-                "industry",
-                "subindustry",
-                "market",
-                "currency",
-            )
-        )
+        cat_upper in {"CLASSIFICATION", "GROUP"}
+        or data_type_clean in {"group", "classification"}
+        or low in {
+            "country",
+            "exchange",
+            "sector",
+            "industry",
+            "subindustry",
+            "market",
+            "currency",
+        }
     ):
         return "GROUP_CLASSIFICATION"
 
@@ -2227,12 +2229,16 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     return "MARKET_DAILY"
 
 
-def infer_field_handling_hint(name: str, category: str = "", nature: str = "") -> str:
+def infer_field_handling_hint(
+    name: str, category: str = "", nature: str = "", data_type: str = ""
+) -> str:
     """Generate safe preprocessing and denominator hygiene hints based on field nature."""
     if not nature:
-        nature = infer_field_nature(name, category)
+        nature = infer_field_nature(name, category, data_type)
 
-    if nature == "FLOW_QUARTERLY":
+    if nature == "VECTOR_AGGREGATE":
+        return "Vector data; aggregate into a continuous matrix series using vec_avg(x) or vec_sum(x) before applying time-series or cross-sectional operators"
+    elif nature == "FLOW_QUARTERLY":
         return "Apply ts_backfill for sparse quarterly reporting; normalize by scale denominator or cross-sectional rank"
     elif nature == "POINT_IN_TIME_STOCK":
         return "Apply ts_backfill for point-in-time balance sheet reporting; suitable as scale denominator"

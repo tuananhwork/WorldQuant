@@ -777,10 +777,11 @@ def _resolve_thematic_fields(
         for k in kws:
             if k:
                 k_low = str(k).lower().strip()
-                target_kws.add(k_low)
-                k_snake = re.sub(r"[^a-z0-9]+", "_", k_low).strip("_")
-                if k_snake:
-                    target_kws.add(k_snake)
+                if k_low not in excluded_set:
+                    target_kws.add(k_low)
+                    k_snake = re.sub(r"[^a-z0-9]+", "_", k_low).strip("_")
+                    if k_snake and k_snake not in excluded_set:
+                        target_kws.add(k_snake)
     if packet and not target_cats:
         cats = (
             getattr(packet, "target_categories", None)
@@ -1244,8 +1245,12 @@ class AlphaAgent:
             "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
             "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
             "4. Capital Efficiency & Fitness Mechanics: WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-            "Note that when Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, so further turnover reduction provides zero fitness gain. "
-            f"Focus on optimizing annualized returns and Sharpe to achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}.\n"
+            "Note that when Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, meaning low turnover below 12.5% is NEVER penalized. "
+            f"Focus on optimizing annualized returns and Sharpe to achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}. Do NOT artificially inflate turnover by shortening decay or injecting high-frequency derivative fields.\n"
+            "   - Anti-Frankenstein Expression Rule: Do NOT directly subtract or add low-frequency fundamental metrics (quarterly disclosures) with high-frequency sparse step-function derivatives. "
+            "Each factor dimension must be independently smoothed (e.g. ts_decay_linear, ts_mean) and normalized (e.g. group_zscore) before combination.\n"
+            "   - Nonlinear Factor Interactions: Exploit cross-sectional disparities using nonlinear operators (ts_regression, ts_rank, signed_power, ts_decay_linear) "
+            "and orthogonal interactions with trading volume/liquidity shocks (returns, volume, adv20, vwap) rather than sparse derivative metrics.\n"
             "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
@@ -1403,7 +1408,9 @@ class AlphaAgent:
             "negative_memory_prior_variants": formatted_prior_variants,
             "available_catalog_context": {
                 "allowed_operators": allowed_operators,
-                "thematic_fields": thematic_fields,
+                "thematic_fields": [
+                    f for f in thematic_fields if f.lower() not in all_excluded_fields
+                ],
                 "grouping_fields": grouping_fields,
             },
         }
@@ -1602,7 +1609,7 @@ class AlphaAgent:
                     )
                 if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
                     hints.append(
-                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers (e.g. replace multiply(-1, x) with reverse(x) or remove nested group_scale inside group_neutralize) while strictly preserving denominator protection on all divide() calls."
+                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
 
                 hint_text = (
@@ -1946,8 +1953,9 @@ class AlphaAgent:
             "1. Deep Economic & Quantitative Diagnosis: Analyze root causes of failure (e.g. turnover churn, correlation decay, "
             "sub-universe Sharpe divergence, weight concentration, drawdown). Distinguish structural anomalies from random noise.\n"
             "2. WorldQuant Brain Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-            "When Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125. Therefore, reducing turnover below 12.5% provides no marginal fitness gain; "
-            "the model must focus on elevating annualized returns and conviction to achieve required Fitness and Sharpe policy hurdles.\n"
+            "When Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, meaning low turnover below 12.5% is NEVER penalized. "
+            "Therefore, reducing turnover below 12.5% provides no marginal fitness gain, and artificially inflating turnover destroys fundamental signals. "
+            "The model must focus on elevating annualized returns and conviction to achieve required Fitness and Sharpe policy hurdles.\n"
             "3. Strategic Path Selection: Choose exactly one strategic action:\n"
             "   - DEEP_REFINE: If the core economic anomaly is viable and high-performing, drill down into fine-grained signal enhancements, "
             "lookback adjustments, or factor conditioning to resolve bottleneck checks.\n"
@@ -1971,10 +1979,10 @@ class AlphaAgent:
             "   - PROMOTE: If the candidate passes all quality/policy gates and is ready for submission (you may promote multiple candidates in a batch!).\n"
             "   - REFINE: If the candidate shows genuine economic promise but has minor bottlenecks, keeping it in the refinement queue.\n"
             "   - DISCARD: If the candidate exhibits weak predictive power, unresolvable instability, or poor economics, dropping it from the queue.\n"
-            "8. Multi-Horizon Signal Dynamics: Low-frequency fundamental disclosures (e.g. quarterly earnings, sales, book value, capital expenditure) "
-            "provide structural quality moats and low turnover, but low information update frequency. To elevate daily Sharpe and information ratio, "
-            "guide the Modeler to interact structural fundamental anchors with dynamic market flow, price momentum, or analyst consensus updates (revisions). "
-            "This couples structural quality with high-frequency capital reallocation timing.\n"
+            "8. Multi-Horizon Signal Dynamics & Anti-Frankenstein Rule: Low-frequency fundamental disclosures (e.g. quarterly earnings, sales, book value, capital expenditure) "
+            "provide structural quality moats and low turnover. Do NOT directly subtract or add low-frequency fundamental metrics with high-frequency sparse step-function derivatives "
+            "without independent smoothing and cross-sectional normalization. To elevate daily Sharpe and information ratio, interact structural fundamental anchors with dynamic market flow, "
+            "price momentum, or volume liquidity shocks, ensuring each factor dimension is independently normalized (e.g. group_zscore) and smoothed.\n"
             "9. Grouping Field Semantics: Guide the Modeler to utilize valid categorical grouping fields (e.g. subindustry or sector). "
             "Avoid broad groupings like exchange in US equities which fail to diversify intra-sector risks and cause extreme single-stock weight concentration.\n"
             "10. Recent Research Findings & Data Sparsity Warnings: Review 'recent_research_findings'. "
@@ -2107,7 +2115,9 @@ class AlphaAgent:
             },
             "available_catalog_context": {
                 "allowed_operators": allowed_operators,
-                "thematic_fields": thematic_fields,
+                "thematic_fields": [
+                    f for f in thematic_fields if f.lower() not in all_excluded_fields
+                ],
                 "grouping_fields": grouping_fields,
             },
         }
@@ -2193,15 +2203,38 @@ class AlphaAgent:
             else False
         )
 
-        if eval_passed:
+        has_subuniverse_failure = bool(
+            evaluation
+            and any(
+                "SUB_UNIVERSE" in str(r).upper()
+                for r in (
+                    (
+                        evaluation.rejection_reasons
+                        if isinstance(evaluation, CandidateEvaluation)
+                        else evaluation.get("rejection_reasons", [])
+                    )
+                    or []
+                )
+            )
+        )
+        is_elite_sharpe = (
+            is_sharpe >= 1.20 and is_pnl >= 500000.0 and not has_subuniverse_failure
+        )
+
+        if eval_passed or is_elite_sharpe:
+            economic_diagnosis = (
+                "Candidate satisfies all policy evaluation criteria and performance thresholds."
+                if eval_passed
+                else f"Candidate achieved Elite performance (Sharpe {is_sharpe:.2f}, PnL ${is_pnl:,.0f}); promoting to optimizer / submission pipeline."
+            )
             return SynthesisReflectionDecision(
-                economic_diagnosis="Candidate satisfies all policy evaluation criteria and performance thresholds.",
+                economic_diagnosis=economic_diagnosis,
                 chosen_decision=StrategicDecisionType.PROMOTE,
                 target_candidate_id=cand_id or None,
                 confidence_score=0.95,
                 strategic_directives=[
                     StrategicDirective(
-                        action="Promote candidate to submission pipeline",
+                        action="Promote candidate to optimizer / submission pipeline",
                         intended_improvement="Production Submission",
                     )
                 ],
@@ -2598,7 +2631,7 @@ class AlphaAgent:
                     )
                 if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
                     hints.append(
-                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers (e.g. replace multiply(-1, x) with reverse(x) or remove nested group_scale inside group_neutralize) while strictly preserving denominator protection on all divide() calls."
+                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
 
                 hint_text = (

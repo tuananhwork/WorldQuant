@@ -2834,6 +2834,7 @@ def compile_operator_contracts(
         "Time Series": 1,
         "Cross Sectional": 2,
         "Group": 3,
+        "Arithmetic": 4,
         "Math": 4,
         "Transformational": 5,
         "Logical": 6,
@@ -2863,10 +2864,6 @@ PRIMITIVE_OPERATORS: set[str] = {
     "group_neutralize",
     "group_zscore",
     "group_mean",
-    "group_std_dev",
-    "ts_min",
-    "ts_max",
-    "ts_median",
 }
 
 
@@ -3092,7 +3089,7 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "or through bounded ratios rather than deep unconstrained polynomial products.\n"
         "- Cross-Sectional & Group Normalization: Normalize disparate fundamental, pricing, and risk terms cross-sectionally within industry or subindustry groups (e.g. using group_rank or group_zscore) prior to combining or interacting them.\n"
         "- Temporal Smoothing & Neutralization: Apply temporal smoothing and cross-sectional group neutralization to maintain portfolio turnover within policy limits and prevent concentrated instrument weights.\n"
-        "- Uniform Portfolio Weighting (Anti-Concentration): Ensure final signals have balanced cross-sectional distributions across small, mid, and large caps by applying group_rank(..., subindustry) on interaction terms before temporal decay and group_neutralize(..., subindustry). Avoid dividing by unnormalized raw market variables directly; normalize denominator fields cross-sectionally or use bounded ratios."
+        "- Uniform Portfolio Weighting (Anti-Concentration): Ensure final signals have balanced cross-sectional distributions across small, mid, and large caps by applying cross-sectional ranking or peer-group neutralization across industry or subindustry classifications before temporal smoothing. Avoid dividing by unnormalized raw market variables directly; normalize denominator fields cross-sectionally or use bounded ratios."
     )
 
 
@@ -3114,43 +3111,58 @@ def build_dynamic_exploration_guidance(
     for fname in injected_fields:
         f = by_name.get(fname)
         if f:
-            raw_cat = str(getattr(f, "category", "") or "").upper()
+            raw_cat = re.sub(
+                r"[^A-Z0-9]+", "_", str(getattr(f, "category", "") or "").upper()
+            ).strip("_")
             if raw_cat and raw_cat not in {"UNKNOWN", "OTHER", "CLASSIFICATION"}:
                 categories_in_context.add(raw_cat)
 
-    core_cats = {"FUNDAMENTAL_BASIC", "PRICE_VOLUME"}
+    core_cats = {"FUNDAMENTAL", "FUNDAMENTAL_BASIC", "PRICE_VOLUME"}
     alt_in_context = (
         categories_in_context - core_cats - {"UNKNOWN", "OTHER", "CLASSIFICATION"}
     )
 
+    has_fundamental = "FUNDAMENTAL" in categories_in_context
+    has_fundamental_basic = "FUNDAMENTAL_BASIC" in categories_in_context
+    has_pv = "PRICE_VOLUME" in categories_in_context
+
+    if (has_fundamental or has_fundamental_basic) and has_pv:
+        if has_fundamental_basic and not has_fundamental:
+            core_desc = "FUNDAMENTAL_BASIC or PRICE_VOLUME"
+        else:
+            core_desc = "FUNDAMENTAL or PRICE_VOLUME"
+    elif has_fundamental:
+        core_desc = "FUNDAMENTAL"
+    elif has_fundamental_basic:
+        core_desc = "FUNDAMENTAL_BASIC"
+    elif has_pv:
+        core_desc = "PRICE_VOLUME"
+    else:
+        core_desc = "PRICE_VOLUME"
+
     # Dynamic: Open exploration guidance derived from catalog metadata without mandatory constraints
     if not alt_in_context:
         return (
-            "CROSS-DATASET & EXPLORATION GUIDANCE: Formulate diverse signals across the batch exploring "
-            "statistical moments, regressions, non-linear transforms, and conditional triggers "
-            "using the allowed field catalog."
+            f"CROSS-DATASET & EXPLORATION GUIDANCE: Formulate diverse signals across the batch exploring "
+            f"statistical moments, regressions, non-linear transforms, and conditional triggers within {core_desc} "
+            f"using the allowed field catalog."
         )
 
     canonical_order = [
+        "OPTION",
         "OPTIONS",
+        "NEWS",
         "NEWS_SENTIMENT",
+        "ANALYST",
         "ANALYST_ESTIMATES",
+        "SOCIAL_MEDIA",
+        "MODEL",
         "MICROSTRUCTURE_SHORT",
     ]
     ordered_alts = [c for c in canonical_order if c in alt_in_context]
     remaining_alts = sorted(alt_in_context - set(canonical_order))
     target_alts = ordered_alts[:4] if ordered_alts else remaining_alts
 
-    core_desc = (
-        "FUNDAMENTAL_BASIC or PRICE_VOLUME"
-        if "FUNDAMENTAL_BASIC" in categories_in_context
-        and "PRICE_VOLUME" in categories_in_context
-        else (
-            " or ".join(sorted(categories_in_context & core_cats))
-            if (categories_in_context & core_cats)
-            else "PRICE_VOLUME"
-        )
-    )
     return (
         f"CROSS-DATASET & EXPLORATION GUIDANCE: Diverse candidate signals may explore both deep single-domain "
         f"formulations ({core_desc}) and orthogonal cross-dataset combinations (e.g. {', '.join(target_alts)}) "

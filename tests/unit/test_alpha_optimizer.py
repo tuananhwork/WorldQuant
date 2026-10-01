@@ -37,13 +37,14 @@ def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:
 
 
 def _make_eval(
+    cand_id: str = "cand-1",
     sharpe: float = 1.30,
     fitness: float = 1.10,
     turnover: float = 0.35,
     passed: bool = True,
 ) -> EvaluationDecision:
     return EvaluationDecision(
-        candidate_id="cand-1",
+        candidate_id=cand_id,
         passed=passed,
         policy_version="1.0",
         scorecard={
@@ -306,7 +307,7 @@ def test_optimize_node_execution():
     base_cand = _make_candidate(
         "cand-node", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
     )
-    base_eval = _make_eval(sharpe=1.28, fitness=1.05, turnover=0.45)
+    base_eval = _make_eval(cand_id="cand-node", sharpe=1.28, fitness=1.05, turnover=0.45)
     base_sim = _make_sim_result("cand-node", base_cand.expression, 1.28, 1.05, 0.45)
 
     mock_browser = MagicMock()

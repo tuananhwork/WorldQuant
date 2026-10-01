@@ -77,7 +77,12 @@ def get_embedding_model(
             except Exception as e:
                 logger.debug("Could not load settings in get_embedding_model: %s", e)
         logger.info("Loading embedding model: %s", model_name)
-        _MODEL_CACHE[model_name] = SentenceTransformer(model_name)
+        try:
+            _MODEL_CACHE[model_name] = SentenceTransformer(
+                model_name, local_files_only=True
+            )
+        except Exception:
+            _MODEL_CACHE[model_name] = SentenceTransformer(model_name)
     return _MODEL_CACHE[model_name]
 
 
@@ -294,9 +299,23 @@ def search_vector_datafields(
         model = get_embedding_model()
 
     if collection_name == "wq_datafields":
-        ensure_catalog_indexed(
-            collection_name=collection_name, client=client, model=model, min_points=4000
-        )
+        if os.environ.get("VECTOR_STORE_PATH") == ":memory:":
+            from brain_research.domain.alpha import default_catalog
+
+            ensure_catalog_indexed(
+                catalog=default_catalog(),
+                collection_name=collection_name,
+                client=client,
+                model=model,
+                min_points=1,
+            )
+        else:
+            ensure_catalog_indexed(
+                collection_name=collection_name,
+                client=client,
+                model=model,
+                min_points=4000,
+            )
 
     query_vector = model.encode(query, show_progress_bar=False).tolist()
 

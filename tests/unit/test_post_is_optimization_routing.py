@@ -79,6 +79,7 @@ def test_route_passed_candidate_to_submit_preflight_after_optimization(
         simulation=passed_simulation,
         evaluation=passed_evaluation,
         optimization_report={
+            "candidate_id": base_candidate.candidate_id,
             "improved": True,
             "best_score": 1.65,
             "iterations_run": 2,
