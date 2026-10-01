@@ -149,6 +149,7 @@
 | **2026-10-01** | [`148-refactor-alpha-agent-dual-harness-into-cohesive-package.md`](148-refactor-alpha-agent-dual-harness-into-cohesive-package.md) | **APPROVED** | Phân rã God Agent AlphaAgent (3,851 dòng) và tách bạch Dual Agent Harness (Strategist & Modeler) thành package alpha/ theo chuẩn ECC. | `alpha/`, `alpha_agent.py`, `tests/` |
 | **2026-10-01** | [`149-remediate-systemic-bottlenecks-from-trace-0d16259d.md`](149-remediate-systemic-bottlenecks-from-trace-0d16259d.md) | **APPROVED** | Khắc phục 5 điểm nghẽn hệ thống sau audit trace 0d16259d: gỡ kẹt intent gate, cứu alpha near-pass Sharpe cao, nối thông trí nhớ liên-iteration và khai tử fallback cơ học. | `expression_nodes.py`, `decision_nodes.py`, `decision_promotion.py`, `service.py`, `generation/`, `tests/` |
 | **2026-10-01** | [`150-refactor-ast-transformations-into-domain-ast-package.md`](150-refactor-ast-transformations-into-domain-ast-package.md) | **APPROVED** | Phân rã God Module transformations.py (3,666 dòng) thành package domain/ast/ theo chuẩn ECC và rút gọn thành Thin Facade ~100 dòng. | `domain/ast/`, `domain/transformations.py`, `tests/` |
+| **2026-10-01** | [`151-decompose-direct-api-adapter-into-domain-operations.md`](151-decompose-direct-api-adapter-into-domain-operations.md) | **APPROVED** | Phân rã Monolithic Adapter direct_api (3,112 dòng) theo 4 ranh giới nghiệp vụ sàn Brain (client, catalog, simulation, submission). | `adapters/direct_api/`, `adapters/direct_api.py`, `tests/` |
 
 ---
 
