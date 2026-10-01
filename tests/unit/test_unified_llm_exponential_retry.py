@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from brain_research.application.llm import (
     LLMContractError,
     OpenAICompatibleClient,
+    _first_cli_proxy_api_key,
     compute_llm_exponential_backoff,
 )
 from brain_research.application.research_synthesis import PureLLMResearchGenerator
@@ -386,3 +387,77 @@ def test_generator_nodes_inherit_unified_retry() -> None:
     assert attempts == 4
     assert idea.anomaly_name == "Unified Retry Momentum"
     client.close()
+
+
+def test_first_cli_proxy_api_key_handles_unindented_comments_and_nested_access_keys(
+    tmp_path: Any,
+) -> None:
+    """_first_cli_proxy_api_key must extract key even if comment lines are not indented."""
+    cfg_content = """plugins:
+  enabled: true
+access:
+    api-keys:
+# unindented comment describing keys at column 0
+        - "cpa-secret-key-12345"
+server:
+    port: 8317
+"""
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(cfg_content, encoding="utf-8")
+
+    resolved = _first_cli_proxy_api_key(cfg_file)
+    assert resolved == "cpa-secret-key-12345"
+
+
+def test_first_cli_proxy_api_key_handles_top_level_api_keys(tmp_path: Any) -> None:
+    """_first_cli_proxy_api_key must extract key when defined at top-level."""
+    cfg_content = """api-keys:
+  # comment
+  - "cpa-top-level-key-67890"
+"""
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(cfg_content, encoding="utf-8")
+
+    resolved = _first_cli_proxy_api_key(cfg_file)
+    assert resolved == "cpa-top-level-key-67890"
+
+
+def test_first_cli_proxy_api_key_returns_none_when_no_keys(tmp_path: Any) -> None:
+    """_first_cli_proxy_api_key must return None when no api-keys section exists."""
+    cfg_content = """server:
+  port: 8317
+"""
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(cfg_content, encoding="utf-8")
+
+    assert _first_cli_proxy_api_key(cfg_file) is None
+    assert _first_cli_proxy_api_key(tmp_path / "non_existent.yaml") is None
+
+
+def test_complete_json_preserves_http_status_and_body_preview_on_client_error() -> None:
+    """complete_json must surface the HTTP status code and response body preview in LLMContractError."""
+    from unittest.mock import MagicMock
+
+    settings = Settings(llm_max_retries=0)
+    client = OpenAICompatibleClient(settings)
+
+    mock_resp = httpx.Response(
+        401,
+        request=httpx.Request("POST", "http://127.0.0.1:8317/v1/chat/completions"),
+        text='{"error":"Missing API key"}',
+    )
+    client._client.post = MagicMock(return_value=mock_resp)
+
+    with pytest.raises(LLMContractError) as exc_info:
+        client.complete_json(
+            system="sys",
+            user="usr",
+            response_model=MockOutputModel,
+            strict_schema=False,
+        )
+
+    error_msg = str(exc_info.value)
+    assert "401" in error_msg
+    assert "Missing API key" in error_msg
+    client.close()
+

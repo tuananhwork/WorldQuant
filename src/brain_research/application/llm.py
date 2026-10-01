@@ -245,8 +245,12 @@ class OpenAICompatibleClient:
                 try:
                     response.raise_for_status()
                 except httpx.HTTPError as exc:
+                    body_preview = response.text.strip().replace("\n", " ")[:256]
+                    detail = f"HTTP {response.status_code}"
+                    if body_preview:
+                        detail += f": {body_preview}"
                     raise LLMContractError(
-                        "LLM provider returned an unusable response"
+                        f"LLM provider returned error ({detail})"
                     ) from exc
 
                 payload = response.json()
@@ -485,19 +489,41 @@ def _bounded_backoff(attempt: int) -> None:
 def _first_cli_proxy_api_key(path: Path) -> str | None:
     """Read only the API-key list from local cli-proxy config in memory."""
 
-    in_api_keys = False
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        content = path.read_text(encoding="utf-8")
     except OSError:
         return None
-    for line in lines:
+
+    try:
+        import yaml  # type: ignore[import-untyped]
+
+        cfg = yaml.safe_load(content)
+        if isinstance(cfg, dict):
+            access = cfg.get("access")
+            keys = None
+            if isinstance(access, dict):
+                keys = access.get("api-keys") or access.get("api_keys")
+            if not keys:
+                keys = cfg.get("api-keys") or cfg.get("api_keys")
+            if isinstance(keys, list) and keys:
+                first = str(keys[0]).strip().strip("'\"")
+                if first:
+                    return first
+    except Exception:
+        pass
+
+    in_api_keys = False
+    for line in content.splitlines():
         stripped = line.strip()
-        if stripped == "api-keys:":
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped in ("api-keys:", "api_keys:"):
             in_api_keys = True
             continue
         if in_api_keys and stripped.startswith("-"):
             value = stripped[1:].strip().strip("'\"")
-            return value or None
-        if in_api_keys and stripped and not line.startswith((" ", "\t")):
+            if value:
+                return value
+        if in_api_keys and not line.startswith((" ", "\t")):
             in_api_keys = False
     return None
