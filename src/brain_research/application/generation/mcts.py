@@ -13,9 +13,9 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
+from brain_research.domain.ast import ASTGeneticEngine
 from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import AlphaCandidate
-from brain_research.domain.transformations import ASTGeneticEngine
 
 
 @dataclass

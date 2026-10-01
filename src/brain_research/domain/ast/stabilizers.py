@@ -1,0 +1,307 @@
+"""Denominator stabilization, unconstrained division detection, and safe zero-division wrappers."""
+
+from __future__ import annotations
+
+import re
+
+from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.ast.node import ASTNode
+from brain_research.domain.ast.parser import parse_fast_expr
+
+KNOWN_GROUP_FIELDS: set[str] = {
+    "subindustry",
+    "sector",
+    "industry",
+    "market",
+    "group",
+    "subindustry_id",
+    "sector_id",
+}
+
+
+def _is_rank_wrapped(node: ASTNode) -> bool:
+    """Check if node or its outer function wrapper is group_rank or rank."""
+    curr = node
+    while curr.kind == "function":
+        if curr.value in ("group_rank", "rank"):
+            return True
+        if curr.children and len(curr.children) > 0:
+            curr = curr.children[0]
+        else:
+            break
+    return False
+
+def _has_division_node(node: ASTNode) -> bool:
+    """Recursively search AST for division function or binary operator '/'."""
+    if node.kind == "function" and node.value == "divide":
+        return True
+    if node.kind == "binary_op" and node.value == "/":
+        return True
+    children = node.children or node.args
+    return any(_has_division_node(child) for child in children)
+
+
+def has_division_operator(expression: str) -> bool:
+    """Check if expression contains division operations either as function or operator."""
+    clean = expression.strip()
+    if "divide(" in clean or " / " in clean or "/" in clean:
+        try:
+            ast = parse_fast_expr(clean)
+            return _has_division_node(ast)
+        except Exception:
+            # Fallback to lexical verification if AST fails
+            return "divide(" in clean or "/" in clean
+    return False
+
+
+def extract_denominator_components(expression: str) -> list[str]:
+    """Extract sub-expressions that act strictly as denominators in division operations."""
+    clean = expression.strip()
+    if not has_division_operator(clean):
+        return []
+    try:
+        ast = parse_fast_expr(clean)
+    except Exception:
+        return []
+
+    denominators: list[str] = []
+
+    def _walk(node: ASTNode) -> None:
+        children = node.children or node.args
+        if node.kind == "function" and node.value == "divide" and len(children) >= 2:
+            # The second child is the denominator: divide(numerator, denominator)
+            denominators.append(children[1].to_expr().strip())
+        elif node.kind == "binary_op" and node.value == "/" and len(children) >= 2:
+            # The right child is the denominator: left / right
+            denominators.append(children[1].to_expr().strip())
+        for child in children:
+            _walk(child)
+
+    _walk(ast)
+    return denominators
+
+
+def classify_component_role(component: str, *, is_denominator: bool = False) -> str:
+    """Classify the quantitative role of a signal component into one of three domain categories:
+
+    - Core Alpha Driver: Carries primary cross-sectional / time-series predictive information.
+    - Normalizer / Filter: Smooths noise or neutralizes sector/industry exposure.
+    - Noise / Toxic Denominator: Generates volatility or division instabilities (e.g. cap, near-zero).
+    """
+    norm = component.strip()
+
+    # 1. Noise / Toxic Denominator
+    if is_denominator:
+        return "Noise / Toxic Denominator"
+    if (
+        norm in {"cap", "market_cap", "sharesout"}
+        or norm.endswith("/ cap")
+        or norm.endswith(", cap)")
+    ):
+        return "Noise / Toxic Denominator"
+    if norm.startswith("divide(") and any(
+        x in norm for x in (", cap)", ", 0)", ", volume)")
+    ):
+        return "Noise / Toxic Denominator"
+    if any(x in norm for x in ("/ cap", "/ 0", "/ volume")):
+        return "Noise / Toxic Denominator"
+
+    # 2. Normalizer / Filter
+    if any(
+        norm.startswith(p)
+        for p in (
+            "group_rank(",
+            "group_neutralize(",
+            "group_scale(",
+            "group_zscore(",
+            "ts_decay_linear(",
+            "ts_zscore(",
+            "scale(",
+        )
+    ):
+        return "Normalizer / Filter"
+
+    # 3. Core Alpha Driver
+    return "Core Alpha Driver"
+
+
+
+
+def is_constant_number(s: str) -> bool:
+    s_clean = s.strip()
+    try:
+        float(s_clean)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_already_stabilized_denom(denom_expr: str) -> bool:
+    return is_denominator_stabilized(denom_expr)
+
+
+def is_denominator_stabilized(denom_expr: str) -> bool:
+    """Check whether a denominator sub-expression is protected against near-zero division.
+
+    Protected patterns include:
+    - Bounded addition/max with positive constant epsilon: add(abs(x), eps), max(abs(x), eps), add(x, eps) where eps >= 1e-6
+    - Normalized bounds: rank(x), group_rank(x, g), ts_rank(x, d)
+    - Standardized bounds: ts_zscore, group_zscore, zscore (when properly bounded)
+    - Non-zero numeric constants: e.g. '10', '100.0'
+    """
+    s = denom_expr.strip()
+    if not s:
+        return False
+    if is_constant_number(s):
+        try:
+            return float(s) != 0.0
+        except ValueError:
+            return False
+
+    normalized_prefixes = (
+        "rank(",
+        "group_rank(",
+        "ts_rank(",
+        "ts_zscore(",
+        "group_zscore(",
+        "zscore(",
+        "group_neutralize(",
+    )
+    if any(s.startswith(op) for op in normalized_prefixes):
+        return True
+
+    if s.startswith(("add(", "max(")):
+        try:
+            node = parse_fast_expr(s)
+            if (
+                node.kind in ("function", "operator") or node.node_type == "operator"
+            ) and node.value in ("add", "max"):
+                for child in node.children or node.args or []:
+                    if child.kind == "number":
+                        try:
+                            if float(child.value) >= 1e-6:
+                                return True
+                        except ValueError:
+                            pass
+        except Exception:
+            m = re.search(r",\s*([0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)\s*\)", s)
+            if m:
+                try:
+                    if float(m.group(1)) >= 1e-6:
+                        return True
+                except ValueError:
+                    pass
+    return False
+
+
+def find_unconstrained_denominators(
+    expression: str, catalog: BrainCatalog | None = None
+) -> list[str]:
+    """Parse expression AST and return a list of raw denominator sub-expressions
+    lacking zero-division or extreme-leverage protection.
+    """
+    if not expression or ("divide" not in expression and "/" not in expression):
+        return []
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return []
+
+    unconstrained: list[str] = []
+
+    def _walk(node: ASTNode) -> None:
+        children = node.children or node.args
+        val = node.value or node.name
+        if (
+            (node.kind in ("function", "operator") or node.node_type == "operator")
+            and val == "divide"
+            and len(children) >= 2
+        ):
+            denom_str = children[1].to_expr().strip()
+            if not is_denominator_stabilized(denom_str):
+                unconstrained.append(denom_str)
+        elif node.kind == "binary_op" and val == "/" and len(children) >= 2:
+            denom_str = children[1].to_expr().strip()
+            if not is_denominator_stabilized(denom_str):
+                unconstrained.append(denom_str)
+        for child in children:
+            _walk(child)
+
+    _walk(ast)
+    return unconstrained
+
+
+def has_unconstrained_divide(expression: str) -> bool:
+    """Check if expression contains division operations with raw/unconstrained denominators."""
+    return bool(find_unconstrained_denominators(expression))
+
+
+def stabilize_unstable_denominators(
+    expression: str, catalog: BrainCatalog | None = None
+) -> str:
+    """Deprecated passthrough: does NOT mutate expressions to preserve LLM formula sovereignty.
+
+    All mathematical formulation decisions belong 100% to the LLM via Diagnostic Feedback.
+    """
+    return expression
+
+
+KNOWN_GROUP_FIELDS: set[str] = {
+    "subindustry",
+    "sector",
+    "industry",
+    "market",
+    "group",
+    "subindustry_id",
+    "sector_id",
+}
+
+
+def smooth_inner_ast_fields(
+    node: ASTNode,
+    window: int = 10,
+    parent_op: str = "",
+    convert_mult_to_add: bool = False,
+    smooth_op: str = "ts_decay_linear",
+) -> ASTNode:
+    """Recursively smooth inner AST field nodes with smooth_op(field, window)."""
+    if node.kind == "field":
+        if node.value.lower() in KNOWN_GROUP_FIELDS or parent_op in (
+            "group_rank",
+            "group_neutralize",
+            "group_zscore",
+            "group_scale",
+        ):
+            return node
+        if parent_op not in (
+            "ts_decay_linear",
+            "ts_mean",
+            "ts_decay_exp_window",
+            "ts_zscore",
+            "ts_std_dev",
+            "ts_min",
+            "ts_max",
+            "ts_delta",
+        ):
+            return ASTNode(
+                kind="function",
+                value=smooth_op,
+                children=[node, ASTNode(kind="number", value=str(window))],
+            )
+        return node
+
+    new_children: list[ASTNode] = []
+    current_op = node.value if node.kind == "function" else parent_op
+    for child in getattr(node, "children", []):
+        new_children.append(
+            smooth_inner_ast_fields(
+                child, window, current_op, convert_mult_to_add, smooth_op=smooth_op
+            )
+        )
+
+    op_val = node.value
+    if convert_mult_to_add and node.kind == "binary_op" and node.value == "*":
+        op_val = "+"
+
+    return ASTNode(kind=node.kind, value=op_val, children=new_children)
+
