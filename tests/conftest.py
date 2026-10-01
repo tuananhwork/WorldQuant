@@ -69,6 +69,75 @@ def isolate_test_vector_store() -> Generator[None, None, None]:
             os.environ.pop("VECTOR_STORE_PATH", None)
 
 
+@pytest.fixture(autouse=True)
+def isolate_test_external_calls(
+    request: pytest.FixtureRequest,
+) -> Generator[None, None, None]:
+    """Prevent accidental network calls to WorldQuant OS PnL sync, LLM /models, and heavy vector indexing in tests."""
+    from unittest.mock import patch
+
+    is_vector_test = any(
+        name in request.node.nodeid
+        for name in (
+            "test_vector_store.py",
+            "test_vector_rag_refinement.py",
+            "test_decision56_vector_rag_hypotheses.py",
+        )
+    )
+    stub_vector_results = [
+        {
+            "id": 0,
+            "score": 0.92,
+            "name": "close",
+            "category": "price",
+            "description": "Daily closing price",
+            "field_role": "price",
+            "data_type": "matrix",
+            "is_event": False,
+            "coverage": 1.0,
+            "delay": 1,
+            "region": "USA",
+            "universe": "TOP3000",
+            "payload": {
+                "name": "close",
+                "field_name": "close",
+                "category": "price",
+                "description": "Daily closing price",
+                "field_role": "price",
+                "data_type": "matrix",
+                "is_event": False,
+                "coverage": 1.0,
+                "delay": 1,
+                "region": "USA",
+                "universe": "TOP3000",
+            },
+        }
+    ]
+    with (
+        patch(
+            "brain_research.adapters.direct_api.BrainDirectApiAdapter.sync_os_daily_pnl",
+            return_value=0,
+        ),
+        patch(
+            "brain_research.application.llm.OpenAICompatibleClient.models",
+            return_value=[
+                "gemini-2.0-flash",
+                "gemini-2.0-flash-high",
+                "gemini-3.7-flash-high",
+                "claude-3-5-sonnet",
+            ],
+        ),
+    ):
+        if is_vector_test:
+            yield
+        else:
+            with patch(
+                "brain_research.adapters.vector_store.search_vector_datafields",
+                return_value=stub_vector_results,
+            ):
+                yield
+
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
