@@ -146,6 +146,7 @@
 | **2026-09-30** | [`145-anti-concentration-options-sparsity-and-elite-optimizer-trigger.md`](145-anti-concentration-options-sparsity-and-elite-optimizer-trigger.md) | **APPROVED** | Khắc phục rào cản Concentrated Weight do Options Sparsity, khử cảnh báo Units trên mẫu số giá và kích hoạt tức thì optimize_agent khi Alpha đạt Sharpe >= 1.20 và PnL >= $500k. | `decision_nodes.py`, `generation.py`, `alpha_agent.py`, `ast_validator.py`, `tests/` |
 | **2026-10-01** | [`146-prune-dead-code-benchmark-module-and-clean-runtime-artifacts.md`](146-prune-dead-code-benchmark-module-and-clean-runtime-artifacts.md) | **APPROVED** | Khai tử 9,434 dòng dead code của module benchmark, xóa bỏ re-export shims, di dời hàm kiểm tra mẫu số an toàn và dọn sạch 45MB rác runtime trong .local/. | `benchmark/`, `ast/`, `ast_validator.py`, `tests/`, `.local/` |
 | **2026-10-01** | [`147-refactor-generation-god-module-into-cohesive-package.md`](147-refactor-generation-god-module-into-cohesive-package.md) | **APPROVED** | Phân rã God Module generation.py (4,558 dòng) thành package độc lập 8 submodules theo chuẩn ECC (<700 dòng/file) và bảo toàn 100% tương thích ngược. | `generation/`, `tests/` |
+| **2026-10-01** | [`148-refactor-alpha-agent-dual-harness-into-cohesive-package.md`](148-refactor-alpha-agent-dual-harness-into-cohesive-package.md) | **APPROVED** | Phân rã God Agent AlphaAgent (3,851 dòng) và tách bạch Dual Agent Harness (Strategist & Modeler) thành package alpha/ theo chuẩn ECC. | `alpha/`, `alpha_agent.py`, `tests/` |
 
 ---
 
