@@ -33,7 +33,6 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.transformations import (
     TransformationLibrary,
-    _detect_group_call,
     _find_smoothing_call,
 )
 
@@ -87,19 +86,21 @@ class OptimizationResult(StrictModel):
 
 
 class AlphaOptimizerEngine:
-    """Engine for optimizing candidate expressions after passing initial IS evaluation."""
+    """Engine for optimizing candidate expressions via Pure LLM quantitative refinement."""
 
     def __init__(
         self,
         catalog: BrainCatalog | None = None,
         max_steps: int = 3,
         min_improvement: float = 0.02,
+        modeler: Any | None = None,
     ) -> None:
         self.catalog = catalog or default_catalog()
         self.compiler = ExpressionCompiler(self.catalog)
         self.transformer = TransformationLibrary(self.catalog)
         self.max_steps = max_steps
         self.min_improvement = min_improvement
+        self.modeler = modeler
 
     def generate_optimization_variants(
         self,
@@ -108,195 +109,129 @@ class AlphaOptimizerEngine:
         rejection_reasons: list[str] | None = None,
         observed_turnover: float | None = None,
         max_variants: int | None = None,
+        observed_sharpe: float | None = None,
+        *,
+        candidate: AlphaCandidate | None = None,
+        simulation: SimulationResult | None = None,
+        evaluation: EvaluationDecision | None = None,
+        hypothesis: Any | None = None,
+        packet: Any | None = None,
+        policy: Any | None = None,
+        modeler: Any | None = None,
     ) -> list[str]:
-        """Generate a curated set of valid AST mutations prioritized by diagnostic signals."""
-        priority_variants: list[str] = []
-        secondary_variants: list[str] = []
-
+        """Generate refined AST candidate variants exclusively via LLM inference from quantitative diagnostics."""
         val = self.compiler.validate(expression)
         if not val.valid:
             return []
 
-        norm_expr = val.normalized_expression
-        try:
-            from brain_research.application.context_compiler import parse_fast_expr
-            from brain_research.domain.transformations import unwrap_outer_groups
+        active_modeler = modeler or self.modeler
+        if active_modeler is None or not hasattr(active_modeler, "refine_candidate_with_llm"):
+            logger.warning("[Optimizer] No AlphaModeler available for pure LLM optimization variant generation.")
+            return []
 
-            core_expr = unwrap_outer_groups(parse_fast_expr(norm_expr)).to_expr()
-        except Exception:
-            core_expr = norm_expr
-
-        # Diagnose active failure modes
-        all_diagnostics = [str(r).upper() for r in (failing_checks or []) + (rejection_reasons or [])]
-        has_concentrated_weight = any(
-            "CONCENTRATED" in d or "WEIGHT" in d for d in all_diagnostics
-        )
-        has_low_fitness = any(
-            "FITNESS" in d or "TURNOVER" in d or "HIGH_TURNOVER" in d for d in all_diagnostics
-        )
-        has_sub_universe = any(
-            "SUB_UNIVERSE" in d or "SUBUNIVERSE" in d for d in all_diagnostics
-        )
-
-        # Detect active grouping & smoothing context
-        group_call = _detect_group_call(norm_expr)
-        detected_group = "subindustry"
-        if group_call is not None:
-            _, _, _, (_, curr_grp) = group_call
-            if curr_grp:
-                detected_group = str(curr_grp).strip().lower()
-
-        smooth_call = _find_smoothing_call(norm_expr)
-        detected_decay = 4
-        if smooth_call is not None:
-            _, _, _, args = smooth_call
-            try:
-                detected_decay = int(args[1])
-            except (ValueError, IndexError):
-                detected_decay = 4
-
-        # ADR-127: Prioritize detected_group, subindustry, and industry; do not inject redundant sector unless in base
-        target_groups = list(dict.fromkeys([detected_group, "subindustry", "industry"]))[:2]
-
-        # ADR-127: Adaptive monotonic decay grid based on observed_turnover
-        if observed_turnover is not None:
-            if observed_turnover > 0.45:
-                adaptive_decays = [8, 12, 16]
-            elif observed_turnover >= 0.25:
-                adaptive_decays = [5, 8, 10]
-            elif observed_turnover < 0.15:
-                adaptive_decays = [2, 4]
-            else:
-                adaptive_decays = [5, 10, 20]
+        # Prepare Candidate object
+        if candidate is not None:
+            cand = candidate
         else:
-            adaptive_decays = [5, 10, 20]
-
-        # -------------------------------------------------------------------------
-        # 1. Weight Bounding & Distribution Re-Uniformization (Remediates CONCENTRATED_WEIGHT)
-        # -------------------------------------------------------------------------
-        for grp in target_groups:
-            # Clamped distribution at +/- 2.5 sigma
-            clamped_core = f"min(max({core_expr}, -2.5), 2.5)"
-            neut_clamped = f"group_neutralize({clamped_core}, {grp})"
-            if self.compiler.validate(neut_clamped).valid:
-                (priority_variants if has_concentrated_weight else secondary_variants).append(neut_clamped)
-
-            # Re-uniformization via group_rank
-            uniform_rank = f"group_neutralize(group_rank({core_expr}, {grp}), {grp})"
-            if self.compiler.validate(uniform_rank).valid:
-                (priority_variants if has_concentrated_weight else secondary_variants).append(uniform_rank)
-
-            # Decay-smoothed uniform rank
-            for dec in adaptive_decays:
-                decay_uniform = f"ts_decay_linear(group_neutralize(group_rank({core_expr}, {grp}), {grp}), {dec})"
-                if self.compiler.validate(decay_uniform).valid:
-                    (priority_variants if has_concentrated_weight or has_low_fitness else secondary_variants).append(decay_uniform)
-
-                decay_clamped = f"ts_decay_linear(group_neutralize(min(max({core_expr}, -2.5), 2.5), {grp}), {dec})"
-                if self.compiler.validate(decay_clamped).valid:
-                    (priority_variants if has_concentrated_weight or has_low_fitness else secondary_variants).append(decay_clamped)
-
-        # Unwrapping standalone scale at root
-        if norm_expr.startswith("scale("):
-            unscaled = norm_expr[6:-1] if norm_expr.endswith(")") else norm_expr[6:]
-            for grp in target_groups[:2]:
-                unscaled_var = f"group_neutralize(group_rank({unscaled}, {grp}), {grp})"
-                if self.compiler.validate(unscaled_var).valid:
-                    priority_variants.append(unscaled_var)
-
-        # -------------------------------------------------------------------------
-        # 2. Multi-Step Decay & Turnover Calibration (Remediates LOW_FITNESS & HIGH_TURNOVER)
-        # -------------------------------------------------------------------------
-        decay_grid = adaptive_decays
-        if smooth_call is not None:
-            for target_decay in decay_grid:
-                if target_decay != detected_decay:
-                    tuned = self.transformer.apply_decay_tuning(norm_expr, target_decay)
-                    if tuned != norm_expr and self.compiler.validate(tuned).valid:
-                        (priority_variants if has_low_fitness else secondary_variants).append(tuned)
-        elif "ts_decay_linear" in self.catalog.operator_map:
-            for target_decay in decay_grid:
-                tuned = f"ts_decay_linear({norm_expr}, {target_decay})"
-                if self.compiler.validate(tuned).valid:
-                    (priority_variants if has_low_fitness else secondary_variants).append(tuned)
-
-        # -------------------------------------------------------------------------
-        # 3. Fundamental Step-Function Smoothing (mitigate step jumps in ts_backfill)
-        # -------------------------------------------------------------------------
-        if "ts_backfill(" in norm_expr:
-            import re
-
-            def _replace_with_zscore(match: re.Match[str]) -> str:
-                inner_field = match.group(1)
-                window = match.group(2)
-                return f"ts_zscore(ts_backfill({inner_field}, {window}), {window})"
-
-            def _replace_with_rank(match: re.Match[str]) -> str:
-                inner_field = match.group(1)
-                window = match.group(2)
-                return f"ts_rank(ts_backfill({inner_field}, {window}), {window})"
-
-            zscore_smoothed = re.sub(
-                r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([0-9]+)\s*\)",
-                _replace_with_zscore,
-                norm_expr,
+            cand = self.compiler.compile(
+                candidate_id="cand-opt",
+                expression=val.normalized_expression,
+                hypothesis_id=getattr(hypothesis, "hypothesis_id", "hyp-opt") if hypothesis else "hyp-opt",
+                lineage=["opt"],
             )
-            if zscore_smoothed != norm_expr and self.compiler.validate(zscore_smoothed).valid:
-                priority_variants.append(zscore_smoothed)
 
-            rank_smoothed = re.sub(
-                r"ts_backfill\s*\(\s*([a-zA-Z0-9_]+)\s*,\s*([0-9]+)\s*\)",
-                _replace_with_rank,
-                norm_expr,
-            )
-            if rank_smoothed != norm_expr and self.compiler.validate(rank_smoothed).valid:
-                priority_variants.append(rank_smoothed)
+        # Prepare simulation metrics & checks
+        sim_metrics: dict[str, Any] = {}
+        checks_list: list[dict[str, Any]] = []
+        if simulation is not None:
+            sim_metrics = dict(simulation.metrics or {})
+            if simulation.checks:
+                if isinstance(simulation.checks, list):
+                    checks_list = [dict(c) for c in simulation.checks if isinstance(c, dict)]
+                elif isinstance(simulation.checks, dict):
+                    checks_list = [
+                        {"name": str(k), "result": "FAIL" if "FAIL" in str(v).upper() else "PASS"}
+                        for k, v in simulation.checks.items()
+                    ]
+        else:
+            if observed_sharpe is not None:
+                sim_metrics["sharpe"] = observed_sharpe
+            if observed_turnover is not None:
+                sim_metrics["turnover"] = observed_turnover
+            for fc in (failing_checks or []):
+                checks_list.append({"name": str(fc), "result": "FAIL"})
 
-        # -------------------------------------------------------------------------
-        # 4. Subindustry Neutralization & Conditional Gating (Remediates LOW_SUB_UNIVERSE_SHARPE)
-        # -------------------------------------------------------------------------
-        for grp in ("subindustry", "industry"):
-            if grp != detected_group or group_call is None:
-                wrapped_neut = f"group_neutralize({core_expr}, {grp})"
-                if self.compiler.validate(wrapped_neut).valid:
-                    (priority_variants if has_sub_universe else secondary_variants).append(wrapped_neut)
+        # Prepare evaluation reasons & scorecard
+        eval_reasons: list[str] = []
+        if evaluation is not None:
+            eval_reasons = list(evaluation.rejection_reasons or [])
+            if evaluation.scorecard:
+                sim_metrics.update(evaluation.scorecard)
+        if rejection_reasons:
+            for rr in rejection_reasons:
+                if rr not in eval_reasons:
+                    eval_reasons.append(rr)
 
-        # Liquidity gating via trade_when if available in catalog
-        if "trade_when" in self.catalog.operator_map and "volume" in self.catalog.field_map and "adv20" in self.catalog.field_map:
-            gated = f"trade_when(volume > adv20, {core_expr}, -1)"
-            if self.compiler.validate(gated).valid:
-                (priority_variants if has_sub_universe or has_low_fitness else secondary_variants).append(gated)
+        from brain_research.domain.models import (
+            CandidateEvaluation,
+            CandidateSimulation,
+            ExecutionMode,
+            ExternalOperationStatus,
+        )
 
-        # -------------------------------------------------------------------------
-        # 5. Universal Orthogonal Transforms (Liquidity Weighting, Volatility Normalization)
-        # -------------------------------------------------------------------------
-        vol_weighted = self.transformer.apply_volume_weighting(norm_expr, window=5)
-        if vol_weighted != norm_expr and self.compiler.validate(vol_weighted).valid:
-            secondary_variants.append(vol_weighted)
+        float_metrics: dict[str, float] = {}
+        for k, v in sim_metrics.items():
+            if isinstance(v, (int, float)):
+                float_metrics[k] = float(v)
+            elif isinstance(v, str):
+                try:
+                    float_metrics[k] = float(v)
+                except ValueError:
+                    pass
 
-        vol_normed = self.transformer.apply_volatility_normalization(norm_expr, window=20)
-        if vol_normed != norm_expr and self.compiler.validate(vol_normed).valid:
-            secondary_variants.append(vol_normed)
+        sim_obj = CandidateSimulation(
+            operation_key="op-opt-diag",
+            candidate_id=cand.candidate_id,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.SIMULATED,
+            metrics=float_metrics,
+            checks=checks_list,
+        )
+        eval_obj = CandidateEvaluation(
+            candidate_id=cand.candidate_id,
+            policy_version=getattr(policy, "version", "default") if policy else "default",
+            passed=bool(evaluation.passed if evaluation else False),
+            scorecard=float_metrics,
+            rejection_reasons=eval_reasons,
+        )
 
-        # Nonlinear return amplification if signed_power available
-        if "signed_power" in self.catalog.operator_map:
-            amplified = f"signed_power({core_expr}, 1.25)"
-            if self.compiler.validate(amplified).valid:
-                secondary_variants.append(amplified)
-
-        # ADR-127: Deduplicate while strictly preserving diagnostic priority order and capping at limit
         from brain_research.config import load_settings
+
         app_settings = load_settings()
-        limit = max_variants or getattr(app_settings, "optimizer_max_variants_per_step", 12)
+        limit_val: int = int(
+            max_variants or getattr(app_settings, "optimizer_max_variants_per_step", 6) or 6
+        )
+
+        refined = active_modeler.refine_candidate_with_llm(
+            candidate=cand,
+            simulation=sim_obj,
+            evaluation=eval_obj,
+            failed_checks=checks_list,
+            rejection_reasons=eval_reasons,
+            hypothesis=hypothesis,
+            packet=packet,
+            policy=policy,
+            limit=limit_val,
+        )
 
         unique_variants: list[str] = []
-        seen = {norm_expr, expression}
-        for var in priority_variants + secondary_variants:
-            clean_var = self.compiler.validate(var).normalized_expression
+        seen = {val.normalized_expression, expression}
+        for c in refined:
+            clean_var = self.compiler.validate(c.expression).normalized_expression
             if clean_var not in seen:
                 seen.add(clean_var)
                 unique_variants.append(clean_var)
-                if len(unique_variants) >= limit:
+                if len(unique_variants) >= limit_val:
                     break
 
         return unique_variants
@@ -315,6 +250,8 @@ class AlphaOptimizerEngine:
         candidate_gate: Callable[[AlphaCandidate], AlphaCandidate | None] | None = None,
         deadline_at: datetime | None = None,
         parallel_workers: int | None = None,
+        hypothesis: Any | None = None,
+        packet: Any | None = None,
     ) -> OptimizationResult:
         """Run iterative Pareto hill-climbing optimization on the candidate."""
         eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
@@ -380,15 +317,32 @@ class AlphaOptimizerEngine:
 
             # Invoke variant generation gracefully supporting single-arg monkey patches and adaptive turnover pruning (ADR-127)
             curr_to = float(best_metrics.get("turnover", 0.0) or 0.0)
+            curr_sh = float(best_metrics.get("sharpe", 0.0) or 0.0)
             try:
                 variants = self.generate_optimization_variants(
                     best_cand.expression,
                     curr_failing_checks,
                     curr_rejections,
                     observed_turnover=curr_to,
+                    observed_sharpe=curr_sh,
+                    candidate=best_cand,
+                    simulation=best_sim,
+                    evaluation=best_eval,
+                    hypothesis=hypothesis,
+                    packet=packet,
+                    policy=eval_policy,
                 )
             except TypeError:
-                variants = self.generate_optimization_variants(best_cand.expression)
+                try:
+                    variants = self.generate_optimization_variants(
+                        best_cand.expression,
+                        curr_failing_checks,
+                        curr_rejections,
+                        observed_turnover=curr_to,
+                        observed_sharpe=curr_sh,
+                    )
+                except TypeError:
+                    variants = self.generate_optimization_variants(best_cand.expression)
 
             if not variants:
                 logger.info(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+import os
 import re
 import threading
 import uuid
@@ -14,6 +15,23 @@ from typing import Any
 _ACTIVE_RUN_LOG: contextvars.ContextVar["RunLog | None"] = contextvars.ContextVar(
     "active_run_log", default=None
 )
+
+
+def is_file_logging_enabled() -> bool:
+    """Return whether run logging to disk files is explicitly enabled.
+
+    By default, file logging is completely disabled (ADR-157) in favor of Langfuse REST API
+    observability and SQLite domain persistence to eliminate redundant disk I/O and log explosion.
+    """
+    val = os.getenv("RUN_FILE_LOGGING_ENABLED") or os.getenv("ENABLE_FILE_LOGGING")
+    if val is not None:
+        return val.strip().lower() in ("1", "true", "yes", "on")
+    try:
+        from brain_research.config import Settings
+
+        return bool(getattr(Settings(), "enable_file_logging", False))
+    except Exception:
+        return False
 _SECRET_KEY = re.compile(
     r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|cookie|set-cookie)",
     re.IGNORECASE,
@@ -124,9 +142,11 @@ class RunLog:
         self.trace_id = trace_id
         self.run_id = run_id
         self.iteration_id = iteration_id
-        root = Path(__file__).resolve().parents[3] / "logs"
         self.path: Path | None = None
         self._lock = threading.Lock()
+        if not is_file_logging_enabled():
+            return
+        root = Path(__file__).resolve().parents[3] / "logs"
         try:
             root.mkdir(mode=0o700, parents=True, exist_ok=True)
             stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
@@ -171,6 +191,8 @@ class RunLog:
             pass
 
     def write(self, event: str, **fields: Any) -> None:
+        if self.path is None:
+            return
         sanitized_fields = dict(fields)
         for state_key in ("input_state", "output_state", "output_delta"):
             if state_key in sanitized_fields:
@@ -189,6 +211,8 @@ class RunLog:
 
 def get_run_log(state: Any = None) -> RunLog | None:
     """Return active log, initializing one from graph state when available."""
+    if not is_file_logging_enabled():
+        return None
     active = _ACTIVE_RUN_LOG.get()
     if active is not None:
         return active
@@ -209,6 +233,8 @@ def get_run_log(state: Any = None) -> RunLog | None:
 
 def activate_run_log(log: RunLog) -> contextvars.Token[RunLog | None]:
     """Set current logger for nested LLM calls; return context token."""
+    if log.path is None:
+        return _ACTIVE_RUN_LOG.set(None)
     return _ACTIVE_RUN_LOG.set(log)
 
 
@@ -217,4 +243,9 @@ def reset_run_log(token: contextvars.Token[RunLog | None]) -> None:
 
 
 def active_run_log() -> RunLog | None:
-    return _ACTIVE_RUN_LOG.get()
+    if not is_file_logging_enabled():
+        return None
+    log = _ACTIVE_RUN_LOG.get()
+    if log is not None and log.path is not None:
+        return log
+    return None

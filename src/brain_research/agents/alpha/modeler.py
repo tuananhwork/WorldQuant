@@ -48,6 +48,40 @@ class AlphaModeler:
         self.client = client
         self.generator = generator
 
+    @classmethod
+    def _build_system_prompt(cls) -> str:
+        return (
+            "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
+            "Your mission is to formulate sharp, novel, high-conviction mathematical Alpha expressions in WorldQuant BRAIN FASTEXPR syntax, "
+            "faithfully implementing the high-level Strategic Directives and Economic Diagnosis provided by the Principal Strategist.\n\n"
+            "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
+            "1. Strategic Directive Execution: Strictly adhere to the economic diagnosis and strategic directives provided by the Strategist. "
+            "Translate strategic concepts into concise, elegant mathematical formulas.\n"
+            "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
+            "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING: "
+            "Fitness is mathematically driven by Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
+            "To maximize Fitness, balance signal strength with transaction efficiency. Ultra-short lookbacks on accounting or forecast estimate metrics spike turnover needlessly; "
+            "prefer medium lookback windows (10-30 days) and controlled decay (10-20 days) for fundamental and analyst estimates to achieve lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
+            "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations from the catalog. Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
+            "4. Anti-Magic Weights & Continuous Formulation:\n"
+            "   - STRICTLY FORBIDDEN: Arbitrary magic weights. Multi-factor combining weights must be derived organically through catalog uniformization, volatility scaling, or unweighted additive ranking, never ungrounded floating-point constants.\n"
+            "   - STRICTLY FORBIDDEN: Piecewise step-function signals with multiple or nested conditional clauses on returns. Piecewise thresholding destroys cross-sectional ranking continuity and creates noisy zero-variance partitions. Formulate continuous monotonic relationships using catalog operators; avoid piecewise step functions and floating-point arbitrary weights.\n"
+            "5. Mandatory Parsimony & Robustness: Prefer concise, parsimonious formulas (<= 4 core operators). Combine factors additively or as a controlled ratio before applying temporal decay smoothing and final group neutralization from the catalog.\n"
+            "6. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
+            "7. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
+            "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '='. "
+            "All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
+            "   - Functional Formulation: Prefer explicit functional prefix operators matching catalog signatures "
+            "over ambiguous parenthesized infix arithmetic to guarantee valid AST compilation.\n"
+            "   - Grouping Field Arity: Group operators strictly require a valid categorical grouping field identifier from the provided allowed grouping fields list as their classification parameter. "
+            "Never pass continuous transformation expressions as the group classification parameter.\n"
+            "8. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
+            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension. "
+            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
+            "9. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
+            "10. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
+        )
+
     def _build_refinement_prompt(
         self,
         candidate: AlphaCandidate | dict[str, Any],
@@ -140,6 +174,18 @@ class AlphaModeler:
         short_count = int(
             sim_metrics.get("shortCount", sim_metrics.get("short_count", 0)) or 0
         )
+        sub_universe_sharpe = float(
+            sim_metrics.get("sub_universe_sharpe")
+            or sim_metrics.get("subUniverseSharpe")
+            or (evaluation.scorecard.get("sub_universe_sharpe") if evaluation and hasattr(evaluation, "scorecard") and evaluation.scorecard else 0.0)
+            or 0.0
+        )
+        max_weight = float(
+            sim_metrics.get("max_weight")
+            or sim_metrics.get("maxWeight")
+            or (evaluation.scorecard.get("max_weight") if evaluation and hasattr(evaluation, "scorecard") and evaluation.scorecard else 0.0)
+            or 0.0
+        )
 
         checks_raw: list[dict[str, Any]] = (
             (
@@ -189,6 +235,17 @@ class AlphaModeler:
                 if rr not in eval_reasons:
                     eval_reasons.append(rr)
 
+        units_warning = (
+            sim_metrics.get("units_warning")
+            or sim_metrics.get("unitsWarning")
+            or (
+                "WARNING"
+                if any("UNIT" in str(c.get("name", "")).upper() for c in checks_raw)
+                or any("UNIT" in str(r).upper() for r in eval_reasons)
+                else "CLEAR"
+            )
+        )
+
         scorecard_lookup = {
             "is_sharpe": is_sharpe,
             "is_fitness": is_fitness,
@@ -199,6 +256,9 @@ class AlphaModeler:
             "is_margin": is_margin,
             "long_count": long_count,
             "short_count": short_count,
+            "sub_universe_sharpe": sub_universe_sharpe,
+            "max_weight": max_weight,
+            "units_warning": units_warning,
         }
         formatted_failed_checks = _extract_failed_checks_and_cues(
             scorecard=scorecard_lookup,
@@ -301,23 +361,39 @@ class AlphaModeler:
             "Note that when Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, meaning low turnover below 12.5% is NEVER penalized. "
             f"Focus on optimizing annualized returns and Sharpe to achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}. Do NOT artificially inflate turnover by shortening decay or injecting high-frequency derivative fields.\n"
             "   - Anti-Frankenstein Expression Rule: Do NOT directly subtract or add low-frequency fundamental metrics (quarterly disclosures) with high-frequency sparse step-function derivatives. "
-            "Each factor dimension must be independently smoothed (e.g. ts_decay_linear, ts_mean) and normalized (e.g. group_zscore) before combination.\n"
-            "   - Nonlinear Factor Interactions: Exploit cross-sectional disparities using nonlinear operators (ts_regression, ts_rank, signed_power, ts_decay_linear) "
-            "and orthogonal interactions with trading volume/liquidity shocks (returns, volume, adv20, vwap) rather than sparse derivative metrics.\n"
-            "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
+            "Each factor dimension must be independently smoothed and normalized using catalog operators before combination.\n"
+            "   - Nonlinear Factor Interactions: Exploit cross-sectional disparities using catalog nonlinear operators "
+            "and orthogonal interactions with trading volume/liquidity shocks rather than sparse derivative metrics.\n"
+            "5. Sub-Universe Coverage & Dense Variable Substitution: When LOW_SUB_UNIVERSE_SHARPE is flagged, it indicates that underlying fields "
+            "(such as long-dated options or sparse survey metrics) lack data across small-cap or illiquid stocks in TOP3000. Restructure the expression to replace "
+            "sparse fields with dense catalog fields (e.g. trading volume, price momentum, historical volatility) or safeguard sparse signals using liquidity conditioning.\n"
+            "6. Dimensional Homogeneity & Units Protection: When UNITS warning is flagged, ensure all additive, subtractive, or comparative operands share "
+            "identical dimensional scale. Never compare dollar volume directly with share count, or add raw unscaled constants to dimensional variables. "
+            "Normalize dimensional variables via cross-sectional rank, zscore, or dimensionless ratios before combination.\n"
+            "7. Autonomous Mathematical Smoothing & Neutralization: You have full authority to naturally integrate temporal smoothing (e.g., ts_decay_linear) "
+            "and cross-sectional group neutralization (e.g., group_neutralize) directly within the AST tree. Balance turnover and industry neutrality organically without relying on external mechanical wrappers.\n"
+            "8. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
             "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
             "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
-            "   - Functional Formulation: Prefer explicit functional operators (e.g. multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) "
-            "over ambiguous parenthesized infix operators like '* (' to guarantee valid AST compilation.\n"
-            "   - Grouping Field Arity: Operators like group_neutralize, group_rank, group_scale, group_zscore strictly require a valid "
-            "categorical grouping field identifier from 'grouping_fields' as their second argument (e.g. subindustry, sector, industry). "
+            "   - Functional Formulation: Prefer explicit functional prefix operators matching catalog signatures "
+            "over ambiguous parenthesized infix arithmetic to guarantee valid AST compilation.\n"
+            "   - Grouping Field Arity: Group operators strictly require a valid categorical grouping field identifier from the provided allowed grouping fields list as their classification parameter. "
             "Never pass continuous transformation expressions as the group classification parameter.\n"
-            "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure non-zero denominators using safe bounding such as max(abs(x), eps) where eps is a small positive constant. Avoid redundant add operations. "
+            "9. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
+            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension. "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
-            "7. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-            "8. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
-            "9. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+            "10. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
+            "11. Diversity: Provide 4 to 6 distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+            "12. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+        )
+
+        has_sub_universe_failure = any(
+            "SUB_UNIVERSE" in str(item).upper() or "SUBUNIVERSE" in str(item).upper()
+            for item in list(eval_reasons) + [chk.get("name", "") for chk in failed_checks_raw]
+        )
+        has_units_failure = any(
+            "UNIT" in str(item).upper()
+            for item in list(eval_reasons) + [chk.get("name", "") for chk in failed_checks_raw]
         )
 
         if (
@@ -328,8 +404,7 @@ class AlphaModeler:
             specific_bottleneck_directive = (
                 f"STRONG_INVERSE_PREDICTABILITY: Observed In-Sample Sharpe is deeply negative ({is_sharpe:.2f}). "
                 "The underlying economic driver has strong predictive power with inverted polarity. "
-                "Apply mathematical polarity inversion (e.g. swap subtraction operands subtract(A, B) -> subtract(B, A), "
-                "multiply by -1, or reverse ranking) to capture positive alpha."
+                "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
             )
         elif (
             is_sharpe is not None
@@ -389,7 +464,7 @@ class AlphaModeler:
                 "into the core Alpha expression to escape local optima stagnation.\n\n"
                 "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
                 "1. Orthogonal Factor Integration: Intelligently integrate a complementary factor dimension from the catalog "
-                "into the mathematical formula (e.g. via interaction terms, relative ranking, or conditioning) without crude string additions.\n"
+                "into the mathematical formula via interaction terms, relative ranking, or conditioning without crude string additions.\n"
                 "2. Zero Formula Templates: Restructure the inner mathematical operators and fields directly.\n"
                 "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity and operand types.\n"
                 "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
@@ -434,6 +509,30 @@ class AlphaModeler:
             )
         else:
             directive_str = "RESTRUCTURE_CORE_EXPRESSION_TO_RESOLVE_FAILURES"
+
+        if has_sub_universe_failure:
+            sub_uni_directive = (
+                f"SUB_UNIVERSE_BOTTLENECK: Alpha fails Sub-Universe Sharpe test (observed: {sub_universe_sharpe:.2f} < 1.00), "
+                "indicating severe data sparsity or alpha decay outside large-cap stocks. "
+                "Replace sparse metrics with dense market fields (e.g. trading volume, volatility, price momentum) "
+                "or apply liquidity conditioning to avoid allocating noise in thin sub-universes."
+            )
+            specific_bottleneck_directive = (
+                f"{specific_bottleneck_directive}\n{sub_uni_directive}"
+                if specific_bottleneck_directive
+                else sub_uni_directive
+            )
+        if has_units_failure:
+            units_directive = (
+                "DIMENSIONAL_UNITS_WARNING: The platform flagged dimensional inconsistency or unscaled constants in arithmetic operations. "
+                "Ensure all operands are dimensionally homogeneous by converting variables to dimensionless ranks, z-scores, or ratios before arithmetic combination."
+            )
+            specific_bottleneck_directive = (
+                f"{specific_bottleneck_directive}\n{units_directive}"
+                if specific_bottleneck_directive
+                else units_directive
+            )
+
         user_payload: dict[str, Any] = {
             "refinement_directive": directive_str,
             "current_candidate": {
@@ -456,6 +555,9 @@ class AlphaModeler:
                 "is_margin": is_margin,
                 "long_count": long_count,
                 "short_count": short_count,
+                "sub_universe_sharpe": sub_universe_sharpe,
+                "max_weight": max_weight,
+                "units_warning": units_warning,
             },
             "failed_checks_and_cues": formatted_failed_checks,
             "negative_memory_prior_variants": formatted_prior_variants,
@@ -494,7 +596,7 @@ class AlphaModeler:
         packet: ResearchPacket | dict[str, Any] | None = None,
         policy: Any | None = None,
         excluded_expressions: Sequence[str] | None = None,
-        limit: int = 4,
+        limit: int = 6,
         temperature: float = 0.7,
         max_repair_attempts: int = 2,
         mode: str = "refine",
@@ -811,7 +913,7 @@ class AlphaModeler:
         packet: ResearchPacket | dict[str, Any] | None = None,
         policy: Any | None = None,
         excluded_expressions: Sequence[str] | None = None,
-        limit: int = 4,
+        limit: int = 6,
         temperature: float = 0.7,
         max_repair_attempts: int = 2,
         prior_generation_batch_outcomes: Sequence[dict[str, Any]] | None = None,
@@ -1010,34 +1112,7 @@ class AlphaModeler:
             candidate_expression=cand_expr,
         )
         grouping_fields = _curate_grouping_fields(catalog, max_fields=8)
-        sys_prompt = (
-            "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
-            "Your mission is to formulate sharp, novel, high-conviction mathematical Alpha expressions in WorldQuant BRAIN FASTEXPR syntax, "
-            "faithfully implementing the high-level Strategic Directives and Economic Diagnosis provided by the Principal Strategist.\n\n"
-            "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-            "1. Strategic Directive Execution: Strictly adhere to the economic diagnosis and strategic directives provided by the Strategist. "
-            "Translate strategic concepts (e.g. cross-sectional rank interaction, decay smoothing, volatility conditioning) into concise, elegant mathematical formulas.\n"
-            "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
-            "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING: "
-            "Fitness is mathematically driven by Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-            "To maximize Fitness, balance signal strength with transaction efficiency. Ultra-short lookbacks (e.g. 1-5 days) on accounting or forecast estimate metrics spike turnover needlessly; "
-            "prefer medium lookback windows (10-30 days) and controlled decay (10-20 days) for fundamental and analyst estimates to achieve lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
-            "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations (ts_zscore, group_zscore, rank, volatility scaling). Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
-            "4. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
-            "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
-            "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '='. "
-            "All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
-            "   - Functional Formulation: Prefer explicit functional operators (e.g. multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) "
-            "over ambiguous parenthesized infix operators like '* (' to guarantee valid AST compilation.\n"
-            "   - Grouping Field Arity: Operators like group_neutralize, group_rank, group_scale, group_zscore strictly require a valid "
-            "categorical grouping field identifier from 'grouping_fields' as their second argument (e.g. subindustry, sector, industry). "
-            "Never pass continuous transformation expressions as the group classification parameter.\n"
-            "6. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure non-zero denominators using safe bounding such as max(abs(x), eps) where eps is a small positive constant. Avoid redundant add operations. "
-            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
-            "7. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
-            "8. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
-        )
+        sys_prompt = self._build_system_prompt()
 
         user_payload: dict[str, Any] = {
             "strategist_reflection": {

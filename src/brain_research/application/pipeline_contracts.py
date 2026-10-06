@@ -1487,7 +1487,13 @@ class ExpressionFeasibilityGate:
         if not is_transferable:
             if (
                 intent_map is not None
-                and intent_map.status is IntentMapStatus.SUPPORTED
+                and (
+                    intent_map.status is IntentMapStatus.SUPPORTED
+                    or (
+                        intent_map.status is IntentMapStatus.PARTIAL
+                        and bool(intent_map.covered_intents)
+                    )
+                )
             ):
                 is_transferable = True
                 reasons.append("SOURCE_TRANSFERABILITY:CATALOG_JUSTIFIED")
@@ -1667,9 +1673,23 @@ class ExpressionFeasibilityGate:
             )
             and binding.mapping_kind is not MappingKind.UNSUPPORTED
         ]
+        # ADR-153: Only require coverage for intents that are supported by catalog bindings.
+        # When an intent has mapping_kind == UNSUPPORTED (no catalog field), it must not block expression coverage.
+        supported_required_intents = [
+            binding.intent
+            for binding in intent_map.bindings
+            if binding.intent in intent_map.required_intents
+            and binding.mapping_kind is not MappingKind.UNSUPPORTED
+            and bool(binding.selected_fields)
+        ]
+        intents_to_check = (
+            supported_required_intents
+            if supported_required_intents
+            else intent_map.required_intents
+        )
         missing_intents = [
             value
-            for value in intent_map.required_intents
+            for value in intents_to_check
             if value not in covered_intents
         ]
         if missing_intents:

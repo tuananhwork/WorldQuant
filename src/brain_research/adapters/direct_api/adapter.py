@@ -285,6 +285,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         *,
         deadline: float | None = None,
         operation_key: str | None = None,
+        retry_on_rate_limit: bool = True,
     ) -> Any:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         max_retries = 5
@@ -364,6 +365,13 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if resp.status_code == 429:
                 retry_after = self._retry_after_seconds(resp)
                 self._rate_pacer.trigger_pause(retry_after)
+                if not retry_on_rate_limit:
+                    logger.warning(
+                        "Rate limited GET %s (retry_after=%.1fs); failing open without retry.",
+                        path,
+                        retry_after or 0.0,
+                    )
+                    raise QuotaExceededError(f"Rate limit exceeded on GET {path} (fail-open)")
                 if retry_after is not None and retry_after <= 120 and attempt == 0:
                     logger.warning(
                         "Rate limited GET %s; retrying after %.1fs", path, retry_after
@@ -629,8 +637,17 @@ class BrainDirectApiAdapter(BrowserAdapter):
             "stage": item.get("stage"),
         }
 
-    def fetch_submitted_alphas(self) -> list[dict[str, Any]]:
-        """Fetch known submitted OS stage alphas from WorldQuant direct API reconciliation endpoint."""
+    def fetch_submitted_alphas(
+        self,
+        *,
+        fail_open_on_rate_limit: bool = True,
+    ) -> list[dict[str, Any]]:
+        """Fetch known submitted OS stage alphas from WorldQuant direct API reconciliation endpoint.
+
+        When fail_open_on_rate_limit=True (default), encounters with HTTP 429 rate limiting
+        fail-open immediately without sleeping or retrying, returning any records gathered so far,
+        because submitted alphas are already durably persisted in local DB storage.
+        """
         client_ctx = self._client()
         try:
             limit = self.settings.wqb_reconciliation_page_size
@@ -640,10 +657,21 @@ class BrainDirectApiAdapter(BrowserAdapter):
             submitted: list[dict[str, Any]] = []
 
             while page < max_pages:
-                payload = self._api_get(
-                    client_ctx,
-                    f"/users/self/alphas?stage=OS&limit={limit}&offset={offset}",
-                )
+                try:
+                    payload = self._api_get(
+                        client_ctx,
+                        f"/users/self/alphas?stage=OS&limit={limit}&offset={offset}",
+                        retry_on_rate_limit=not fail_open_on_rate_limit,
+                    )
+                except QuotaExceededError as qe:
+                    logger.warning(
+                        "Rate limited fetching submitted alphas from API (page %d); failing open with %d records: %s",
+                        page,
+                        len(submitted),
+                        qe,
+                    )
+                    break
+
                 records: list[dict[str, Any]] = []
                 total_count: int | None = None
 
@@ -682,8 +710,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if self._http_client is None:
                 client_ctx.close()
 
-    def get_known_submitted_alphas(self) -> list[Any]:
-        """Retrieve the set of known submitted alphas from submission_store or API reconciliation data."""
+    def get_known_submitted_alphas(self, *, fetch_remote: bool = True) -> list[Any]:
+        """Retrieve submitted alphas locally, optionally falling back to API data."""
         submitted_records: list[Any] = []
         if self.submission_store is not None:
             try:
@@ -698,8 +726,8 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     "Failed to load submitted alphas from submission store: %s", exc
                 )
 
-        if not submitted_records:
-            submitted_records = self.fetch_submitted_alphas()
+        if not submitted_records and fetch_remote:
+            submitted_records = self.fetch_submitted_alphas(fail_open_on_rate_limit=True)
         return submitted_records
 
     def fetch_alpha_daily_pnl(
@@ -711,7 +739,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
         client_ctx = client or self._client()
         owns_client = client is None and self._http_client is None
         try:
-            data = self._api_get(client_ctx, f"/alphas/{alpha_id}/recordsets/daily-pnl")
+            data = self._api_get(
+                client_ctx,
+                f"/alphas/{alpha_id}/recordsets/daily-pnl",
+                retry_on_rate_limit=False,
+            )
             if isinstance(data, dict):
                 records = data.get("records", [])
                 if isinstance(records, list):
@@ -739,9 +771,12 @@ class BrainDirectApiAdapter(BrowserAdapter):
         """Download and persist daily PnL series of all submitted OS alphas to the database table known_os_daily_pnl."""
         synced_count = 0
         db_engine = engine or getattr(self.simulation_store, "engine", None)
-        known_alphas = self.fetch_submitted_alphas()
-        if not known_alphas:
-            known_alphas = self.get_known_submitted_alphas()
+        # ADR-155: DB-First Strategy - Read from local submission_store first to prevent rate-limiting on startup
+        known_alphas = self.get_known_submitted_alphas(fetch_remote=not force_refresh)
+        if force_refresh:
+            fetched = self.fetch_submitted_alphas(fail_open_on_rate_limit=True)
+            if fetched:
+                known_alphas = fetched
 
         client_ctx = self._client()
         try:

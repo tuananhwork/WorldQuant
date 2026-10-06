@@ -18,9 +18,13 @@ from brain_research.application.context_compiler import (
     build_abstract_operator_grammar_and_intuition,
     build_dynamic_exploration_guidance,
     build_objective_hierarchy,
+    build_options_sparsity_safeguard_directive,
+    check_options_coverage_sparsity,
     compress_research_evidence,
     extract_academic_math_context,
     extract_signal_structural_fingerprint,
+    is_field_incompatible_with_short_horizon,
+    is_short_horizon_context,
 )
 from brain_research.application.generation.fallbacks import (
     _catalog_fallback_expressions,
@@ -209,21 +213,19 @@ class AlphaGenerator:
             f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
-            "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators strictly require a valid categorical grouping field (e.g. subindustry, sector, industry). Never use broad classifications like exchange in US equities or continuous expressions as group arguments.\n"
-            "- Functional Formulation: Prefer explicit functional operators (multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) over ambiguous parenthesized infix operators like '* (' to guarantee valid AST syntax.\n"
-            "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
-            "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
-            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero positive offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Never rely on unconstrained rank as a standalone denominator.\n"
-            "- Never invent citations, credentials, or submit actions.\n\n"
+            "- AST Depth Limit: Maximum AST depth is 5. Keep formulas parsimonious and avoid nesting arithmetic operations more than two layers.\n"
+            "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
+            "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
+            "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every divide(num, denom) must protect denom against zero using dynamic scale metrics, positive offset, or valid non-zero lower bounds conforming to field dimension.\n"
+            "- Dimensionless Consistency: Never mix dimensionless numeric constants directly with raw dimensional matrix fields in add/subtract.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Never use raw unconstrained denominators like divide(x, denom) without protection.\n"
+            "- Scale Normalization: When using absolute accounting measures, always normalize by a scale denominator like assets, equity, sales, or cap before ranking.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication or output to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
-            "- Intraday Continuous Volatility & Options Sparsity: Single-stock option breakeven and PCR metrics have high sparsity across Mid/Small-caps on TOP3000, causing severe portfolio weight concentration (CONCENTRATED_WEIGHT). For price volatility and gap reversion models, prioritize dense continuous intraday volatility metrics like Parkinson or Garman-Klass volatility, or normalized high-low spread relative to vwap, over sparse options indicators.\n"
-            "- Unit-Preserving Denominator Protection: To prevent UNITS: WARNING, never apply max() between dimensional measures and numeric constants because constants are dimensionless while asset metrics carry specific unit dimensions. For ratio disparities, transform measures to dimensionless space using logarithmic differences between sequential periods or relative price change before comparison or division.\n"
-            "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
+            "- Weight Concentration Guard: Bound and normalize constituent factors using catalog-compatible rank or scale transformations to prevent portfolio weight concentration.\n"
+            "- Intraday Continuous Volatility: Prioritize continuous intraday volatility metrics like Parkinson or Garman-Klass volatility over sparse options indicators to prevent weight concentration.\n"
+            "- Units Consistency Guard: Strictly avoid dimensionally mismatched operations such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the exact same metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
+            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups to ensure robust transferability.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -308,12 +310,41 @@ class AlphaGenerator:
             allocation_contract_data = allocation_contract.model_dump(mode="json")
         else:
             allocation_contract_data = {}
+
+        target_h_days: int | None = None
+        if hasattr(packet, "horizon") and packet.horizon:
+            val = getattr(packet.horizon, "value", None)
+            if isinstance(val, int):
+                target_h_days = val
+        if target_h_days is None:
+            target_h_days = getattr(packet, "target_horizon_days", None)
+
+        short_horizon = is_short_horizon_context(
+            topic=topic,
+            target_horizon_days=target_h_days,
+            packet=packet,
+        )
+
         allocation_candidate_fields, unresolved_allocation_fields = (
             _resolve_catalog_fields(
                 self.compiler.catalog,
                 allocation_contract_data.get("candidate_fields", []),
             )
         )
+        if short_horizon:
+            cleaned_alloc: list[str] = []
+            for name in allocation_candidate_fields:
+                meta = next(
+                    (item for item in self.compiler.catalog.fields if item.name == name),
+                    None,
+                )
+                if is_field_incompatible_with_short_horizon(name, meta):
+                    if name not in unresolved_allocation_fields:
+                        unresolved_allocation_fields.append(name)
+                else:
+                    cleaned_alloc.append(name)
+            allocation_candidate_fields = cleaned_alloc
+
         allocation_diagnostics: list[dict[str, str]] = [
             {"field": name, "reason": "unresolved_catalog_field"}
             for name in unresolved_allocation_fields
@@ -451,6 +482,12 @@ class AlphaGenerator:
                         if name not in incompatible_required_intent_fields:
                             incompatible_required_intent_fields.append(name)
                         continue
+                    meta = next(
+                        (item for item in self.compiler.catalog.fields if item.name == name),
+                        None,
+                    )
+                    if short_horizon and is_field_incompatible_with_short_horizon(name, meta):
+                        continue
                     if name not in prompt_contract_fields:
                         prompt_contract_fields.append(name)
                     if (
@@ -504,11 +541,12 @@ class AlphaGenerator:
             }
         )
         raw_selected_prompt_fields = list(prompt_fields)
+        max_prompt_cap = 8 if (short_horizon or len(raw_selected_prompt_fields) <= 8) else 20
         if prompt_contract_fields:
             contract_set = {str(f).lower() for f in prompt_contract_fields}
             combined_fields = list(prompt_contract_fields)
             for f in prompt_fields:
-                if str(f).lower() not in contract_set and len(combined_fields) < 20:
+                if str(f).lower() not in contract_set and len(combined_fields) < max_prompt_cap:
                     combined_fields.append(f)
             prompt_fields = CompatibleFieldList(
                 combined_fields, compatibility=compatibility
@@ -516,6 +554,17 @@ class AlphaGenerator:
         else:
             prompt_fields = CompatibleFieldList(
                 prompt_fields, compatibility=compatibility
+            )
+        if short_horizon:
+            clean_prompt_fields = [
+                f for f in prompt_fields
+                if not is_field_incompatible_with_short_horizon(
+                    f,
+                    next((item for item in self.compiler.catalog.fields if item.name == f), None),
+                )
+            ]
+            prompt_fields = CompatibleFieldList(
+                clean_prompt_fields, compatibility=compatibility
             )
         raw_prompt_field_set = {
             str(field).lower() for field in raw_selected_prompt_fields
@@ -596,27 +645,6 @@ class AlphaGenerator:
                 "SEMANTIC INTENT CONTRACT:\n"
                 + intent_contract_instruction
                 + "\n".join(intent_contract_lines)
-            )
-        intent_contract_text = " ".join(intent_contract_lines).lower()
-        structural_guidance = ""
-        if any(
-            token in intent_contract_text
-            for token in (
-                "earnings",
-                "earnings_quality",
-                "profitability",
-                "turnover",
-                "operating_cash",
-                "working_capital",
-            )
-        ):
-            structural_guidance = (
-                "\nFUNDAMENTAL/QUALITY TOPOLOGY GUIDANCE:\n"
-                "Build bounded cross-sectional components: rank or group_rank each compatible ratio/spread, "
-                "combine components additively or as a controlled difference, then use a catalog-valid decay "
-                "and group neutralization when the hypothesis is cross-sectional. Avoid multiplying several raw "
-                "or z-scored accounting components together because that amplifies outliers and concentrated weights. "
-                "Use the smallest structure that covers the mapped intents."
             )
         theme_inferred = topic
         if (
@@ -768,11 +796,13 @@ class AlphaGenerator:
             visible_allocation_candidate_fields = [
                 f for f in regular_allocation_candidate_fields
                 if str(f).lower() in prompt_field_set_lower
+                and (not short_horizon or not is_field_incompatible_with_short_horizon(f, next((item for item in self.compiler.catalog.fields if item.name == f), None)))
             ] or [
                 str(f) for f in prompt_fields
                 if str(f).lower() not in {
                     "subindustry", "industry", "sector", "market", "exchange", "country", "currency"
                 }
+                and (not short_horizon or not is_field_incompatible_with_short_horizon(str(f), next((item for item in self.compiler.catalog.fields if item.name == str(f)), None)))
             ][:6]
             allocation_contract_section = (
                 "IMMUTABLE OPPORTUNITY ALLOCATION CONTRACT:\n"
@@ -796,12 +826,10 @@ class AlphaGenerator:
 
         metric_optimization_guidance = (
             "METRIC OPTIMIZATION & FORMULATION DIRECTIVES:\n"
-            f"- Evaluation Policy Requirements: Target Sharpe ratio >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, and Turnover <= {max_to:.2f}. Optimize against policy targets dynamically.\n"
-            "- Time-Series & Cross-Sectional Transformations: Explore diverse statistical, rolling, rank, and normalization transformations to capture market inefficiencies, persist momentum, or reduce noise.\n"
-            "- Signal Hygiene & Risk Controls: Balance signal selectivity and turnover by combining complementary factors and applying appropriate scaling or cross-sectional normalization where helpful.\n\n"
+            f"- Evaluation Policy Requirements: Target Sharpe >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, Turnover <= {max_to:.2f}.\n\n"
             "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:\n"
-            "- Metric Coupling & Fitness Intuition: Fitness is mathematically proportional to Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).\n"
-            "- Lookback Horizon for Accounting & Estimates: Fundamental disclosures and analyst consensus revisions change at medium-to-long horizons. Applying ultra-short lookbacks (e.g. 1-5 days) on forecast metrics introduces excessive transaction noise, high turnover (>25%), and suppresses Fitness. For fundamental, balance sheet, and analyst estimate fields, prefer medium lookback windows (10-30 days) and controlled portfolio decay (10-20 days) to lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
+            "- Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). Balance return magnitude with holding horizon.\n"
+            "- Horizon Alignment: For low-frequency fundamental/estimate metrics, use appropriate medium lookbacks (10-30 days) and decay smoothing to control turnover.\n"
         )
 
         system_prompt = (
@@ -817,23 +845,20 @@ class AlphaGenerator:
             f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
-            "- Each operator call must satisfy its catalog argument count bounds.\n"
-            "- Group operators strictly require a valid categorical grouping field (e.g. subindustry, sector, industry). Never use broad classifications like exchange in US equities or continuous expressions as group arguments.\n"
-            "- Functional Formulation: Prefer explicit functional operators (multiply(a, b), subtract(a, b), add(a, b), divide(a, b)) over ambiguous parenthesized infix operators like '* (' to guarantee valid AST syntax.\n"
-            "- Respect catalog unit contracts and field/operator compatibility; do not infer contracts from names.\n"
-            "- Time-series operators require an integer lookback window matching signal horizon and frequency (strictly >= 1).\n"
-            "- Numeric literals are dimensionless: never mix a numeric literal directly with a non-dimensionless field/expression in add/subtract. Always apply cross-sectional rank or scale normalization before combining constants with raw matrix fields.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero positive offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Never rely on unconstrained rank as a standalone denominator.\n"
-            "- Never invent citations, credentials, or submit actions.\n\n"
+            "- AST Depth Limit: Maximum AST depth is 5. Keep formulas parsimonious and avoid nesting arithmetic operations more than two layers.\n"
+            "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
+            "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
+            "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every divide(num, denom) must protect denom against zero using dynamic scale metrics, positive offset, or valid non-zero lower bounds conforming to field dimension.\n"
+            "- Dimensionless Consistency: Never mix dimensionless numeric constants directly with raw dimensional matrix fields in add/subtract.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Scale Normalization & Mandatory Safe Denominator Protection: When using absolute accounting or fundamental measures like ebit, sales, debt, assets, cashflow, net_income, or capex, always normalize by a scale denominator like assets, equity, sales, or cap. Never use raw unconstrained denominators like divide(x, denom) without protection.\n"
+            "- Scale Normalization: When using absolute accounting measures, always normalize by a scale denominator like assets, equity, sales, or cap before ranking.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Ensure constituent factors are properly cross-sectionally bounded or normalized using catalog-compatible rank or scale transformations prior to multiplication or output to prevent portfolio weight concentration (CONCENTRATED_WEIGHT).\n"
-            "- Intraday Continuous Volatility & Options Sparsity: Single-stock option breakeven and PCR metrics have high sparsity across Mid/Small-caps on TOP3000, causing severe portfolio weight concentration (CONCENTRATED_WEIGHT). For price volatility and gap reversion models, prioritize dense continuous intraday volatility metrics like Parkinson or Garman-Klass volatility, or normalized high-low spread relative to vwap, over sparse options indicators.\n"
-            "- Unit-Preserving Denominator Protection: To prevent UNITS: WARNING, never apply max() between dimensional measures and numeric constants because constants are dimensionless while asset metrics carry specific unit dimensions. For ratio disparities, transform measures to dimensionless space using logarithmic differences between sequential periods or relative price change before comparison or division.\n"
-            "- Sub-Universe & Sector/Industry Stationarity: Center and neutralize cross-sectional signals relative to sector, industry, or subindustry peer groups to guarantee robust sub-universe transferability.\n"
+            "- Weight Concentration Guard: Bound and normalize constituent factors using catalog-compatible rank or scale transformations to prevent portfolio weight concentration.\n"
+            "- Intraday Continuous Volatility: Prioritize continuous intraday volatility metrics like Parkinson or Garman-Klass volatility over sparse options indicators to prevent weight concentration.\n"
+            "- Units Consistency Guard: Strictly avoid dimensionally mismatched operations such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the exact same metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
+            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups to ensure robust transferability.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
-            + structural_guidance
         )
 
         horizon_guidance = (
@@ -870,6 +895,16 @@ class AlphaGenerator:
             diagnostic_culprits=diagnostic_culprits,
             contract_fields=contract_fields,
         )
+        has_options_risk, options_risk_fields = check_options_coverage_sparsity(
+            prompt_fields, self.compiler.catalog
+        )
+        if has_options_risk:
+            options_safeguard_section = build_options_sparsity_safeguard_directive(
+                has_options_risk=True, options_fields=options_risk_fields
+            )
+            if options_safeguard_section:
+                user_prompt_parts.append(options_safeguard_section)
+
         if parent_telemetry_section:
             user_prompt_parts.append(parent_telemetry_section)
         if feedback_section:
@@ -947,9 +982,13 @@ class AlphaGenerator:
             is_supported = compat_dict.get("is_supported", False)
         # Plain lists are an explicitly tolerated legacy seam. They carry no
         # semantic gate evidence, so fail closed rather than recomputing it.
+        is_catalog_supported = bool(
+            compat_dict.get("catalog_supported", False)
+            or compat_dict.get("is_supported", False)
+        )
         compat_dict.setdefault("compatibility_score", compat_score)
         compat_dict.setdefault("is_supported", bool(is_supported))
-        compat_dict.setdefault("catalog_supported", False)
+        compat_dict.setdefault("catalog_supported", is_catalog_supported)
         compat_dict.setdefault("mandatory_status", {})
         compat_dict.setdefault("matched_proxies", [])
         compat_dict.setdefault("unmatched_proxies", [])
@@ -957,7 +996,7 @@ class AlphaGenerator:
         mandatory = compat_dict.get("mandatory_status", {})
         has_missing_mandatory = bool(mandatory) and not all(mandatory.values())
         if has_missing_mandatory or (
-            allocation_contract_data and not compat_dict.get("catalog_supported", False)
+            allocation_contract_data and not is_catalog_supported
         ):
             missing = ", ".join(name for name, ok in mandatory.items() if not ok)
             suffix = f"; missing mandatory drivers: {missing}" if missing else ""
@@ -1100,7 +1139,7 @@ class AlphaGenerator:
             _record_rejection(None, reason, detail)
 
         seen: set[str] = set()
-        raw_expressions = [str(expr) for expr in response.expressions]
+        raw_expressions = [str(expr) for expr in response.expressions] if response is not None else []
 
         # Deterministic topology priors must obey the same historical
         # exclusions as provider-generated expressions. Otherwise every new
@@ -1424,7 +1463,7 @@ class AlphaGenerator:
         fallback_candidates_override: list[str] | None = None
         if gate_mode == "enforced":
             fallback_selection_seed = kwargs.get("fallback_selection_seed")
-            if fallback_selection_seed is None:
+            if fallback_selection_seed is None and not external_simulation:
                 fallback_selection_seed = "|".join(
                     [
                         str(getattr(canonical_card, "card_hash", "") or ""),
@@ -1526,13 +1565,16 @@ class AlphaGenerator:
                                 "; ".join(fallback_result.reasons[:4]),
                             )
                     if novel_fallbacks:
-                        fallback_candidates_override = novel_fallbacks
-                        selected_exprs = []
+                        selected_exprs = novel_fallbacks
                     else:
                         selected_exprs = semantically_admitted
                 else:
-                    selected_exprs = semantically_admitted
-            else:
+                    _record_reason(
+                        "structural_repeat_exhausted",
+                        "all provider expressions match historical structural fingerprints",
+                    )
+                    selected_exprs = []
+            elif fallback_selection_seed is not None:
                 fallback_candidates = catalog_fallback_fn(
                     self.compiler.catalog,
                     self.max_candidates,
@@ -1571,6 +1613,12 @@ class AlphaGenerator:
                             "semantic_fallback_rejection",
                             "; ".join(fallback_result.reasons[:4]),
                         )
+            else:
+                _record_reason(
+                    "semantic_admission_failed",
+                    "no provider expressions passed semantic feasibility admission",
+                )
+                selected_exprs = []
 
         for index, expression in enumerate(selected_exprs):
             entropy = uuid.uuid4().hex[:6]
@@ -1587,7 +1635,7 @@ class AlphaGenerator:
             seen.add(candidate.fingerprint)
             candidates.append(candidate)
 
-        if not candidates:
+        if not candidates and not external_simulation:
             fallbacks = fallback_candidates_override
             if fallbacks is None:
                 fallbacks = catalog_fallback_fn(

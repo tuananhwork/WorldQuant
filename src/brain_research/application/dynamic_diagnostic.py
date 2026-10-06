@@ -527,7 +527,7 @@ def build_simulation_diagnostics(
                     keywords=["multiply", "add", "rank"],
                 ),
                 rationale=(
-                    "Combining orthogonal factor dimensions (e.g. Fundamental quality x Price/Volume momentum) "
+                    "Combining orthogonal factor dimensions across disparate catalog datasets "
                     "improves signal-to-noise ratio and dampens idiosyncratic drawdowns."
                 ),
                 trade_offs="Increases expression parameter complexity and introduces potential factor interaction sensitivities.",
@@ -647,7 +647,7 @@ def build_simulation_diagnostics(
                         keywords=["decay", "mean", "ts_decay_linear"],
                     ),
                     rationale=(
-                        "Extending the decay smoothing window (e.g. scaling ts_decay_linear or applying top-level decay) "
+                        "Extending the decay smoothing window using catalog operators "
                         "dampens high-frequency rebalancing, reducing turnover and elevating Fitness above 1.00 without degrading Sharpe."
                     ),
                     trade_offs="Increases lookback window slightly, adding minor latency but significantly improving execution stability and Fitness.",

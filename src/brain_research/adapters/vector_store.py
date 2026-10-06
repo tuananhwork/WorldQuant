@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PointStruct,
+    VectorParams,
+)
 from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
@@ -102,7 +109,7 @@ def _extract_field_info(f: Any) -> dict[str, Any]:
         description = f.get("description") or ""
         field_role = f.get("field_role")
         data_type = f.get("data_type") or ""
-        is_event = f.get("is_event", False)
+        is_event = f.get("is_event")
         coverage = f.get("coverage")
         delay = f.get("delay")
         region = f.get("region")
@@ -113,7 +120,7 @@ def _extract_field_info(f: Any) -> dict[str, Any]:
         description = getattr(f, "description", "") or ""
         field_role = getattr(f, "field_role", None)
         data_type = getattr(f, "data_type", "") or ""
-        is_event = getattr(f, "is_event", False)
+        is_event = getattr(f, "is_event", None)
         coverage = getattr(f, "coverage", None)
         delay = getattr(f, "delay", None)
         region = getattr(f, "region", None)
@@ -277,6 +284,7 @@ def ensure_catalog_indexed(
 def search_vector_datafields(
     query: str,
     top_k: int = 50,
+    filter_regular: bool = False,
     collection_name: str = "wq_datafields",
     client: QdrantClient | None = None,
     model: SentenceTransformer | None = None,
@@ -286,6 +294,7 @@ def search_vector_datafields(
     Args:
         query: Natural language semantic query string.
         top_k: Maximum number of results to return.
+        filter_regular: Whether to exclude news and event shock datafields (is_event == True).
         collection_name: Target Qdrant collection name.
         client: QdrantClient instance (if None, initializes default persistent client).
         model: SentenceTransformer model instance (if None, initializes default model).
@@ -319,24 +328,51 @@ def search_vector_datafields(
 
     query_vector = model.encode(query, show_progress_bar=False).tolist()
 
-    if hasattr(client, "query_points"):
-        response = client.query_points(
-            collection_name=collection_name,
-            query=query_vector,
-            limit=top_k,
+    query_filter = None
+    if filter_regular:
+        query_filter = Filter(
+            must=[FieldCondition(key="is_event", match=MatchValue(value=False))]
         )
-        scored_points = response.points
+
+    kwargs: dict[str, Any] = {"limit": top_k}
+    if query_filter is not None:
+        kwargs["query_filter"] = query_filter
+
+    if hasattr(client, "query_points"):
+        try:
+            response = client.query_points(
+                collection_name=collection_name,
+                query=query_vector,
+                **kwargs,
+            )
+            scored_points = response.points
+        except Exception:
+            response = client.query_points(
+                collection_name=collection_name,
+                query=query_vector,
+                limit=top_k,
+            )
+            scored_points = response.points
     else:
         search_fn = getattr(client, "search")
-        scored_points = search_fn(
-            collection_name=collection_name,
-            query_vector=query_vector,
-            limit=top_k,
-        )
+        try:
+            scored_points = search_fn(
+                collection_name=collection_name,
+                query_vector=query_vector,
+                **kwargs,
+            )
+        except Exception:
+            scored_points = search_fn(
+                collection_name=collection_name,
+                query_vector=query_vector,
+                limit=top_k,
+            )
 
     results: list[dict[str, Any]] = []
     for pt in scored_points:
         p_dict = getattr(pt, "payload", {}) or {}
+        if filter_regular and p_dict.get("is_event") is not False:
+            continue
         name = p_dict.get("name") or p_dict.get("field_name") or ""
         item = {
             "id": pt.id,
@@ -354,5 +390,72 @@ def search_vector_datafields(
             "universe": p_dict.get("universe"),
         }
         results.append(item)
+
+    return results
+
+
+def batch_search_field_descriptions(
+    descriptions: Sequence[str],
+    top_k: int = 1,
+    filter_regular: bool = True,
+    collection_name: str = "wq_datafields",
+    client: QdrantClient | None = None,
+    model: SentenceTransformer | None = None,
+) -> list[str]:
+    """Retrieve top-scoring unique catalog datafields matching each description.
+
+    Performs vector similarity search independently for each target description,
+    returning a deduplicated list of elite fields with noise events filtered out.
+
+    Args:
+        descriptions: List of targeted English variable descriptions.
+        top_k: Maximum number of candidate fields to pick per description (default: 1).
+        filter_regular: Whether to exclude news and event shock datafields.
+        collection_name: Qdrant collection name.
+        client: Optional QdrantClient instance.
+        model: Optional SentenceTransformer model instance.
+
+    Returns:
+        List of distinct field names matching the requested descriptions.
+    """
+    if not descriptions:
+        return []
+
+    clean_descriptions = [d.strip() for d in descriptions if d and d.strip()]
+    if not clean_descriptions:
+        return []
+
+    if client is None:
+        client = get_vector_store_client()
+    if model is None:
+        model = get_embedding_model()
+
+    selected_fields: list[str] = []
+    seen: set[str] = set()
+
+    for desc in clean_descriptions:
+        results = search_vector_datafields(
+            query=desc,
+            top_k=max(top_k * 3, 5),
+            filter_regular=filter_regular,
+            collection_name=collection_name,
+            client=client,
+            model=model,
+        )
+        picked_for_desc = 0
+        for item in results:
+            fname = item.get("name")
+            if not fname:
+                continue
+            if filter_regular and item.get("is_event") is not False:
+                continue
+            if fname not in seen:
+                seen.add(fname)
+                selected_fields.append(fname)
+                picked_for_desc += 1
+                if picked_for_desc >= top_k:
+                    break
+
+    return selected_fields
 
     return results

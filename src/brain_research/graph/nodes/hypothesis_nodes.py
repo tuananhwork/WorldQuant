@@ -238,7 +238,9 @@ def _hypothesis_agent(
                 or []
             )
             target_descs = list(
-                getattr(hyp, "target_data_descriptions", [])
+                getattr(hyp, "target_field_descriptions", [])
+                or getattr(hyp, "target_data_descriptions", [])
+                or getattr(current_packet, "target_field_descriptions", [])
                 or getattr(current_packet, "target_data_descriptions", [])
                 or []
             )
@@ -266,6 +268,7 @@ def _hypothesis_agent(
                     "target_categories": target_cats[:16],
                     "target_field_keywords": target_kws[:32],
                     "target_data_descriptions": target_descs[:16],
+                    "target_field_descriptions": target_descs[:16],
                     "supporting_claim_ids": list(hyp.supporting_claim_ids),
                     "target_intents": list(hyp.target_intents)[:8],
                     "card_hash": None,
@@ -862,7 +865,8 @@ def _hypothesis_agent(
                 "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
                 "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
                 "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
-                "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
+                "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, target_field_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
+                "VECTOR RETRIEVAL DIRECTIVE: Provide target_field_descriptions with 3 to 5 precise English descriptions for each datafield/variable needed in the alpha expression (e.g. 'Daily continuous stock trading volume', 'Average daily volume in past 20 days', '30-day option implied volatility skew', 'Subindustry classification grouping').\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                 "You MUST select target_categories ONLY from the available platform dataset categories list above. "

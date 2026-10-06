@@ -747,7 +747,13 @@ def build_autonomous_workflow(
         cast(
             Any,
             traced_graph_node("optimize_agent", "agent")(
-                _optimize_agent(browser, optimizer_engine, selected_catalog)
+                _optimize_agent(
+                    browser,
+                    optimizer_engine,
+                    selected_catalog,
+                    modeler=getattr(alpha_agent, "modeler", None) if alpha_agent else None,
+                    alpha_agent=alpha_agent,
+                )
             ),
         ),
     )

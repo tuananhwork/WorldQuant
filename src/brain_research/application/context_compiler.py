@@ -247,15 +247,191 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
 
 
 SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
-    "SAFE DENOMINATOR PROTECTION REQUIREMENT:\n"
+    "SAFE DENOMINATOR & UNITS CONSISTENCY REQUIREMENT:\n"
     "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+    "- STRICT UNITS CONSISTENCY: Strictly avoid dimensionally mismatched denominators such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the identical metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
     "- Never generate raw unconstrained divide(num, denom) without denominator protection."
 )
 
 
 def build_safe_denominator_directive() -> str:
-    """Return mandatory prompt directive requiring safe denominator protection."""
+    """Return mandatory prompt directive requiring safe denominator protection and units consistency."""
     return SAFE_DENOMINATOR_PROMPT_DIRECTIVE
+
+
+LONG_TENOR_SUFFIXES: tuple[str, ...] = (
+    "_90",
+    "_120",
+    "_150",
+    "_180",
+    "_270",
+    "_360",
+    "_720",
+    "_1080",
+)
+
+SHORT_HORIZON_TOPICS: tuple[str, ...] = (
+    "VOLUME_LIQUIDITY",
+    "PRICE_MOMENTUM_REVERSAL",
+    "INTRADAY",
+    "VOLATILITY_RISK",
+)
+
+
+def is_short_horizon_context(
+    topic: str | None = None,
+    target_horizon_days: int | None = None,
+    packet: ResearchPacket | Any | None = None,
+) -> bool:
+    """Check if execution context is short/medium-horizon (horizon <= 30 days or liquidity/momentum/intraday/volatility topics)."""
+    if target_horizon_days is not None and target_horizon_days <= 30:
+        return True
+    if packet is not None:
+        if hasattr(packet, "horizon") and packet.horizon:
+            val = getattr(packet.horizon, "value", None)
+            if isinstance(val, int) and val <= 30:
+                return True
+        h_days = getattr(packet, "target_horizon_days", None)
+        if isinstance(h_days, int) and h_days <= 30:
+            return True
+        p_topic = getattr(packet, "topic", None)
+        if p_topic and any(
+            t in str(p_topic).upper()
+            for t in SHORT_HORIZON_TOPICS
+        ):
+            return True
+    if topic and any(
+        t in str(topic).upper()
+        for t in SHORT_HORIZON_TOPICS
+    ):
+        return True
+    return False
+
+
+def is_long_tenor_field(name: str) -> bool:
+    """Check if a field represents an options tenor > 60 days or multi-year lookback."""
+    name_low = str(name).lower().strip()
+    if any(name_low.endswith(s) for s in LONG_TENOR_SUFFIXES):
+        return True
+    if any(h in name_low for h in ("1080", "720", "360")):
+        return True
+    if any(
+        f"_{s}_" in name_low
+        for s in ("90", "120", "150", "180", "270", "360", "720", "1080")
+    ):
+        # Distinguish minute fields like nws12_afterhsz_120_min or news_pct_120min
+        if not any(
+            f"_{s}_min" in name_low or f"_{s}min" in name_low or f"_{s}m_" in name_low
+            for s in ("90", "120")
+        ):
+            return True
+    return False
+
+
+def is_quarterly_or_fundamental_field(name: str, meta: Any | None = None) -> bool:
+    """Check if a field has a quarterly update frequency or fundamental accounting nature."""
+    name_low = str(name).lower().strip()
+    if meta is not None:
+        cat = str(getattr(meta, "category", "") or "").upper()
+        freq = str(getattr(meta, "update_frequency", "") or "").lower()
+        nature = str(getattr(meta, "nature", "") or "").lower()
+        if "quarterly" in freq or "flow_quarterly" in nature:
+            return True
+        if cat in ("FUNDAMENTAL", "FUNDAMENTAL_BASIC") or "FUNDAMENTAL" in cat:
+            return True
+    if name_low in CANONICAL_FUNDAMENTAL_FIELDS or name_low in CORE_CANONICAL_FUNDAMENTAL_FIELDS:
+        return True
+    if any(
+        term in name_low
+        for term in (
+            "totassets",
+            "inventory_turnover",
+            "working_capital",
+            "cashflow_op",
+            "cashflow",
+            "operating_income",
+            "gross_margin",
+            "net_margin",
+            "ebitda",
+            "ebit",
+            "liabilities",
+            "bookvalue",
+            "retained_earnings",
+        )
+    ):
+        return True
+    return False
+
+
+def is_field_incompatible_with_short_horizon(
+    name: str,
+    meta: Any | None = None,
+    *,
+    is_pure_liquidity_topic: bool = True,
+) -> bool:
+    """Return True if field is strictly prohibited for short-horizon research (<= 30 days)."""
+    if is_long_tenor_field(name):
+        return True
+    if is_pure_liquidity_topic and is_quarterly_or_fundamental_field(name, meta):
+        return True
+    return False
+
+
+def check_options_coverage_sparsity(
+    fields: Sequence[str],
+    catalog: BrainCatalog | Any,
+) -> tuple[bool, list[str]]:
+    """Check if any selected fields are Option fields that risk sparsity on small-cap sub-universes.
+
+    Returns:
+        (has_options_risk, options_field_names)
+    """
+    catalog_fields = list(getattr(catalog, "fields", ()) or ())
+    field_meta = {
+        getattr(f, "name", str(f)): f
+        for f in catalog_fields
+    }
+    opt_fields: list[str] = []
+    for f in fields:
+        f_str = str(f)
+        f_low = f_str.lower()
+        meta = field_meta.get(f_str)
+        cat = str(getattr(meta, "category", "") or "").upper() if meta else ""
+        if (
+            cat in ("OPTION", "OPTIONS")
+            or f_low.startswith("opt_")
+            or any(
+                term in f_low
+                for term in (
+                    "implied_volatility",
+                    "call_breakeven",
+                    "put_breakeven",
+                    "forward_price",
+                    "pcr_oi",
+                    "pcr_vol",
+                    "option_breakeven",
+                )
+            )
+        ):
+            opt_fields.append(f_str)
+    return bool(opt_fields), opt_fields
+
+
+def build_options_sparsity_safeguard_directive(
+    has_options_risk: bool = False,
+    options_fields: Sequence[str] | None = None,
+) -> str:
+    """Return prompt directive when Option fields are present, requiring interaction with universal liquidity or ts_backfill."""
+    if not has_options_risk and not options_fields:
+        return ""
+    field_str = f" ({', '.join(options_fields)})" if options_fields else ""
+    return (
+        "OPTIONS UNIVERSE COVERAGE & SPARSITY SAFEGUARD:\n"
+        f"- Sparse Coverage Alert: Selected option fields{field_str} exhibit significant data sparsity among smaller-capitalization stocks in the universe, which causes severe sub-universe performance collapse (LOW_SUB_UNIVERSE_SHARPE).\n"
+        "- Mandatory Safeguard: When utilizing option fields in candidate expressions, you MUST either: "
+        "(1) gate or interact them with a universal high-coverage market liquidity variable (such as volume or adv20), or "
+        "(2) wrap the field with ts_backfill(field, lookback) to guarantee continuity and prevent sub-universe variance dropouts."
+    )
 
 
 def extract_academic_math_context(packet: ResearchPacket) -> str:
@@ -1237,6 +1413,185 @@ def _universe_covers(field_universe: object, target_universe: object) -> bool:
     )
 
 
+def retrieve_fields_by_vector_descriptions(
+    catalog: BrainCatalog | Any,
+    packet: ResearchPacket,
+    topic: str | None = None,
+    *,
+    region: str | None = None,
+    delay: int | None = None,
+    universe: str | None = None,
+    min_coverage: float | None = None,
+    excluded_field_names: list[str] | set[str] | None = None,
+    expected_lineage_id: str | None = None,
+    expected_context_snapshot_hash: str | None = None,
+    regular_inputs_only: bool = True,
+) -> list[str]:
+    """Retrieve 4 to 6 elite fields matching hypothesis target_field_descriptions.
+
+    Pure Vector-Semantic Field Retrieval (VFR):
+    1. Extracts target_field_descriptions from packet (falls back to target_data_descriptions).
+    2. Runs batch_search_field_descriptions against Qdrant vector store.
+    3. Filters out excluded and event fields.
+    4. Guarantees presence of 1 canonical grouping field (subindustry / industry / sector).
+    5. Returns exactly 4 to 6 elite fields.
+    """
+    lineage_id = getattr(packet, "lineage_id", None)
+    snapshot_hash = getattr(packet, "context_snapshot_hash", None)
+    if expected_lineage_id is not None and lineage_id != expected_lineage_id:
+        raise ValueError("stale hypothesis lineage context")
+    if (
+        expected_context_snapshot_hash is not None
+        and snapshot_hash != expected_context_snapshot_hash
+    ):
+        raise ValueError("stale hypothesis context snapshot")
+
+    from brain_research.adapters.vector_store import batch_search_field_descriptions
+
+    raw_names = getattr(catalog, "field_names", ())
+    names_value = raw_names() if callable(raw_names) else raw_names
+    if isinstance(names_value, (set, list, tuple, frozenset)):
+        available_catalog_fields = {str(n) for n in names_value if str(n)}
+    else:
+        available_catalog_fields = set()
+
+    excluded_set = {str(f).lower() for f in (excluded_field_names or [])}
+
+    descriptions: list[str] = []
+    if hasattr(packet, "target_field_descriptions") and packet.target_field_descriptions:
+        descriptions.extend(str(d) for d in packet.target_field_descriptions if d)
+    elif hasattr(packet, "target_data_descriptions") and packet.target_data_descriptions:
+        descriptions.extend(str(d) for d in packet.target_data_descriptions if d)
+    elif hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
+        descriptions.extend(str(k) for k in packet.target_field_keywords if k)
+    elif getattr(packet, "hypothesis", None):
+        descriptions.append(str(packet.hypothesis))
+
+    raw_vector_fields = batch_search_field_descriptions(
+        descriptions=descriptions,
+        top_k=1,
+        filter_regular=regular_inputs_only,
+    )
+
+    catalog_fields = list(getattr(catalog, "fields", ()) or ())
+    field_meta_by_name: dict[str, Any] = {}
+    for item in catalog_fields:
+        name = (
+            item.get("name") or item.get("field_name") or ""
+            if isinstance(item, dict)
+            else getattr(item, "name", None) or getattr(item, "field_name", "")
+        )
+        if name:
+            field_meta_by_name[str(name).lower()] = item
+    if not available_catalog_fields:
+        available_catalog_fields = {
+            str(name)
+            for name in (
+                item.get("name") or item.get("field_name") or ""
+                if isinstance(item, dict)
+                else getattr(item, "name", None) or getattr(item, "field_name", "")
+                for item in catalog_fields
+            )
+            if name
+        }
+    short_horizon = is_short_horizon_context(topic=topic, packet=packet)
+
+    selected: list[str] = []
+    seen: set[str] = set()
+
+    def field_value(meta: Any, key: str, default: Any = None) -> Any:
+        return meta.get(key, default) if isinstance(meta, dict) else getattr(meta, key, default)
+
+    pure_liquidity = bool(
+        any(term in str(topic or "").upper() for term in ("VOLUME_LIQUIDITY", "INTRADAY"))
+        or any(
+            term in str(getattr(packet, "topic", "") or "").upper()
+            for term in ("VOLUME_LIQUIDITY", "INTRADAY")
+        )
+    )
+
+    def try_add(f: str) -> bool:
+        f_clean = str(f).strip()
+        f_low = f_clean.lower()
+        meta_item = field_meta_by_name.get(f_low)
+        if (
+            not f_clean
+            or f_low in seen
+            or f_low in excluded_set
+            or meta_item is None
+            or f_low not in {name.lower() for name in available_catalog_fields}
+        ):
+            return False
+        if regular_inputs_only and field_value(meta_item, "is_event") is not False:
+            return False
+        if region:
+            field_region = field_value(meta_item, "region")
+            if not field_region or str(field_region).upper() not in {
+                str(region).upper(), "GLO", "GLOBAL"
+            }:
+                return False
+        if delay is not None:
+            field_delay = field_value(meta_item, "delay")
+            min_delay = field_value(meta_item, "min_delay")
+            max_delay = field_value(meta_item, "max_delay")
+            if field_delay is not None and int(field_delay) != int(delay):
+                return False
+            if field_delay is None and min_delay is not None and int(delay) < int(min_delay):
+                return False
+            if field_delay is None and max_delay is not None and int(delay) > int(max_delay):
+                return False
+            if field_delay is None and min_delay is None and max_delay is None:
+                return False
+        if universe:
+            field_universe = field_value(meta_item, "universe")
+            if not field_universe or not _universe_covers(field_universe, universe):
+                return False
+        coverage = field_value(meta_item, "coverage")
+        if min_coverage is not None and (
+            coverage is None or float(coverage) < min_coverage
+        ):
+            return False
+        if short_horizon and is_field_incompatible_with_short_horizon(
+            f_clean, meta_item, is_pure_liquidity_topic=pure_liquidity
+        ):
+            return False
+        canonical_name = str(
+            field_value(meta_item, "name") or field_value(meta_item, "field_name") or f_clean
+        )
+        selected.append(canonical_name)
+        seen.add(f_low)
+        return True
+
+    for f in raw_vector_fields:
+        try_add(f)
+
+    # Check if a classification / grouping field is present
+    group_names = {"subindustry", "industry", "sector", "country", "exchange"}
+    for item in catalog_fields:
+        fname = field_value(item, "name") or field_value(item, "field_name", "")
+        fcat = str(field_value(item, "category", "") or "").upper()
+        frole = str(field_value(item, "field_role", "") or "").upper()
+        ftype = str(field_value(item, "data_type", "") or "").upper()
+        if fcat in {"CLASSIFICATION", "GROUP"} or frole in {"GROUP", "CLASSIFICATION"} or ftype == "GROUP":
+            group_names.add(fname.lower())
+
+    has_group = any(s.lower() in group_names for s in selected)
+    if not has_group:
+        for cand_grp in ("subindustry", "industry", "sector"):
+            if try_add(cand_grp):
+                break
+
+    # If still fewer than 4 fields, provide baseline liquid scale field
+    if len(selected) < 4:
+        for scale_cand in ("adv20", "volume", "close", "vwap", "cap"):
+            if try_add(scale_cand):
+                if len(selected) >= 4:
+                    break
+
+    # Return between 4 and 6 fields
+    return selected[:6]
+
+
 def retrieve_semantic_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -1300,7 +1655,27 @@ def retrieve_semantic_fields(
     for name in unknown_fields:
         metadata[name] = None
 
+    raw_requested_categories: list[str] = []
+    if target_categories:
+        raw_requested_categories.extend([str(c) for c in target_categories if c])
+    if hasattr(packet, "target_categories") and packet.target_categories:
+        raw_requested_categories.extend([str(c) for c in packet.target_categories if c])
+
     # Stage 1: Hard Metadata Scope Gate (Decision 36)
+    target_horizon_days: int | None = None
+    if hasattr(packet, "horizon") and packet.horizon:
+        val = getattr(packet.horizon, "value", None)
+        if isinstance(val, int):
+            target_horizon_days = val
+    if target_horizon_days is None:
+        target_horizon_days = getattr(packet, "target_horizon_days", None)
+
+    short_horizon = is_short_horizon_context(
+        topic=topic,
+        target_horizon_days=target_horizon_days,
+        packet=packet,
+    )
+
     req_intent_set = {str(f).lower() for f in (required_intent_fields or [])}
     excluded_set = {
         str(f).lower() for f in (excluded_field_names or [])
@@ -1347,6 +1722,14 @@ def retrieve_semantic_fields(
                 or "forecast type" in f_desc_low
             ) and name_low_s1 not in req_intent_set:
                 continue
+
+            # ADR-160: Enforce strict frequency and universe coverage tiering for short horizons
+            is_pure_liq_stage1 = bool(
+                (topic and any(t in str(topic).upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
+                or (hasattr(packet, "topic") and any(t in str(packet.topic or "").upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
+            )
+            if short_horizon and is_field_incompatible_with_short_horizon(name, item, is_pure_liquidity_topic=is_pure_liq_stage1):
+                continue
             # Check coverage threshold with ADR-132 canonical fundamental6 calibration
             f_cov = getattr(item, "coverage", None)
             if min_coverage is not None and f_cov is not None:
@@ -1369,14 +1752,6 @@ def retrieve_semantic_fields(
     def tokens(value: object) -> set[str]:
         return _expand_concept_tokens(value)
 
-    # ADR-130: Extract target horizon for frequency alignment
-    target_horizon_days: int | None = None
-    if hasattr(packet, "horizon") and packet.horizon:
-        val = getattr(packet.horizon, "value", None)
-        if isinstance(val, int):
-            target_horizon_days = val
-    if target_horizon_days is None:
-        target_horizon_days = getattr(packet, "target_horizon_days", None)
     effective_keywords: list[str] = list(target_keywords or [])
     if hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
         effective_keywords.extend(packet.target_field_keywords)
@@ -1385,12 +1760,6 @@ def retrieve_semantic_fields(
         values = getattr(packet, attr, None)
         if values:
             effective_keywords.extend(str(value) for value in values if value)
-
-    raw_requested_categories: list[str] = []
-    if target_categories:
-        raw_requested_categories.extend([str(c) for c in target_categories if c])
-    if hasattr(packet, "target_categories") and packet.target_categories:
-        raw_requested_categories.extend([str(c) for c in packet.target_categories if c])
 
     effective_categories: set[str] = set()
     mapped_target_categories: set[str] = set()
@@ -2409,7 +2778,11 @@ def retrieve_semantic_fields(
 
     # Baseline Scale & Normalization Anchors (Decision 75):
     # Ensure baseline scaling fields (cap, adv20, returns, volume, close, equity) are available for ratio denominators
-    scale_anchors = ["cap", "adv20", "returns", "volume", "close", "equity", "sales"]
+    scale_anchors = (
+        ["adv20", "volume", "close", "vwap", "cap"]
+        if short_horizon
+        else ["cap", "adv20", "returns", "volume", "close", "equity", "sales"]
+    )
     for s_field in scale_anchors:
         if len(selected) >= target_count:
             break
@@ -2466,12 +2839,25 @@ def retrieve_semantic_fields(
     # Keep retrieval relevance order; downstream rendering may group by
     # category, but the list is also consumed as ranked context.
     result = [f for f in selected if f.lower() not in excluded_set]
+    if short_horizon:
+        is_pure_liq_final = bool(
+            (topic and any(t in str(topic).upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
+            or (hasattr(packet, "topic") and any(t in str(packet.topic or "").upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
+        )
+        result = [
+            f for f in result
+            if not is_field_incompatible_with_short_horizon(f, metadata.get(f), is_pure_liquidity_topic=is_pure_liq_final)
+        ]
     telemetry = compute_semantic_compatibility(
         target_keywords=list(dict.fromkeys(effective_keywords)),
         target_categories=list(dict.fromkeys(raw_requested_categories)),
         selected_field_names=result,
         catalog=catalog,
     )
+    has_opt_risk, opt_risk_fields = check_options_coverage_sparsity(result, catalog)
+    telemetry["has_options_sparsity_risk"] = has_opt_risk
+    telemetry["sparse_options_fields"] = opt_risk_fields
+    telemetry["options_sparsity_safeguard_required"] = has_opt_risk
     telemetry["fallback_path"] = fallback_path
     telemetry["regular_inputs_only"] = regular_inputs_only
     telemetry["event_fields_excluded"] = sorted(event_fields_excluded)
@@ -2653,9 +3039,12 @@ def retrieve_candidate_field_pool(
         if len(pool) >= pool_size:
             break
 
+    short_horizon = is_short_horizon_context(topic=topic, packet=packet)
     if len(pool) < pool_size and catalog_fields:
         for f in catalog_fields:
             fname = getattr(f, "name", str(f))
+            if short_horizon and is_field_incompatible_with_short_horizon(fname, f):
+                continue
             if fname not in seen and not is_derivative_composite_field(fname):
                 pool.append(fname)
                 seen.add(fname)
@@ -2707,7 +3096,7 @@ def curate_thematic_datafields_with_llm(
                 response_model=ThematicDatafieldSelection,
                 temperature=0.0,
             )
-            if res and getattr(res, "selected_fields", None):
+            if isinstance(res, ThematicDatafieldSelection) and res.selected_fields:
                 return res
         except Exception as exc:
             logger.warning("LLM Data Architect curation failed, falling back to heuristic: %s", exc)
@@ -2731,7 +3120,12 @@ def curate_thematic_datafields_with_llm(
                 )
             )
 
-    scale_anchors = ["assets", "sales", "equity", "cap", "adv20", "close", "volume"]
+    short_horizon = is_short_horizon_context(packet=packet)
+    scale_anchors = (
+        ["cap", "adv20", "close", "volume", "vwap"]
+        if short_horizon
+        else ["assets", "sales", "equity", "cap", "adv20", "close", "volume"]
+    )
     for s in scale_anchors:
         if s in candidate_pool and s not in selected:
             selected.append(s)
@@ -3087,7 +3481,7 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "  * Liquidity & Microstructure: Analyze trading volume imbalances, turnover dynamics, and order-flow friction.\n"
         "- Parsimonious Composition: Build concise expressions (2 to 3 interacting components). Combine normalized terms additively "
         "or through bounded ratios rather than deep unconstrained polynomial products.\n"
-        "- Cross-Sectional & Group Normalization: Normalize disparate fundamental, pricing, and risk terms cross-sectionally within industry or subindustry groups (e.g. using group_rank or group_zscore) prior to combining or interacting them.\n"
+        "- Cross-Sectional & Group Normalization: Normalize disparate fundamental, pricing, and risk terms cross-sectionally within industry or subindustry groups prior to combining or interacting them.\n"
         "- Temporal Smoothing & Neutralization: Apply temporal smoothing and cross-sectional group neutralization to maintain portfolio turnover within policy limits and prevent concentrated instrument weights.\n"
         "- Uniform Portfolio Weighting (Anti-Concentration): Ensure final signals have balanced cross-sectional distributions across small, mid, and large caps by applying cross-sectional ranking or peer-group neutralization across industry or subindustry classifications before temporal smoothing. Avoid dividing by unnormalized raw market variables directly; normalize denominator fields cross-sectionally or use bounded ratios."
     )

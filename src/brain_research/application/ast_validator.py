@@ -43,6 +43,7 @@ __all__ = [
     "ExpressionCompiler",
     "ExpressionValidation",
     "ExpressionValidationError",
+    "sanitize_fastexpr_syntax",
 ]
 
 GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(
@@ -55,6 +56,51 @@ GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(
         "country",
     }
 )
+
+
+def sanitize_fastexpr_syntax(expression: str) -> str:
+    """Pre-sanitize raw FASTEXPR string by converting informal infix comparisons to functional form.
+
+    Transforms infix comparison operators (>, <, >=, <=, ==, !=) commonly emitted in conditional
+    statements (if_else, trade_when) into valid FASTEXPR functional operators (greater, less, etc.).
+    """
+    if not expression or not any(c in expression for c in (">", "<", "==", "!=")):
+        return expression
+
+    expr = expression
+    op_map = {
+        ">=": "greater_equal",
+        "<=": "less_equal",
+        ">": "greater",
+        "<": "less",
+        "==": "equal",
+        "!=": "not_equal",
+    }
+
+    def replace_infix(match: re.Match[str]) -> str:
+        left = match.group(1).strip()
+        op = match.group(2).strip()
+        right = match.group(3).strip()
+        fn = op_map.get(op, "greater")
+        return f"{fn}({left}, {right})"
+
+    pattern_if_else = re.compile(
+        r"if_else\s*\(\s*(.+?)\s*(>=|<=|>|<|==|!=)\s*([^,]+?)\s*,"
+    )
+    pattern_trade_when = re.compile(
+        r"trade_when\s*\(\s*(.+?)\s*(>=|<=|>|<|==|!=)\s*([^,]+?)\s*,"
+    )
+
+    for _ in range(5):
+        new_expr = pattern_if_else.sub(lambda m: f"if_else({replace_infix(m)},", expr)
+        new_expr = pattern_trade_when.sub(
+            lambda m: f"trade_when({replace_infix(m)},", new_expr
+        )
+        if new_expr == expr:
+            break
+        expr = new_expr
+
+    return expr
 
 
 def validate_ast_expression(
@@ -640,6 +686,85 @@ def has_incompatible_vector_operator(
     return _walk(ast)
 
 
+def check_piecewise_returns_conditioning(expression: str) -> tuple[bool, str | None]:
+    """Detect and reject formulas containing excessive or nested piecewise if_else conditioning on returns."""
+    if not expression or "if_else" not in expression.lower() or "returns" not in expression.lower():
+        return False, None
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return False, None
+
+    if_else_returns_count = 0
+
+    def _walk(node: ASTNode) -> None:
+        nonlocal if_else_returns_count
+        op_name = (node.value or node.name or "").strip().lower()
+        if op_name == "if_else":
+            children = node.children or node.args or []
+            if children:
+                cond_expr = (
+                    children[0].to_expr().lower()
+                    if hasattr(children[0], "to_expr")
+                    else str(children[0]).lower()
+                )
+                if "returns" in cond_expr:
+                    if_else_returns_count += 1
+        for child in node.children or node.args or []:
+            _walk(child)
+
+    _walk(ast)
+    if if_else_returns_count >= 2:
+        return True, (
+            "EXCESSIVE_PIECEWISE_IF_ELSE_CONDITIONING: multiple piecewise if_else clauses on returns "
+            "destroy cross-sectional rank variance; use continuous monotonic transformations."
+        )
+    return False, None
+
+
+def check_arbitrary_magic_weights(expression: str) -> tuple[bool, str | None]:
+    """Detect and reject formulas using arbitrary magic constant multipliers like multiply(0.7, X)."""
+    if not expression:
+        return False, None
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return False, None
+
+    def _walk(node: ASTNode) -> tuple[bool, str | None]:
+        op_name = (node.value or node.name or "").strip().lower()
+        children = node.children or node.args or []
+        if op_name == "multiply" and len(children) == 2:
+            for child in children:
+                val_str = (child.value or child.name or "").strip()
+                try:
+                    float_val = float(val_str)
+                    if float_val not in (-1.0, 0.0, 1.0, 2.0, 0.5):
+                        c0_expr = (
+                            children[0].to_expr()
+                            if hasattr(children[0], "to_expr")
+                            else str(children[0])
+                        )
+                        c1_expr = (
+                            children[1].to_expr()
+                            if hasattr(children[1], "to_expr")
+                            else str(children[1])
+                        )
+                        return True, (
+                            f"ARBITRARY_MAGIC_WEIGHTS: constant scaling multiplier '{val_str}' in multiply({c0_expr}, {c1_expr}) "
+                            f"is an arbitrary magic weight; combine factors additively with rank uniformization or volatility weighting."
+                        )
+                except ValueError:
+                    pass
+        for child in children:
+            has_err, err = _walk(child)
+            if has_err:
+                return True, err
+        return False, None
+
+    return _walk(ast)
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
 
@@ -656,6 +781,16 @@ class StrictAstPreflightValidator:
             return False, [
                 "UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"
             ]
+
+        has_piecewise_err, piecewise_err = check_piecewise_returns_conditioning(
+            expression
+        )
+        if has_piecewise_err and piecewise_err:
+            return False, [piecewise_err]
+
+        has_magic_err, magic_err = check_arbitrary_magic_weights(expression)
+        if has_magic_err and magic_err:
+            return False, [magic_err]
 
         has_add_trap, add_err = check_add_accumulation(expression)
         if has_add_trap and add_err:

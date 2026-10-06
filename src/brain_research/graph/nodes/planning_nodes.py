@@ -187,13 +187,11 @@ def _planner_agent(
                 else len(bindings)
             )
 
-            # Hypothesis is only considered completely unsupported if 0 intents are supported
-            # or all intents are completely unresolved. If at least 1 intent is supported,
+            # ADR-162 / ADR-153: Hypothesis is only considered completely unsupported if 0 intents are supported
+            # and all intents are completely unresolved. If at least 1 intent is supported,
             # allow planning and downstream expression generation to proceed.
             if card_intents_total > 0:
-                if supported_bindings_count == 0 or len(unresolved_intents_set) >= card_intents_total:
-                    is_unsupported = True
-                elif len(unresolved_intents_set) / card_intents_total >= 0.75:
+                if supported_bindings_count == 0 and len(unresolved_intents_set) >= card_intents_total:
                     is_unsupported = True
 
         popped_hypothesis_update = {}

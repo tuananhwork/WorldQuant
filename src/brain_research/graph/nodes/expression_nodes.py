@@ -35,6 +35,7 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     HypothesisStatus,
     IntentMapStatus,
+    MappingKind,
     PipelineV2Mode,
     ResearchGoal,
     ResearchHypothesis,
@@ -308,11 +309,36 @@ def _expression_agent(
                         )
                         return output
 
+                supported_intents_count = (
+                    sum(
+                        1
+                        for b in (active_intent_map.bindings or [])
+                        if getattr(b, "mapping_kind", None)
+                        in (MappingKind.DIRECT, MappingKind.APPROVED_PROXY)
+                    )
+                    if active_intent_map is not None
+                    else 0
+                )
+                total_intents_count = (
+                    len(active_intent_map.bindings or [])
+                    if active_intent_map is not None
+                    else 0
+                )
+                is_unsupported_intent_gate = bool(
+                    active_intent_map is not None
+                    and (
+                        (total_intents_count > 0 and supported_intents_count == 0)
+                        or (
+                            active_intent_map.status == IntentMapStatus.UNSUPPORTED
+                            and supported_intents_count == 0
+                        )
+                    )
+                )
+
                 if (
                     current.workflow_mode == "autonomous"
                     and current.adapter_mode == "direct_api"
-                    and active_intent_map is not None
-                    and active_intent_map.status is not IntentMapStatus.SUPPORTED
+                    and is_unsupported_intent_gate
                 ):
                     current_hyp_obj = current.current_hypothesis
                     curr_hyp_id = (
@@ -600,17 +626,6 @@ def _expression_agent(
                     if current.simulation
                     else 0.0
                 )
-                if cand_pnl_val < 0.0 or cand_sharpe_val < 0.0:
-                    forbid_triv_msg = (
-                        "TRIVIAL PARAMETER MUTATION FORBIDDEN: Candidate has negative PnL or Sharpe. "
-                        "Only changing lookback window parameters (e.g. 5 -> 20 -> 15) is strictly forbidden. "
-                        "You MUST perform structural mutation by altering core operators (e.g., rank, zscore, ts_decay_linear, ts_std_dev, min, max, signed_power) "
-                        "or combining independent new signal factors (has_inner_subtree_mutation enforcement)."
-                    )
-                    if forbid_triv_msg not in refl_directives:
-                        refl_directives.append(forbid_triv_msg)
-                    if forbid_triv_msg not in generation_constraints:
-                        generation_constraints.append(forbid_triv_msg)
                 # Generation feedback must use the metric policy, not the run
                 # execution policy.  The latter contains limits and browser
                 # permissions but no Sharpe/fitness/turnover thresholds.
@@ -1643,6 +1658,7 @@ def _static_validate(state: GraphState) -> GraphState:
                 update={"status": CandidateStatus.BLOCKED}
             ).model_dump(mode="json")
             output["candidate_batch"] = []
+            output["candidate_queue"] = []
             output["errors"] = bound_errors([*current.errors, *all_errors])
             output["next_candidate_queued"] = False
             output["static_validation_failed"] = True
@@ -1668,7 +1684,8 @@ def _static_validate(state: GraphState) -> GraphState:
         output["candidate"] = valid_batch[0].model_dump(mode="json")
         output["candidate_id"] = valid_batch[0].candidate_id
         output["candidate_batch"] = [c.model_dump(mode="json") for c in valid_batch]
-        output["next_candidate_queued"] = False
+        output["candidate_queue"] = [c.model_dump(mode="json") for c in valid_batch[1:]]
+        output["next_candidate_queued"] = bool(valid_batch[1:])
         return output
 
     validation = validate_candidate(current.candidate)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import logging
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager, nullcontext
@@ -130,6 +131,8 @@ class AutonomousRunService:
         started_at: datetime | None = None,
         theme: FactorTheme | str | None = None,
         validation_only: bool = False,
+        prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
+        _sync_os_daily_pnl: bool = True,
         _trace_run: bool = True,
     ) -> GraphStateModel:
         owner_id = f"worker-{uuid4()}"
@@ -171,6 +174,8 @@ class AutonomousRunService:
                     lease_renewer=renew_lease,
                     theme=theme,
                     validation_only=validation_only,
+                    prior_experiments=prior_experiments,
+                    _sync_os_daily_pnl=_sync_os_daily_pnl,
                 )
                 if run_obs is not None and hasattr(run_obs, "update"):
                     try:
@@ -204,6 +209,8 @@ class AutonomousRunService:
         lease_renewer: LeaseRenewer | None = None,
         theme: FactorTheme | str | None = None,
         validation_only: bool = False,
+        prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
+        _sync_os_daily_pnl: bool = True,
     ) -> GraphStateModel:
         """Run all per-iteration preparation and graph execution in one span."""
         with LangfuseTracer.trace_iteration(
@@ -223,17 +230,35 @@ class AutonomousRunService:
             settings=self.settings,
         ) as iter_obs:
             trace_context = trace_context_for_state(iter_obs)
-            result = self._run_once_impl(
-                source_uris=source_uris,
-                run_id=run_id,
-                iteration_id=iteration_id,
-                simulation_settings=simulation_settings,
-                started_at=started_at,
-                lease_renewer=lease_renewer,
-                theme=theme,
-                validation_only=validation_only,
-                trace_context=trace_context,
-            )
+            implementation = self._run_once_impl
+            implementation_kwargs: dict[str, Any] = {
+                "source_uris": source_uris,
+                "run_id": run_id,
+                "iteration_id": iteration_id,
+                "simulation_settings": simulation_settings,
+                "started_at": started_at,
+                "lease_renewer": lease_renewer,
+                "theme": theme,
+                "validation_only": validation_only,
+                "prior_experiments": prior_experiments,
+                "_sync_os_daily_pnl": _sync_os_daily_pnl,
+                "trace_context": trace_context,
+            }
+            signature_target = getattr(implementation, "side_effect", None)
+            if not callable(signature_target):
+                wrapped = getattr(implementation, "_mock_wraps", None)
+                signature_target = wrapped if callable(wrapped) else implementation
+            implementation_parameters = inspect.signature(signature_target).parameters
+            if not any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in implementation_parameters.values()
+            ):
+                implementation_kwargs = {
+                    key: value
+                    for key, value in implementation_kwargs.items()
+                    if key in implementation_parameters
+                }
+            result = implementation(**implementation_kwargs)
             if iter_obs is not None and hasattr(iter_obs, "update"):
                 try:
                     iter_obs.update(
@@ -273,6 +298,8 @@ class AutonomousRunService:
         lease_renewer: LeaseRenewer | None = None,
         theme: FactorTheme | str | None = None,
         validation_only: bool = False,
+        prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
+        _sync_os_daily_pnl: bool = True,
         trace_context: dict[str, str] | None = None,
     ) -> GraphStateModel:
         with LangfuseTracer.trace_span(
@@ -420,7 +447,7 @@ class AutonomousRunService:
         )
         quota = QuotaGuard(self.engine)
         browser = self._create_browser_adapter(quota, lease_renewer=lease_renewer)
-        if hasattr(browser, "sync_os_daily_pnl"):
+        if _sync_os_daily_pnl and hasattr(browser, "sync_os_daily_pnl"):
             try:
                 browser.sync_os_daily_pnl(engine=self.engine)
             except Exception as sync_exc:
@@ -693,6 +720,11 @@ class AutonomousRunService:
                         else str(selected_theme)
                     ),
                 )
+                if prior_experiments:
+                    state["experiments"] = [
+                        e.model_dump(mode="json") if hasattr(e, "model_dump") else e
+                        for e in prior_experiments[-20:]
+                    ]
                 self._seed_historical_excluded_expressions(state)
                 state["workflow_mode"] = "autonomous"
                 state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
@@ -860,6 +892,7 @@ class AutonomousRunService:
         run_identifier = run_id or f"run-{uuid4()}"
         run_started_at = datetime.now(timezone.utc)
         results: list[GraphStateModel] = []
+        accumulated_experiments: list[CandidateExperiment] = []
         with LangfuseTracer.trace_run(
             run_id=run_identifier,
             metadata={
@@ -902,9 +935,27 @@ class AutonomousRunService:
                     simulation_settings=chosen_sim_settings,
                     started_at=run_started_at,
                     theme=theme,
+                    prior_experiments=accumulated_experiments,
+                    _sync_os_daily_pnl=index == 1,
                     _trace_run=False,
                 )
                 results.append(result)
+                if result.experiments:
+                    seen_cids = {
+                        getattr(e.candidate, "candidate_id", None)
+                        for e in accumulated_experiments
+                        if getattr(e, "candidate", None)
+                    }
+                    for exp in result.experiments:
+                        cid = (
+                            getattr(exp.candidate, "candidate_id", None)
+                            if getattr(exp, "candidate", None)
+                            else None
+                        )
+                        if not cid or cid not in seen_cids:
+                            accumulated_experiments.append(exp)
+                            if cid:
+                                seen_cids.add(cid)
                 if result.status in {
                     RunStatus.PAUSED,
                     RunStatus.BLOCKED,

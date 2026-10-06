@@ -112,7 +112,7 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                     or str(current.research_decision) in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
                 )
             )
-            if not gate_admitted and is_mutation_variant:
+            if not gate_admitted:
                 used_f = gate.coverage.used_fields if gate.coverage else []
                 has_invalid_fields = any(
                     f not in getattr(cat, "field_map", {})
@@ -140,7 +140,14 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                     "FIELD_COVERAGE",
                     None,
                 }:
-                    gate_admitted = True
+                    # ADR-162: Admit candidate if it is a mutation/refinement OR if it has valid AST
+                    # and covered at least one intent (or did not miss all intents)
+                    if (
+                        is_mutation_variant
+                        or any(str(r).startswith("PARTIAL_INTENT_COVERED:") for r in gate.reasons)
+                        or "EXPRESSION_MISSING_ALL_INTENTS" not in gate.reasons
+                    ):
+                        gate_admitted = True
 
             if not gate_admitted:
                 errors.extend(

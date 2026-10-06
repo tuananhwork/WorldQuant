@@ -298,7 +298,11 @@ def _build_hypothesis_from_formulation(
         for kw in raw_target_kws
         if not any(u in str(kw).lower() for u in unsupported_markers)
     ]
-    raw_target_descs = list(getattr(formulation, "target_data_descriptions", []) or [])
+    raw_target_descs = list(
+        getattr(formulation, "target_field_descriptions", [])
+        or getattr(formulation, "target_data_descriptions", [])
+        or []
+    )
     target_descs = [desc for desc in raw_target_descs if str(desc).strip()]
     if not target_descs:
         if formulation.mechanism:
@@ -379,6 +383,7 @@ def _build_hypothesis_from_formulation(
             "target_categories": target_cats[:16],
             "target_field_keywords": target_kws[:32],
             "target_data_descriptions": target_descs[:16],
+            "target_field_descriptions": target_descs[:16],
             "supporting_claim_ids": supporting_claim_ids,
             "target_intents": list(formulation.target_intents)[:8],
             "assumptions": list(formulation.assumptions)[:8],
@@ -416,6 +421,7 @@ def _build_hypothesis_from_formulation(
         target_categories=target_cats,
         target_field_keywords=target_kws,
         target_data_descriptions=target_descs[:16],
+        target_field_descriptions=target_descs[:16],
         supporting_claim_ids=supporting_claim_ids,
         target_intents=list(formulation.target_intents)[:8],
         assumptions=list(formulation.assumptions)[:8],

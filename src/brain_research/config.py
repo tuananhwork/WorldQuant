@@ -317,6 +317,7 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "http://127.0.0.1:3000"
+    enable_file_logging: bool = False
     hf_token: SecretStr | None = None
 
     @field_validator("wqb_cookie_file", mode="before")

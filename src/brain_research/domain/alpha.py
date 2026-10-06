@@ -1478,6 +1478,7 @@ def _extract_failed_checks_and_cues(
         "MARGIN": ("is_margin", 0.0005),
         "CONCENTRATED_WEIGHT": ("max_weight", 0.10),
         "SUB_UNIVERSE_SHARPE": ("sub_universe_sharpe", 1.0),
+        "UNITS": ("units_warning", "NO_WARNINGS"),
     }
 
     formatted_cues: list[dict[str, Any]] = []
@@ -1512,6 +1513,21 @@ def _extract_failed_checks_and_cues(
                 f"required threshold: {lim_str}). Apply cross-sectional uniformization or range-dampening (such as rank, "
                 f"quantile, group_rank, or group_scale) on composite signals prior to neutralization to restore uniform allocations."
             )
+        elif norm_key == "SUB_UNIVERSE_SHARPE":
+            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
+            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            diag = (
+                f"Sub-Universe Robustness Bottleneck: Observed Sub-Universe Sharpe ({obs_str}) failed required threshold ({lim_str}). "
+                f"Underlying signal fields suffer severe data sparsity or poor coverage across the broader TOP3000 universe (outside large-caps). "
+                f"Substitute sparse metrics with high-coverage dense variables (e.g. trading volume, price momentum, volatility) or apply "
+                f"liquidity conditioning (such as trade_when or liquidity weighting) to avoid noise in thin sub-universes."
+            )
+        elif norm_key == "UNITS":
+            diag = (
+                "Dimensional Consistency Violation (Units Warning): Expression combines dimensionally mismatched fields "
+                "or adds unscaled constants to dimensional variables (e.g. adding raw values to dollar volume or share counts). "
+                "Formulate dimensionless variables using cross-sectional rank, zscore, or homogeneous ratios before combining."
+            )
         elif not diag or "failed validation" in str(diag).lower():
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
 
@@ -1533,7 +1549,7 @@ def _extract_failed_checks_and_cues(
         seen_normalized_keys.add(norm_key)
 
         val = None
-        limit: Any = "N/A"
+        limit = "N/A"
         if norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
             val = scorecard.get(field_name)
@@ -1547,6 +1563,21 @@ def _extract_failed_checks_and_cues(
                 f"creates heavy distribution tails where outlier stocks absorb excessive capital (observed max weight: {obs_str}, "
                 f"required threshold: {lim_str}). Apply cross-sectional uniformization or range-dampening (such as rank, "
                 f"quantile, group_rank, or group_scale) on composite signals prior to neutralization to restore uniform allocations."
+            )
+        elif norm_key == "SUB_UNIVERSE_SHARPE":
+            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
+            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            diag = (
+                f"Sub-Universe Robustness Bottleneck: Observed Sub-Universe Sharpe ({obs_str}) failed required threshold ({lim_str}). "
+                f"Underlying signal fields suffer severe data sparsity or poor coverage across the broader TOP3000 universe (outside large-caps). "
+                f"Substitute sparse metrics with high-coverage dense variables (e.g. trading volume, price momentum, volatility) or apply "
+                f"liquidity conditioning (such as trade_when or liquidity weighting) to avoid noise in thin sub-universes."
+            )
+        elif norm_key == "UNITS":
+            diag = (
+                "Dimensional Consistency Violation (Units Warning): Expression combines dimensionally mismatched fields "
+                "or adds unscaled constants to dimensional variables (e.g. adding raw values to dollar volume or share counts). "
+                "Formulate dimensionless variables using cross-sectional rank, zscore, or homogeneous ratios before combining."
             )
         elif val is not None:
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."

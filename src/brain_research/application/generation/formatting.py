@@ -7,8 +7,16 @@ import random
 import re
 from typing import Any
 
-from brain_research.application.context_compiler import retrieve_semantic_fields
-from brain_research.application.generation.models import CompatibleFieldList
+from brain_research.application.context_compiler import (
+    check_options_coverage_sparsity,
+    is_field_incompatible_with_short_horizon,
+    is_short_horizon_context,
+    retrieve_semantic_fields,
+)
+from brain_research.application.generation.models import (
+    CatalogContextUnsupportedError,
+    CompatibleFieldList,
+)
 from brain_research.application.generation.taxonomy import FIELD_MAPPINGS
 from brain_research.application.pipeline_contracts import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog
@@ -136,11 +144,27 @@ def _legacy_select_prompt_fields(
 
     selected_set: set[str] = set()
 
+    short_horizon = is_short_horizon_context(topic=candidate_topic, packet=packet)
+    catalog_meta_dict = {
+        getattr(f, "name", str(f)): f
+        for f in getattr(catalog, "fields", []) or []
+    }
+
     def add_catalog_field(field_name: str) -> None:
+        if short_horizon and is_field_incompatible_with_short_horizon(
+            field_name, catalog_meta_dict.get(field_name)
+        ):
+            return
         mapped = FIELD_MAPPINGS.get(field_name)
         if mapped is not None and mapped in available:
-            selected_set.add(mapped)
-            return
+            if not (
+                short_horizon
+                and is_field_incompatible_with_short_horizon(
+                    mapped, catalog_meta_dict.get(mapped)
+                )
+            ):
+                selected_set.add(mapped)
+                return
         if field_name in available:
             selected_set.add(field_name)
 
@@ -243,7 +267,7 @@ def _resolve_catalog_fields(
 
     if isinstance(field_names, str):
         field_names = [field_names]
-    raw_available = getattr(catalog, "field_names", set())
+    raw_available: Any = getattr(catalog, "field_names", set())
     if callable(raw_available):
         raw_available = raw_available()
     try:
@@ -385,6 +409,50 @@ def _select_prompt_fields(
             + (list(quarantined_fields) if quarantined_fields is not None else [])
         )
     )
+    if getattr(packet, "target_field_descriptions", None) or getattr(
+        packet, "target_data_descriptions", None
+    ):
+        from brain_research.application.context_compiler import (
+            retrieve_fields_by_vector_descriptions,
+        )
+
+        vfr_fields = retrieve_fields_by_vector_descriptions(
+            catalog=catalog,
+            packet=packet,
+            topic=topic,
+            region=region,
+            delay=delay,
+            universe=universe,
+            min_coverage=min_coverage,
+            excluded_field_names=effective_excluded,
+            expected_lineage_id=expected_lineage_id,
+            expected_context_snapshot_hash=expected_context_snapshot_hash,
+            regular_inputs_only=regular_inputs_only,
+        )
+        if quarantined_fields:
+            quarantine_lower = {str(q).strip().lower() for q in quarantined_fields}
+            vfr_fields = [
+                f
+                for f in vfr_fields
+                if getattr(f, "name", str(f)).lower() not in quarantine_lower
+            ]
+        if len(vfr_fields) < 4:
+            raise CatalogContextUnsupportedError(
+                "Vector retrieval returned fewer than four fields satisfying the catalog gates"
+            )
+        has_opt_risk, opt_risk_fields = check_options_coverage_sparsity(vfr_fields, catalog)
+        compatibility = {
+            "compatibility_score": 1.0,
+            "is_supported": True,
+            "catalog_supported": True,
+            "matched_proxies": list(vfr_fields),
+            "unmatched_proxies": [],
+            "has_options_sparsity_risk": has_opt_risk,
+            "sparse_options_fields": opt_risk_fields,
+            "options_sparsity_safeguard_required": has_opt_risk,
+        }
+        return CompatibleFieldList(vfr_fields, compatibility=compatibility)
+
     fields = retrieve_semantic_fields(
         catalog=catalog,
         packet=packet,
@@ -415,6 +483,9 @@ def _select_prompt_fields(
     compatibility = telemetry or {
         "compatibility_score": getattr(fields, "compatibility_score", 0.0),
         "is_supported": getattr(fields, "is_supported", False),
+        "catalog_supported": getattr(
+            fields, "catalog_supported", getattr(fields, "is_supported", False)
+        ),
         "matched_proxies": getattr(fields, "matched_proxies", []),
         "unmatched_proxies": getattr(fields, "unmatched_proxies", []),
     }

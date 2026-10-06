@@ -1262,6 +1262,44 @@ def _inner_research_decision_impl(
         output["status"] = _resolve_status_for_running(current)
         return output
 
+    # ADR-156: Anti-Premature Refinement
+    # If both current candidate and peak candidate have sub-viable signal (Sharpe < 0.70),
+    # do NOT waste LLM tokens and risk non-linear overfitting via premature refinement.
+    # Pivot to NEW_HYPOTHESIS instead unless a specific peak candidate is being rolled back.
+    refl_chosen = getattr(reflection_decision, "chosen_decision", None)
+    if (
+        refl_chosen in (ExperimentDecision.CONTINUE_HYPOTHESIS.value, "CONTINUE_HYPOTHESIS")
+        and curr_sharpe < 0.70
+        and peak_sharpe < 0.70
+        and not is_peak_rollback
+    ):
+        reason_str = f"SUB_THRESHOLD_SHARPE_PIVOT_NEW_HYPOTHESIS: peak={peak_sharpe:.2f}, curr={curr_sharpe:.2f} < 0.70"
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason=reason_str,
+            peak_sharpe=peak_sharpe,
+            curr_sharpe=curr_sharpe,
+        )
+        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+        output["research_decision_reason"] = reason_str
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["reflection_directives"] = []
+        output["diagnostic_culprits"] = []
+        output["failure_context"] = None
+        output["allocation_contract"] = {}
+        output["field_intent_map"] = None
+        output["selected_prompt_fields"] = []
+        output["hypothesis_card"] = None
+        output["candidate"] = None
+        output["candidate_id"] = None
+        output["status"] = _resolve_status_for_running(current)
+        return output
+
     # Invoke Modeler (AlphaRefiner)
     refined_candidates: list[AlphaCandidate] = []
     if hasattr(active_agent, "refine_with_strategic_directive") and not (
@@ -1417,6 +1455,72 @@ def _inner_research_decision_impl(
                 )
         except Exception:
             pass
+
+    # Check if current evaluated candidate is viable for optimization before consuming queue
+    sim_m = current.simulation.metrics if current.simulation else {}
+    eval_sh = float((current.evaluation.scorecard if current.evaluation else {}).get("sharpe", sim_m.get("sharpe", 0.0)) or 0.0)
+    eval_fit = float((current.evaluation.scorecard if current.evaluation else {}).get("fitness", sim_m.get("fitness", 0.0)) or 0.0)
+    cand_pnl = float(sim_m.get("pnl", 0.0) or 0.0)
+    cand_to = float(sim_m.get("turnover", 1.0) or 1.0)
+    target_sh = float((current.evaluation_policy.min_sharpe if current.evaluation_policy else 1.25) or 1.25)
+    near_pass_threshold = target_sh * 0.95
+
+    curr_cid = getattr(current.candidate, "candidate_id", None) if current.candidate else None
+    opt_rep = state.get("optimization_report")
+    has_candidate_optimized = bool(
+        (isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid)
+        or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
+    )
+
+    has_subuniverse_failure = bool(
+        current.evaluation
+        and any(
+            "SUB_UNIVERSE" in str(r).upper()
+            for r in (current.evaluation.rejection_reasons or [])
+        )
+    )
+
+    is_candidate_viable_for_opt = bool(
+        current.candidate
+        and current.evaluation
+        and not has_candidate_optimized
+        and not has_subuniverse_failure
+        and (
+            current.evaluation.passed
+            or eval_sh >= 1.20
+            or eval_sh >= near_pass_threshold
+            or (eval_sh >= 1.25 and eval_fit >= 0.70 and cand_to <= 0.45)
+            or (cand_pnl >= 1_000_000.0 and eval_sh >= 1.00)
+            or (cand_pnl > 1_000_000.0 and eval_sh >= target_sh * 0.5 and cand_to <= 0.35)
+        )
+    )
+
+    if is_candidate_viable_for_opt:
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+            reason="NEAR_PASS_OR_PASSED_CANDIDATE_ROUTE_TO_OPTIMIZER",
+            candidate_id=current.candidate.candidate_id,
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                "research_decision_reason": "NEAR_PASS_OR_PASSED_CANDIDATE_ROUTE_TO_OPTIMIZER",
+                "candidate": current.candidate.model_dump(mode="json"),
+                "candidate_id": current.candidate.candidate_id,
+                "candidate_batch": [],
+                "candidate_queue": [
+                    c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                    for c in current.candidate_queue
+                ],
+                "submission_request": cast(Any, None),
+                "next_candidate_queued": False,
+                "status": _resolve_status_for_running(current),
+            }
+        )
+        return output
 
     # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
     if not refined_candidates and current.candidate_queue:
@@ -1662,6 +1766,14 @@ def _research_decision_impl(
         output["reflection_directives"] = []
         output["diagnostic_culprits"] = []
         output["failure_context"] = None
+        # ADR-156: Purge stale hypothesis contracts and candidate queues to prevent CatalogContextUnsupportedError
+        output["allocation_contract"] = {}
+        output["field_intent_map"] = None
+        output["selected_prompt_fields"] = []
+        output["hypothesis_card"] = None
+        output["candidate_queue"] = []
+        output["candidate"] = None
+        output["candidate_id"] = None
 
     return output
 

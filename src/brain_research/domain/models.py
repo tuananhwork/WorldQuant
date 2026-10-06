@@ -278,6 +278,7 @@ class HypothesisFormulation(StrictModel):
             "target_categories",
             "target_field_keywords",
             "target_data_descriptions",
+            "target_field_descriptions",
             "supporting_claim_ids",
             "target_intents",
         ):
@@ -301,6 +302,9 @@ class HypothesisFormulation(StrictModel):
                     data[list_field] = [
                         str(item).strip() for item in raw_val if str(item).strip()
                     ]
+        descs = data.get("target_field_descriptions")
+        if descs and not data.get("target_data_descriptions"):
+            data["target_data_descriptions"] = list(descs)
         if "target_intents" in data and isinstance(data["target_intents"], list):
             data["target_intents"] = data["target_intents"][:8]
         return data
@@ -324,6 +328,7 @@ class HypothesisFormulation(StrictModel):
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
     target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
+    target_field_descriptions: list[str] = Field(default_factory=list, max_length=16)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -446,6 +451,7 @@ class ResearchPacket(StrictModel):
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
     target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
+    target_field_descriptions: list[str] = Field(default_factory=list, max_length=16)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -458,6 +464,15 @@ class ResearchPacket(StrictModel):
     call_id: str | None = Field(default=None, max_length=128)
     iteration_id: str | None = Field(default=None, max_length=128)
     card_hash: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_descriptions(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            descs = data.get("target_field_descriptions")
+            if descs and not data.get("target_data_descriptions"):
+                data["target_data_descriptions"] = list(descs)
+        return data
 
     @property
     def has_falsifiable_contract(self) -> bool:
@@ -1502,6 +1517,7 @@ class ResearchHypothesis(StrictModel):
     target_categories: list[str] = Field(default_factory=list)
     target_field_keywords: list[str] = Field(default_factory=list)
     target_data_descriptions: list[str] = Field(default_factory=list)
+    target_field_descriptions: list[str] = Field(default_factory=list)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -1511,6 +1527,15 @@ class ResearchHypothesis(StrictModel):
     theme: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_descriptions(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            descs = data.get("target_field_descriptions")
+            if descs and not data.get("target_data_descriptions"):
+                data["target_data_descriptions"] = list(descs)
+        return data
 
     @property
     def has_falsifiable_contract(self) -> bool:

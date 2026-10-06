@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.planner import detect_stagnation as detect_stagnation
@@ -21,6 +21,7 @@ from brain_research.domain.evaluation import (
     DiagnosticReport,
     SubperiodPerformance,
 )
+from brain_research.domain.memory import extract_expression_fields
 from brain_research.domain.models import (
     Experiment,
     ResearchFinding,
@@ -412,7 +413,7 @@ class AlphaDiagnosticEngine:
             root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
-                "Apply mathematical polarity inversion (e.g. swap subtraction operands, multiply by -1, or reverse ranking) to capture positive alpha."
+                "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
             )
             for a in attributions:
                 a.is_fault_culprit = True
@@ -550,7 +551,7 @@ class AlphaDiagnosticEngine:
             root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
-                "Apply mathematical polarity inversion (e.g. swap subtraction operands, multiply by -1, or reverse ranking) to capture positive alpha."
+                "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
@@ -594,7 +595,7 @@ class AlphaDiagnosticEngine:
             root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {float(settings.evaluation_min_sharpe or 1.25):.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
-                "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and increase ts_decay_linear lookback smoothing window (e.g. 15-20 days); "
+                "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and increase ts_decay_linear smoothing window; "
                 "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
             )
             culprit_attr.actionable_prescription = actionable_prescription
@@ -885,9 +886,6 @@ class SynthesisReflection(BaseModel):
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)
     tags: list[str] = Field(default_factory=list, max_length=6)
-    next_actions: list[str] = Field(
-        default_factory=list, alias="recommended_next_actions"
-    )
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -915,15 +913,12 @@ class SynthesisReflection(BaseModel):
                 cleaned_tags.append(cleaned)
         return cleaned_tags[:6]
 
-    @model_validator(mode="before")
-    @classmethod
-    def _remap_fields(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            mapped = dict(data)
-            if "recommended_next_actions" in mapped and "next_actions" not in mapped:
-                mapped["next_actions"] = mapped.pop("recommended_next_actions")
-            return mapped
-        return data
+    @property
+    def next_actions(self) -> list[str]:
+        """Expose only a safe, deterministic directive for legacy graph consumers."""
+        return [
+            "Compare observed metrics with active policy thresholds and document the measured trade-offs."
+        ]
 
 
 def _build_reflection_prompt(
@@ -934,6 +929,7 @@ def _build_reflection_prompt(
     failure_reasons: list[str],
     diag_report: DiagnosticReport | None = None,
     prior_findings: list[ResearchFinding] | None = None,
+    policy: Any | None = None,
 ) -> tuple[str, str]:
     system_prompt = (
         "You are an expert quantitative researcher analyzing alpha experiment results at WorldQuant Brain.\n"
@@ -942,16 +938,16 @@ def _build_reflection_prompt(
         "1. The 'conclusion' field MUST be concise, under 1000 tokens (strictly 1 to 2 paragraphs).\n"
         "2. Focus exclusively on the underlying economic mechanism, why the market anomaly held or dissipated, "
         "and key quantitative empirical facts (observed Sharpe, turnover friction, decay speed).\n"
-        "3. Do NOT enumerate raw experiment rows, CSV dumps, or formula AST tokens.\n"
-        "4. Highlight whether the failure was caused by structural over-turnover, signal decay, or poor cross-sectional dispersion.\n"
-        "5. This conclusion will be fed verbatim and without truncation into future hypothesis planning prompts.\n"
+        "3. Do NOT include candidate expressions, formula AST tokens, or diagnostic prescriptions.\n"
+        "4. Compare observed metrics with the active policy thresholds and describe objective trade-offs.\n"
+        "5. Do NOT prescribe alpha formulas, operators, or parameter recipes; keep next actions focused on empirical checks.\n"
+        "6. This conclusion will be fed verbatim and without truncation into future hypothesis planning prompts.\n"
         "Respond with structured JSON adhering to the schema:\n"
         "{\n"
         '  "conclusion": "Concise 1-2 paragraph evidence-grounded economic conclusion (<1000 tokens)",\n'
         '  "confidence": 0.85,\n'
         '  "evidence_summary": "Summary of supporting and contradicting evidence",\n'
-        '  "tags": ["tag1", "tag2"],  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
-        '  "next_actions": ["Specific actionable empirical modification"]\n'
+        '  "tags": ["tag1", "tag2"]  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
         "}"
     )
 
@@ -965,29 +961,31 @@ def _build_reflection_prompt(
     lines.append(f"Total Experiments: {len(experiments)}")
     lines.append(f"Peak Metrics: {peak_metrics}")
     lines.append(f"Failure Reasons: {', '.join(failure_reasons) or 'None'}")
+    if policy is not None:
+        threshold_names = (
+            "min_sharpe",
+            "min_fitness",
+            "min_test_sharpe",
+            "min_test_fitness",
+            "max_train_test_sharpe_gap",
+            "max_turnover",
+            "min_turnover",
+            "max_drawdown",
+            "min_margin",
+            "max_self_correlation",
+            "max_concentration",
+        )
+        thresholds = {
+            name: getattr(policy, name)
+            for name in threshold_names
+            if getattr(policy, name, None) is not None
+        }
+        lines.append(
+            f"Active Policy Thresholds ({getattr(policy, 'version', 'unknown')}): {thresholds}"
+        )
 
-    if diag_report:
-        if diag_report.fault_reason:
-            lines.append(f"Diagnostic Fault Reason: {diag_report.fault_reason}")
-        if diag_report.root_cause_attribution:
-            lines.append(
-                f"Root Cause Attribution: {diag_report.root_cause_attribution}"
-            )
-        if diag_report.fault_culprit:
-            lines.append(f"Diagnostic Culprit: {diag_report.fault_culprit}")
-        if diag_report.actionable_prescription:
-            lines.append(
-                f"Diagnostic Prescription: {diag_report.actionable_prescription}"
-            )
-        if diag_report.stability_flag:
-            lines.append(
-                f"Stability Flag: {diag_report.stability_flag}"
-                + (
-                    f" ({diag_report.stability_summary})"
-                    if diag_report.stability_summary
-                    else ""
-                )
-            )
+    if diag_report and diag_report.stability_flag:
+        lines.append(f"Stability Flag: {diag_report.stability_flag}")
 
     window_size = 8
     recent_experiments = (
@@ -1001,27 +999,6 @@ def _build_reflection_prompt(
     for exp in recent_experiments:
         exp_passed = exp.evaluation.passed if exp.evaluation else False
         status_str = "PASSED" if exp_passed else "REJECTED"
-
-        cand = getattr(exp, "candidate", None) or getattr(exp, "alpha", None)
-        expr = ""
-        if cand is not None:
-            expr = getattr(cand, "expression", "")
-        elif isinstance(exp, dict):
-            cand_dict = exp.get("candidate", {})
-            expr = (
-                cand_dict.get("expression", "") if isinstance(cand_dict, dict) else ""
-            )
-        if not expr and hasattr(exp, "expression"):
-            expr = str(getattr(exp, "expression", ""))
-
-        sig = getattr(exp, "semantic_signature", None) or (
-            getattr(cand, "semantic_signature", None) if cand else None
-        )
-        if not sig and isinstance(exp, dict):
-            sig = exp.get("semantic_signature")
-
-        expr_part = f"Expression={expr} | " if expr else ""
-        sig_part = f"AST={sig} | " if sig else ""
 
         metrics_dict = (
             exp.metrics
@@ -1040,18 +1017,13 @@ def _build_reflection_prompt(
         )
 
         lines.append(
-            f"- Experiment {exp_id}: {expr_part}{sig_part}"
+            f"- Experiment {exp_id}: "
             f"Sharpe={metrics_dict.get('sharpe', 0.0):.2f}, "
             f"Turnover={metrics_dict.get('turnover', 0.0):.2f}, "
             f"Fitness={metrics_dict.get('fitness', 0.0):.2f}, "
             f"Status={status_str}, "
             f"Rejections={rejection_reasons}"
         )
-
-    if prior_findings:
-        lines.append("\nPrior Findings Context:")
-        for pf in prior_findings[-3:]:
-            lines.append(f"- Prior Finding {pf.finding_id}: {pf.conclusion}")
 
     lines.append("\nReflect on these results and provide the synthesis JSON.")
     user_prompt = "\n".join(lines)
@@ -1064,8 +1036,6 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
 
     if isinstance(raw, dict):
         d = dict(raw)
-        if "recommended_next_actions" in d and "next_actions" not in d:
-            d["next_actions"] = d.pop("recommended_next_actions")
         if "confidence" in d:
             try:
                 c = float(d["confidence"])
@@ -1097,7 +1067,6 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
                 confidence=0.7,
                 evidence_summary="",
                 tags=["dynamic_reflection"],
-                next_actions=[],
             )
         raise ValueError("Reflection returned empty string")
 
@@ -1106,15 +1075,11 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
         conclusion_val = str(raw.conclusion)
         if not conclusion_val:
             raise ValueError("Reflection response has empty conclusion")
-        actions = getattr(raw, "next_actions", None)
-        if actions is None:
-            actions = getattr(raw, "recommended_next_actions", [])
         return SynthesisReflection(
             conclusion=conclusion_val,
             confidence=float(getattr(raw, "confidence", 0.7)),
             evidence_summary=str(getattr(raw, "evidence_summary", "")),
             tags=list(getattr(raw, "tags", [])),
-            next_actions=list(actions or []),
         )
 
     raise ValueError(f"Unrecognized reflection response format: {type(raw)}")
@@ -1147,53 +1112,119 @@ class FindingSynthesizer:
         return []
 
     @staticmethod
-    def _fallback_next_actions(
-        failure_reasons: list[str],
+    def _contains_formula_recipe(
+        text: str,
+        experiments: list[Experiment],
         diag_report: DiagnosticReport | None,
-    ) -> list[str]:
-        """Create bounded planner directives when the model omits next_actions."""
+        catalog_operators: list[str],
+    ) -> bool:
+        if not text:
+            return False
+        lowered_text = text.lower()
+        known_expressions = [
+            str(getattr(experiment, "expression", "") or "")
+            for experiment in experiments
+        ]
+        if any(
+            expression and expression.lower() in lowered_text
+            for expression in known_expressions
+        ):
+            return True
+        prescription = getattr(diag_report, "actionable_prescription", "") or ""
+        if prescription and prescription.lower() in lowered_text:
+            return True
+        operator_recipe = r"\b(apply|use|try|switch|replace|wrap|extend|increase|decrease|reduce|introduce|remove|change|modify|adjust|set)\b"
+        if any(
+            re.search(
+                rf"{operator_recipe}.{{0,80}}\b{re.escape(operator.lower())}\b",
+                lowered_text,
+            )
+            or re.search(rf"\b{re.escape(operator.lower())}\(", lowered_text)
+            for operator in catalog_operators
+            if operator
+        ):
+            return True
+        formula_call = r"\b[a-z_]\w*\(\s*[a-z_]\w*(?:\s*,[^)]*)?\s*\)"
+        function_recipe = (
+            r"\b(apply|use|try|switch|replace|wrap|extend|increase|decrease|reduce|introduce|remove|change|modify|adjust|set)\b"
+            r".{0,80}\b[a-z_]\w*\("
+        )
+        if re.search(formula_call, text) or re.search(function_recipe, text, re.IGNORECASE):
+            return True
+        objective_stratification = (
+            r"\brobustness checks?\b.{0,40}\bshould use\b.{0,40}"
+            r"\bholding period strata\b.{0,40}\breport\b.{0,40}"
+            r"\bsubgroup (?:results|metrics|performance)\b"
+        )
+        text = re.sub(objective_stratification, "", text, flags=re.IGNORECASE)
+        parameter_terms = (
+            r"lookbacks?|windows?|holding\s+horizons?|holding\s+periods?"
+            r"|decay|smoothing|normalization"
+        )
+        technical_targets = (
+            rf"(?:operator|{parameter_terms}|formula|expression|signal|polarity|direction|sign)"
+        )
+        action_verbs = (
+            r"set|change|modify|adjust|tune|tunes|tuned|optimize|optimizes|optimized"
+            r"|recalibrate|recalibrates|recalibrated|calibrate|calibrates|calibrated"
+            r"|choose|select|use|apply|try|extend|increase|decrease|reduce|lower"
+            r"|improve|replace|switch|wrap|remove|reverse|invert|flip|negate|swap"
+        )
+        explicit_recommendation = (
+            rf"\b(recommend(?:ed|s)?|suggest(?:ed|s)?|try|use|apply|set|change|modify|adjust|"
+            r"tune|tunes|tuned|optimize|optimizes|optimized|recalibrate|recalibrates|"
+            r"recalibrated|calibrate|calibrates|calibrated)\b"
+            rf".{{0,120}}\b{technical_targets}\b"
+        )
+        should_must_recipe = (
+            rf"\b(?:should|must)\s+(?:be\s+)?(?:{action_verbs})\b"
+            rf".{{0,120}}\b{technical_targets}\b"
+        )
+        recommendation_after_parameter = (
+            rf"\b{technical_targets}\b.{{0,80}}"
+            r"\b(?:is|are|be)\s+(?:recommended|suggested|required)\b"
+        )
+        imperative_recipe = (
+            rf"(?:^|[.!?,;]\s*)(?:please\s+)?(?:{action_verbs})\b"
+            rf".{{0,120}}\b{technical_targets}\b"
+        )
+        directional_tradeoff = (
+            rf"\b(longer|shorter)\b.{{0,40}}\b(?:{parameter_terms})\b.{{0,80}}"
+            r"\b(reduce|reduces|lower|lowers|decrease|decreases|improve|improves|increase|increases|extend|extends)\b"
+        )
+        return bool(
+            re.search(explicit_recommendation, text, flags=re.IGNORECASE)
+            or re.search(should_must_recipe, text, flags=re.IGNORECASE)
+            or re.search(recommendation_after_parameter, text, flags=re.IGNORECASE)
+            or re.search(imperative_recipe, text, flags=re.IGNORECASE)
+            or re.search(directional_tradeoff, text, flags=re.IGNORECASE)
+        )
+
+    @staticmethod
+    def _fallback_next_actions(failure_reasons: list[str]) -> list[str]:
+        """Return objective evidence checks, never formula or operator recipes."""
         reasons = " ".join(str(reason).upper() for reason in failure_reasons)
-        diagnostic_text = " ".join(
-            str(value or "")
-            for value in (
-                getattr(diag_report, "fault_culprit", None),
-                getattr(diag_report, "root_cause_attribution", None),
-            )
-        ).upper()
-        combined = f"{reasons} {diagnostic_text}"
         actions: list[str] = []
-        if (
-            "SCALAR_CLAMP" in combined
-            or "OPERATOR_MISUSE" in combined
-            or "SIGNAL_CLAMP" in combined
-        ):
+        if "METRICS_EXTRACTION_SUSPECT" in reasons or "MISSING_METRIC" in reasons:
             actions.append(
-                "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator."
+                "Collect complete, authoritative evaluation metrics before making a continuation decision."
             )
-        if "METRICS_EXTRACTION_SUSPECT" in combined or "MISSING_METRIC" in combined:
+        if "THRESHOLD_FAILED" in reasons or "LOW_SHARPE" in reasons or "LOW_FITNESS" in reasons:
             actions.append(
-                "Do not select candidates with incomplete or suspect metrics for further mutation."
+                "Compare observed metrics with active policy thresholds and document the measured trade-offs."
             )
-        if "CONCENTRATED_WEIGHT" in combined:
+        if "HIGH_TURNOVER" in reasons:
             actions.append(
-                "Change the signal family and verify cross-sectional dispersion before another simulation."
+                "Measure turnover alongside Sharpe and Fitness, then assess the observed execution trade-off."
             )
-        if "HIGH_TURNOVER" in combined:
+        if "CONCENTRATED_WEIGHT" in reasons:
             actions.append(
-                "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family."
-            )
-        if (
-            "LOW_SHARPE" in combined
-            or "LOW_FITNESS" in combined
-            or "THRESHOLD_FAILED" in combined
-        ):
-            actions.append(
-                "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology."
+                "Measure weight concentration and cross-sectional dispersion against the applicable limits."
             )
         if not actions:
             actions = [
-                "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
-                "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
+                "Review observed metrics and failure evidence before selecting the next research step.",
+                "Verify holdout, sub-period, and correlation evidence before making a continuation decision.",
             ]
         return list(dict.fromkeys(actions))[:4]
 
@@ -1208,6 +1239,29 @@ class FindingSynthesizer:
                 if isinstance(operators, (list, tuple, set)):
                     return [getattr(op, "name", str(op)) for op in operators]
         return []
+
+    def _catalogued_fields_for_expression(self, expression: str | None) -> list[str]:
+        if not expression or self.generator is None:
+            return []
+        catalog = getattr(self.generator, "catalog", None)
+        if catalog is None or _is_mock(catalog):
+            return []
+        raw_field_names = getattr(catalog, "field_names", ())
+        field_names = raw_field_names() if callable(raw_field_names) else raw_field_names
+        if not isinstance(field_names, (list, tuple, set, frozenset)):
+            return []
+        canonical_names = {
+            str(name).lower(): str(name) for name in field_names if str(name)
+        }
+        operator_names = {name.lower() for name in self._get_catalog_operators()}
+        return list(
+            dict.fromkeys(
+                canonical_names[token.lower()]
+                for token in extract_expression_fields(expression)
+                if token.lower() in canonical_names
+                and token.lower() not in operator_names
+            )
+        )
 
     def synthesize(
         self,
@@ -1276,9 +1330,8 @@ class FindingSynthesizer:
 
         # Collect diagnostic report from key experiment
         target_exp = best_exp or hyp_exps[-1]
-        diag_engine = AlphaDiagnosticEngine(
-            catalog_operators=self._get_catalog_operators()
-        )
+        catalog_operators = self._get_catalog_operators()
+        diag_engine = AlphaDiagnosticEngine(catalog_operators=catalog_operators)
         diag_report = diag_engine.diagnose(target_exp)
         self.last_diagnostic_report = diag_report
 
@@ -1304,8 +1357,16 @@ class FindingSynthesizer:
                     failure_reasons=active_unresolved_failures,
                     diag_report=diag_report,
                     prior_findings=prior_findings,
+                    policy=active_policy,
                     trace_metadata=trace_metadata,
                 )
+                if any(
+                    self._contains_formula_recipe(
+                        value, hyp_exps, diag_report, catalog_operators
+                    )
+                    for value in (reflection.conclusion, reflection.evidence_summary)
+                ):
+                    reflection = None
             except Exception as exc:
                 logger.warning(
                     "Dynamic reflection failed for hypothesis '%s', falling back to heuristic: %s",
@@ -1316,15 +1377,6 @@ class FindingSynthesizer:
 
         self.last_reflection = reflection
         if reflection is not None:
-            if not reflection.next_actions:
-                reflection = reflection.model_copy(
-                    update={
-                        "next_actions": self._fallback_next_actions(
-                            all_failures, diag_report
-                        )
-                    }
-                )
-                self.last_reflection = reflection
             conclusion = reflection.conclusion
             confidence = reflection.confidence
             evidence_summary = reflection.evidence_summary
@@ -1334,16 +1386,12 @@ class FindingSynthesizer:
                     f"Supporting: {len(supporting)}, Contradicting: {len(contradicting)}. "
                     f"Observed failure modes: {', '.join(all_failures) or 'None'}."
                 )
-                if diag_report and diag_report.formatted_report:
-                    evidence_summary = (
-                        f"{evidence_summary}\n\n{diag_report.formatted_report}"
-                    )
             tags = (
                 list(reflection.tags)
                 if reflection.tags
                 else ["synthesized_finding", "dynamic_reflection"]
             )
-            next_actions = list(reflection.next_actions)
+            next_actions = self._fallback_next_actions(all_failures)
         else:
             conclusion, confidence, evidence_summary, tags, next_actions = (
                 self._heuristic_synthesize(
@@ -1362,9 +1410,7 @@ class FindingSynthesizer:
             f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
         ).hexdigest()[:16]
 
-        root_cause_code = all_failures[0] if all_failures else None
-        if root_cause_code:
-            root_cause_code = root_cause_code.split(":", 1)[0].upper()
+        root_cause_code = all_failures[0].upper() if all_failures else None
         controller = ExperimentController()
         directive = controller.decide(
             root_cause_code=root_cause_code,
@@ -1401,6 +1447,9 @@ class FindingSynthesizer:
             parent_experiment_id=best_exp.experiment_id if best_exp else None,
             root_cause_code=root_cause_code,
             evidence_experiment_ids=evidence_experiment_ids,
+            target_fields=self._catalogued_fields_for_expression(
+                best_exp.expression if best_exp else None
+            ),
             branch_directives=directive.branches,
             stop_rule=(
                 "close_failure_basin_after_two_non_improving_rounds"
@@ -1420,6 +1469,7 @@ class FindingSynthesizer:
         failure_reasons: list[str],
         diag_report: DiagnosticReport | None = None,
         prior_findings: list[ResearchFinding] | None = None,
+        policy: Any | None = None,
         trace_metadata: dict[str, Any] | None = None,
     ) -> SynthesisReflection:
         system_prompt, user_prompt = _build_reflection_prompt(
@@ -1429,6 +1479,7 @@ class FindingSynthesizer:
             failure_reasons=failure_reasons,
             diag_report=diag_report,
             prior_findings=prior_findings,
+            policy=policy,
         )
 
         if self.generator is None:
@@ -1645,79 +1696,39 @@ class FindingSynthesizer:
         has_passed: bool,
         diag_report: DiagnosticReport | None,
     ) -> tuple[str, float, str, list[str], list[str]]:
-        next_actions: list[str] = []
         tags: list[str] = ["synthesized_finding"]
 
         if has_passed and best_exp:
             best_sharpe = best_exp.metrics.get("sharpe", 0.0)
             best_turnover = best_exp.metrics.get("turnover", 0.0)
             conclusion = (
-                f"Hypothesis validated: Formulation '{best_exp.expression}' "
-                f"demonstrates robust signal with Sharpe {best_sharpe:.2f} "
-                f"and Turnover {best_turnover:.2f}. "
-                "All quality criteria satisfied."
+                "Hypothesis validated: The best evaluated candidate demonstrates "
+                f"Sharpe {best_sharpe:.2f} and Turnover {best_turnover:.2f}. "
+                "The recorded evaluation passed its configured criteria."
             )
             confidence = min(0.95, 0.70 + 0.08 * len(supporting))
-            next_actions = [
-                "Promote to submission gate or run final robustness verification."
-            ]
             tags.append("validated_hypothesis")
         elif any("HIGH_TURNOVER" in r for r in all_failures):
-            if any(
-                "ts_decay_linear" in e.expression or "ts_mean" in e.expression
-                for e in hyp_exps
-            ):
-                conclusion = (
-                    f"Signal has predictive value (peak Sharpe {max_sharpe:.2f}), "
-                    "but persistence remains challenging even with decay smoothing. "
-                    "High turnover limits execution feasibility."
-                )
-                confidence = 0.80
-                next_actions = [
-                    "Explore longer decay windows (>= 15 days) or low-turnover signals."
-                ]
-            else:
-                conclusion = (
-                    f"Raw signal shows initial predictive power "
-                    f"(peak Sharpe {max_sharpe:.2f}) but suffers from "
-                    "excessive turnover (> 0.70). Time-series decay smoothing required."
-                )
-                confidence = 0.75
-                catalog_ops = self._get_catalog_operators()
-                smooth_ops = [
-                    op
-                    for op in catalog_ops
-                    if op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-                    or op.startswith("ts_decay")
-                ]
-                if smooth_ops:
-                    next_actions = [
-                        f"Apply smoothing with {smooth_ops[0]} or extend lookback window."
-                    ]
-                else:
-                    next_actions = [
-                        "Apply time-series smoothing or extend lookback window."
-                    ]
+            best_turnover = (best_exp.metrics or {}).get("turnover", 0.0) if best_exp else 0.0
+            conclusion = (
+                f"Peak Sharpe was {max_sharpe:.2f} with turnover {best_turnover:.2f}. "
+                "Observed turnover constrains execution feasibility relative to the measured signal performance."
+            )
+            confidence = 0.75
             tags.append("turnover_constrained")
         elif len(hyp_exps) >= 3 and max_sharpe < 0.8:
             conclusion = (
-                f"Hypothesis rejected: Formulations tested across {len(hyp_exps)} "
-                f"experiments failed to produce meaningful alpha signal "
-                f"(maximum Sharpe observed: {max_sharpe:.2f} < 0.80)."
+                f"Across {len(hyp_exps)} experiments, maximum observed Sharpe was "
+                f"{max_sharpe:.2f}; the results did not meet the configured evaluation criteria."
             )
             confidence = 0.88
-            next_actions = [
-                "Abandon current hypothesis. Pivot to orthogonal data field."
-            ]
             tags.append("rejected_hypothesis")
         else:
             conclusion = (
-                f"Preliminary findings for hypothesis: {len(hyp_exps)} experiment(s) "
-                f"completed with peak Sharpe {max_sharpe:.2f}. "
-                "Further exploration of structural variants needed."
+                f"Evidence remains preliminary after {len(hyp_exps)} experiment(s), "
+                f"with peak Sharpe {max_sharpe:.2f}; current observations do not establish robustness."
             )
             confidence = min(0.95, 0.55 + 0.05 * len(hyp_exps))
-            next_actions = ["Continue testing structural variants and normalization."]
             tags.append("preliminary")
 
         evidence_summary = (
@@ -1725,11 +1736,7 @@ class FindingSynthesizer:
             f"Supporting: {len(supporting)}, Contradicting: {len(contradicting)}. "
             f"Observed failure modes: {', '.join(all_failures) or 'None'}."
         )
-        if diag_report and diag_report.formatted_report:
-            evidence_summary = f"{evidence_summary}\n\n{diag_report.formatted_report}"
-            if not has_passed and diag_report.actionable_prescription:
-                if diag_report.actionable_prescription not in next_actions:
-                    next_actions.insert(0, diag_report.actionable_prescription)
+        if diag_report:
             if (
                 diag_report.stability_flag == "DECAYING_SIGNAL"
                 and "decaying_signal" not in tags
@@ -1741,6 +1748,7 @@ class FindingSynthesizer:
             ):
                 tags.append("lucky_spike")
 
+        next_actions = self._fallback_next_actions(all_failures)
         return conclusion, confidence, evidence_summary, tags, next_actions
 
 

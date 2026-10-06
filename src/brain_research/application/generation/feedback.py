@@ -151,6 +151,13 @@ def lint_prompt_compliance(prompt: str) -> list[str]:
         r"rank\(cap\)",
         r"ts_decay_linear\([^)]*,\s*\d+\)",
         r"(?:apply|use|incorporate)\s+(?:the\s+)?[a-z_]+(?:\s+or\s+[a-z_]+)?\s+to\s+",
+        r"e\.g\.\s*multiply\(",
+        r"e\.g\.\s*if_else\(",
+        r"subtract\(a,\s*b\)",
+        r"multiply\(0\.7",
+        r"rank\(a\)\s*\+\s*rank\(b\)",
+        r"max\(abs\([^)]*\),\s*epsilon\)",
+        r"subuniverse_sharpe\s*>=",
     )
     for pattern in forbidden_patterns:
         if re.search(pattern, prompt, flags=re.IGNORECASE):

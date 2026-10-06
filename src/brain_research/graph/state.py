@@ -402,7 +402,11 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
             bounded["experiments"], MAX_STATE_EXPERIMENTS
         )
     if "hypotheses" in bounded and isinstance(bounded["hypotheses"], list):
-        bounded["hypotheses"] = bound_list(bounded["hypotheses"], MAX_STATE_HYPOTHESES)
+        clamped_hyps = bound_list(bounded["hypotheses"], MAX_STATE_HYPOTHESES)
+        for h in clamped_hyps:
+            if isinstance(h, dict) and not h.get("target_field_descriptions"):
+                h.pop("target_field_descriptions", None)
+        bounded["hypotheses"] = clamped_hyps
     if "hypothesis_queue" in bounded and isinstance(bounded["hypothesis_queue"], list):
         if not bounded["hypothesis_queue"]:
             bounded.pop("hypothesis_queue", None)
@@ -448,6 +452,10 @@ def adapt_legacy_checkpoint(state: GraphState | dict[str, Any]) -> dict[str, Any
     adapted = {k: v for k, v in state.items() if not str(k).startswith("branch:")}
     if not adapted.get("pipeline_v2_mode"):
         adapted["pipeline_v2_mode"] = PipelineV2Mode.ENFORCED.value
+    if adapted.get("allocation_contract") is None:
+        adapted["allocation_contract"] = {}
+    if adapted.get("selected_prompt_fields") is None:
+        adapted["selected_prompt_fields"] = []
     if not adapted.get("hypothesis_card"):
         raw_hypothesis = adapted.get("current_hypothesis")
         if isinstance(raw_hypothesis, dict) and raw_hypothesis.get("statement"):

@@ -82,15 +82,35 @@ def _optimize_agent(
     browser: BrowserAdapter,
     optimizer_engine: AlphaOptimizerEngine | None = None,
     catalog: BrainCatalog | None = None,
+    modeler: Any | None = None,
+    alpha_agent: Any | None = None,
 ) -> Callable[[GraphState], GraphState]:
     from brain_research.config import load_settings
 
     settings = load_settings()
+    active_modeler = modeler or (getattr(alpha_agent, "modeler", None) if alpha_agent else None)
+    if active_modeler is None and optimizer_engine is not None and getattr(optimizer_engine, "modeler", None) is not None:
+        active_modeler = optimizer_engine.modeler
+    if active_modeler is None:
+        try:
+            from brain_research.agents.alpha.modeler import AlphaModeler
+            from brain_research.application.llm import OpenAICompatibleClient
+
+            active_modeler = AlphaModeler(
+                catalog=catalog or default_catalog(),
+                client=OpenAICompatibleClient(settings),
+            )
+        except Exception:
+            active_modeler = None
+
     engine = optimizer_engine or AlphaOptimizerEngine(
         catalog=catalog or default_catalog(),
         max_steps=settings.optimizer_max_steps,
         min_improvement=settings.optimizer_min_improvement,
+        modeler=active_modeler,
     )
+    if engine.modeler is None and active_modeler is not None:
+        engine.modeler = active_modeler
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
@@ -124,14 +144,16 @@ def _optimize_agent(
             getattr(current.evaluation_policy, "min_fitness", settings.evaluation_min_fitness) or 1.0
         )
 
-        # ADR-124 Strict 3-Way Viability Gate:
+        # ADR-124 & ADR-154 Strict Viability Gate:
         # 1. Passed candidate (refine further to maximize PnL/Sharpe/Fitness)
         # 2. Near-Pass candidate: Sharpe >= 0.90 * min_sh_policy AND Fitness >= 0.70 * min_fit_policy
         # 3. High economic signal: PnL >= $1,000,000 with Sharpe >= 1.00
+        # 4. Inverted High-Potential Signal (ADR-154): Sharpe <= -0.90 * min_sh_policy with |PnL| >= $1,000,000
         is_candidate_viable = bool(
             current.evaluation
             and (
                 current.evaluation.passed
+                or eval_sharpe >= 1.00
                 or eval_sharpe >= 1.20
                 or eval_sharpe >= 0.95 * min_sh_policy
                 or (eval_sharpe >= 0.90 * min_sh_policy and eval_fitness >= 0.70 * min_fit_policy)
@@ -140,6 +162,10 @@ def _optimize_agent(
                     cand_pnl > 1000000.0
                     and eval_sharpe >= 0.50 * min_sh_policy
                     and cand_turnover <= 0.35
+                )
+                or (
+                    eval_sharpe <= -0.90 * min_sh_policy
+                    and abs(cand_pnl) >= 1000000.0
                 )
             )
         )
@@ -188,6 +214,11 @@ def _optimize_agent(
                 ),
                 deadline_at=deadline_at,
                 parallel_workers=getattr(settings, "optimizer_parallel_simulations", 4),
+                hypothesis=(
+                    getattr(current, "current_hypothesis", None)
+                    or (current.hypotheses[0] if getattr(current, "hypotheses", None) else None)
+                ),
+                packet=getattr(current, "seed_packet", None),
             )
         except BrowserOperationTimeoutError as exc:
             logger.warning(
