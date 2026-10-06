@@ -165,6 +165,7 @@
 | **2026-10-06** | [`164-fix-vfr-catalog-supported-contract-alignment.md`](164-fix-vfr-catalog-supported-contract-alignment.md) | **APPROVED** | Đồng bộ hóa hợp đồng catalog_supported giữa Vector Field Retrieval (VFR) và Alpha Generator, loại bỏ lỗi Catch-22 CatalogContextUnsupportedError làm nghẽn expression_agent. | `formatting.py`, `generator.py`, `tests/` |
 | **2026-10-06** | [`165-catalog-first-grounding-and-structural-slot-datafield-selection.md`](165-catalog-first-grounding-and-structural-slot-datafield-selection.md) | **APPROVED** | Thiết lập cơ chế lựa chọn Datafields neo thực tế (Catalog-First Grounding), 4 khe vai trò cấu trúc chức năng (Structural Slots) và mở rộng pool VFR top_k=5. | `hypothesis_nodes.py`, `context_compiler.py`, `formatting.py`, `generator.py`, `tests/` |
 | **2026-10-06** | [`166-fix-ghost-robustness-loop.md`](166-fix-ghost-robustness-loop.md) | **APPROVED** | Khắc phục triệt để bẫy vòng lặp vô tận (Ghost Robustness Loop) khi ResearchManager liên tục phân bổ RUN_ROBUSTNESS cho candidate rỗng thay vì chuyển sang đề tài mới. | `manager.py`, `decision_nodes.py`, `decision_promotion.py`, `tests/` |
+| **2026-10-06** | [`167-eager-span-ingestion-and-telemetry-hierarchy.md`](167-eager-span-ingestion-and-telemetry-hierarchy.md) | **APPROVED** | Đồng bộ hóa thứ bậc viễn trắc Langfuse (Eager Span Ingestion), triệt tiêu lỗi parentObservationId 404 và tách biệt danh pháp hai tầng iteration. | `tracing.py`, `service.py`, `decision_nodes.py`, `tests/` |
 
 ---
 

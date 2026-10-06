@@ -378,6 +378,8 @@ class LangfuseTracer:
                 if obs is not None and hasattr(obs, "update"):
                     try:
                         obs.update(output={"run_id": run_id, "status": "RUNNING"})
+                        if client is not None and hasattr(client, "flush"):
+                            client.flush()
                     except Exception:
                         pass
                 yield obs
@@ -480,9 +482,15 @@ class LangfuseTracer:
                 obs = obs_cm.__enter__()
         except Exception:
             obs = None
-
         try:
             with _activate_observation(obs):
+                if obs is not None and hasattr(obs, "update"):
+                    try:
+                        obs.update(output={"run_id": run_id, "iteration_id": iteration_id, "status": "RUNNING"})
+                        if client is not None and hasattr(client, "flush"):
+                            client.flush()
+                    except Exception:
+                        pass
                 yield obs
         except Exception as exc:
             exit_info = (type(exc), exc, exc.__traceback__)
