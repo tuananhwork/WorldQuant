@@ -46,3 +46,7 @@ data/operators_snapshot.json
 # Local agent settings and Python type-checker cache
 .codex/
 .mypy_cache/
+
+# Understand Anything / code comprehension artifacts
+.ua/
+.understand-anything/

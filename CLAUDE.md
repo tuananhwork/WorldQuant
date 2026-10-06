@@ -169,6 +169,24 @@ When discussing, reporting, or auditing research runs, iterations, and simulated
 - **Anti-Hyperbole & Strict Honesty**: Never praise or describe an alpha as "successful", "ready", "elite", or "top-tier" if it fails any platform checks (such as `CONCENTRATED_WEIGHT`, `LOW_FITNESS`, or `HIGH_TURNOVER`). Clearly label candidates that fail checks as non-submittable / needing remediation.
 - **Population-Level Failure Transparency**: Explicitly report aggregate failure distributions across the simulation population (e.g., % of simulations failing `LOW_FITNESS`, % failing `CONCENTRATED_WEIGHT`, % with `UNITS` warnings) to give an accurate diagnosis of pipeline health.
 
+### Standard for Trace & Observation Audit (Langfuse REST API First)
+
+When auditing, debugging, or observing execution given a **Trace ID** or **Observation ID**:
+- **Mandatory Langfuse REST API Over Raw Logs**: Never scan local text logs or terminal stdout to locate trace/observation details (logs lack trace indexing and are unpersisted by default). Query the Langfuse REST API directly using credentials and host loaded securely from `.env`:
+  - Trace endpoint: `GET {LANGFUSE_HOST}/api/public/traces/{trace_id}`
+  - Observation endpoint: `GET {LANGFUSE_HOST}/api/public/observations/{observation_id}`
+  - Auth: HTTP Basic Auth with `base64("{LANGFUSE_PUBLIC_KEY}:{LANGFUSE_SECRET_KEY}")`. Never print, log, or leak secret keys to stdout.
+- **Selective Observation Filtering (Prevent Context Overflow)**: Traces routinely produce 100+ observations and megabytes of JSON. Never dump raw trace payloads into agent context. Filter programmatically using Python:
+  - `GENERATION`: Extract LLM prompts, completions, token usage, latency, and costs for target nodes (`llm:AlphaRefinementResponse`, `llm:GeneratedAlphaBatch`, `llm:ResearchHypothesisBatch`).
+  - `SPAN` / `AGENT`: Filter by span name prefix:
+    - `simulate_alpha:*`: Extract `input.expression`, `output.status`, `output.alpha_id`, and `output.metrics` (`sharpe`, `fitness`, `turnover`, `returns`, `drawdown`).
+    - `evaluate_alpha:*`: Extract `output.passed` and `output.rejection_reasons`.
+    - `optimizer:*`: Extract `optimizer:step:*` and `optimizer:variant:*` to inspect optimization mutations, variant evaluations, and score progressions.
+- **Observation ID to Trace Traversal**: When given an isolated `Observation ID`, fetch `/api/public/observations/{obs_id}` first, inspect its payload, and extract `traceId` to expand the full execution context if needed.
+- **Cross-Reference with Application Database (`data/brain-research.db`)**:
+  - The Langfuse trace root metadata carries `run_id`. Use this `run_id` to query relational SQLite tables (`candidates`, `simulations`, `evaluations`, `audit_events`, `runs`) for cross-verification.
+  - If given only a `run_id`, locate the associated `trace_id` inside `runs.state_json` -> `trace_context.trace_id`.
+
 ## Architecture & Codebase Map
 
 The system is organized into modular vertical components under `src/brain_research/`:
