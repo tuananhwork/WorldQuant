@@ -10,6 +10,8 @@ from typing import Any, cast
 from pydantic import ValidationError
 
 from brain_research.application.context_compiler import (
+    discover_theme_catalog_anchors,
+    format_catalog_anchors_for_prompt,
     truncate_at_sentence_boundary,
 )
 from brain_research.application.hypothesis_planning import (
@@ -28,6 +30,7 @@ from brain_research.application.theme_diversification import (
     ThemeBanditEngine,
 )
 from brain_research.config import Settings
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.manager import (
     ResearchAction,
 )
@@ -914,6 +917,17 @@ def _hypothesis_agent(
             elif current_packet and current_packet.summary:
                 claims_context = f"RESEARCH SUMMARY: {current_packet.summary}\n\n"
 
+            pivot_anchors = discover_theme_catalog_anchors(
+                current.catalog or default_catalog(),
+                theme=active_theme.value,
+                universe=prompt_target_univ,
+                region=prompt_target_reg,
+                max_anchors=15,
+            )
+            pivot_anchors_context = format_catalog_anchors_for_prompt(pivot_anchors)
+            if pivot_anchors_context:
+                pivot_anchors_context = f"{pivot_anchors_context}\n\n"
+
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
                 f"{claims_context}"
@@ -921,6 +935,7 @@ def _hypothesis_agent(
                 f"{policy_context}\n"
                 f"{historical_memory_context}"
                 f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"
+                f"{pivot_anchors_context}"
                 f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
                 f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
                 f"- Mechanism: {_clean_boundary_truncate(prev_mechanism, 400)}\n"
@@ -1339,6 +1354,7 @@ def _hypothesis_agent(
                     "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
                     f"The hypothesis must target cross-sectional equities in {prompt_target_univ} ({prompt_target_reg}). "
                     f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
+                    "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
                     "Do not use pure macro series as single-stock features. "
                     "Return a JSON object containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
                     "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
@@ -1349,11 +1365,23 @@ def _hypothesis_agent(
                     "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
                     "Prefer a distinct and orthogonal mechanism to prior hypotheses."
                 )
+                theme_anchors = discover_theme_catalog_anchors(
+                    current.catalog or default_catalog(),
+                    theme=anomaly_name or getattr(current_packet, "topic", None) or active_theme.value,
+                    universe=prompt_target_univ,
+                    region=prompt_target_reg,
+                    max_anchors=15,
+                )
+                anchors_context = format_catalog_anchors_for_prompt(theme_anchors)
+                if anchors_context:
+                    anchors_context = f"{anchors_context}\n\n"
+
                 user_prompt = (
                     f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
                     f"{allocation_context}"
                     f"{historical_memory_context}"
                     f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n"
+                    f"{anchors_context}"
                     f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
                     f"{policy_context}\n"
                     f"{prior_hyp_context}"

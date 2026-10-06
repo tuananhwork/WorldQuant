@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import random
 import re
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Sequence
 
 from brain_research.application.context_compiler import (
     check_options_coverage_sparsity,
@@ -796,47 +797,115 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
 
     lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
 
-    # ADR-130 / ADR-135: Functional Structural Slots Classification
-    slot_core_signals: list[str] = []
-    slot_scale_denominators: list[str] = []
-    slot_regime_filters: list[str] = []
-
-    # ADR-135: Canonical GICS Taxonomy Anchoring
-    # The GICS classification hierarchy (subindustry, industry, sector, market) is a fundamental
-    # structural topology of the investment universe. It is permanently anchored in the Grouping
-    # Classification slot rather than being polluted by vendor-specific empirical clusters (pv13_*).
-    slot_groupings: list[str] = ["subindustry", "industry", "sector", "market"]
-
-    for name in sorted(set(field_names)):
-        name_lower = name.lower()
-        if name_lower in ("subindustry", "industry", "sector", "market"):
-            continue
-        elif name_lower in ("country", "exchange"):
-            if name not in slot_groupings:
-                slot_groupings.append(name)
-        elif any(
-            term in name_lower
-            for term in ("cap", "adv", "shares", "equity", "sales", "ebitda", "assets", "debt", "enterprise_value")
-        ):
-            slot_scale_denominators.append(name)
-        elif any(
-            term in name_lower
-            for term in ("risk", "beta", "corr", "volatility", "std_dev", "skew", "kurtosis")
-        ):
-            slot_regime_filters.append(name)
-        elif name_lower == "volume":
-            slot_core_signals.append(name)
-            slot_scale_denominators.append(name)
-        else:
-            slot_core_signals.append(name)
-
-    slots_header = (
-        "FUNCTIONAL STRUCTURAL SLOTS (Role-Based Expression Architecture):\n"
-        f"- Core Signal: {', '.join(slot_core_signals) if slot_core_signals else 'returns'}\n"
-        f"- Scale Denominator: {', '.join(slot_scale_denominators) if slot_scale_denominators else 'cap'}\n"
-        f"- Regime Risk Filter: {', '.join(slot_regime_filters) if slot_regime_filters else 'beta_last_30_days_spy'}\n"
-        f"- Grouping Classification: {', '.join(slot_groupings)}"
-    )
+    slots = organize_structural_field_slots(field_names, catalog)
+    slots_header = format_structural_slots_for_prompt(slots)
 
     return "Allowed fields by Category:\n" + "\n".join(lines) + "\n\n" + slots_header + "\n"
+
+
+@dataclass
+class StructuralFieldSlots:
+    """Classifies candidate datafields into functional mathematical roles (ADR-165)."""
+
+    signal_fields: list[str] = field(default_factory=list)
+    scale_normalizers: list[str] = field(default_factory=list)
+    interaction_fields: list[str] = field(default_factory=list)
+    grouping_fields: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, list[str]]:
+        return {
+            "signal_fields": list(self.signal_fields),
+            "scale_normalizers": list(self.scale_normalizers),
+            "interaction_fields": list(self.interaction_fields),
+            "grouping_fields": list(self.grouping_fields),
+        }
+
+
+def organize_structural_field_slots(
+    field_names: Sequence[str | Any],
+    catalog: BrainCatalog | Any = None,
+) -> StructuralFieldSlots:
+    """Organize selected fields into 4 structural functional slots (ADR-165).
+
+    Prevents dimensional mismatches (e.g. dividing sales by adv20) and separates
+    economic signals from scale normalizers, liquidity interactions, and group anchors.
+    """
+    scale_normalizer_terms = (
+        "cap", "enterprise_value", "assets", "sales", "revenue",
+        "equity", "debt", "invested_capital", "ebitda", "ebit",
+    )
+    interaction_terms = (
+        "adv", "volume", "sharesout", "shares", "turnover", "returns",
+        "vwap", "open", "close", "high", "low", "volatility", "risk",
+        "beta", "corr", "skew", "kurtosis",
+    )
+    grouping_canonical = ["subindustry", "industry", "sector", "market"]
+
+    slots = StructuralFieldSlots(grouping_fields=list(grouping_canonical))
+    seen_in_slots: set[str] = set(g.lower() for g in grouping_canonical)
+
+    def _matches_slot_term(name_str: str, term_str: str) -> bool:
+        if name_str == term_str:
+            return True
+        tokens = set(name_str.split("_"))
+        if term_str in tokens:
+            return True
+        if name_str.startswith(f"{term_str}_") or name_str.endswith(f"_{term_str}"):
+            return True
+        if term_str in ("adv", "shares", "cap") and (
+            name_str.startswith(term_str) or name_str.endswith(term_str)
+        ):
+            return True
+        return False
+
+    def _matches_terms(name_str: str, terms: tuple[str, ...]) -> bool:
+        return any(_matches_slot_term(name_str, t) for t in terms)
+
+    for item in sorted(set(field_names)):
+        name = getattr(item, "name", str(item)).strip()
+        name_lower = name.lower()
+        if not name:
+            continue
+        if name_lower in seen_in_slots:
+            continue
+
+        if name_lower in ("country", "exchange"):
+            slots.grouping_fields.append(name)
+            seen_in_slots.add(name_lower)
+        elif _matches_terms(name_lower, scale_normalizer_terms):
+            slots.scale_normalizers.append(name)
+            seen_in_slots.add(name_lower)
+        elif _matches_terms(name_lower, interaction_terms):
+            slots.interaction_fields.append(name)
+            seen_in_slots.add(name_lower)
+        else:
+            slots.signal_fields.append(name)
+            seen_in_slots.add(name_lower)
+
+    return slots
+
+def format_structural_slots_for_prompt(slots: StructuralFieldSlots) -> str:
+    """Format structural functional slots into clear role-based expression guidance (ADR-165)."""
+    parts = ["FUNCTIONAL STRUCTURAL SLOTS (Role-Based Expression Architecture):"]
+    if slots.signal_fields:
+        parts.append(f"- Primary Signal Metrics: {', '.join(slots.signal_fields)}")
+    else:
+        parts.append("- Primary Signal Metrics: returns")
+
+    if slots.scale_normalizers:
+        parts.append(
+            f"- Scale Normalizers (USD Denominators): {', '.join(slots.scale_normalizers)}"
+        )
+    else:
+        parts.append("- Scale Normalizers (USD Denominators): cap")
+
+    if slots.interaction_fields:
+        parts.append(
+            f"- Liquidity & Interaction Metrics: {', '.join(slots.interaction_fields)}"
+        )
+
+    if slots.grouping_fields:
+        parts.append(f"- Grouping Classification: {', '.join(slots.grouping_fields)}")
+
+    return "\n".join(parts)
 

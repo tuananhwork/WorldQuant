@@ -22,6 +22,7 @@ from brain_research.application.generation.feedback import (
 )
 from brain_research.application.generation.formatting import (
     CORE_PROMPT_FIELDS,
+    StructuralFieldSlots,
     _format_arity_range,
     _format_arity_signature,
     _format_prompt_fields,
@@ -30,6 +31,8 @@ from brain_research.application.generation.formatting import (
     _legacy_select_prompt_fields,
     _resolve_catalog_fields,
     _select_prompt_fields,
+    format_structural_slots_for_prompt,
+    organize_structural_field_slots,
 )
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.application.generation.mcts import (
@@ -67,6 +70,9 @@ __all__ = [
     "CatalogContextUnsupportedError",
     "CompatibleFieldList",
     "CORE_PROMPT_FIELDS",
+    "StructuralFieldSlots",
+    "format_structural_slots_for_prompt",
+    "organize_structural_field_slots",
     "CrossDatasetPairingEngine",
     "DATASET_SAMPLING_WEIGHTS",
     "EVENT_TYPE_BACKFILL_DIRECTIVE",

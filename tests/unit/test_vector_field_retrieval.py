@@ -322,7 +322,12 @@ def test_real_catalog_batch_search_field_descriptions() -> None:
         pytest.skip("Local Qdrant datafield catalog not present")
 
     from brain_research.adapters.vector_store import get_vector_store_client
-    client = get_vector_store_client(cat_path)
+    try:
+        client = get_vector_store_client(cat_path)
+    except RuntimeError as lock_exc:
+        if "already accessed by another instance" in str(lock_exc):
+            pytest.skip(f"Qdrant lock held by active worker run: {lock_exc}")
+        raise
 
     descriptions = [
         "Daily continuous stock trading volume",
