@@ -1766,7 +1766,7 @@ def _research_decision_impl(
         output["reflection_directives"] = []
         output["diagnostic_culprits"] = []
         output["failure_context"] = None
-        # ADR-156: Purge stale hypothesis contracts and candidate queues to prevent CatalogContextUnsupportedError
+        # ADR-156 / ADR-166: Purge stale hypothesis contracts, queues, and robustness reports
         output["allocation_contract"] = {}
         output["field_intent_map"] = None
         output["selected_prompt_fields"] = []
@@ -1774,6 +1774,7 @@ def _research_decision_impl(
         output["candidate_queue"] = []
         output["candidate"] = None
         output["candidate_id"] = None
+        output["robustness_report"] = None
 
     return output
 

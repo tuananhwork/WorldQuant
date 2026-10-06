@@ -1440,14 +1440,26 @@ class ResearchManager:
                 estimated_cost=0.0,
             )
 
-        # 2. Check if candidate passed evaluation & needs Robustness/Portfolio/Promotion
+        # 2. Check if candidate passed evaluation & needs Robustness/Portfolio/Promotion (ADR-166)
         if experiments:
             latest_exp = experiments[-1]
             if latest_exp.evaluation and latest_exp.evaluation.passed:
-                # Check Robustness
+                cand_id = latest_exp.candidate.candidate_id if latest_exp.candidate else None
+                # Check Robustness: only allocate if this specific candidate was not yet tested
+                # and has not already yielded FRAGILE or FAILED (preventing Ghost Robustness Loop)
+                is_same_candidate = (
+                    latest_robustness is not None
+                    and getattr(latest_robustness, "candidate_id", None) == cand_id
+                )
+                rob_status = getattr(latest_robustness, "status", None) if is_same_candidate else None
                 if (
                     latest_robustness is None
-                    or latest_robustness.status == RobustnessStatus.NOT_TESTED
+                    or not is_same_candidate
+                    or rob_status == RobustnessStatus.NOT_TESTED
+                ) and rob_status not in (
+                    RobustnessStatus.FRAGILE,
+                    RobustnessStatus.INCONCLUSIVE,
+                    RobustnessStatus.INCOMPLETE_EVIDENCE,
                 ):
                     return ResearchAllocation(
                         allocation_id=alloc_id,

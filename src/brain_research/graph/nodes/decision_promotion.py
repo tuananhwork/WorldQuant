@@ -338,13 +338,13 @@ def _robustness_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        if current.candidate is None or not getattr(
-            current.candidate, "expression", None
-        ):
+        cand_expr = getattr(current.candidate, "expression", None) if current.candidate else None
+        if current.candidate is None or not cand_expr or cand_expr == "PENDING_GENERATION":
             output = _with_event(
-                current, "robustness_agent", "ROBUSTNESS_SKIPPED", reason="NO_CANDIDATE"
+                current, "robustness_agent", "ROBUSTNESS_SKIPPED", reason="NO_VALID_CANDIDATE"
             )
             output["status"] = RunStatus.RUNNING.value
+            output["robustness_report"] = None
             return output
         consumed_simulations = max(
             current.simulation_count,
