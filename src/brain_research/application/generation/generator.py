@@ -217,15 +217,16 @@ class AlphaGenerator:
             "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every divide(num, denom) must protect denom against zero using dynamic scale metrics, positive offset, or valid non-zero lower bounds conforming to field dimension.\n"
-            "- Dimensionless Consistency: Never mix dimensionless numeric constants directly with raw dimensional matrix fields in add/subtract.\n\n"
+            "- MANDATORY SAFE DENOMINATOR: Every divide(num, denom) must protect denom against zero using offset bounds or scale normalization.\n"
+            "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
+            "- Homogeneous Metric Space: When adding/subtracting two signals, both terms must share the same normalized space (both ranked or both z-scored). Never subtract unranked raw products from quantile rankings.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Scale Normalization: When using absolute accounting measures, always normalize by a scale denominator like assets, equity, sales, or cap before ranking.\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Bound and normalize constituent factors using catalog-compatible rank or scale transformations to prevent portfolio weight concentration.\n"
-            "- Intraday Continuous Volatility: Prioritize continuous intraday volatility metrics like Parkinson or Garman-Klass volatility over sparse options indicators to prevent weight concentration.\n"
-            "- Units Consistency Guard: Strictly avoid dimensionally mismatched operations such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the exact same metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
-            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups to ensure robust transferability.\n"
+            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited). Combine factors additively rather than multiplying ranks.\n"
+            "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
+            "- Weight Concentration Guard: Bound factors using catalog rank or scale transforms to prevent weight concentration.\n"
+            "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
+            "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
+            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -258,7 +259,7 @@ class AlphaGenerator:
     ) -> GenerationResult:
         import brain_research.application.generation as _pkg
 
-        select_prompt_fields_fn = getattr(
+        select_prompt_fields_fn = kwargs.get("select_prompt_fields_fn") or getattr(
             _pkg, "_select_prompt_fields", _select_prompt_fields
         )
         catalog_fallback_fn = getattr(
@@ -849,15 +850,16 @@ class AlphaGenerator:
             "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every divide(num, denom) must protect denom against zero using dynamic scale metrics, positive offset, or valid non-zero lower bounds conforming to field dimension.\n"
-            "- Dimensionless Consistency: Never mix dimensionless numeric constants directly with raw dimensional matrix fields in add/subtract.\n\n"
+            "- MANDATORY SAFE DENOMINATOR: Every divide(num, denom) must protect denom against zero using offset bounds or scale normalization.\n"
+            "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
+            "- Homogeneous Metric Space: When adding/subtracting two signals, both terms must share the same normalized space (both ranked or both z-scored). Never subtract unranked raw products from quantile rankings.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Scale Normalization: When using absolute accounting measures, always normalize by a scale denominator like assets, equity, sales, or cap before ranking.\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Bound and normalize constituent factors using catalog-compatible rank or scale transformations to prevent portfolio weight concentration.\n"
-            "- Intraday Continuous Volatility: Prioritize continuous intraday volatility metrics like Parkinson or Garman-Klass volatility over sparse options indicators to prevent weight concentration.\n"
-            "- Units Consistency Guard: Strictly avoid dimensionally mismatched operations such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the exact same metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
-            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups to ensure robust transferability.\n"
+            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited). Combine factors additively rather than multiplying ranks.\n"
+            "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
+            "- Weight Concentration Guard: Bound factors using catalog rank or scale transforms to prevent weight concentration.\n"
+            "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
+            "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
+            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 

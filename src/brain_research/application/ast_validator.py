@@ -765,9 +765,99 @@ def check_arbitrary_magic_weights(expression: str) -> tuple[bool, str | None]:
     return _walk(ast)
 
 
+def _is_node_scalar_constant(node: ASTNode) -> bool:
+    val = str(getattr(node, "value", None) or getattr(node, "name", "")).strip()
+    try:
+        float(val)
+        return True
+    except ValueError:
+        return False
+
+
+def _get_node_metric_space(node: ASTNode) -> str:
+    if _is_node_scalar_constant(node):
+        return "SCALAR"
+    val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+    children = getattr(node, "children", None) or getattr(node, "args", []) or []
+
+    # 1. Quantile space operators
+    if val in ("rank", "group_rank", "ts_rank", "quantile"):
+        return "QUANTILE"
+    if "rank" in val or val.endswith("_derivative"):
+        return "QUANTILE"
+
+    # 2. Standardized Z-Score space
+    if val in ("zscore", "group_zscore", "ts_zscore"):
+        return "ZSCORE"
+
+    # 3. Scale operators
+    if val in ("group_scale", "scale", "ts_scale"):
+        return "SCALED"
+
+    # Neutral and shape-preserving wrappers inherit metric space of principal child
+    if val in ("ts_decay_linear", "ts_backfill", "reverse", "abs", "signed_power", "group_neutralize") and children:
+        return _get_node_metric_space(children[0])
+
+    # Arithmetic additions/subtractions propagate dominant space
+    if val in ("add", "subtract") and len(children) >= 2:
+        s1 = _get_node_metric_space(children[0])
+        s2 = _get_node_metric_space(children[1])
+        if s1 == s2 and s1 != "SCALAR":
+            return s1
+        if s1 == "SCALAR":
+            return s2
+        if s2 == "SCALAR":
+            return s1
+        return "MIXED"
+
+    if val == "multiply" and len(children) >= 2:
+        return "CONTINUOUS_PRODUCT"
+
+    return "CONTINUOUS_RAW"
+
+
+def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | None]:
+    """Reject expressions performing addition/subtraction between bounded quantile space and raw unranked continuous metrics (ADR-168)."""
+    if not expression or not any(op in expression.lower() for op in ("subtract", "add")):
+        return False, None
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return False, None
+
+    errors: list[str] = []
+
+    def _walk(node: ASTNode) -> None:
+        val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+        children = getattr(node, "children", None) or getattr(node, "args", []) or []
+        if val in ("subtract", "add") and len(children) >= 2:
+            left_space = _get_node_metric_space(children[0])
+            right_space = _get_node_metric_space(children[1])
+
+            is_left_quantile = left_space == "QUANTILE"
+            is_right_quantile = right_space == "QUANTILE"
+            is_left_raw = left_space in ("CONTINUOUS_RAW", "CONTINUOUS_PRODUCT")
+            is_right_raw = right_space in ("CONTINUOUS_RAW", "CONTINUOUS_PRODUCT")
+
+            if (is_left_quantile and is_right_raw) or (is_right_quantile and is_left_raw):
+                msg = (
+                    f"HETEROGENEOUS_QUANTILE_ALIGNMENT: Arithmetic '{val}' combines bounded quantile rank space "
+                    f"with unranked continuous variable (left={left_space}, right={right_space}). "
+                    f"Align both terms into homogeneous quantile space using group_rank/rank before combining."
+                )
+                errors.append(msg)
+
+        for c in children:
+            _walk(c)
+
+    _walk(ast)
+    if errors:
+        return True, errors[0]
+    return False, None
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
-
     def __init__(self, catalog: BrainCatalog | None = None) -> None:
         self.catalog = catalog if catalog is not None else default_catalog()
 
@@ -781,7 +871,6 @@ class StrictAstPreflightValidator:
             return False, [
                 "UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"
             ]
-
         has_piecewise_err, piecewise_err = check_piecewise_returns_conditioning(
             expression
         )
@@ -791,6 +880,10 @@ class StrictAstPreflightValidator:
         has_magic_err, magic_err = check_arbitrary_magic_weights(expression)
         if has_magic_err and magic_err:
             return False, [magic_err]
+
+        has_quantile_mismatch, quantile_mismatch_msg = check_homogeneous_quantile_alignment(expression)
+        if has_quantile_mismatch and quantile_mismatch_msg:
+            return False, [quantile_mismatch_msg]
 
         has_add_trap, add_err = check_add_accumulation(expression)
         if has_add_trap and add_err:
