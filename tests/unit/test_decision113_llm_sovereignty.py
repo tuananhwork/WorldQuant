@@ -89,8 +89,16 @@ def test_expression_agent_does_not_inject_rank_variant() -> None:
 
 def test_optimizer_dynamicizes_grouping_and_decay_templates() -> None:
     catalog = default_catalog()
-    """AlphaOptimizer.generate_optimization_variants must adapt to candidate's actual grouping and decay rather than hardcoding subindustry/4."""
-    optimizer = AlphaOptimizerEngine(catalog=catalog)
+    """AlphaOptimizer.generate_optimization_variants must adapt to candidate's actual grouping and decay via LLM modeler."""
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-sec-opt",
+            expression="group_neutralize(ts_decay_linear(subtract(rank(close), rank(open)), 12), sector)",
+            fingerprint="fp-sec-opt",
+        )
+    ]
+    optimizer = AlphaOptimizerEngine(catalog=catalog, modeler=mock_modeler)
 
     # Expression using 'sector' and decay 10
     expr = "group_neutralize(ts_decay_linear(subtract(rank(close), rank(open)), 10), sector)"

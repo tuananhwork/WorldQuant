@@ -100,11 +100,11 @@ def test_no_hardcoded_formula_examples_in_prompts() -> None:
     rem_sys_prompt = mock_client.last_system_prompt
     assert "add(abs(denom), 0.001)" not in rem_sys_prompt
     assert "max(abs(denom), 0.001)" not in rem_sys_prompt
+    assert "max(abs(x), eps)" not in rem_sys_prompt
     assert (
-        "Ensure non-zero denominators using safe bounding such as max(abs(x), eps)"
+        "Ensure scale denominators are bounded away from zero using dynamic scale metrics"
         in rem_sys_prompt
     )
-    assert "Avoid redundant add operations" in rem_sys_prompt
 
 
 def test_fitness_mathematical_mechanics_in_prompts() -> None:
@@ -273,8 +273,9 @@ def test_refine_with_strategic_directive_prompts() -> None:
     # Prompt rules check
     assert "add(abs(denom), 0.001)" not in sys_prompt
     assert "max(abs(denom), 0.001)" not in sys_prompt
+    assert "max(abs(x), eps)" not in sys_prompt
     assert (
-        "Ensure non-zero denominators using safe bounding such as max(abs(x), eps)"
+        "Ensure scale denominators are bounded away from zero using dynamic scale metrics"
         in sys_prompt
     )
 

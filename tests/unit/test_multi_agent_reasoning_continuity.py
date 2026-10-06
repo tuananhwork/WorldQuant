@@ -59,8 +59,8 @@ def test_graph_state_model_serialization_deserialization_with_excluded_field_nam
     assert legacy_model.excluded_field_names == []
 
 
-def test_analyze_extracts_directives_from_conclusion_when_next_actions_empty() -> None:
-    """Test that _analyze extracts actionable directives from conclusion and evidence_summary when next_actions is empty."""
+def test_analyze_uses_safe_directives_when_llm_actions_are_empty() -> None:
+    """Test that _analyze uses objective policy feedback instead of formula advice."""
     state = initial_state(run_id="run-analyze-empty-actions")
 
     hypothesis = ResearchHypothesis(
@@ -101,13 +101,13 @@ def test_analyze_extracts_directives_from_conclusion_when_next_actions_empty() -
 
     assert "reflection_directives" in output
     directives = output["reflection_directives"]
-    # Check that actionable directive sentences from conclusion were extracted
-    assert any(
-        "EBIT has severe concentrated weight outlier risk." in d for d in directives
+    # LLM prose is not forwarded as a directive; use objective policy feedback.
+    assert (
+        "Compare observed metrics with active policy thresholds and document the measured trade-offs."
+        in directives
     )
-    assert any(
-        "Recommend normalizing ebit by assets before testing." in d for d in directives
-    )
+    assert not any("normalizing ebit" in directive.lower() for directive in directives)
+    assert not any("outlier risk" in directive.lower() for directive in directives)
 
 
 def test_analyze_identifies_and_adds_offending_fields_upon_concentrated_weight() -> (

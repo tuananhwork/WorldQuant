@@ -247,8 +247,8 @@ def test_expression_agent_forwards_active_evaluation_policy() -> None:
     assert forwarded_policy.min_sharpe == 0.25
 
 
-def test_analyze_extracts_reflection_directives_and_diagnostic_culprits() -> None:
-    """Test that _analyze extracts reflection.next_actions and diag_report.fault_culprit into output state."""
+def test_analyze_uses_safe_reflection_directives_and_diagnostic_culprits() -> None:
+    """Test that model-provided actions cannot override objective policy directives."""
     state = initial_state(run_id="run-analyze-gap2-test")
 
     hypothesis = ResearchHypothesis(
@@ -291,13 +291,10 @@ def test_analyze_extracts_reflection_directives_and_diagnostic_culprits() -> Non
 
     assert "reflection_directives" in output
     assert "diagnostic_culprits" in output
-    assert (
-        "signed_power with unconstrained denominator causes weight concentration"
-        in output["reflection_directives"]
-    )
-    assert (
-        "cap or winsorize unsystematic risk ratios" in output["reflection_directives"]
-    )
+    directives = output["reflection_directives"]
+    assert "Compare observed metrics with active policy thresholds and document the measured trade-offs." in directives
+    assert not any("signed_power" in directive for directive in directives)
+    assert not any("winsorize" in directive for directive in directives)
 
 
 def test_expression_agent_forwards_reflection_directives_and_culprits() -> None:

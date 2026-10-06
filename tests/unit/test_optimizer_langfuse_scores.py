@@ -14,7 +14,15 @@ from brain_research.domain.models import (
 
 def test_optimizer_records_evaluation_scores_to_langfuse():
     catalog = default_catalog()
-    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-test-opt-s1v0",
+            expression="group_neutralize(ts_decay_linear(group_rank(ts_backfill(sales, 60), subindustry), 8), subindustry)",
+            fingerprint="fp-opt-test-v0",
+        )
+    ]
+    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
 
     cand = AlphaCandidate(
         candidate_id="cand-opt-test",

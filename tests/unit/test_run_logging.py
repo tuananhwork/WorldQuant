@@ -2,7 +2,13 @@
 
 import json
 
-from brain_research.application.run_logging import RunLog, safe_value
+from brain_research.application.run_logging import (
+    RunLog,
+    active_run_log,
+    get_run_log,
+    is_file_logging_enabled,
+    safe_value,
+)
 from brain_research.application.tracing import traced_graph_node
 
 
@@ -22,7 +28,21 @@ def test_safe_value_redacts_credentials_but_preserves_research_text() -> None:
     assert "abc" not in value["prompt"]
 
 
+def test_file_logging_disabled_by_default(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("RUN_FILE_LOGGING_ENABLED", raising=False)
+    monkeypatch.delenv("ENABLE_FILE_LOGGING", raising=False)
+    assert is_file_logging_enabled() is False
+
+    log = RunLog("trace-disabled", "run-1", "iter-1")
+    assert log.path is None
+    log.write("sample", foo="bar")
+
+    assert get_run_log({"run_id": "r1", "iteration_id": "i1"}) is None
+    assert active_run_log() is None
+
+
 def test_run_log_writes_jsonl_with_safe_filename(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("RUN_FILE_LOGGING_ENABLED", "true")
     import brain_research.application.run_logging as module
 
     monkeypatch.setattr(
@@ -40,6 +60,7 @@ def test_run_log_writes_jsonl_with_safe_filename(monkeypatch, tmp_path) -> None:
 
 
 def test_traced_node_logs_full_input_and_merged_output(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("RUN_FILE_LOGGING_ENABLED", "true")
     import brain_research.application.run_logging as module
 
     monkeypatch.setattr(
@@ -68,6 +89,7 @@ def test_traced_node_logs_full_input_and_merged_output(monkeypatch, tmp_path) ->
 
 
 def test_trace_iteration_logs_without_langfuse(monkeypatch, tmp_path) -> None:
+    monkeypatch.setenv("RUN_FILE_LOGGING_ENABLED", "true")
     import brain_research.application.run_logging as logging_module
     from brain_research.application.tracing import LangfuseTracer
 

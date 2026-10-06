@@ -57,7 +57,15 @@ def test_calculate_composite_fitness_score_v2_rewards_passed_and_margin() -> Non
 def test_pass_first_promotion_breaks_deadlock() -> None:
     """Verify that a variant passing 100% of WQ checks always takes precedence over an unpassed base candidate."""
     catalog = default_catalog()
-    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1)
+    mock_modeler = MagicMock()
+    mock_variant = AlphaCandidate(
+        candidate_id="cand-base-deadlock-opt-s1v0",
+        expression="subtract(group_rank(close, subindustry), group_rank(vwap, subindustry))",
+        fingerprint="fp-base-deadlock-var",
+        hypothesis_id="hyp-test",
+    )
+    mock_modeler.refine_candidate_with_llm.return_value = [mock_variant]
+    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
 
     base_candidate = AlphaCandidate(
         candidate_id="cand-base-deadlock",
@@ -121,41 +129,47 @@ def test_pass_first_promotion_breaks_deadlock() -> None:
 
 
 def test_diagnostic_aware_variant_ordering_prioritizes_remediation() -> None:
-    """Verify diagnostic-aware generator routes the most relevant risk-remediation mutations to the front."""
+    """Verify diagnostic-aware generator routes failing checks and rejection reasons to AlphaModeler."""
     catalog = default_catalog()
-    engine = AlphaOptimizerEngine(catalog=catalog)
+    mock_modeler = MagicMock()
+    mock_cand = AlphaCandidate(
+        candidate_id="cand-opt-weight",
+        expression="group_neutralize(group_rank(subtract(close, vwap), subindustry), subindustry)",
+        fingerprint="fp-opt-w",
+        hypothesis_id="hyp-test",
+    )
+    mock_modeler.refine_candidate_with_llm.return_value = [mock_cand]
+    engine = AlphaOptimizerEngine(catalog=catalog, modeler=mock_modeler)
 
     expr = "subtract(group_zscore(close, subindustry), group_zscore(vwap, subindustry))"
 
-    # Case 1: Failing CONCENTRATED_WEIGHT -> Weight Bounding / group_rank mutations must lead
+    # Case 1: Failing CONCENTRATED_WEIGHT
     weight_variants = engine.generate_optimization_variants(
         expr, failing_checks=["CONCENTRATED_WEIGHT"], rejection_reasons=["CONCENTRATED_WEIGHT"]
     )
     assert len(weight_variants) > 0
-    # First variant should apply min/max clamping or group_rank
-    assert any("min(max(" in v or "group_rank(" in v for v in weight_variants[:3])
+    assert mock_modeler.refine_candidate_with_llm.called
+    call_kwargs = mock_modeler.refine_candidate_with_llm.call_args[1]
+    assert call_kwargs["failed_checks"] == [{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}]
+    assert call_kwargs["rejection_reasons"] == ["CONCENTRATED_WEIGHT"]
 
-    # Case 2: Failing LOW_FITNESS / HIGH_TURNOVER -> Decay calibration mutations must lead
-    fitness_variants = engine.generate_optimization_variants(
-        expr, failing_checks=["LOW_FITNESS", "HIGH_TURNOVER"], rejection_reasons=["LOW_FITNESS"]
-    )
-    assert len(fitness_variants) > 0
-    # Top variants must include ts_decay_linear
-    assert any("ts_decay_linear(" in v for v in fitness_variants[:3])
-
-    # Case 3: Failing LOW_SUB_UNIVERSE_SHARPE -> Subindustry neutralization must lead
-    raw_expr = "subtract(close, vwap)"
-    subuni_variants = engine.generate_optimization_variants(
-        raw_expr, failing_checks=["LOW_SUB_UNIVERSE_SHARPE"], rejection_reasons=["LOW_SUB_UNIVERSE_SHARPE"]
-    )
-    assert len(subuni_variants) > 0
-    assert any("group_neutralize(" in v for v in subuni_variants[:3])
+    # Case 2: Zero mechanical variants when no modeler is present
+    no_modeler_engine = AlphaOptimizerEngine(catalog=catalog, modeler=None)
+    assert no_modeler_engine.generate_optimization_variants(expr) == []
 
 
 def test_decay_coherence_gate_prevents_double_decay_lag() -> None:
     """Verify that when AST contains ts_decay_linear, simulation settings decay is set to 0."""
     catalog = default_catalog()
-    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1)
+    mock_modeler = MagicMock()
+    mock_cand = AlphaCandidate(
+        candidate_id="cand-decay-ast-opt-s1v0",
+        expression="ts_decay_linear(subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), 8)",
+        fingerprint="fp-opt-d",
+        hypothesis_id="hyp-test",
+    )
+    mock_modeler.refine_candidate_with_llm.return_value = [mock_cand]
+    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
 
     decay_candidate = AlphaCandidate(
         candidate_id="cand-decay-ast",

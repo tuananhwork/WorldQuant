@@ -17,14 +17,18 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.context_compiler import (
+    bound_excluded_expressions,
     build_dynamic_exploration_guidance,
     build_objective_hierarchy,
     clean_evidence_text,
     compile_operator_contracts,
     compress_correlation_feedback,
     compress_research_evidence,
+    curate_thematic_datafields_with_llm,
     extract_signal_structural_fingerprint,
+    retrieve_candidate_field_pool,
     retrieve_semantic_fields,
+    summarize_expression_semantic_motif,
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import (
@@ -514,3 +518,61 @@ def test_clean_evidence_no_midword_truncation() -> None:
             claim_body = line.replace("- Empirical Claim:", "").strip()
             assert claim_body.endswith((".", "!", "?"))
             assert not claim_body.endswith(" equit")
+
+
+def test_summarize_expression_semantic_motif() -> None:
+    """Verifies qualitative expression semantic motif summarization."""
+    assert summarize_expression_semantic_motif("") == "Empty or invalid expression"
+    m1 = summarize_expression_semantic_motif("ts_mean(close, 20)")
+    assert "field 'close'" in m1
+    m2 = summarize_expression_semantic_motif("divide(volume, adv20)")
+    assert "Multi-field motif" in m2
+    assert "volume" in m2 and "adv20" in m2
+
+
+def test_bound_excluded_expressions() -> None:
+    """Verifies bounding excluded expressions in prompt context with hypothesis matching."""
+    assert bound_excluded_expressions([]) == []
+    assert bound_excluded_expressions(None) == []
+
+    exprs = [f"expr_{i}" for i in range(100)]
+    bounded = bound_excluded_expressions(exprs, limit=10)
+    assert len(bounded) == 10
+    assert bounded[-1] == "expr_99"
+
+    # With matching hypothesis experiments
+    mock_exp1 = MagicMock()
+    mock_exp1.hypothesis_id = "hyp-target"
+    mock_exp1.expression = "expr_5"
+
+    mock_exp2 = MagicMock()
+    mock_exp2.hypothesis_id = "hyp-other"
+    mock_exp2.expression = "expr_90"
+
+    bounded_hyp = bound_excluded_expressions(
+        exprs, limit=5, hypothesis_id="hyp-target", experiments=[mock_exp1, mock_exp2]
+    )
+    assert len(bounded_hyp) == 5
+    assert "expr_5" in bounded_hyp
+
+
+def test_retrieve_candidate_field_pool() -> None:
+    """Verifies building balanced candidate pool across categories."""
+    catalog = default_catalog()
+    packet = _sample_packet()
+    pool = retrieve_candidate_field_pool(catalog, packet, topic="VOLUME_LIQUIDITY", pool_size=20)
+    assert len(pool) >= 15
+    assert any(g in pool for g in ("subindustry", "industry", "sector"))
+
+
+def test_curate_thematic_datafields_with_llm() -> None:
+    """Verifies heuristic and LLM fallback curation of thematic datafields."""
+    catalog = default_catalog()
+    packet = _sample_packet()
+    candidate_pool = ["subindustry", "industry", "adv20", "volume", "close", "returns", "vwap"]
+    curated = curate_thematic_datafields_with_llm(
+        client=None, packet=packet, candidate_pool=candidate_pool, catalog=catalog, target_field_count=6
+    )
+    assert len(curated.selected_fields) >= 4
+    assert "subindustry" in curated.selected_fields
+    assert any(r.role == "SCALE_DENOMINATOR" for r in curated.field_roles)

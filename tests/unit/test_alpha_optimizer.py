@@ -104,39 +104,45 @@ def test_calculate_composite_fitness_score():
 
 def test_generate_optimization_variants():
     catalog = default_catalog()
-    optimizer = AlphaOptimizerEngine(catalog=catalog)
+    mock_modeler = MagicMock()
+    mock_cand = _make_candidate(
+        "cand-opt-1", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+    )
+    mock_modeler.refine_candidate_with_llm.return_value = [mock_cand]
+    optimizer = AlphaOptimizerEngine(catalog=catalog, modeler=mock_modeler)
     compiler = ExpressionCompiler(catalog)
 
     base_expr = "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
     variants = optimizer.generate_optimization_variants(base_expr)
 
     assert len(variants) > 0
-    # Check that all generated variants are AST-valid
+    # Check that all generated variants are AST-valid and sourced from LLM
     for var in variants:
         val = compiler.validate(var)
         assert val.valid, f"Variant {var} is invalid AST: {val.errors}"
         assert var != base_expr
 
 
-def test_generate_optimization_variants_adds_decay_for_unsmoothed_expression():
-    optimizer = AlphaOptimizerEngine(catalog=default_catalog())
+def test_generate_optimization_variants_no_mechanical_wrapping():
+    optimizer = AlphaOptimizerEngine(catalog=default_catalog(), modeler=None)
     base_expr = (
         "group_neutralize(multiply(ts_rank(returns,20),ts_rank(volume,20)),subindustry)"
     )
 
     variants = optimizer.generate_optimization_variants(base_expr)
-
-    assert any(v.startswith("ts_decay_linear(") and ",5)" in v for v in variants)
-    assert any(v.startswith("ts_decay_linear(") and ",10)" in v for v in variants)
-    assert any(v.startswith("ts_decay_linear(") and ",20)" in v for v in variants)
-    assert all(
-        ExpressionCompiler(default_catalog()).validate(v).valid for v in variants
-    )
+    assert variants == []
 
 
 def test_alpha_optimizer_improves_candidate():
     catalog = default_catalog()
-    optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=2, min_improvement=0.02)
+    mock_modeler = MagicMock()
+    mock_cand = _make_candidate(
+        "cand-opt-improved", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+    )
+    mock_modeler.refine_candidate_with_llm.return_value = [mock_cand]
+    optimizer = AlphaOptimizerEngine(
+        catalog=catalog, max_steps=2, min_improvement=0.02, modeler=mock_modeler
+    )
 
     base_cand = _make_candidate(
         "cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
@@ -180,7 +186,15 @@ def test_alpha_optimizer_improves_candidate():
 
 def test_alpha_optimizer_early_stops_when_no_improvement():
     catalog = default_catalog()
-    optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=3, min_improvement=0.02)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        _make_candidate(
+            "cand-opt-v1", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+        )
+    ]
+    optimizer = AlphaOptimizerEngine(
+        catalog=catalog, max_steps=3, min_improvement=0.02, modeler=mock_modeler
+    )
 
     base_cand = _make_candidate(
         "cand-base", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
@@ -212,8 +226,16 @@ def test_alpha_optimizer_early_stops_when_no_improvement():
 
 def test_alpha_optimizer_honors_run_simulation_budget():
     """Optimizer variants must not bypass the graph's remaining simulation quota."""
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        _make_candidate(
+            f"cand-budget-v{i}",
+            f"group_neutralize(ts_decay_linear(rank(close), {5+i}), subindustry)",
+        )
+        for i in range(1, 5)
+    ]
     optimizer = AlphaOptimizerEngine(
-        catalog=default_catalog(), max_steps=3, min_improvement=0.02
+        catalog=default_catalog(), max_steps=3, min_improvement=0.02, modeler=mock_modeler
     )
     base_cand = _make_candidate(
         "cand-budget", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
@@ -239,7 +261,15 @@ def test_alpha_optimizer_honors_run_simulation_budget():
 
 
 def test_alpha_optimizer_rejects_initial_candidate_when_semantic_gate_fails():
-    optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        _make_candidate(
+            "cand-gate-v1", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+        )
+    ]
+    optimizer = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
     candidate = _make_candidate(
         "cand-initial-gate",
         "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)",
@@ -325,7 +355,13 @@ def test_optimize_node_execution():
     # Verify routing (Decision 41/105: routes to optimize_agent before optimization)
     assert _route_after_research_decision(state) == "optimize_agent"
     # Execute optimize node
-    node_fn = _optimize_agent(mock_browser)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        _make_candidate(
+            "cand-node-opt", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+        )
+    ]
+    node_fn = _optimize_agent(mock_browser, modeler=mock_modeler)
     out_state = node_fn(state)
 
     assert "optimization_report" in out_state
@@ -342,7 +378,15 @@ def test_optimize_node_execution():
 def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
     from contextlib import contextmanager
 
-    optimizer = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        _make_candidate(
+            "cand-trace-v1", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+        )
+    ]
+    optimizer = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
     base_cand = _make_candidate(
         "cand-trace", "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)"
     )
@@ -408,7 +452,13 @@ def test_optimize_node_terminalizes_external_timeout():
     state["simulation"] = base_sim.model_dump(mode="json")
     state["evaluation_policy"] = EvaluationPolicy(version="1.0").model_dump(mode="json")
 
-    out_state = _optimize_agent(mock_browser)(state)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        _make_candidate(
+            "cand-timeout-opt", "group_neutralize(ts_decay_linear(rank(close), 8), subindustry)"
+        )
+    ]
+    out_state = _optimize_agent(mock_browser, modeler=mock_modeler)(state)
 
     assert out_state["status"] == "RUNNING"
     assert (

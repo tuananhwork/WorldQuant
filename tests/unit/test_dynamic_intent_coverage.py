@@ -120,10 +120,26 @@ def test_bind_candidate_to_current_contract_mutation_inheritance():
 
 
 def test_optimizer_generates_step_function_smoothing_variants():
+    from unittest.mock import MagicMock
+
     from brain_research.application.optimizer import AlphaOptimizerEngine
+    from brain_research.domain.models import AlphaCandidate
 
     catalog = resolve_active_catalog()
-    engine = AlphaOptimizerEngine(catalog=catalog)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-step-zscore",
+            expression="group_neutralize(ts_decay_linear(group_rank(ts_zscore(ts_backfill(actual_earnings_per_share_value,60),60),subindustry),5),subindustry)",
+            fingerprint="fp-z",
+        ),
+        AlphaCandidate(
+            candidate_id="cand-step-rank",
+            expression="group_neutralize(ts_decay_linear(group_rank(ts_rank(ts_backfill(actual_earnings_per_share_value,60),60),subindustry),5),subindustry)",
+            fingerprint="fp-r",
+        ),
+    ]
+    engine = AlphaOptimizerEngine(catalog=catalog, modeler=mock_modeler)
 
     expr = "group_neutralize(ts_decay_linear(group_rank(ts_backfill(actual_earnings_per_share_value,60),subindustry),5),subindustry)"
     variants = engine.generate_optimization_variants(expr)

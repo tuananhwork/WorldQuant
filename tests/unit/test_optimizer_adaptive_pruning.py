@@ -13,12 +13,23 @@ from brain_research.domain.models import (
 
 
 def test_generate_optimization_variants_subindustry_priority_and_capping():
-    """Verify variants eliminate coarse sector grouping and are capped at 12 variants."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog())
+    """Verify variants eliminate coarse sector grouping and are capped at limit."""
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id=f"cand-opt-{i}",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            fingerprint=f"fp-{i}",
+        )
+        for i in range(15)
+    ]
+    engine = AlphaOptimizerEngine(catalog=default_catalog(), modeler=mock_modeler)
     expr = "subtract(group_zscore(close, subindustry), group_zscore(vwap, subindustry))"
 
-    variants = engine.generate_optimization_variants(expr, failing_checks=["CONCENTRATED_WEIGHT"])
-    assert len(variants) <= 12
+    variants = engine.generate_optimization_variants(
+        expr, failing_checks=["CONCENTRATED_WEIGHT"], max_variants=6
+    )
+    assert len(variants) <= 6
     for var in variants:
         # Sector grouping should be pruned in favor of subindustry / industry
         assert ", sector)" not in var
@@ -26,8 +37,16 @@ def test_generate_optimization_variants_subindustry_priority_and_capping():
 
 
 def test_generate_optimization_variants_adaptive_decay_for_high_turnover():
-    """Verify high turnover (>45%) adapts decay grid to larger lookbacks (8, 12, 16) rather than 2."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog())
+    """Verify high turnover (>45%) passes observed turnover and high turnover check to modeler."""
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-decay",
+            expression="ts_decay_linear(subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), 12)",
+            fingerprint="fp-opt-decay",
+        )
+    ]
+    engine = AlphaOptimizerEngine(catalog=default_catalog(), modeler=mock_modeler)
     expr = "subtract(group_rank(close, subindustry), group_rank(vwap, subindustry))"
 
     variants = engine.generate_optimization_variants(
@@ -35,16 +54,28 @@ def test_generate_optimization_variants_adaptive_decay_for_high_turnover():
         failing_checks=["HIGH_TURNOVER"],
         observed_turnover=0.55,
     )
-    # Check that variants do not include redundant small decay like 2 when turnover is extreme
-    has_decay_2 = any(", 2)" in var or ",2)" in var for var in variants)
-    assert not has_decay_2
-    has_large_decay = any(", 8)" in var or ", 12)" in var or ", 16)" in var or ",8)" in var or ",12)" in var for var in variants)
+    assert len(variants) > 0
+    assert mock_modeler.refine_candidate_with_llm.called
+    call_kwargs = mock_modeler.refine_candidate_with_llm.call_args[1]
+    assert call_kwargs["failed_checks"] == [{"name": "HIGH_TURNOVER", "result": "FAIL"}]
+    has_large_decay = any(",12)" in var or ", 12)" in var for var in variants)
     assert has_large_decay
 
 
 def test_optimizer_pass_first_step_early_exit():
     """Verify that finding a passed candidate with Sharpe >= 1.70, Fitness >= 1.00 triggers step early exit."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id=f"cand-pass-{i}",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            fingerprint=f"fp-pass-{i}",
+        )
+        for i in range(8)
+    ]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
 
     cand = AlphaCandidate(candidate_id="cand-pass-exit", expression="rank(close)", fingerprint="fp-1")
     init_sim = CandidateSimulation(
@@ -101,7 +132,18 @@ def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit()
 
     before stopping subsequent batches, ensuring no simulated results are dropped.
     """
-    engine = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id=f"cand-batch-{i}",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            fingerprint=f"fp-b-{i}",
+        )
+        for i in range(8)
+    ]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
 
     cand = AlphaCandidate(candidate_id="cand-batch-eval", expression="rank(close)", fingerprint="fp-batch")
     init_sim = CandidateSimulation(

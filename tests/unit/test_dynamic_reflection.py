@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from unittest.mock import MagicMock, Mock
 
 import pytest
 
 from brain_research.application.analysis import FindingSynthesizer, SynthesisReflection
+from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
@@ -165,6 +167,241 @@ def test_no_experiments_returns_none(hypothesis: ResearchHypothesis) -> None:
     mock_gen.reflect.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("failure_code", "expected_controller_code"),
+    [
+        ("THRESHOLD_FAILED:sharpe", "THRESHOLD_FAILED:SHARPE"),
+        ("THRESHOLD_FAILED:fitness", "THRESHOLD_FAILED:FITNESS"),
+    ],
+)
+def test_synthesis_preserves_threshold_subtype_for_controller(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+    failure_code: str,
+    expected_controller_code: str,
+) -> None:
+    experiment = high_turnover_experiments[-1].model_copy(
+        update={
+            "evaluation": high_turnover_experiments[-1].evaluation.model_copy(
+                update={"rejection_reasons": [failure_code]}
+            ),
+            "rejection_reasons": [failure_code],
+            "metrics": {"sharpe": 0.4, "turnover": 0.2, "fitness": 0.2},
+        }
+    )
+
+    finding = FindingSynthesizer().synthesize(hypothesis, [experiment])
+
+    assert finding is not None
+    assert finding.root_cause_code == expected_controller_code
+    directive = ExperimentController().decide(
+        root_cause_code=finding.root_cause_code,
+        branch_directives=["Stop immediately and abandon this hypothesis."],
+    )
+    assert directive.decision == "MUTATE_CANDIDATE"
+    assert directive.root_cause_code == expected_controller_code
+
+
+def test_finding_target_fields_are_catalog_backed(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+) -> None:
+    experiment = high_turnover_experiments[-1].model_copy(
+        update={
+            "candidate": AlphaCandidate(
+                candidate_id="cand-catalog-fields",
+                expression="add(ts_rank(volume, 5), unknown_feature)",
+                fingerprint="fp-catalog-fields",
+            )
+        }
+    )
+    generator = MagicMock()
+    generator.catalog = default_catalog()
+    generator.reflect.return_value = {
+        "conclusion": "Observed metrics indicate a below-threshold outcome.",
+        "evidence_summary": "The candidate failed empirical evaluation.",
+    }
+
+    finding = FindingSynthesizer(generator=generator).synthesize(
+        hypothesis, [experiment]
+    )
+
+    assert finding is not None
+    assert finding.target_fields == ["volume"]
+
+
+def test_llm_action_recipes_are_not_persisted_or_forwarded(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recipe = "Apply ts_rank(close, 20) and increase the lookback window."
+    mock_generator = MagicMock()
+    mock_generator.reflect.return_value = {
+        "conclusion": "Observed turnover exceeds the active policy threshold.",
+        "recommended_next_actions": [recipe],
+    }
+    received_directives: list[list[str] | None] = []
+    original_decide = ExperimentController.decide
+
+    def capture_controller_directives(
+        self: ExperimentController, **kwargs: Any
+    ) -> Any:
+        received_directives.append(kwargs.get("branch_directives"))
+        return original_decide(self, **kwargs)
+
+    monkeypatch.setattr(ExperimentController, "decide", capture_controller_directives)
+    synthesizer = FindingSynthesizer(generator=mock_generator)
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert "next_actions" not in SynthesisReflection.model_fields
+    assert recipe not in finding.recommended_next_actions
+    assert mock_generator.reflect.called
+    assert synthesizer.last_reflection is not None
+    assert recipe not in synthesizer.last_reflection.next_actions
+    assert received_directives
+    assert recipe not in (received_directives[0] or [])
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "Use ts_rank(close, 20) and increase the lookback window.",
+        "Reverse the signal polarity to improve Sharpe.",
+        "Invert the signal sign by multiplying by -1 to capture positive alpha.",
+        "Longer lookbacks may reduce turnover.",
+        "Longer lookbacks could improve Sharpe.",
+        "A longer holding horizon may reduce turnover.",
+        "Try a longer holding period to reduce turnover.",
+        "A 20-day holding period is recommended to reduce turnover.",
+        "Set the holding period to 20 days to reduce turnover.",
+        "Change the holding period to 20 days to reduce turnover.",
+        "Tune the holding period to 20 days to reduce turnover.",
+    ],
+)
+def test_formula_recipes_are_not_persisted_in_reflection_text(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+    recipe: str,
+) -> None:
+    mock_generator = MagicMock()
+    mock_generator.reflect.return_value = {
+        "conclusion": recipe,
+        "evidence_summary": recipe,
+    }
+
+    synthesizer = FindingSynthesizer(generator=mock_generator)
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert recipe not in finding.conclusion
+    assert recipe not in finding.evidence_summary
+    assert synthesizer.last_reflection is None
+
+
+def test_safe_parenthetical_metric_reflection_is_retained(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+) -> None:
+    conclusion = "Observed turnover (0.83) exceeded the active policy limit."
+    evidence = "Measured turnover (0.83) was the binding evaluation metric."
+    mock_generator = MagicMock()
+    mock_generator.reflect.return_value = {
+        "conclusion": conclusion,
+        "evidence_summary": evidence,
+    }
+
+    synthesizer = FindingSynthesizer(generator=mock_generator)
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert finding.conclusion == conclusion
+    assert finding.evidence_summary == evidence
+    assert synthesizer.last_reflection is not None
+
+
+def test_factual_catalog_operator_prose_is_retained(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+) -> None:
+    conclusion = "Cross-sectional rank stability was lower in the holdout period."
+    mock_generator = MagicMock()
+    mock_generator.reflect.return_value = {
+        "conclusion": conclusion,
+        "evidence_summary": "Observed rank stability declined out of sample.",
+    }
+
+    finding = FindingSynthesizer(
+        generator=mock_generator,
+        catalog_operators=["rank"],
+    ).synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert finding.conclusion == conclusion
+
+
+@pytest.mark.parametrize(
+    "conclusion",
+    [
+        "Lookbacks may vary across holdout windows.",
+        "Lookback increased from 5 to 10 in the final run.",
+        "Sharpe (annualized) improved in the holdout period.",
+        "turnover (annualized) improved in the holdout period.",
+        "Sharpe improved as the holding period increased in the final trials.",
+        "Observed turnover may increase as the holding period extends across subperiods.",
+        "Robustness checks should compare holding periods across subperiods.",
+        "Robustness checks should use holding period strata to report subgroup results.",
+    ],
+)
+def test_factual_lookback_prose_is_retained(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+    conclusion: str,
+) -> None:
+    mock_generator = MagicMock()
+    mock_generator.reflect.return_value = {
+        "conclusion": conclusion,
+        "evidence_summary": "Observed variation across holdout windows.",
+    }
+
+    synthesizer = FindingSynthesizer(generator=mock_generator)
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert finding.conclusion == conclusion
+    assert synthesizer.last_reflection is not None
+
+
+def test_deterministic_fallback_actions_are_objective(
+    hypothesis: ResearchHypothesis,
+    high_turnover_experiments: list[Experiment],
+    passed_experiments: list[Experiment],
+) -> None:
+    synthesizer = FindingSynthesizer()
+
+    finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
+
+    assert finding is not None
+    assert finding.recommended_next_actions
+    assert all(
+        not any(
+            cue in action.lower()
+            for cue in ("ts_", "window", "apply ", "use ", "explore longer")
+        )
+        for action in finding.recommended_next_actions
+    )
+    if synthesizer.last_diagnostic_report is not None:
+        prescription = synthesizer.last_diagnostic_report.actionable_prescription
+        assert prescription not in finding.recommended_next_actions
+        assert prescription not in finding.evidence_summary
+
+    successful_synthesizer = FindingSynthesizer()
+    successful_finding = successful_synthesizer.synthesize(hypothesis, passed_experiments)
+    assert successful_finding is not None
+    assert passed_experiments[0].expression not in successful_finding.conclusion
+
+
 def test_mocked_llm_reflection_with_model(
     hypothesis: ResearchHypothesis,
     high_turnover_experiments: list[Experiment],
@@ -194,7 +431,8 @@ def test_mocked_llm_reflection_with_model(
     assert finding.confidence == 0.89
     assert finding.evidence_summary == mock_reflection.evidence_summary
     assert finding.tags == mock_reflection.tags
-    assert finding.recommended_next_actions == mock_reflection.next_actions
+    assert "Switch universe to large-cap (TOP500)" not in finding.recommended_next_actions
+    assert "Introduce volume-weighted entry filter" not in finding.recommended_next_actions
     assert finding.hypothesis_id == hypothesis.hypothesis_id
     # Underlying experiment attribution remains accurate
     assert len(finding.failure_patterns) >= 1
@@ -223,9 +461,7 @@ def test_mocked_llm_reflection_with_dict(
     assert "weekly reversal cycles" in finding.conclusion
     assert finding.confidence == 0.92
     assert "weekly_reversal" in finding.tags
-    assert finding.recommended_next_actions == [
-        "Proceed to sub-universe robustness sweep across EUR/ASIA regions"
-    ]
+    assert "Proceed to sub-universe robustness sweep across EUR/ASIA regions" not in finding.recommended_next_actions
 
 
 def test_mocked_llm_reflection_with_complete_json(
@@ -249,7 +485,7 @@ def test_mocked_llm_reflection_with_complete_json(
     assert "Volume spikes decay rapidly" in finding.conclusion
     assert finding.confidence == 0.82
     assert "volume_spike_decay" in finding.tags
-    assert finding.recommended_next_actions == ["Apply ts_rank with 20-day window"]
+    assert "Apply ts_rank with 20-day window" not in finding.recommended_next_actions
     mock_client.complete_json.assert_called_once()
 
 
@@ -382,7 +618,7 @@ def test_mocked_llm_reflection_with_alpha_generator_instance(
     mock_reflection = SynthesisReflection(
         conclusion="Dynamic insight from AlphaGenerator: High turnover requires longer decay window.",
         confidence=0.88,
-        evidence_summary="Sub-component ts_rank(volume, 5) generates 85% turnover.",
+        evidence_summary="Observed turnover is elevated relative to measured signal performance.",
         tags=["alpha_generator_reflection", "turnover_smoothing"],
         next_actions=["Apply ts_decay_linear with window 10"],
     )
@@ -397,7 +633,7 @@ def test_mocked_llm_reflection_with_alpha_generator_instance(
     assert finding.confidence == 0.88
     assert finding.evidence_summary == mock_reflection.evidence_summary
     assert finding.tags == mock_reflection.tags
-    assert finding.recommended_next_actions == mock_reflection.next_actions
+    assert "Apply ts_decay_linear with window 10" not in finding.recommended_next_actions
     mock_client.complete_json.assert_called_once()
 
 

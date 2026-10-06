@@ -13,6 +13,7 @@ from brain_research.application.analysis import (
     SynthesisReflection,
     _build_reflection_prompt,
 )
+from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.memory import (
     ResearchMemory,
 )
@@ -81,6 +82,76 @@ def test_build_reflection_prompt_conciseness_mandate() -> None:
     assert "1000 tokens" in prompt_lower or "1,000 tokens" in prompt_lower
     assert "paragraph" in prompt_lower
     assert "economic mechanism" in prompt_lower
+
+
+def test_reflection_prompt_excludes_formula_recipes_and_reports_policy_thresholds() -> None:
+    hypothesis = ResearchHypothesis(
+        hypothesis_id="hyp-reflection-hygiene",
+        statement="A generic hypothesis about delayed market response",
+    )
+    expression = "rank(ts_delta(close, 7))"
+    prescription = "Use ts_decay_linear(rank(close), 20) to reduce turnover."
+    experiment = Experiment(
+        candidate=AlphaCandidate(
+            candidate_id="cand-reflection-hygiene",
+            expression=expression,
+            fingerprint="fp-reflection-hygiene",
+        ),
+        simulation=SimulationResult(
+            operation_key="op-reflection-hygiene",
+            candidate_id="cand-reflection-hygiene",
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            metrics={"sharpe": 0.42, "turnover": 0.83, "fitness": 0.31},
+        ),
+        evaluation=EvaluationDecision(
+            candidate_id="cand-reflection-hygiene",
+            policy_version="policy-reflection-hygiene",
+            passed=False,
+            rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+        ),
+        hypothesis_id=hypothesis.hypothesis_id,
+        experiment_type=ExperimentType.INITIAL_ALPHA,
+    )
+    diagnostic = DiagnosticReport(
+        candidate_id="cand-reflection-hygiene",
+        expression=expression,
+        actionable_prescription=prescription,
+    )
+    policy = EvaluationPolicy(
+        version="policy-reflection-hygiene",
+        min_sharpe=0.27,
+        min_fitness=0.19,
+        max_turnover=0.91,
+    )
+    prior_finding = ResearchFinding(
+        finding_id="finding-prior-formula",
+        hypothesis_id="hyp-prior-formula",
+        conclusion="Use rank(foo) then ts_mean(..., 20) to repair the alpha.",
+    )
+
+    system_prompt, user_prompt = _build_reflection_prompt(
+        hypothesis=hypothesis,
+        experiments=[experiment],
+        peak_metrics={"max_sharpe": 0.42},
+        failure_reasons=["THRESHOLD_FAILED:sharpe"],
+        diag_report=diagnostic,
+        prior_findings=[prior_finding],
+        policy=policy,
+    )
+
+    assert expression not in user_prompt
+    assert "rank(foo)" not in user_prompt
+    assert "ts_mean" not in user_prompt
+    assert prescription not in user_prompt
+    assert "ts_decay_linear" not in user_prompt
+    assert "Do NOT prescribe alpha formulas, operators, or parameter recipes" in system_prompt
+    assert '"next_actions"' not in system_prompt
+    assert "Specific actionable empirical modification" not in system_prompt
+    assert "0.42" in user_prompt and "0.27" in user_prompt
+    assert "0.83" in user_prompt and "0.91" in user_prompt
+    assert "0.31" in user_prompt and "0.19" in user_prompt
+    assert "THRESHOLD_FAILED:sharpe" in user_prompt
 
 
 def test_finding_synthesizer_populates_theme() -> None:

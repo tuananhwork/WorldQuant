@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 from sqlalchemy import text
 
@@ -85,6 +87,194 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
             "instrumentType": "EQUITY",
         },
     ]
+
+
+def test_run_loop_attempts_os_sync_only_once_and_keeps_all_iterations(
+    tmp_path, monkeypatch
+):
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'loop-sync.db'}",
+            research_loop_enabled=True,
+            research_max_iterations=3,
+        )
+    )
+    sync_attempts: list[bool] = []
+    iteration_calls: list[str] = []
+
+    def fake_run_once(
+        *,
+        source_uris,
+        run_id,
+        iteration_id,
+        simulation_settings,
+        started_at,
+        theme=None,
+        _sync_os_daily_pnl=True,
+        **kwargs,
+    ):
+        iteration_calls.append(iteration_id)
+        sync_attempts.append(_sync_os_daily_pnl)
+        return GraphStateModel(
+            run_id=run_id or "run-loop-sync",
+            iteration_id=iteration_id,
+            status=RunStatus.COMPLETED_WITHOUT_SUBMISSION,
+        )
+
+    monkeypatch.setattr(service, "run_once", fake_run_once)
+    try:
+        results = service.run_loop(run_id="run-loop-sync", max_iterations=3)
+    finally:
+        service.close()
+
+    assert len(results) == 3
+    assert iteration_calls == ["iteration-1", "iteration-2", "iteration-3"]
+    assert sync_attempts == [True, False, False]
+
+
+def test_run_once_supports_legacy_impl_signature_without_replaying(
+    tmp_path, monkeypatch
+):
+    service = AutonomousRunService(
+        Settings(database_url=f"sqlite:///{tmp_path / 'legacy-impl.db'}")
+    )
+    calls: list[str] = []
+
+    def legacy_impl(
+        *,
+        source_uris,
+        run_id,
+        iteration_id,
+        simulation_settings,
+        started_at,
+        lease_renewer=None,
+        theme=None,
+        validation_only=False,
+        trace_context=None,
+    ):
+        calls.append(iteration_id)
+        return GraphStateModel(run_id=run_id, iteration_id=iteration_id)
+
+    monkeypatch.setattr(service, "_run_once_impl", legacy_impl)
+    try:
+        result = service._run_once(
+            source_uris=None,
+            run_id="legacy-impl-run",
+            iteration_id="iteration-1",
+            simulation_settings=None,
+            started_at=None,
+        )
+    finally:
+        service.close()
+
+    assert result.run_id == "legacy-impl-run"
+    assert calls == ["iteration-1"]
+
+
+def test_run_once_filters_legacy_signature_wrapped_by_mock(tmp_path, monkeypatch):
+    service = AutonomousRunService(
+        Settings(database_url=f"sqlite:///{tmp_path / 'wrapped-legacy-impl.db'}")
+    )
+    calls: list[str] = []
+
+    def legacy_impl(
+        *,
+        source_uris,
+        run_id,
+        iteration_id,
+        simulation_settings,
+        started_at,
+        lease_renewer=None,
+        theme=None,
+        validation_only=False,
+        trace_context=None,
+    ):
+        calls.append(iteration_id)
+        return GraphStateModel(run_id=run_id, iteration_id=iteration_id)
+
+    wrapped_impl = MagicMock(wraps=legacy_impl)
+    monkeypatch.setattr(service, "_run_once_impl", wrapped_impl)
+    try:
+        result = service._run_once(
+            source_uris=None,
+            run_id="wrapped-legacy-run",
+            iteration_id="iteration-1",
+            simulation_settings=None,
+            started_at=None,
+        )
+    finally:
+        service.close()
+
+    assert result.run_id == "wrapped-legacy-run"
+    wrapped_impl.assert_called_once()
+    assert calls == ["iteration-1"]
+
+
+def test_run_once_uses_mock_side_effect_signature_over_wrapped_signature(
+    tmp_path, monkeypatch
+):
+    service = AutonomousRunService(
+        Settings(database_url=f"sqlite:///{tmp_path / 'side-effect-legacy-impl.db'}")
+    )
+    calls: list[str] = []
+
+    def legacy_impl(
+        *,
+        source_uris,
+        run_id,
+        iteration_id,
+        simulation_settings,
+        started_at,
+        lease_renewer=None,
+        theme=None,
+        validation_only=False,
+        trace_context=None,
+    ):
+        calls.append(iteration_id)
+        return GraphStateModel(run_id=run_id, iteration_id=iteration_id)
+
+    wrapped_impl = MagicMock(wraps=lambda **kwargs: None, side_effect=legacy_impl)
+    monkeypatch.setattr(service, "_run_once_impl", wrapped_impl)
+    try:
+        result = service._run_once(
+            source_uris=None,
+            run_id="side-effect-legacy-run",
+            iteration_id="iteration-1",
+            simulation_settings=None,
+            started_at=None,
+        )
+    finally:
+        service.close()
+
+    assert result.run_id == "side-effect-legacy-run"
+    wrapped_impl.assert_called_once()
+    assert calls == ["iteration-1"]
+
+
+def test_run_once_does_not_replay_impl_type_error(tmp_path, monkeypatch):
+    service = AutonomousRunService(
+        Settings(database_url=f"sqlite:///{tmp_path / 'impl-type-error.db'}")
+    )
+    calls: list[str] = []
+
+    def failing_impl(**kwargs):
+        calls.append(kwargs["iteration_id"])
+        raise TypeError("implementation failure")
+
+    monkeypatch.setattr(service, "_run_once_impl", failing_impl)
+    try:
+        with pytest.raises(TypeError, match="implementation failure"):
+            service._run_once(
+                source_uris=None,
+                run_id="type-error-run",
+                iteration_id="iteration-1",
+                simulation_settings=None,
+                started_at=None,
+            )
+    finally:
+        service.close()
+
+    assert calls == ["iteration-1"]
 
 
 def test_run_loop_does_not_overwrite_completed_without_submission(

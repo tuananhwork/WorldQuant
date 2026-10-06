@@ -35,3 +35,19 @@ def test_prompt_lint_rejects_formula_patterns_token() -> None:
         "formula_patterns" in item
         for item in lint_prompt_compliance("formula_patterns")
     )
+
+
+def test_prompt_lint_rejects_formula_priming_patterns() -> None:
+    test_cases = [
+        "Prefer prefix (e.g. multiply(a, b))",
+        "Avoid conditionals (e.g. if_else(returns > 0, 1, 0))",
+        "Explicit subtract(a, b) calls",
+        "Magic weights like multiply(0.7, x)",
+        "Additive rank(a) + rank(b)",
+        "Safe denominator max(abs(denom), epsilon)",
+        "Hurdle subuniverse_sharpe >= 0.75 * sqrt",
+    ]
+    for prompt in test_cases:
+        violations = lint_prompt_compliance(prompt)
+        assert len(violations) > 0, f"Expected prompt compliance violation for priming text: '{prompt}'"
+

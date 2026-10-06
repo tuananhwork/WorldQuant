@@ -40,9 +40,20 @@ def test_system_prompt_contains_dispersion_topology_and_return_scaling():
 
 
 def test_optimizer_generates_reuniformization_variants_for_multi_rank_multiplication():
+    from unittest.mock import MagicMock
+
     from brain_research.domain.alpha import resolve_active_catalog
+    from brain_research.domain.models import AlphaCandidate
     catalog = resolve_active_catalog()
-    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-reunif-opt",
+            expression="group_neutralize(group_rank(multiply(group_rank(unsystematic_risk_last_60_days, subindustry), group_rank(ts_backfill(earnings_per_share_maximum, 60), subindustry)), subindustry), subindustry)",
+            fingerprint="fp-reunif",
+        )
+    ]
+    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
 
     # Multi-rank product formula that previously triggered CONCENTRATED_WEIGHT
     expr = "scale(multiply(group_rank(unsystematic_risk_last_60_days, subindustry), group_rank(ts_backfill(earnings_per_share_maximum, 60), subindustry)))"

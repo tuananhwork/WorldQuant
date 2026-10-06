@@ -8,11 +8,14 @@ Verifies:
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 from brain_research.application.generation import (
     ABSTRACT_MATH_PRIMITIVES,
 )
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import default_catalog
+from brain_research.domain.models import AlphaCandidate
 
 
 def test_abstract_math_primitives_contains_wq_portfolio_mechanics() -> None:
@@ -29,9 +32,22 @@ def test_abstract_math_primitives_contains_wq_portfolio_mechanics() -> None:
 
 
 def test_optimizer_generates_reuniformization_and_decay_variants() -> None:
-    """Verify AlphaOptimizerEngine unwraps root scale and generates group_rank & multi-decay variants."""
+    """Verify AlphaOptimizerEngine delegates to AlphaModeler and generates group_rank & multi-decay variants."""
     catalog = default_catalog()
-    optimizer = AlphaOptimizerEngine(catalog=catalog)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-1",
+            expression="group_neutralize(group_rank(subtract(close, vwap), subindustry), subindustry)",
+            fingerprint="fp-opt-1",
+        ),
+        AlphaCandidate(
+            candidate_id="cand-opt-2",
+            expression="ts_decay_linear(subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), 10)",
+            fingerprint="fp-opt-2",
+        ),
+    ]
+    optimizer = AlphaOptimizerEngine(catalog=catalog, modeler=mock_modeler)
 
     # Test case 1: Expression with root scale(...)
     scaled_expr = "scale(subtract(group_zscore(close, subindustry), group_zscore(vwap, subindustry)))"
@@ -56,7 +72,20 @@ def test_optimizer_generates_reuniformization_and_decay_variants() -> None:
 def test_optimizer_decay_tuning_expands_golden_turnover_grid() -> None:
     """Verify decay tuning on existing smoothed expressions tests broader decay grid."""
     catalog = default_catalog()
-    optimizer = AlphaOptimizerEngine(catalog=catalog)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-decay-8",
+            expression="ts_decay_linear(subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), 8)",
+            fingerprint="fp-opt-d8",
+        ),
+        AlphaCandidate(
+            candidate_id="cand-opt-decay-12",
+            expression="ts_decay_linear(subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), 12)",
+            fingerprint="fp-opt-d12",
+        ),
+    ]
+    optimizer = AlphaOptimizerEngine(catalog=catalog, modeler=mock_modeler)
 
     decay_expr = "ts_decay_linear(subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), 4)"
     variants = optimizer.generate_optimization_variants(decay_expr)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from brain_research.agents.alpha_agent import (
     EXTENDED_DATASET_FIELDS,
     assess_expression_diversity,
@@ -66,7 +68,7 @@ def test_options_expression_compilation() -> None:
 
 
 def test_select_prompt_fields_includes_options() -> None:
-    """Verify _select_prompt_fields includes options fields in round-robin sampling."""
+    """Verify vector-semantic selection includes relevant options fields."""
     cat = default_catalog()
     settings = Settings()
     agent = ResearchAgent(settings, allowed_hosts=set())
@@ -74,7 +76,11 @@ def test_select_prompt_fields_includes_options() -> None:
         [], hypothesis="Volatility risk anomalies and options skew"
     )
 
-    selected = _select_prompt_fields(cat, packet, max_fields=60)
+    with patch(
+        "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",
+        return_value=["iv_skew", "implied_volatility_call_30", "option_volume", "subindustry"],
+    ):
+        selected = _select_prompt_fields(cat, packet, max_fields=60)
     assert len(selected) > 0
 
     by_name = {f.name: f.category for f in cat.fields}
@@ -128,7 +134,11 @@ def test_prompt_expression_neutrality() -> None:
     mock_client.complete_json.return_value = MagicMock(
         hypothesis="test", expressions=["rank(returns)"]
     )
-    generator.generate(packet)
+    with patch(
+        "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",
+        return_value=["iv_skew", "implied_volatility_call_30", "option_volume", "subindustry"],
+    ):
+        generator.generate(packet)
 
     call_args = mock_client.complete_json.call_args
     assert call_args is not None

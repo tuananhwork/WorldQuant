@@ -15,7 +15,18 @@ from brain_research.domain.models import (
 
 def test_optimizer_elite_fast_track_early_exit():
     """Verify that reaching Elite Peak (Sharpe >= 2.50, Fitness >= 1.30, Margin >= 10 bps, Passed=True) triggers fast-track early exit."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id=f"cand-opt-{i}",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            fingerprint=f"fp-opt-{i}",
+        )
+        for i in range(4)
+    ]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
 
     cand = AlphaCandidate(candidate_id="cand-base", expression="rank(close)", fingerprint="fp-1")
     init_sim = CandidateSimulation(
@@ -68,7 +79,15 @@ def test_optimizer_elite_fast_track_early_exit():
 
 def test_optimizer_preserves_trade_when_ast_structure():
     """Verify generate_optimization_variants preserves trade_when conditional structure while optimizing inner alpha."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog())
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-tw-opt",
+            expression="trade_when(greater(volume, ts_mean(volume, 20)), subtract(group_rank(close, subindustry), group_rank(vwap, subindustry)), -1)",
+            fingerprint="fp-tw-opt",
+        )
+    ]
+    engine = AlphaOptimizerEngine(catalog=default_catalog(), modeler=mock_modeler)
     expr = "trade_when(greater(volume, ts_mean(volume, 20)), subtract(close, vwap), -1)"
 
     variants = engine.generate_optimization_variants(expr)
@@ -80,7 +99,18 @@ def test_optimizer_preserves_trade_when_ast_structure():
 
 def test_optimizer_parallel_batch_simulation():
     """Verify optimizer processes variants concurrently in parallel batches."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id=f"cand-par-{i}",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            fingerprint=f"fp-par-{i}",
+        )
+        for i in range(4)
+    ]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
 
     cand = AlphaCandidate(candidate_id="cand-par", expression="rank(close)", fingerprint="fp-par")
     init_sim = CandidateSimulation(

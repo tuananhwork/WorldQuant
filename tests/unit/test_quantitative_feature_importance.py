@@ -284,9 +284,15 @@ def test_experiment_analyzer_and_finding_synthesizer_integration() -> None:
     )
     finding = synthesizer.synthesize(hyp, [exp])
     assert finding is not None
-    assert "QUANTITATIVE DIAGNOSTIC REPORT:" in finding.evidence_summary
+    assert "QUANTITATIVE DIAGNOSTIC REPORT:" not in finding.evidence_summary
+    assert "HIGH_TURNOVER" in finding.evidence_summary
+    assert "ts_rank(volume, 5)" not in finding.evidence_summary
     assert "decaying_signal" in finding.tags
-    assert any("volume" in act for act in finding.recommended_next_actions)
+    assert any("turnover" in act.lower() for act in finding.recommended_next_actions)
+    assert all(
+        not any(token in act.lower() for token in ("ts_", "rank(", "lookback"))
+        for act in finding.recommended_next_actions
+    )
 
 
 def test_autonomous_graph_analyze_node_state() -> None:

@@ -82,6 +82,7 @@ def isolate_test_external_calls(
             "test_vector_store.py",
             "test_vector_rag_refinement.py",
             "test_decision56_vector_rag_hypotheses.py",
+            "test_vector_field_retrieval.py",
         )
     )
     stub_vector_results = [

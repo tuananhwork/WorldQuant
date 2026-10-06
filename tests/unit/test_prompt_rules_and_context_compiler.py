@@ -231,19 +231,8 @@ def test_detect_unconstrained_denominators_protects_cap_and_assets_in_top_univer
 
 
 def test_synthesis_reflection_fallback_next_actions_on_empty() -> None:
-    from brain_research.application.analysis import SynthesisReflection
-
-    empty_reflection = SynthesisReflection(
-        conclusion="The hypothesis is rejected due to turnover and volatility.",
-        confidence=0.85,
-        evidence_summary="Single experiment failed fitness and sharpe.",
-        tags=["analyst_revisions", "turnover"],
-        next_actions=[],
-    )
     rejection_reasons = ["THRESHOLD_FAILED:fitness", "WQ_CHECK_FAILED:HIGH_TURNOVER"]
-    actions = _supply_reflection_next_actions(
-        empty_reflection.next_actions, rejection_reasons
-    )
+    actions = _supply_reflection_next_actions([], rejection_reasons)
     assert len(actions) > 0
     assert any(
         "turnover" in a.lower()

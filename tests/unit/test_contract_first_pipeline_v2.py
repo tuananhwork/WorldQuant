@@ -262,9 +262,9 @@ def test_simulation_semantic_errors_block_partial_intent_dispatch() -> None:
         current_hypothesis=None,
         candidate=AlphaCandidate(
             candidate_id="candidate-partial",
-            expression="rank(sentiment_score)",
+            expression="rank(subindustry)",
             fingerprint="fp-partial",
-            field_intents=["sentiment_score", "bid_ask_spread"],
+            field_intents=[],
         ),
         simulation_settings={"region": "USA", "universe": "TOP3000", "delay": "1"},
     )

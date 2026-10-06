@@ -14,7 +14,17 @@ from brain_research.domain.models import (
 
 def test_optimizer_step_parent_hierarchy_and_winner_recording():
     """Verify optimizer spans are nested inside step-level parent span and winner scores are recorded."""
-    engine = AlphaOptimizerEngine(catalog=default_catalog(), max_steps=1)
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-1-v0",
+            expression="group_neutralize(rank(close), subindustry)",
+            fingerprint="fp-opt-1-v0",
+        )
+    ]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=mock_modeler
+    )
 
     cand = AlphaCandidate(candidate_id="cand-opt-1", expression="rank(close)", fingerprint="fp-1")
     init_sim = CandidateSimulation(
