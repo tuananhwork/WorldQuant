@@ -1413,6 +1413,177 @@ def _universe_covers(field_universe: object, target_universe: object) -> bool:
     )
 
 
+def discover_theme_catalog_anchors(
+    catalog: BrainCatalog | Any,
+    theme: str | None = None,
+    *,
+    universe: str | None = "TOP3000",
+    region: str | None = "USA",
+    delay: int | None = 1,
+    min_coverage: float = 0.65,
+    max_anchors: int = 15,
+) -> list[dict[str, Any]]:
+    """Discover 10 to 15 verified catalog field anchors matching the research theme.
+
+    Catalog-First Grounding (ADR-165):
+    Provides verified, high-coverage data primitives from the Brain Catalog
+    to ground the hypothesis agent in concrete, available reality before it formulates
+    hypotheses, eliminating unanchored wishful thinking and missing-data hallucinations.
+    """
+    theme_upper = str(theme or "").upper().strip()
+    target_cats: set[str] = set()
+    if theme_upper in THEME_CATEGORY_MAPPING:
+        target_cats.update(
+            c.upper()
+            for c in THEME_CATEGORY_MAPPING[theme_upper].get("categories", [])
+        )
+
+    if any(k in theme_upper for k in ("ANALYST", "ESTIMATE", "EARNINGS", "REVISION")):
+        target_cats.add("ANALYST")
+    if any(k in theme_upper for k in ("FUNDAMENTAL", "VALUATION", "PROFITABILITY", "QUALITY", "CAPITAL", "VALUE", "GROWTH", "ACCRUAL")):
+        target_cats.add("FUNDAMENTAL")
+    if any(k in theme_upper for k in ("OPTION", "VOLATILITY", "SKEW", "TAIL")):
+        target_cats.add("OPTION")
+    if any(k in theme_upper for k in ("VOLUME", "LIQUIDITY", "MICROSTRUCTURE", "PRICE", "MOMENTUM", "REVERSAL", "INTRADAY")):
+        target_cats.add("PRICE VOLUME")
+    if any(k in theme_upper for k in ("SENTIMENT", "NEWS", "SOCIAL", "MEDIA")):
+        target_cats.update(["NEWS", "SOCIAL MEDIA"])
+
+    if not target_cats:
+        target_cats = {"FUNDAMENTAL", "ANALYST", "PRICE VOLUME"}
+
+    scale_normalizer_names = {
+        "cap", "enterprise_value", "assets", "sales", "revenue", "equity",
+        "invested_capital", "common_shares_outstanding_total", "sharesout",
+    }
+    interaction_names = {
+        "volume", "adv20", "sharesout", "returns", "vwap", "open", "close",
+        "high", "low", "parkinson_volatility_10", "implied_volatility_call_20",
+    }
+    grouping_names = {"subindustry", "industry", "sector"}
+    non_signal_tokens = {
+        "cusip", "isin", "sedol", "currency", "country", "exchange", "market",
+        "ticker", "cik", "figi", "id",
+    }
+
+    catalog_fields = list(getattr(catalog, "fields", ()) or ())
+    anchors: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    # Priority 1: High-coverage signal fields in target categories
+    candidate_signals: list[tuple[Any, float]] = []
+    for f in catalog_fields:
+        fname = str(getattr(f, "name", str(f)) or "").lower()
+        fcat = str(getattr(f, "category", "") or "").upper()
+        cov = float(getattr(f, "coverage", 0) or 0)
+        is_evt = getattr(f, "is_event", False) is True
+        if is_evt or cov < min_coverage or fname in seen:
+            continue
+        if any(h in fname for h in ("_1080", "_720", "_360", "_270")):
+            continue
+        if fname.startswith("pv13_") or any(t == fname for t in non_signal_tokens):
+            continue
+        if fcat in target_cats and fname not in scale_normalizer_names and fname not in interaction_names and fname not in grouping_names:
+            candidate_signals.append((f, cov))
+
+    # Sort signals by coverage descending
+    candidate_signals.sort(key=lambda x: -x[1])
+    max_signal_count = max(4, max_anchors - 6)
+    for f, cov in candidate_signals[:max_signal_count]:
+        fname = str(getattr(f, "name", "")).lower()
+        if fname not in seen:
+            seen.add(fname)
+            anchors.append({
+                "name": getattr(f, "name", fname),
+                "category": getattr(f, "category", ""),
+                "description": getattr(f, "description", "") or fname,
+                "role": "signal",
+                "coverage": cov,
+            })
+
+    # Priority 2: Canonical Scale Normalizers
+    for sn in ("cap", "enterprise_value", "sales", "assets", "equity"):
+        field_obj = next(
+            (item for item in catalog_fields if str(getattr(item, "name", "")).lower() == sn),
+            None,
+        )
+        if field_obj and sn not in seen:
+            seen.add(sn)
+            anchors.append({
+                "name": getattr(field_obj, "name", sn),
+                "category": getattr(field_obj, "category", "Scale Normalizer"),
+                "description": getattr(field_obj, "description", "") or sn,
+                "role": "scale_normalizer",
+                "coverage": float(getattr(field_obj, "coverage", 1.0) or 1.0),
+            })
+
+    # Priority 3: Canonical Interaction & Volume
+    for iv in ("adv20", "volume", "sharesout", "returns"):
+        field_obj = next(
+            (item for item in catalog_fields if str(getattr(item, "name", "")).lower() == iv),
+            None,
+        )
+        if field_obj and iv not in seen:
+            seen.add(iv)
+            anchors.append({
+                "name": getattr(field_obj, "name", iv),
+                "category": getattr(field_obj, "category", "Price Volume"),
+                "description": getattr(field_obj, "description", "") or iv,
+                "role": "interaction",
+                "coverage": float(getattr(field_obj, "coverage", 1.0) or 1.0),
+            })
+
+    # Priority 4: Grouping
+    for grp in ("subindustry", "industry", "sector"):
+        field_obj = next(
+            (item for item in catalog_fields if str(getattr(item, "name", "")).lower() == grp),
+            None,
+        )
+        if field_obj and grp not in seen:
+            seen.add(grp)
+            anchors.append({
+                "name": getattr(field_obj, "name", grp),
+                "category": getattr(field_obj, "category", "Classification"),
+                "description": getattr(field_obj, "description", "") or grp,
+                "role": "grouping",
+                "coverage": float(getattr(field_obj, "coverage", 1.0) or 1.0),
+            })
+
+    return anchors
+
+
+def format_catalog_anchors_for_prompt(anchors: Sequence[dict[str, Any]]) -> str:
+    """Format discovered catalog anchors into clear English context for hypothesis prompting."""
+    if not anchors:
+        return ""
+
+    signals = [a for a in anchors if a.get("role") == "signal"]
+    scalers = [a for a in anchors if a.get("role") == "scale_normalizer"]
+    interactions = [a for a in anchors if a.get("role") == "interaction"]
+    groupings = [a for a in anchors if a.get("role") == "grouping"]
+
+    lines = [
+        "VERIFIED CATALOG DATA ENTITIES (Ground your hypothesis strictly in these verified platform primitives; do not invent non-catalog data sources):"
+    ]
+    if signals:
+        lines.append("- Primary Signal Metrics:")
+        for s in signals[:8]:
+            lines.append(f"  * {s['name']}: {str(s.get('description', ''))[:80]}")
+    if scalers:
+        lines.append("- Scale Normalizers (USD Denominators):")
+        for sc in scalers[:4]:
+            lines.append(f"  * {sc['name']}: {str(sc.get('description', ''))[:80]}")
+    if interactions:
+        lines.append("- Liquidity & Trading Activity:")
+        for iv in interactions[:3]:
+            lines.append(f"  * {iv['name']}: {str(iv.get('description', ''))[:80]}")
+    if groupings:
+        lines.append("- Categorical Grouping (for industry neutralizations):")
+        lines.append(f"  * {', '.join(g['name'] for g in groupings)}")
+
+    return "\n".join(lines)
+
+
 def retrieve_fields_by_vector_descriptions(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -1466,11 +1637,10 @@ def retrieve_fields_by_vector_descriptions(
         descriptions.extend(str(k) for k in packet.target_field_keywords if k)
     elif getattr(packet, "hypothesis", None):
         descriptions.append(str(packet.hypothesis))
-
-    raw_vector_fields = batch_search_field_descriptions(
-        descriptions=descriptions,
-        top_k=1,
-        filter_regular=regular_inputs_only,
+    from brain_research.adapters.vector_store import (
+        get_embedding_model,
+        get_vector_store_client,
+        search_vector_datafields,
     )
 
     catalog_fields = list(getattr(catalog, "fields", ()) or ())
@@ -1522,7 +1692,7 @@ def retrieve_fields_by_vector_descriptions(
             or f_low not in {name.lower() for name in available_catalog_fields}
         ):
             return False
-        if regular_inputs_only and field_value(meta_item, "is_event") is not False:
+        if regular_inputs_only and field_value(meta_item, "is_event") is True:
             return False
         if region:
             field_region = field_value(meta_item, "region")
@@ -1562,8 +1732,47 @@ def retrieve_fields_by_vector_descriptions(
         seen.add(f_low)
         return True
 
-    for f in raw_vector_fields:
-        try_add(f)
+    # ADR-170: Stratified Multi-Intent VFR Allocation
+    # Rather than flattening all candidate fields into a single list and truncating,
+    # perform dedicated vector search per targeted description to guarantee representation
+    # across each distinct economic pillar of the hypothesis (e.g. Analyst + Option).
+    vs_client = None
+    vs_model = None
+    try:
+        vs_client = get_vector_store_client()
+        vs_model = get_embedding_model()
+    except Exception:
+        pass
+
+    if descriptions and vs_client is not None and vs_model is not None:
+        for desc in descriptions:
+            try:
+                results = search_vector_datafields(
+                    query=desc,
+                    top_k=8,
+                    filter_regular=regular_inputs_only,
+                    client=vs_client,
+                    model=vs_model,
+                )
+                picked_for_desc = 0
+                for item in results:
+                    fname = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+                    if fname and try_add(fname):
+                        picked_for_desc += 1
+                        if picked_for_desc >= 2:
+                            break
+            except Exception:
+                pass
+
+    # Fallback to batch_search_field_descriptions if stratified search picked fewer than 3 fields
+    if len(selected) < 3:
+        raw_vector_fields = batch_search_field_descriptions(
+            descriptions=descriptions,
+            top_k=5,
+            filter_regular=regular_inputs_only,
+        )
+        for f in raw_vector_fields:
+            try_add(f)
 
     # Check if a classification / grouping field is present
     group_names = {"subindustry", "industry", "sector", "country", "exchange"}
@@ -1581,6 +1790,25 @@ def retrieve_fields_by_vector_descriptions(
             if try_add(cand_grp):
                 break
 
+    # ADR-170: Dynamic Frequency Catalytic Pairing
+    # When selected fields contain low-frequency fundamental/analyst metrics (quarterly/monthly/low),
+    # ensure at least one daily catalytic market metric (returns, volume, vwap, adv20) is present
+    # to provide timing catalysts and avoid tied-rank flatlines.
+    from brain_research.domain.catalog_data import infer_field_frequency
+    has_low_freq = any(
+        infer_field_frequency(s) in ("quarterly", "monthly", "low", "semi_annual", "annual")
+        for s in selected
+    )
+    has_daily_catalyst = any(
+        infer_field_frequency(s) in ("daily_market", "daily_matrix")
+        or s.lower() in ("returns", "volume", "vwap", "open", "close", "adv20")
+        for s in selected
+    )
+    if has_low_freq and not has_daily_catalyst:
+        for catalyst_cand in ("returns", "volume", "adv20", "vwap", "close"):
+            if try_add(catalyst_cand):
+                break
+
     # If still fewer than 4 fields, provide baseline liquid scale field
     if len(selected) < 4:
         for scale_cand in ("adv20", "volume", "close", "vwap", "cap"):
@@ -1588,9 +1816,8 @@ def retrieve_fields_by_vector_descriptions(
                 if len(selected) >= 4:
                     break
 
-    # Return between 4 and 6 fields
-    return selected[:6]
-
+    # Return between 4 and 8 fields for balanced, parsimonious context
+    return selected[:8]
 
 def retrieve_semantic_fields(
     catalog: BrainCatalog | Any,
