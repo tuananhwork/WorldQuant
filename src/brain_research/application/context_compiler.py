@@ -1720,6 +1720,8 @@ def retrieve_fields_by_vector_descriptions(
 
     selected: list[str] = []
     seen: set[str] = set()
+    dataset_field_counts: dict[str, int] = {}
+    max_fields_per_dataset = 4
 
     def field_value(meta: Any, key: str, default: Any = None) -> Any:
         return meta.get(key, default) if isinstance(meta, dict) else getattr(meta, key, default)
@@ -1743,6 +1745,13 @@ def retrieve_fields_by_vector_descriptions(
             or meta_item is None
             or f_low not in {name.lower() for name in available_catalog_fields}
         ):
+            return False
+        # ADR-178 / ADR-179: Dataset-Level Diversity Quota (<= 4 fields per dataset_id)
+        ds_id = str(field_value(meta_item, "dataset_id") or "").strip().lower()
+        if not ds_id:
+            cat_val = str(field_value(meta_item, "category") or "").strip().lower()
+            ds_id = f"cat_{cat_val}" if cat_val else "general"
+        if dataset_field_counts.get(ds_id, 0) >= max_fields_per_dataset:
             return False
         if regular_inputs_only and field_value(meta_item, "is_event") is True:
             return False
@@ -1782,6 +1791,7 @@ def retrieve_fields_by_vector_descriptions(
         )
         selected.append(canonical_name)
         seen.add(f_low)
+        dataset_field_counts[ds_id] = dataset_field_counts.get(ds_id, 0) + 1
         return True
 
     # ADR-170: Stratified Multi-Intent VFR Allocation
@@ -1796,35 +1806,59 @@ def retrieve_fields_by_vector_descriptions(
     except Exception:
         pass
 
-    if descriptions and vs_client is not None and vs_model is not None:
+    # ADR-179: Concept-by-Concept Stratified Atomic Allocation
+    # Guaranteed representation: ensure every atomic description in descriptions contributes
+    # at least 1-2 representative fields, preventing options from monopolizing volume/analyst.
+    if descriptions:
         for desc in descriptions:
-            try:
-                results = search_vector_datafields(
-                    query=desc,
-                    top_k=8,
-                    filter_regular=regular_inputs_only,
-                    client=vs_client,
-                    model=vs_model,
-                )
-                picked_for_desc = 0
-                for item in results:
-                    fname = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
-                    if fname and try_add(fname):
-                        picked_for_desc += 1
-                        if picked_for_desc >= 2:
-                            break
-            except Exception:
-                pass
+            picked_for_desc = 0
+            # A. Try client-based search_vector_datafields if available
+            if vs_client is not None and vs_model is not None:
+                try:
+                    results = search_vector_datafields(
+                        query=desc,
+                        top_k=8,
+                        filter_regular=regular_inputs_only,
+                        client=vs_client,
+                        model=vs_model,
+                    )
+                    for item in results:
+                        fname = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+                        if fname and try_add(fname):
+                            picked_for_desc += 1
+                            if picked_for_desc >= 2:
+                                break
+                except Exception:
+                    pass
 
-    # Fallback to batch_search_field_descriptions if stratified search picked fewer than 3 fields
+            # B. If this description still has 0 fields, query batch_search_field_descriptions
+            if picked_for_desc == 0:
+                try:
+                    batch_fields = batch_search_field_descriptions(
+                        descriptions=[desc],
+                        top_k=5,
+                        filter_regular=regular_inputs_only,
+                    )
+                    for f in batch_fields:
+                        if try_add(f):
+                            picked_for_desc += 1
+                            if picked_for_desc >= 2:
+                                break
+                except Exception:
+                    pass
+
+    # Global fallback if fewer than 3 fields selected across all descriptions
     if len(selected) < 3:
-        raw_vector_fields = batch_search_field_descriptions(
-            descriptions=descriptions,
-            top_k=5,
-            filter_regular=regular_inputs_only,
-        )
-        for f in raw_vector_fields:
-            try_add(f)
+        try:
+            raw_vector_fields = batch_search_field_descriptions(
+                descriptions=descriptions,
+                top_k=5,
+                filter_regular=regular_inputs_only,
+            )
+            for f in raw_vector_fields:
+                try_add(f)
+        except Exception:
+            pass
 
     # Check if a classification / grouping field is present
     group_names = {"subindustry", "industry", "sector", "country", "exchange"}
