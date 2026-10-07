@@ -1500,7 +1500,7 @@ def _extract_failed_checks_and_cues(
         )
         if val is None and norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
-            val = scorecard.get(field_name)
+            val = scorecard.get(field_name) if scorecard.get(field_name) is not None else scorecard.get(norm_key.lower())
             if limit is None:
                 limit = default_limit
 
@@ -1529,6 +1529,18 @@ def _extract_failed_checks_and_cues(
                 "or adds unscaled constants to dimensional variables (e.g. adding raw values to dollar volume or share counts). "
                 "Formulate dimensionless variables using cross-sectional rank, zscore, or homogeneous ratios before combining."
             )
+        elif norm_key == "FITNESS":
+            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
+            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            obs_to = scorecard.get("is_turnover") if scorecard.get("is_turnover") is not None else scorecard.get("turnover")
+            to_info = f" (observed Turnover: {obs_to:.1%})" if isinstance(obs_to, (int, float)) else ""
+            diag = (
+                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}). "
+                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). "
+                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty "
+                f"on the Fitness denominator. Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
+                f"will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+            )
         elif not diag or "failed validation" in str(diag).lower():
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
 
@@ -1553,7 +1565,7 @@ def _extract_failed_checks_and_cues(
         limit = "N/A"
         if norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
-            val = scorecard.get(field_name)
+            val = scorecard.get(field_name) if scorecard.get(field_name) is not None else scorecard.get(norm_key.lower())
             limit = default_limit
 
         if norm_key == "CONCENTRATED_WEIGHT":
@@ -1579,6 +1591,18 @@ def _extract_failed_checks_and_cues(
                 "Dimensional Consistency Violation (Units Warning): Expression combines dimensionally mismatched fields "
                 "or adds unscaled constants to dimensional variables (e.g. adding raw values to dollar volume or share counts). "
                 "Formulate dimensionless variables using cross-sectional rank, zscore, or homogeneous ratios before combining."
+            )
+        elif norm_key == "FITNESS":
+            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
+            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            obs_to = scorecard.get("is_turnover") if scorecard.get("is_turnover") is not None else scorecard.get("turnover")
+            to_info = f" (observed Turnover: {obs_to:.1%})" if isinstance(obs_to, (int, float)) else ""
+            diag = (
+                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}). "
+                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). "
+                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty "
+                f"on the Fitness denominator. Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
+                f"will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
             )
         elif val is not None:
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
