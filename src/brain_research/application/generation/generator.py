@@ -327,6 +327,13 @@ class AlphaGenerator:
             target_horizon_days=target_h_days,
             packet=packet,
         )
+        # ADR-185: Determine if topic is strictly pure liquidity without fundamental/valuation dimensions
+        topic_str = str(topic or "").lower()
+        cats_str = " ".join(str(c).lower() for c in getattr(packet, "target_categories", []) or [])
+        combined_topic = f"{topic_str} {cats_str}"
+        is_pure_liq = any(k in combined_topic for k in ("liquidity", "turnover", "order_flow")) and not any(
+            k in combined_topic for k in ("fundamental", "value", "growth", "earnings", "profitability", "quality", "analyst")
+        )
 
         allocation_candidate_fields, unresolved_allocation_fields = (
             _resolve_catalog_fields(
@@ -341,7 +348,7 @@ class AlphaGenerator:
                     (item for item in self.compiler.catalog.fields if item.name == name),
                     None,
                 )
-                if is_field_incompatible_with_short_horizon(name, meta):
+                if is_field_incompatible_with_short_horizon(name, meta, is_pure_liquidity_topic=is_pure_liq):
                     if name not in unresolved_allocation_fields:
                         unresolved_allocation_fields.append(name)
                 else:

@@ -336,7 +336,7 @@ def _robustness_agent(
     browser: BrowserAdapter,
     robustness_service: RobustnessService | None = None,
     catalog: BrainCatalog | None = None,
-    early_stop_on_first_failure: bool = True,
+    early_stop_on_first_failure: bool = False,
 ) -> Callable[[GraphState], GraphState]:
     service = robustness_service or RobustnessService(
         catalog or default_catalog(),

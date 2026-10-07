@@ -1506,14 +1506,46 @@ def _inner_research_decision_impl(
         )
     )
 
+    # ADR-185: Absolute Priority for Passed Candidates.
+    # If the current candidate or any candidate in recent experiments PASSED all criteria
+    # (Sharpe >= 1.25, Fitness >= 1.00, 0 failed checks), PROMOTE IT DIRECTLY!
+    # Do NOT mutate, do NOT route to optimizer, and do NOT replace it with an inferior variant.
+    winning_cand: AlphaCandidate | None = None
+    if current.candidate and current.evaluation and current.evaluation.passed:
+        winning_cand = current.candidate
+    else:
+        for exp in reversed(current.experiments or []):
+            if exp.candidate and exp.evaluation and getattr(exp.evaluation, "passed", False):
+                winning_cand = exp.candidate
+                break
+
+    if winning_cand is not None:
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.PROMOTE.value,
+            reason="CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION",
+            candidate_id=winning_cand.candidate_id,
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.PROMOTE.value,
+                "research_decision_reason": "CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION",
+                "candidate": winning_cand.model_dump(mode="json"),
+                "candidate_id": winning_cand.candidate_id,
+                "status": _resolve_status_for_running(current),
+            }
+        )
+        return output
+
     is_candidate_viable_for_opt = bool(
         current.candidate
         and current.evaluation
         and not has_candidate_optimized
         and not has_subuniverse_failure
         and (
-            current.evaluation.passed
-            or eval_sh >= 1.20
+            eval_sh >= 1.20
             or eval_sh >= near_pass_threshold
             or (eval_sh >= 1.25 and eval_fit >= 0.70 and cand_to <= 0.45)
             or (cand_pnl >= 1_000_000.0 and eval_sh >= 1.00)
@@ -1527,7 +1559,7 @@ def _inner_research_decision_impl(
             "research_decision",
             "DECISION_MADE",
             decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-            reason="NEAR_PASS_OR_PASSED_CANDIDATE_ROUTE_TO_OPTIMIZER",
+            reason="NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
             candidate_id=current.candidate.candidate_id,
         )
         # ADR-180: Single Source of Truth for Refinement.
@@ -1555,7 +1587,7 @@ def _inner_research_decision_impl(
         output.update(
             {
                 "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                "research_decision_reason": "NEAR_PASS_OR_PASSED_CANDIDATE_ROUTE_TO_OPTIMIZER",
+                "research_decision_reason": "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
                 "candidate": active_target_cand.model_dump(mode="json") if active_target_cand else None,
                 "candidate_id": active_target_cand.candidate_id if active_target_cand else None,
                 "candidate_batch": preserved_batch,

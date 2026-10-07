@@ -37,7 +37,7 @@ class RobustnessService:
         self,
         catalog: BrainCatalog,
         analyzer: RobustnessAnalyzer | None = None,
-        early_stop_on_first_failure: bool = True,
+        early_stop_on_first_failure: bool = False,
     ) -> None:
         self.catalog = catalog
         self.suite = RobustnessSuite(catalog)
