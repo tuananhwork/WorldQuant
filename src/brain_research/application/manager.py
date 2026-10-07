@@ -130,10 +130,9 @@ class ResearchOpportunityEngine:
             FactorTheme.QUALITY_PROFITABILITY: ["fundamental"],
             FactorTheme.ANALYST_SENTIMENT: ["analyst", "news", "socialmedia"],
             FactorTheme.VOLATILITY_RISK: ["option", "pv"],
-            FactorTheme.MACRO_CROSS_ASSET: ["model", "fundamental"],
         }
 
-        for theme in FactorTheme:
+        for theme in theme_category_map:
             exp_count = cartography.get_experiment_count(theme)
             failure_rate = cartography.get_failure_rate(theme)
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
@@ -957,7 +956,6 @@ class ThemeSelector:
         FactorTheme.QUALITY_PROFITABILITY,
         FactorTheme.VOLATILITY_RISK,
         FactorTheme.FUNDAMENTAL_VALUATION,
-        FactorTheme.MACRO_CROSS_ASSET,
         FactorTheme.VOLUME_LIQUIDITY,
         FactorTheme.PRICE_MOMENTUM_REVERSAL,
     ]

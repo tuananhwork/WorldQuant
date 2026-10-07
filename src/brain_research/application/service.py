@@ -590,7 +590,7 @@ class AutonomousRunService:
                     input_data={
                         "theme": selected_theme.value
                         if isinstance(selected_theme, FactorTheme)
-                        else str(selected_theme),
+                        else (str(selected_theme) if selected_theme else None),
                         "iteration_index": iter_num,
                         "provided_source_count": len(source_uris or []),
                     },
@@ -629,7 +629,7 @@ class AutonomousRunService:
                             "source_count": len(resolved_sources),
                             "theme": selected_theme.value
                             if isinstance(selected_theme, FactorTheme)
-                            else str(selected_theme),
+                            else (str(selected_theme) if selected_theme else None),
                         },
                         metadata={"run_id": run_id, "iteration_id": iteration_id},
                         trace_context=trace_context,
@@ -642,7 +642,7 @@ class AutonomousRunService:
                             selected_index=iter_num,
                             objective=selected_theme.value
                             if isinstance(selected_theme, FactorTheme)
-                            else str(selected_theme),
+                            else (str(selected_theme) if selected_theme else None),
                             lineage_id=f"lineage-{run_id}",
                             call_id=f"research-{run_id}-{iteration_id}",
                             iteration_id=iteration_id,
@@ -717,7 +717,7 @@ class AutonomousRunService:
                     research_topic=(
                         selected_theme.value
                         if isinstance(selected_theme, FactorTheme)
-                        else str(selected_theme)
+                        else (str(selected_theme) if selected_theme else None)
                     ),
                 )
                 if prior_experiments:
@@ -1041,10 +1041,19 @@ class AutonomousRunService:
         iteration_id: str | None = None,
         cartography: FactorCartography | None = None,
         strategy: str | None = None,
-    ) -> FactorTheme | str:
-        """Resolve FactorTheme across runs using historical database run count."""
+    ) -> FactorTheme | str | None:
+        """Resolve FactorTheme across runs using historical database run count.
+
+        ADR-187: In pure LLM / data-driven research mode, if no explicit theme is requested,
+        returns None to allow the LLM to freely discover and formulate novel anomalies across datasets
+        without being constrained to a rigid 7-theme cycle.
+        """
         if theme is not None:
             return theme
+
+        # Pure data-driven exploration (ADR-187): do not force artificial theme rotation
+        if getattr(self.settings, "research_engine_mode", "pure_llm") == "pure_llm":
+            return None
 
         iter_num = 0
         if iteration_id:

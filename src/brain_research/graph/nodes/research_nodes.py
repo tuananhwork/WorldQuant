@@ -107,6 +107,8 @@ def _research_agent(
             goal_id=f"goal-{current.run_id}",
             description=(
                 f"Autonomous quantitative research for '{current.research_topic}'"
+                if current.research_topic
+                else "Autonomous data-driven quantitative alpha research"
             ),
             target_universe=target_univ,
             target_region=target_reg,
@@ -171,6 +173,8 @@ def _research_manager(
             goal_id=f"goal-{current.run_id}",
             description=(
                 f"Autonomous quantitative research for '{current.research_topic}'"
+                if current.research_topic
+                else "Autonomous data-driven quantitative alpha research"
             ),
         )
         prior_consumed = (

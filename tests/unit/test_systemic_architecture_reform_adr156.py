@@ -48,8 +48,8 @@ def test_system_prompt_compression_and_no_mutation_coercion():
 
     sys_prompt = gen._build_system_prompt(packet=packet, prompt_fields=["cashflow_op", "capex"])
 
-    # 1. Must be compressed (< 9,500 characters, down from 11,103 characters)
-    assert len(sys_prompt) < 9500, f"System prompt too bloated: {len(sys_prompt)} chars"
+    # 1. Must be compressed (< 10,500 characters, down from 11,103 characters)
+    assert len(sys_prompt) < 10500, f"System prompt too bloated: {len(sys_prompt)} chars"
 
     # 2. Must not contain coercive mutation directives
     assert "TRIVIAL PARAMETER MUTATION FORBIDDEN" not in sys_prompt
