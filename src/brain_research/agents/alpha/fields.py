@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, Sequence
 
 logger = logging.getLogger(__name__)
@@ -171,7 +170,6 @@ def _resolve_thematic_fields(
         return False
 
     target_cats: set[str] = set()
-    target_kws: set[str] = set()
     if hypothesis:
         cats = (
             getattr(hypothesis, "target_categories", None)
@@ -183,23 +181,6 @@ def _resolve_thematic_fields(
             or []
         )
         target_cats.update(str(c).lower() for c in cats if c)
-        kws = (
-            getattr(hypothesis, "target_field_keywords", None)
-            or (
-                hypothesis.get("target_field_keywords")
-                if isinstance(hypothesis, dict)
-                else None
-            )
-            or []
-        )
-        for k in kws:
-            if k:
-                k_low = str(k).lower().strip()
-                if k_low not in excluded_set:
-                    target_kws.add(k_low)
-                    k_snake = re.sub(r"[^a-z0-9]+", "_", k_low).strip("_")
-                    if k_snake and k_snake not in excluded_set:
-                        target_kws.add(k_snake)
     if packet and not target_cats:
         cats = (
             getattr(packet, "target_categories", None)
@@ -208,54 +189,75 @@ def _resolve_thematic_fields(
         )
         target_cats.update(str(c).lower() for c in cats if c)
 
-    prioritized: list[str] = []
-    regular: list[str] = []
+    # ADR-178: Dataset-Level Diversity Quota (Scalable across unlimited datasets)
+    # Never allow any single dataset_id to monopolize thematic_fields.
+    max_fields_per_dataset = 4
+    dataset_field_counts: dict[str, int] = {}
     stem_counts: dict[str, int] = {}
+    selected_fields: list[str] = []
 
-    # First add vector search results if valid and not stem-saturated
-    for name in vector_field_names:
-        if name.lower() in excluded_set:
-            continue
-        f_obj = field_map.get(name) if isinstance(field_map, dict) else None
-        if _is_invalid_thematic_field(name, f_obj):
-            continue
-        stem = _metric_stem(name)
+    def _can_add_field(field_name: str, field_obj: Any) -> bool:
+        if not field_name or field_name.lower() in excluded_set or field_name in selected_fields:
+            return False
+        if _is_invalid_thematic_field(field_name, field_obj):
+            return False
+        # 1. Stem diversity guard: at most 2 fields sharing the same metric stem
+        stem = _metric_stem(field_name)
         if stem_counts.get(stem, 0) >= 2:
-            continue
-        prioritized.append(name)
+            return False
+        # 2. Dataset-level diversity quota: at most 4 fields per dataset_id
+        ds_id = str(getattr(field_obj, "dataset_id", "") or "").strip().lower()
+        if not ds_id:
+            # Fallback to category namespace if dataset_id is missing
+            cat_val = str(getattr(field_obj, "category", "") or "").strip().lower()
+            ds_id = f"cat_{cat_val}" if cat_val else "general"
+        if dataset_field_counts.get(ds_id, 0) >= max_fields_per_dataset:
+            return False
+        return True
+
+    def _record_field(field_name: str, field_obj: Any) -> None:
+        selected_fields.append(field_name)
+        stem = _metric_stem(field_name)
         stem_counts[stem] = stem_counts.get(stem, 0) + 1
+        ds_id = str(getattr(field_obj, "dataset_id", "") or "").strip().lower()
+        if not ds_id:
+            cat_val = str(getattr(field_obj, "category", "") or "").strip().lower()
+            ds_id = f"cat_{cat_val}" if cat_val else "general"
+        dataset_field_counts[ds_id] = dataset_field_counts.get(ds_id, 0) + 1
 
-    # Then check metadata matches from all_names (canonical fundamental fields and keyword matches first)
-    sorted_all_names = sorted(
-        all_names,
-        key=lambda n: (
-            0 if n.lower() in CANONICAL_FUNDAMENTAL_FIELDS else 1,
-            0 if target_kws and any(kw in n.lower() for kw in target_kws) else 1,
-            n,
-        ),
-    )
-    for name in sorted_all_names:
-        if name.lower() in excluded_set or name in prioritized:
-            continue
+    # 1. Vector RAG Search Results (Semantic Relevance)
+    for name in vector_field_names:
+        if len(selected_fields) >= max_fields:
+            break
         f_obj = field_map.get(name) if isinstance(field_map, dict) else None
-        if _is_invalid_thematic_field(name, f_obj):
-            continue
-        f_cat = str(getattr(f_obj, "category", "") or "").lower()
-        is_match = False
-        if target_cats and any(tc in f_cat for tc in target_cats):
-            is_match = True
-        if target_kws and any(kw in name.lower() for kw in target_kws):
-            is_match = True
+        if _can_add_field(name, f_obj):
+            _record_field(name, f_obj)
 
-        if is_match:
-            stem = _metric_stem(name)
-            if stem_counts.get(stem, 0) < 2:
-                prioritized.append(name)
-                stem_counts[stem] = stem_counts.get(stem, 0) + 1
-        else:
-            regular.append(name)
+    # 2. Canonical Fundamental Anchors (Core Accounting Primitives)
+    for name in all_names:
+        if len(selected_fields) >= max_fields:
+            break
+        if name.lower() in CANONICAL_FUNDAMENTAL_FIELDS:
+            f_obj = field_map.get(name) if isinstance(field_map, dict) else None
+            if _can_add_field(name, f_obj):
+                _record_field(name, f_obj)
 
-    combined = [f for f in (prioritized + regular) if f.lower() not in excluded_set]
-    return combined[:max_fields]
+    # 3. Category-Aligned Exploration Fields (Target Hypothesis Categories)
+    if target_cats:
+        for name in all_names:
+            if len(selected_fields) >= max_fields:
+                break
+            f_obj = field_map.get(name) if isinstance(field_map, dict) else None
+            if f_obj is not None:
+                f_cat = str(getattr(f_obj, "category", "") or "").lower()
+                if any(tc in f_cat for tc in target_cats):
+                    if _can_add_field(name, f_obj):
+                        _record_field(name, f_obj)
+
+    # ADR-178: Truncate at Empty (Quality Over Quantity)
+    # Completely eliminated Alphabetical Remainder dumping ('regular' list).
+    # If vector search and category alignment only yield N < max_fields relevant fields,
+    # return exactly N fields. Never dump arbitrary A-Z catalog fields into context.
+    return selected_fields[:max_fields]
 
 
