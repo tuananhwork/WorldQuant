@@ -1,6 +1,6 @@
 # Quyết định Kiến trúc 169: Tối Giản Hóa Schema Đầu Ra Của Các Node LLM (Output Schema Leaning) Và Cắt Bỏ Trọng Lượng Văn Tự Thừa (Dead Narrative Pruning)
 
-**Trạng thái:** PROPOSED  
+**Trạng thái:** APPROVED  
 **Ngày cập nhật:** 2026-10-06  
 **Tác giả / Agent:** Lead Quantitative Systems Architect  
 **Mục tiêu:** 
