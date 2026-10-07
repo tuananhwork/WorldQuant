@@ -221,7 +221,8 @@ class AlphaGenerator:
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Ratio division operations must ensure the denominator is numerically bounded and protected against near-zero division or extreme scale distortion.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
-            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n\n"
+            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
+            "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited).\n"
             "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
@@ -425,25 +426,42 @@ class AlphaGenerator:
             )
         )
 
-        prompt_fields = select_prompt_fields_fn(
-            self.compiler.catalog,
-            packet,
-            topic=topic,
-            max_fields=20,
-            region=str(sim_region) if sim_region else None,
-            delay=sim_delay,
-            universe=str(sim_universe) if sim_universe else None,
-            min_coverage=sim_min_cov,
-            target_keywords=sim_keywords,
-            target_categories=sim_categories,
-            excluded_field_names=effective_excluded,
-            quarantined_fields=quarantined_fields,
-            expected_lineage_id=getattr(packet, "lineage_id", None),
-            expected_context_snapshot_hash=getattr(
-                packet, "context_snapshot_hash", None
-            ),
-            regular_inputs_only=True,
-        )
+        raw_custom = kwargs.get("selected_prompt_fields")
+        if raw_custom is None and hasattr(packet, "selected_prompt_fields"):
+            val = getattr(packet, "selected_prompt_fields", None)
+            if isinstance(val, (list, tuple, set)) and val:
+                raw_custom = val
+        if isinstance(raw_custom, (list, tuple, set)) and raw_custom:
+            # Sovereign DataCartographer Primacy (ADR-182):
+            # Directly consume verified fields from DataCartographyContract without passive re-querying.
+            prompt_fields = CompatibleFieldList(
+                list(raw_custom)[:20],
+                compatibility={
+                    "catalog_supported": True,
+                    "is_supported": True,
+                    "catalog_support_basis": "DATACARTOGRAPHER_CONTRACT",
+                },
+            )
+        else:
+            prompt_fields = select_prompt_fields_fn(
+                self.compiler.catalog,
+                packet,
+                topic=topic,
+                max_fields=20,
+                region=str(sim_region) if sim_region else None,
+                delay=sim_delay,
+                universe=str(sim_universe) if sim_universe else None,
+                min_coverage=sim_min_cov,
+                target_keywords=sim_keywords,
+                target_categories=sim_categories,
+                excluded_field_names=effective_excluded,
+                quarantined_fields=quarantined_fields,
+                expected_lineage_id=getattr(packet, "lineage_id", None),
+                expected_context_snapshot_hash=getattr(
+                    packet, "context_snapshot_hash", None
+                ),
+                regular_inputs_only=True,
+            )
         field_intent_map = kwargs.get("field_intent_map")
         intent_map_status = ""
         intent_bindings: list[Any] = []
@@ -849,7 +867,8 @@ class AlphaGenerator:
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
             "- MANDATORY SAFE DENOMINATOR PROTECTION: Ratio division operations must ensure the denominator is numerically bounded and protected against near-zero division or extreme scale distortion.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
-            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n\n"
+            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
+            "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
             "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited).\n"
             "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
