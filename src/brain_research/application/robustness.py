@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
 from brain_research.domain.models import (
@@ -199,19 +200,48 @@ class RobustnessService:
             expression=clean_univ_expr,
             settings=clean_univ_settings,
         )
-        univ_sim = browser.simulate(univ_req)
-        if remaining is not None:
-            remaining -= 1
-        univ_eval = evaluate_simulation(
-            candidate_id=univ_cand.candidate_id,
-            metrics=univ_sim.metrics,
-            metric_sets=univ_sim.metric_sets,
-            policy=eval_policy,
-            metrics_source=univ_sim.metrics_source,
-            quality_grade=univ_sim.quality_grade,
-            checks=univ_sim.checks,
-            holdout_is_derived=univ_sim.holdout_is_derived,
-        )
+        with LangfuseTracer.trace_span(
+            f"robustness:test:univ_{universe_target.lower()}",
+            input_data={
+                "test_type": "universe_sensitivity",
+                "universe": universe_target,
+                "candidate_id": univ_cand.candidate_id,
+                "expression": clean_univ_expr,
+                "settings": clean_univ_settings,
+            },
+            metadata={
+                "run_id": run_id,
+                "iteration_id": iteration_id,
+                "candidate_id": candidate.candidate_id,
+            },
+        ) as univ_obs:
+            univ_sim = browser.simulate(univ_req)
+            if remaining is not None:
+                remaining -= 1
+            univ_eval = evaluate_simulation(
+                candidate_id=univ_cand.candidate_id,
+                metrics=univ_sim.metrics,
+                metric_sets=univ_sim.metric_sets,
+                policy=eval_policy,
+                metrics_source=univ_sim.metrics_source,
+                quality_grade=univ_sim.quality_grade,
+                checks=univ_sim.checks,
+                holdout_is_derived=univ_sim.holdout_is_derived,
+            )
+            if univ_obs is not None and hasattr(univ_obs, "update"):
+                try:
+                    univ_obs.update(
+                        output={
+                            "status": univ_sim.status.value if hasattr(univ_sim.status, "value") else str(univ_sim.status),
+                            "passed": univ_eval.passed,
+                            "sharpe": (univ_sim.metrics or {}).get("sharpe"),
+                            "fitness": (univ_sim.metrics or {}).get("fitness"),
+                            "turnover": (univ_sim.metrics or {}).get("turnover"),
+                            "rejections": univ_eval.rejection_reasons,
+                        }
+                    )
+                except Exception:
+                    pass
 
         univ_sharpe = float(univ_sim.metrics.get("sharpe", 0.0))
         is_univ_pass, univ_reason = self.check_universe_sensitivity(
@@ -336,19 +366,47 @@ class RobustnessService:
                     expression=clean_var_expr,
                     settings=clean_var_settings,
                 )
-                var_sim = browser.simulate(var_req)
-                if remaining is not None:
-                    remaining -= 1
-                var_eval = evaluate_simulation(
-                    candidate_id=var.candidate_id,
-                    metrics=var_sim.metrics,
-                    metric_sets=var_sim.metric_sets,
-                    policy=eval_policy,
-                    metrics_source=var_sim.metrics_source,
-                    quality_grade=var_sim.quality_grade,
-                    checks=var_sim.checks,
-                    holdout_is_derived=var_sim.holdout_is_derived,
-                )
+                with LangfuseTracer.trace_span(
+                    f"robustness:test:{var.candidate_id}",
+                    input_data={
+                        "test_type": "parameter_variation",
+                        "candidate_id": var.candidate_id,
+                        "expression": clean_var_expr,
+                        "settings": clean_var_settings,
+                    },
+                    metadata={
+                        "run_id": run_id,
+                        "iteration_id": iteration_id,
+                        "base_candidate_id": candidate.candidate_id,
+                    },
+                ) as var_obs:
+                    var_sim = browser.simulate(var_req)
+                    if remaining is not None:
+                        remaining -= 1
+                    var_eval = evaluate_simulation(
+                        candidate_id=var.candidate_id,
+                        metrics=var_sim.metrics,
+                        metric_sets=var_sim.metric_sets,
+                        policy=eval_policy,
+                        metrics_source=var_sim.metrics_source,
+                        quality_grade=var_sim.quality_grade,
+                        checks=var_sim.checks,
+                        holdout_is_derived=var_sim.holdout_is_derived,
+                    )
+                    if var_obs is not None and hasattr(var_obs, "update"):
+                        try:
+                            var_obs.update(
+                                output={
+                                    "status": var_sim.status.value if hasattr(var_sim.status, "value") else str(var_sim.status),
+                                    "passed": var_eval.passed,
+                                    "sharpe": (var_sim.metrics or {}).get("sharpe"),
+                                    "fitness": (var_sim.metrics or {}).get("fitness"),
+                                    "turnover": (var_sim.metrics or {}).get("turnover"),
+                                    "rejections": var_eval.rejection_reasons,
+                                }
+                            )
+                        except Exception:
+                            pass
                 var_exp = CandidateExperiment(
                     candidate=var,
                     simulation=var_sim,

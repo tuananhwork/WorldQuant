@@ -24,6 +24,7 @@ from brain_research.application.submission import SubmissionService
 from brain_research.application.theme_diversification import (
     check_in_memory_decorrelation,
 )
+from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import (
     BrainCatalog,
     default_catalog,
@@ -429,7 +430,7 @@ def _robustness_agent(
             robustness_variants = variants[:remaining_simulations]
             experiments: list[CandidateExperiment] = []
             early_stopped = False
-            for variant in robustness_variants:
+            for idx, variant in enumerate(robustness_variants, 1):
                 if expression_validation_errors(
                     variant.expression, current.catalog or default_catalog()
                 ):
@@ -442,29 +443,71 @@ def _robustness_agent(
                     expression=variant.expression,
                     settings=current.simulation_settings,
                 )
-                try:
-                    sim_res = browser.simulate(req)
-                except BrowserOperationTimeoutError as exc:
-                    logger.warning(
-                        "[Robustness] Simulation timed out for variant %s: %s; early stopping robustness testing",
-                        variant.candidate_id,
-                        exc,
+                # ADR-191: Emit compact, informative sub-span for each robustness configuration
+                with LangfuseTracer.trace_span(
+                    f"robustness:test:{idx}_{variant.candidate_id}",
+                    input_data={
+                        "test_index": idx,
+                        "total_tests": len(robustness_variants),
+                        "configuration": variant.candidate_id,
+                        "expression": variant.expression,
+                        "settings": current.simulation_settings,
+                    },
+                    metadata={
+                        "run_id": current.run_id,
+                        "iteration_id": current.iteration_id,
+                        "test_index": idx,
+                        "candidate_id": current.candidate.candidate_id,
+                        "variant_id": variant.candidate_id,
+                    },
+                ) as rob_test_obs:
+                    try:
+                        sim_res = browser.simulate(req)
+                    except BrowserOperationTimeoutError as exc:
+                        logger.warning(
+                            "[Robustness] Simulation timed out for variant %s: %s; early stopping robustness testing",
+                            variant.candidate_id,
+                            exc,
+                        )
+                        early_stopped = True
+                        if rob_test_obs is not None and hasattr(rob_test_obs, "update"):
+                            try:
+                                rob_test_obs.update(output={"status": "TIMEOUT", "error": str(exc)})
+                            except Exception:
+                                pass
+                        break
+                    eval_dec = evaluate_simulation(
+                        policy=current.evaluation_policy,
+                        metrics=sim_res.metrics,
+                        metric_sets=sim_res.metric_sets,
+                        metrics_source=sim_res.metrics_source,
+                        quality_grade=sim_res.quality_grade,
+                        checks=sim_res.checks,
+                        candidate_id=variant.candidate_id,
+                        provenance=sim_res.provenance,
+                        fitness_mode=sim_res.fitness_mode,
+                        train_dataset_id=sim_res.train_dataset_id,
+                        test_dataset_id=sim_res.test_dataset_id,
                     )
-                    early_stopped = True
-                    break
-                eval_dec = evaluate_simulation(
-                    policy=current.evaluation_policy,
-                    metrics=sim_res.metrics,
-                    metric_sets=sim_res.metric_sets,
-                    metrics_source=sim_res.metrics_source,
-                    quality_grade=sim_res.quality_grade,
-                    checks=sim_res.checks,
-                    candidate_id=variant.candidate_id,
-                    provenance=sim_res.provenance,
-                    fitness_mode=sim_res.fitness_mode,
-                    train_dataset_id=sim_res.train_dataset_id,
-                    test_dataset_id=sim_res.test_dataset_id,
-                )
+                    if rob_test_obs is not None and hasattr(rob_test_obs, "update"):
+                        try:
+                            rob_test_obs.update(
+                                output={
+                                    "status": (
+                                        sim_res.status.value
+                                        if hasattr(sim_res.status, "value")
+                                        else str(sim_res.status)
+                                    ),
+                                    "passed": eval_dec.passed,
+                                    "sharpe": (sim_res.metrics or {}).get("sharpe"),
+                                    "fitness": (sim_res.metrics or {}).get("fitness"),
+                                    "turnover": (sim_res.metrics or {}).get("turnover"),
+                                    "returns": (sim_res.metrics or {}).get("returns"),
+                                    "rejection_reasons": eval_dec.rejection_reasons,
+                                }
+                            )
+                        except Exception:
+                            pass
                 exp = CandidateExperiment(
                     candidate=variant,
                     simulation=sim_res,
