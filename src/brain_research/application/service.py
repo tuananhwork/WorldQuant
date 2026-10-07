@@ -45,6 +45,7 @@ from brain_research.domain.memory import ContextualPattern, ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
+    ExperimentDecision,
     PolicySnapshot,
     ResearchFinding,
     ResearchHypothesis,
@@ -763,14 +764,39 @@ class AutonomousRunService:
                         and result_model.research_budget.max_total_experiments > 0
                         else max(result_model.policy.limits.max_iterations * 4, 4)
                     )
+                    # ADR-194: Check if candidate achieved PASS or was PROMOTED
+                    has_passed_candidate = any(
+                        e.evaluation and getattr(e.evaluation, "passed", False)
+                        for e in result_model.experiments
+                    )
+                    is_promote_decision = (
+                        result_model.research_decision
+                        in (
+                            ExperimentDecision.PROMOTE,
+                            ExperimentDecision.PROMOTE.value,
+                            "PROMOTE",
+                        )
+                    )
+                    has_successful_submission = (
+                        result_model.submission is not None
+                        and result_model.submission.status == SubmissionStatus.SUCCEEDED
+                    )
+
                     if (
-                        len(result_model.experiments) >= max_budget_exps
+                        has_passed_candidate
+                        or is_promote_decision
+                        or len(result_model.experiments) >= max_budget_exps
                         or result_model.consecutive_duplicates >= 5
                     ):
+                        terminal_status = (
+                            RunStatus.COMPLETED
+                            if has_successful_submission
+                            else RunStatus.COMPLETED_WITHOUT_SUBMISSION
+                        )
                         reconciled = result_model.model_copy(
                             update={
-                                "status": RunStatus.COMPLETED_WITHOUT_SUBMISSION,
-                                "graph_status": RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+                                "status": terminal_status,
+                                "graph_status": terminal_status.value,
                                 "current_node": "persist_memory",
                             }
                         )
