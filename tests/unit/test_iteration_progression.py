@@ -101,7 +101,6 @@ def test_decision_nodes_advances_iteration_and_clears_metrics() -> None:
     ).to_state()
 
     refine_resp = AlphaRefinementResponse(
-        economic_analysis="Adding volume weighting",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="rank(multiply(close, volume))",
@@ -161,7 +160,6 @@ def test_bounded_rollback_circuit_breaker() -> None:
     )
 
     refine_resp = AlphaRefinementResponse(
-        economic_analysis="Retrying decay variations",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="rank(ts_decay_linear(close, 10))",

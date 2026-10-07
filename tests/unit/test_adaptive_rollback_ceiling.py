@@ -180,7 +180,6 @@ def _build_test_agent() -> Any:
     from brain_research.agents.alpha_agent import AlphaAgent
 
     refine_resp = AlphaRefinementResponse(
-        economic_analysis="Testing ARC",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="rank(ts_decay_linear(close, 10))",

@@ -26,9 +26,6 @@ def test_llm_research_idea_schema_validation() -> None:
             "capital expenditures on fixed assets and equipment",
         ],
         holding_horizon_days=20,
-        falsification_criteria=[
-            "Signal turns negative during high interest rate tightening cycles",
-        ],
     )
 
     assert idea.anomaly_name == "Cashflow Capex Decoupling Drift"
@@ -96,9 +93,6 @@ def test_pure_llm_research_generator_invokes_client() -> None:
             "30-day implied volatility for put options",
         ],
         holding_horizon_days=10,
-        falsification_criteria=[
-            "Signal performance vanishes in low volatility regimes"
-        ],
     )
     mock_client.complete_json.return_value = expected_idea
 

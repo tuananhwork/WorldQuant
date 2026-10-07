@@ -310,10 +310,10 @@ class HypothesisFormulation(StrictModel):
         return data
 
     title: str = Field(min_length=1, max_length=256)
-    statement: str = Field(min_length=1, max_length=8_192)
-    rationale: str = Field(default="", max_length=8_192)
+    statement: str = Field(min_length=1, max_length=2048)
+    rationale: str = Field(default="", max_length=2048)
     # Provider-compatible alias used by evidence-first planners.
-    mechanism: str | None = Field(default=None, max_length=8_192)
+    mechanism: str | None = Field(default=None, max_length=2048)
     lineage_id: str | None = Field(default=None, min_length=1, max_length=128)
     context_snapshot_hash: str | None = Field(
         default=None, min_length=64, max_length=64
@@ -942,23 +942,15 @@ class RefinedAlphaCandidate(StrictModel):
 class AlphaRefinementResponse(StrictModel):
     """Structured response contract for pure-LLM alpha formula refinement."""
 
-    economic_analysis: str = Field(default="", max_length=8192)
-    refined_candidates: list[RefinedAlphaCandidate] = Field(default_factory=list)
+    refined_candidates: list[RefinedAlphaCandidate] = Field(
+        default_factory=list, max_length=12
+    )
 
 
 class SyntaxRepairResponse(StrictModel):
-    """Lightweight single-expression syntax repair response contract."""
+    """Minimal schema for deterministic AST syntax repair."""
 
-    expression: str = Field(default="", min_length=0, max_length=16_384)
-    rationale: str = Field(default="", max_length=4096)
-    economic_analysis: str = Field(default="", max_length=8192)
-    refined_candidates: list[RefinedAlphaCandidate] = Field(default_factory=list)
-
-    @model_validator(mode="after")
-    def _populate_expression(self) -> Self:
-        if not self.expression and self.refined_candidates:
-            self.expression = str(self.refined_candidates[0].expression).strip()
-        return self
+    expression: str = Field(min_length=1, max_length=2048)
 
 
 class StrategicDecisionType(str, Enum):
@@ -997,10 +989,6 @@ class CandidateBatchDisposition(StrictModel):
     disposition: CandidateDispositionType = Field(
         default=CandidateDispositionType.DISCARD,
         description="Strategic disposition (PROMOTE, REFINE, or DISCARD)",
-    )
-    rationale: str = Field(
-        default="",
-        description="Economic and quantitative justification for this disposition",
     )
 
 

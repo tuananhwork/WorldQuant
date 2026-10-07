@@ -12,6 +12,7 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateStatus,
     RefinedAlphaCandidate,
+    SyntaxRepairResponse,
 )
 from brain_research.graph.nodes.expression_nodes import _static_validate
 from brain_research.graph.state import GraphStateModel
@@ -63,7 +64,6 @@ def test_llm_refinement_self_repairs_unconstrained_denominator() -> None:
         model_cls = kwargs["response_model"]
         if call_count == 1:
             return model_cls(
-                economic_analysis="Asset turnover with unconstrained divide",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="divide(sales, assets)",
@@ -77,8 +77,11 @@ def test_llm_refinement_self_repairs_unconstrained_denominator() -> None:
             assert (
                 "UNCONSTRAINED" in user_prompt or "denominator" in user_prompt.lower()
             )
+            if model_cls == SyntaxRepairResponse:
+                return SyntaxRepairResponse(
+                    expression="divide(sales, add(abs(assets), 0.001))"
+                )
             return model_cls(
-                economic_analysis="Repaired asset turnover with safe denominator",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="divide(sales, add(abs(assets), 0.001))",
@@ -125,7 +128,6 @@ def test_llm_refinement_self_repairs_arity_mismatch() -> None:
         model_cls = kwargs["response_model"]
         if call_count == 1:
             return model_cls(
-                economic_analysis="Winsorized momentum with bad arity",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="winsorize(close, 3)",
@@ -136,8 +138,9 @@ def test_llm_refinement_self_repairs_arity_mismatch() -> None:
         else:
             user_prompt = kwargs.get("user", "")
             assert "ARITY" in user_prompt or "winsorize" in user_prompt
+            if model_cls == SyntaxRepairResponse:
+                return SyntaxRepairResponse(expression="winsorize(close)")
             return model_cls(
-                economic_analysis="Repaired winsorize with 1 argument",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="winsorize(close)",

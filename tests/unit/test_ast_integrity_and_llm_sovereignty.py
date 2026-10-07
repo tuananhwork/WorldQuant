@@ -28,6 +28,7 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateStatus,
     RefinedAlphaCandidate,
+    SyntaxRepairResponse,
 )
 from brain_research.domain.transformations import (
     SubUniverseStabilizer,
@@ -282,7 +283,6 @@ def test_alpha_agent_refines_unconstrained_denominator_via_diagnostics() -> None
         model_cls = kwargs["response_model"]
         if call_count == 1:
             return model_cls(
-                economic_analysis="Asset turnover with raw ratio",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="divide(sales, assets)",
@@ -295,8 +295,11 @@ def test_alpha_agent_refines_unconstrained_denominator_via_diagnostics() -> None
             assert (
                 "UNCONSTRAINED" in user_prompt or "denominator" in user_prompt.lower()
             )
+            if model_cls == SyntaxRepairResponse:
+                return SyntaxRepairResponse(
+                    expression="divide(sales, add(abs(assets), 0.001))"
+                )
             return model_cls(
-                economic_analysis="Repaired asset turnover with safe denominator",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="divide(sales, add(abs(assets), 0.001))",
@@ -342,7 +345,6 @@ def test_alpha_agent_refines_arity_mismatch_via_diagnostics() -> None:
         model_cls = kwargs["response_model"]
         if call_count == 1:
             return model_cls(
-                economic_analysis="Winsorized momentum with secondary parameter",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="winsorize(close, 3)",
@@ -353,8 +355,9 @@ def test_alpha_agent_refines_arity_mismatch_via_diagnostics() -> None:
         else:
             user_prompt = kwargs.get("user", "")
             assert "ARITY" in user_prompt or "winsorize" in user_prompt
+            if model_cls == SyntaxRepairResponse:
+                return SyntaxRepairResponse(expression="winsorize(close)")
             return model_cls(
-                economic_analysis="Repaired winsorize with single argument",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="winsorize(close)",

@@ -42,7 +42,6 @@ def _build_mock_agent(
     from brain_research.agents.alpha_agent import AlphaAgent
 
     refine_resp = AlphaRefinementResponse(
-        economic_analysis="Testing near pass and circuit breaker",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression=refined_expression,

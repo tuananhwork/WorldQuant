@@ -78,7 +78,7 @@ class AlphaModeler:
             "8. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
             "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension. "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
-            "9. Diversity & Rationales: Provide 3 to 4 distinct, highly creative candidate expressions with economic rationales and intended metric improvements.\n"
+            "9. Diversity & Pure Formulations: Provide 3 to 4 distinct, highly creative mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
             "10. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
 
@@ -383,7 +383,7 @@ class AlphaModeler:
             "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension. "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "10. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-            "11. Diversity: Provide 4 to 6 distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+            "11. Diversity & Pure Formulations: Provide 4 to 6 distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
             "12. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
         )
 
@@ -468,7 +468,7 @@ class AlphaModeler:
                 "2. Zero Formula Templates: Restructure the inner mathematical operators and fields directly.\n"
                 "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity and operand types.\n"
                 "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-                "5. Diversity: Provide distinct mathematical formulations with clear economic rationale and intended quantitative improvements.\n"
+                "5. Diversity & Pure Formulations: Provide distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
                 "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
             )
         elif generation_depth >= 2 and is_elite_or_promising and has_conc_failure:

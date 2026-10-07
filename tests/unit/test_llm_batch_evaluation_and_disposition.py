@@ -29,17 +29,14 @@ def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():
             CandidateBatchDisposition(
                 candidate_id="cand-batch-1",
                 disposition=CandidateDispositionType.PROMOTE,
-                rationale="Sharpe 1.69 and Fitness 1.26 satisfy all quality gates.",
             ),
             CandidateBatchDisposition(
                 candidate_id="cand-batch-2",
                 disposition=CandidateDispositionType.PROMOTE,
-                rationale="Sharpe 1.55 and Fitness 1.15 also qualify for submission.",
             ),
             CandidateBatchDisposition(
                 candidate_id="cand-batch-3",
                 disposition=CandidateDispositionType.DISCARD,
-                rationale="Turnover 45% and Sharpe 0.85 represent noise.",
             ),
         ],
     )

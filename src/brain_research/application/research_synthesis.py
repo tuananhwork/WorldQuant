@@ -51,12 +51,12 @@ class LLMResearchIdea(StrictModel):
     )
     economic_rationale: str = Field(
         min_length=10,
-        max_length=4096,
+        max_length=512,
         description="Economic intuition explaining why this mispricing or structural factor return persists",
     )
     market_mechanism: str = Field(
         min_length=5,
-        max_length=1024,
+        max_length=256,
         description="Specific behavioral, structural, friction, or institutional mechanism driving the signal",
     )
     expected_direction: Literal["POSITIVE", "NEGATIVE"] = Field(
@@ -80,10 +80,6 @@ class LLMResearchIdea(StrictModel):
         ge=1,
         le=252,
         description="Expected holding horizon in trading days",
-    )
-    falsification_criteria: list[str] = Field(
-        default_factory=list,
-        description="Empirical conditions under which the economic hypothesis is rejected",
     )
 
 
@@ -303,7 +299,7 @@ class PureLLMResearchGenerator:
             "3. Economic Rationale: Sound intuition explaining why rational arbitrage is constrained and return predictability persists.\n"
             "4. Market Mechanism: Specific friction (e.g. institutional underreaction, liquidity supply imbalance, short-sale constraint, earnings revision drift, options hedging asymmetry).\n"
             "5. Target Categories & Field Descriptors: 2 to 4 target catalog categories and natural language descriptions of underlying accounting or market measures.\n"
-            "6. Holding Horizon & Falsification Criteria: Testable conditions to refute the thesis."
+            "6. Holding Horizon: Expected holding horizon in trading days (e.g. 10 to 60 days)."
             f"{memory_section}"
             f"{experiments_section}"
             f"{feedback_section}"

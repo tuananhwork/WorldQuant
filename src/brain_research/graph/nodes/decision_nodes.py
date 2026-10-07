@@ -1267,11 +1267,37 @@ def _inner_research_decision_impl(
     # do NOT waste LLM tokens and risk non-linear overfitting via premature refinement.
     # Pivot to NEW_HYPOTHESIS instead unless a specific peak candidate is being rolled back.
     refl_chosen = getattr(reflection_decision, "chosen_decision", None)
+    active_hyp_id = (
+        getattr(current.current_hypothesis, "hypothesis_id", "")
+        if current.current_hypothesis
+        else ""
+    )
+    hyp_exp_count = (
+        sum(
+            1
+            for e in (current.experiments or [])
+            if (
+                getattr(e, "hypothesis_id", "")
+                or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
+            )
+            == active_hyp_id
+        )
+        if active_hyp_id
+        else 0
+    )
+    from brain_research.config import load_settings
+
+    settings = getattr(current, "settings", None) or load_settings()
+    min_continuation_attempts = getattr(
+        settings, "hypothesis_min_continuation_attempts", 2
+    )
+
     if (
         refl_chosen in (ExperimentDecision.CONTINUE_HYPOTHESIS.value, "CONTINUE_HYPOTHESIS")
         and curr_sharpe < 0.70
         and peak_sharpe < 0.70
         and not is_peak_rollback
+        and hyp_exp_count >= min_continuation_attempts
     ):
         reason_str = f"SUB_THRESHOLD_SHARPE_PIVOT_NEW_HYPOTHESIS: peak={peak_sharpe:.2f}, curr={curr_sharpe:.2f} < 0.70"
         output = _with_event(

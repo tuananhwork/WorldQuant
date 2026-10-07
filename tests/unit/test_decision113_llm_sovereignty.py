@@ -119,7 +119,6 @@ def test_alpha_generator_reprompts_when_first_batch_rejected() -> None:
     batch_attempt_1 = GeneratedAlphaBatch(
         hypothesis="test hypothesis",
         expressions=["invalid_operator_xyz(close)", "divide(0, 0)"],
-        rationale=["First attempt with invalid syntax"],
     )
 
     # Attempt 2 (re-prompt) returns valid expressions
@@ -129,7 +128,6 @@ def test_alpha_generator_reprompts_when_first_batch_rejected() -> None:
             "group_neutralize(ts_decay_linear(subtract(rank(close), rank(open)), 5), subindustry)",
             "group_rank(ts_corr(close, volume, 10), sector)",
         ],
-        rationale=["Second attempt after re-prompting"],
     )
 
     mock_client.complete_json.side_effect = [batch_attempt_1, batch_attempt_2]

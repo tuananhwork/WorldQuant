@@ -85,7 +85,6 @@ def test_alpha_refiner_system_prompt_contains_fitness_and_lookback_guidance():
     catalog = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = AlphaRefinementResponse(
-        economic_analysis="Expanded lookback window to 20 days and decay to 15 days to reduce turnover",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="group_neutralize(ts_decay_linear(group_rank(divide(ts_delta(operating_income, 20), max(abs(cap), 1000)), subindustry), 15), subindustry)",

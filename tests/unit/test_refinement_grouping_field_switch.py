@@ -25,7 +25,6 @@ def test_refinement_allows_grouping_field_switch():
     catalog = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = AlphaRefinementResponse(
-        economic_analysis="Switched grouping to subindustry",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="group_neutralize(ts_decay_linear(divide(operating_income, max(sales, 1000)), 5), subindustry)",
@@ -88,7 +87,6 @@ def test_refine_candidate_with_llm_allows_risk_normalization_fields():
     catalog = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = AlphaRefinementResponse(
-        economic_analysis="Added volatility normalization",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="group_neutralize(divide(subtract(close, vwap), max(implied_volatility_call_30, 0.001)), subindustry)",

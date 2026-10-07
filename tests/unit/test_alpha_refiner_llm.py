@@ -103,15 +103,14 @@ class MockDualAgentLLMClient:
                         else ""
                     )
                     return SyntaxRepairResponse(
-                        expression=expr, rationale="Mock repaired"
+                        expression=expr
                     )
                 return resp
             if response_model == SyntaxRepairResponse:
                 return SyntaxRepairResponse(
-                    expression="close", rationale="Default repaired"
+                    expression="close"
                 )
             return AlphaRefinementResponse(
-                economic_analysis="Default mock modeler analysis.",
                 refined_candidates=[],
             )
         return response_model()
@@ -221,7 +220,6 @@ def test_refine_with_strategic_directive() -> None:
     client = MockDualAgentLLMClient(
         modeler_responses=[
             AlphaRefinementResponse(
-                economic_analysis="Decaying the volume-to-ADV cross-sectional rank resolves turnover bottleneck.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(ts_decay_linear(group_rank(divide(volume, max(adv20, 0.001)), subindustry), 8), subindustry)",
@@ -302,7 +300,6 @@ def test_decision_node_pure_harness_full_dual_agent_flow() -> None:
         ],
         modeler_responses=[
             AlphaRefinementResponse(
-                economic_analysis="Neutralizing by subindustry.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(group_rank(ts_zscore(adv20, 10), country), country)",
@@ -622,7 +619,6 @@ def test_decision_node_peak_candidate_rollback() -> None:
         ],
         modeler_responses=[
             AlphaRefinementResponse(
-                economic_analysis="Truncating weights on peak expression.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(truncate(ts_decay_linear(volume, 5), 0.05), subindustry)",
@@ -665,7 +661,6 @@ def test_refine_candidate_syntax_repair() -> None:
         modeler_responses=[
             # First attempt: invalid syntax (missing 2nd arg for group_neutralize)
             AlphaRefinementResponse(
-                economic_analysis="Attempt with minor syntax bug.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(group_rank(volume, subindustry))",
@@ -675,7 +670,6 @@ def test_refine_candidate_syntax_repair() -> None:
             ),
             # Second attempt: corrected syntax
             AlphaRefinementResponse(
-                economic_analysis="Fixed syntax.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(group_rank(volume, subindustry), subindustry)",
@@ -727,7 +721,6 @@ def test_syntax_repair_rejects_candidate_missing_required_intent() -> None:
     client = MockDualAgentLLMClient(
         modeler_responses=[
             AlphaRefinementResponse(
-                economic_analysis="Repair proposal",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(group_rank(volume, subindustry))",
@@ -736,7 +729,6 @@ def test_syntax_repair_rejects_candidate_missing_required_intent() -> None:
                 ],
             ),
             AlphaRefinementResponse(
-                economic_analysis="Syntax fixed but semantic intent dropped",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression="group_neutralize(group_rank(returns, subindustry), subindustry)",
@@ -776,7 +768,6 @@ def test_refine_candidate_deduplication_and_filtering() -> None:
     client = MockDualAgentLLMClient(
         modeler_responses=[
             AlphaRefinementResponse(
-                economic_analysis="Proposing candidate identical to parent and one novel.",
                 refined_candidates=[
                     RefinedAlphaCandidate(
                         expression=parent_expr,  # duplicate of parent

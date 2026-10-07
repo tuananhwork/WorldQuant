@@ -102,7 +102,6 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
 
     # Round 1 response
     r1_resp = AlphaRefinementResponse(
-        economic_analysis="Adding decay",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="rank(ts_decay_linear(close, 5))",
@@ -119,7 +118,6 @@ def test_refine_with_strategic_directive_generates_unique_candidate_ids_across_r
 
     # Round 2 response with different expressions
     r2_resp = AlphaRefinementResponse(
-        economic_analysis="Adding zscore",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="group_zscore(close, subindustry)",
@@ -185,7 +183,6 @@ def test_refine_candidate_with_llm_generates_unique_candidate_ids_across_rounds(
 
     # Round 1 response
     r1_resp = AlphaRefinementResponse(
-        economic_analysis="Adding decay",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="rank(ts_decay_linear(close, 5))",
@@ -197,7 +194,6 @@ def test_refine_candidate_with_llm_generates_unique_candidate_ids_across_rounds(
 
     # Round 2 response with different expressions
     r2_resp = AlphaRefinementResponse(
-        economic_analysis="Adding zscore",
         refined_candidates=[
             RefinedAlphaCandidate(
                 expression="group_zscore(close, subindustry)",

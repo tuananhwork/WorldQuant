@@ -263,6 +263,12 @@ class Settings(BaseSettings):
 
     circuit_breaker_max_repair_attempts: int = Field(default=2, ge=0, le=10)
     circuit_breaker_max_dedup_failures: int = Field(default=4, ge=1, le=20)
+    hypothesis_min_continuation_attempts: int = Field(
+        default=2,
+        ge=1,
+        le=10,
+        description="Minimum candidate exploration attempts before enforcing sub-threshold Sharpe pivot to a new hypothesis",
+    )
 
     # -------------------------------------------------------------------------
     # 5. CONTEXT COMPACTION & MEMORY BOUNDS (DECISION 81)
