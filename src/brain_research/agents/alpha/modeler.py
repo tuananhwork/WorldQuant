@@ -62,6 +62,8 @@ class AlphaModeler:
             "Fitness is mathematically driven by Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
             "To maximize Fitness, balance signal strength with transaction efficiency. Ultra-short lookbacks on accounting or forecast estimate metrics spike turnover needlessly; "
             "prefer medium lookback windows (10-30 days) and controlled decay (10-20 days) for fundamental and analyst estimates to achieve lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
+            "   - Price-Volume & High-Frequency Turnover Mechanics: For short-term price-volume signals where alpha horizons are tight (1-5 days), indiscriminately extending temporal decay lookbacks risks decaying signal predictive power and depressing annualized returns faster than turnover compresses. "
+            "To effectively reduce turnover without eroding Sharpe and Returns, concentrate conviction onto extreme distributional tails (e.g. non-linear continuous power transformations or selective rank thresholds) to eliminate noisy micro-churn in low-conviction regimes while maintaining high exposure during acute dislocation events.\n"
             "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations from the catalog. Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
             "4. Anti-Magic Weights & Continuous Formulation:\n"
             "   - STRICTLY FORBIDDEN: Arbitrary magic weights. Multi-factor combining weights must be derived organically through catalog uniformization, volatility scaling, or unweighted additive ranking, never ungrounded floating-point constants.\n"
@@ -246,6 +248,15 @@ class AlphaModeler:
             )
         )
 
+        sim_settings: dict[str, Any] = {}
+        if simulation is not None:
+            if hasattr(simulation, "settings") and simulation.settings:
+                sim_settings = dict(simulation.settings)
+            elif isinstance(simulation, dict) and simulation.get("settings"):
+                sim_settings = dict(simulation["settings"])
+        if not sim_settings and isinstance(candidate, AlphaCandidate):
+            sim_settings = getattr(candidate, "simulation_settings", {}) or {}
+
         scorecard_lookup = {
             "is_sharpe": is_sharpe,
             "is_fitness": is_fitness,
@@ -364,6 +375,8 @@ class AlphaModeler:
             "Each factor dimension must be independently smoothed and normalized using catalog operators before combination.\n"
             "   - Nonlinear Factor Interactions: Exploit cross-sectional disparities using catalog nonlinear operators "
             "and orthogonal interactions with trading volume/liquidity shocks rather than sparse derivative metrics.\n"
+            "   - Price-Volume & High-Frequency Turnover Mechanics: For short-term price-volume signals where alpha horizons are tight (1-5 days), indiscriminately extending temporal decay lookbacks risks decaying signal predictive power and depressing annualized returns faster than turnover compresses. "
+            "To effectively reduce turnover without eroding Sharpe and Returns, concentrate conviction onto extreme distributional tails (e.g. non-linear continuous power transformations or selective rank thresholds) to eliminate noisy micro-churn in low-conviction regimes while maintaining high exposure during acute dislocation events.\n"
             "5. Sub-Universe Coverage & Dense Variable Substitution: When LOW_SUB_UNIVERSE_SHARPE is flagged, it indicates that underlying fields "
             "(such as long-dated options or sparse survey metrics) lack data across small-cap or illiquid stocks in TOP3000. Restructure the expression to replace "
             "sparse fields with dense catalog fields (e.g. trading volume, price momentum, historical volatility) or safeguard sparse signals using liquidity conditioning.\n"
@@ -545,6 +558,7 @@ class AlphaModeler:
                 "hypothesis_statement": hyp_statement or "N/A",
                 "factor_theme": hyp_theme or "N/A",
             },
+            "simulation_settings": sim_settings,
             "simulation_scorecard": {
                 "is_sharpe": is_sharpe,
                 "is_fitness": is_fitness,
@@ -1142,6 +1156,19 @@ class AlphaModeler:
                 )
                 or "N/A",
             },
+            "simulation_settings": (
+                dict(simulation.settings)
+                if simulation and hasattr(simulation, "settings") and simulation.settings
+                else (
+                    simulation.get("settings")
+                    if isinstance(simulation, dict) and simulation.get("settings")
+                    else (
+                        getattr(target_candidate, "simulation_settings", {}) or {}
+                        if isinstance(target_candidate, AlphaCandidate)
+                        else {}
+                    )
+                )
+            ),
             "simulation_scorecard": sim_metrics,
             "failed_checks_and_cues": formatted_failed_checks,
             "negative_memory_prior_variants": formatted_prior_variants,

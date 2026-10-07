@@ -412,6 +412,15 @@ def _route_after_research_decision(
         ):
             return "optimize_agent"
 
+    # ADR-190: Explicit priority route for candidates nominated for optimization
+    decision_reason = (
+        current.research_decision_reason
+        or (state.get("research_decision_reason") if isinstance(state, dict) else None)
+        or (state.get("reason") if isinstance(state, dict) else None)
+    )
+    if decision_reason == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER":
+        return "optimize_agent"
+
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
         if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
             return "hypothesis_agent"

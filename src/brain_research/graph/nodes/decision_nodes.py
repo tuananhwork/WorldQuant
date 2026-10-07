@@ -1570,8 +1570,10 @@ def _inner_research_decision_impl(
             if refined_candidates
             else []
         )
+        # ADR-190: Preserve the evaluated near-pass candidate for optimizer
+        # and queue ALL refined_candidates for optimizer inheritance.
         preserved_queue = (
-            [c.model_dump(mode="json") for c in refined_candidates[1:]] + [
+            [c.model_dump(mode="json") for c in refined_candidates] + [
                 c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
                 for c in current.candidate_queue
             ]
@@ -1581,9 +1583,7 @@ def _inner_research_decision_impl(
                 for c in current.candidate_queue
             ]
         )
-        active_target_cand = (
-            refined_candidates[0] if refined_candidates else current.candidate
-        )
+        active_target_cand = current.candidate
         output.update(
             {
                 "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -1593,7 +1593,7 @@ def _inner_research_decision_impl(
                 "candidate_batch": preserved_batch,
                 "candidate_queue": preserved_queue,
                 "submission_request": cast(Any, None),
-                "next_candidate_queued": bool(refined_candidates and len(refined_candidates) > 1),
+                "next_candidate_queued": False,
                 "status": _resolve_status_for_running(current),
             }
         )
