@@ -250,11 +250,8 @@ def _research_manager(
                 current.research_topic
                 if current.research_topic
                 and current.research_topic != "market-neutral price signal"
-                else (
-                    getattr(current.research_packet, "theme", None)
-                    if current.research_packet
-                    else None
-                )
+                and current.research_decision not in {"NEW_HYPOTHESIS", ExperimentDecision.NEW_HYPOTHESIS}
+                else None
             ),
             packet=current.research_packet,
             catalog=current.catalog,

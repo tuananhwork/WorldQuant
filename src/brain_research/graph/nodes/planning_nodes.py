@@ -154,7 +154,20 @@ def _planner_agent(
                 excluded_field_names=current.excluded_field_names,
             )
 
-        is_unsupported = False
+        # Phase 3 Refactor: FieldIntentMapper gate behavior at planner level.
+        #
+        # PRESERVED: When a hypothesis has zero supported intents AND a next supported
+        # hypothesis is available in the queue, the planner may pop the queue to advance
+        # to the next viable hypothesis. This avoids wasting expression budget on a
+        # hypothesis that VFR is also likely to reject.
+        #
+        # REMOVED (EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS):
+        # When a hypothesis has zero supported intents AND the queue is EMPTY,
+        # the planner NO LONGER returns early with NEW_HYPOTHESIS. Instead, it
+        # produces an ExperimentPlan and allows VFR to validate downstream.
+        # This fixes the false-positive gate that blocked valid hypotheses using
+        # vocabulary outside FieldIntentMapper's static proxy dictionary.
+        _intent_map_unsupported = False
         if intent_map is not None:
             missing_intents = list(getattr(intent_map, "missing_intents", []) or [])
             unresolved_intents = list(
@@ -187,15 +200,12 @@ def _planner_agent(
                 else len(bindings)
             )
 
-            # ADR-162 / ADR-153: Hypothesis is only considered completely unsupported if 0 intents are supported
-            # and all intents are completely unresolved. If at least 1 intent is supported,
-            # allow planning and downstream expression generation to proceed.
             if card_intents_total > 0:
                 if supported_bindings_count == 0 and len(unresolved_intents_set) >= card_intents_total:
-                    is_unsupported = True
+                    _intent_map_unsupported = True
 
         popped_hypothesis_update = {}
-        if is_unsupported:
+        if _intent_map_unsupported:
             curr_hyp_id = current.current_hypothesis.hypothesis_id
             (
                 popped_hyp,
@@ -214,6 +224,7 @@ def _planner_agent(
                 and new_card is not None
                 and new_intent_map is not None
             ):
+                # Pop succeeded: advance to next supported hypothesis from queue
                 synced_contract = _sync_allocation_contract_with_hypothesis(
                     current.allocation_contract,
                     popped_hyp,
@@ -251,31 +262,16 @@ def _planner_agent(
                     "allocation_contract": synced_contract,
                 }
             else:
-                output = _with_event(
-                    current,
-                    "planner_agent",
-                    "EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS",
-                    unsupported_hypothesis_id=curr_hyp_id,
-                    reason="NO_SUPPORTED_HYPOTHESIS_IN_QUEUE",
+                # Phase 3: Queue is empty and hypothesis is unsupported by FieldIntentMapper.
+                # REMOVED: EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS early return.
+                # Instead: pass-through to ExperimentPlan creation. VFR handles downstream
+                # field validation semantically (not with keyword regex).
+                logger.info(
+                    "planner_agent: FieldIntentMapper UNSUPPORTED for hypothesis %s, "
+                    "queue empty. Passing through to VFR validation (Phase 3 refactor). "
+                    "Not triggering early NEW_HYPOTHESIS pivot.",
+                    curr_hyp_id,
                 )
-                output.update(
-                    {
-                        "status": RunStatus.RUNNING.value,
-                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                        "research_decision_reason": f"Hypothesis {curr_hyp_id} unsupported by catalog and queue empty; pivoting to new hypothesis.",
-                        "candidate_batch": [],
-                        "candidate_queue": [],
-                        "hypothesis_queue": [],
-                        "current_hypothesis": (
-                            current.current_hypothesis.model_copy(
-                                update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
-                            ).model_dump(mode="json")
-                            if current.current_hypothesis
-                            else None
-                        ),
-                    }
-                )
-                return output
 
         latest_finding = current.findings[-1] if current.findings else None
         controller = ExperimentController()

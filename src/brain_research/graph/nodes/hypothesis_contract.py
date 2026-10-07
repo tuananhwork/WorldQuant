@@ -351,8 +351,16 @@ def _allocation_contract_targets(
 def _materialize_allocation_contract(
     allocation: Any, catalog: Any = None
 ) -> dict[str, Any]:
-    """Freeze the selected opportunity contract for the lifetime of a run."""
+    """Freeze the selected opportunity contract for the lifetime of a run.
 
+    Phase 4 Enhancement: Preserves dataset-derived metadata fields:
+    - target_datasets: list of dataset IDs allocated by DatasetReservoirSampler
+    - dataset_capabilities_brief: human-readable summary of dataset capabilities
+
+    These replace the former static template keywords as the primary allocation
+    routing tokens. target_keywords is preserved for backward compat with
+    VFR query routing but should now contain dataset IDs, not template words.
+    """
     raw = (
         allocation.model_dump(mode="json")
         if hasattr(allocation, "model_dump")
@@ -370,7 +378,12 @@ def _materialize_allocation_contract(
     raw_categories = list(metadata.get("target_categories", []) or [])
     valid_cats = _extract_available_catalog_categories(catalog) if catalog else None
     normalized_cats = normalize_category_list(raw_categories, valid_cats)
-    return {
+
+    # Phase 4: Preserve dataset-derived allocation tokens
+    target_datasets = list(metadata.get("target_datasets", []) or [])
+    dataset_capabilities_brief = str(metadata.get("dataset_capabilities_brief", "") or "")
+
+    contract: dict[str, Any] = {
         "allocation_id": raw.get("allocation_id"),
         "opportunity_id": raw.get("selected_opportunity_id")
         or metadata.get("opportunity_id"),
@@ -384,8 +397,14 @@ def _materialize_allocation_contract(
         ),
         "candidate_fields": allocation_fields,
         "allocation_candidate_fields": allocation_fields,
-        "target_horizon_days": metadata.get("target_horizon_days"),
+        "target_horizon_days": metadata.get("target_horizon_days") or raw.get("target_horizon_days"),
     }
+    # Only include dataset-specific fields when provided (avoid polluting legacy contracts)
+    if target_datasets:
+        contract["target_datasets"] = target_datasets
+    if dataset_capabilities_brief:
+        contract["dataset_capabilities_brief"] = dataset_capabilities_brief
+    return contract
 
 
 def _sync_allocation_contract_with_hypothesis(
@@ -483,6 +502,30 @@ def _sync_allocation_contract_with_hypothesis(
         contract["allocation_candidate_fields"] = target_kws
     if target_descs:
         contract["target_data_descriptions"] = target_descs
+
+    horizon_days = None
+    if hypothesis is not None:
+        horizon_days = (
+            hypothesis.get("holding_horizon_days")
+            if isinstance(hypothesis, dict)
+            else getattr(hypothesis, "holding_horizon_days", None)
+        )
+    if horizon_days is None and packet is not None:
+        if isinstance(packet, dict):
+            horizon_days = packet.get("holding_horizon_days") or (
+                packet.get("horizon", {}).get("value")
+                if isinstance(packet.get("horizon"), dict)
+                else None
+            )
+        else:
+            h = getattr(packet, "horizon", None)
+            horizon_days = (
+                getattr(h, "value", None)
+                if h
+                else getattr(packet, "holding_horizon_days", None)
+            )
+    if horizon_days is not None:
+        contract["target_horizon_days"] = int(horizon_days)
 
     return contract
 

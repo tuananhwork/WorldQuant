@@ -147,15 +147,24 @@ def test_extract_failed_checks_and_cues_concentrated_weight_objective_diagnostic
     assert "uniform" in diag.lower() or "uniformization" in diag.lower()
 
 
-def test_dynamic_theme_templates_no_exchange_keyword():
-    # AC-5: Theme templates must not contain 'exchange' in target keywords
+def test_opportunity_engine_no_exchange_keywords_in_opportunities():
+    # AC-5 (updated for Phase 1 refactor): discover_and_rank must not produce 'exchange'
+    # as a target keyword. The old DYNAMIC_THEME_TEMPLATES has been replaced with
+    # dataset-driven opportunity generation.
     engine = ResearchOpportunityEngine()
-    for theme, variants in engine.DYNAMIC_THEME_TEMPLATES.items():
-        for variant in variants:
-            keywords = [k.lower() for k in variant.get("target_keywords", [])]
-            assert "exchange" not in keywords, (
-                f"Found 'exchange' in theme {theme} variant {variant.get('title')}"
-            )
+    assert not hasattr(engine, "DYNAMIC_THEME_TEMPLATES"), (
+        "DYNAMIC_THEME_TEMPLATES must be removed (Phase 1 refactor)."
+    )
+    from brain_research.domain.cartography import FactorCartography
+    from brain_research.domain.memory import ResearchMemory
+    cartography = FactorCartography()
+    memory = ResearchMemory()
+    opps = engine.discover_and_rank(cartography=cartography, memory=memory)
+    for opp in opps:
+        keywords = [k.lower() for k in (opp.target_keywords or [])]
+        assert "exchange" not in keywords, (
+            f"Found 'exchange' in target_keywords for theme {opp.theme}: {keywords}"
+        )
 
 
 def test_multi_horizon_dynamics_guidance_present():

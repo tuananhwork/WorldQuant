@@ -17,7 +17,6 @@ from brain_research.domain.alpha import (
 from brain_research.domain.models import (
     CanonicalHypothesisCard,
     EvidenceQuality,
-    ExperimentDecision,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
@@ -123,8 +122,16 @@ def test_planner_agent_does_not_block_when_at_least_one_intent_supported(mock_ca
     assert res.get("experiment_plan") is not None, "Expected valid experiment_plan to be generated"
 
 
-def test_planner_agent_pivots_new_hypothesis_instead_of_blocking_when_all_intents_unsupported(mock_catalog: BrainCatalog) -> None:
-    """When 100% of intents are unsupported and queue is empty, planner_agent must pivot to NEW_HYPOTHESIS, not set BLOCKED."""
+def test_planner_agent_passes_through_when_all_intents_unsupported(mock_catalog: BrainCatalog) -> None:
+    """Phase 3 Refactor: When 100% of intents are unsupported by FieldIntentMapper,
+    planner_agent must NOT block or pivot to NEW_HYPOTHESIS.
+
+    Instead, it must create an ExperimentPlan and allow the hypothesis to proceed
+    to downstream VFR (Vector Field Retrieval) for proper semantic validation.
+
+    The old behavior (EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS) has been
+    removed. This test verifies the new pass-through behavior.
+    """
     packet = ResearchPacket(
         packet_id="pkt-1",
         title="Totally Unsupported Metric",
@@ -172,7 +179,19 @@ def test_planner_agent_pivots_new_hypothesis_instead_of_blocking_when_all_intent
     planner_fn = _planner_agent()
     res = planner_fn(state.model_dump(mode="json"))
 
+    # Phase 3: planner must NOT set BLOCKED status
     assert res.get("status") != RunStatus.BLOCKED.value, (
-        "planner_agent set hard BLOCKED status when queue was empty instead of pivoting to NEW_HYPOTHESIS"
+        "planner_agent must not set BLOCKED status for unsupported intents (Phase 3 refactor). "
+        "Validation is delegated to downstream VFR."
     )
-    assert res.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value
+    # Phase 3: planner must produce an ExperimentPlan (pass-through, not early exit)
+    assert res.get("experiment_plan") is not None, (
+        "planner_agent must produce an experiment_plan even when FieldIntentMapper "
+        "reports UNSUPPORTED. VFR handles actual field validation downstream."
+    )
+    # Phase 3: EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS must never appear
+    audit_events = res.get("audit_events", [])
+    event_types = [e.get("event_type", "") for e in audit_events]
+    assert "EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS" not in event_types, (
+        "EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS must be removed from planner."
+    )

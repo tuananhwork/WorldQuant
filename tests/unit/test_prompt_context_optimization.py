@@ -64,24 +64,33 @@ def test_analysis_does_not_mark_root_expression_as_denominator():
             assert attr.fault_reason != "UNSTABLE_DENOMINATOR"
 
 
-def test_manager_dynamic_theme_templates_use_only_standard_wq_categories():
-    # AC-4: All categories in DYNAMIC_THEME_TEMPLATES must be valid WQ Brain categories
+def test_manager_opportunity_engine_uses_valid_dataset_categories():
+    # AC-4 (updated for Phase 1 refactor): discover_and_rank() must produce opportunities
+    # with valid WQ Brain dataset categories only.
+    # DYNAMIC_THEME_TEMPLATES has been removed (Phase 1 refactor).
+    from brain_research.domain.cartography import FactorCartography
+    from brain_research.domain.memory import ResearchMemory
+
+    assert not hasattr(ResearchOpportunityEngine, "DYNAMIC_THEME_TEMPLATES"), (
+        "DYNAMIC_THEME_TEMPLATES must be removed (Phase 1 refactor)."
+    )
+
+    # Valid dataset categories from datasets.json
     allowed_categories = {
-        "Fundamental",
-        "Analyst",
-        "News",
-        "Price Volume",
-        "Model",
-        "Option",
-        "Social Media",
+        "fundamental", "analyst", "news", "pv", "model", "option", "socialmedia",
+        # Also accept legacy WQ Brain display names in case catalog supplies them
+        "Fundamental", "Analyst", "News", "Price Volume", "Model", "Option", "Social Media",
     }
-    for theme, variants in ResearchOpportunityEngine.DYNAMIC_THEME_TEMPLATES.items():
-        for variant in variants:
-            cats = variant.get("target_categories", [])
-            for c in cats:
-                assert c in allowed_categories, (
-                    f"Invalid category '{c}' in theme {theme}"
-                )
+    engine = ResearchOpportunityEngine()
+    cartography = FactorCartography()
+    memory = ResearchMemory()
+    opps = engine.discover_and_rank(cartography=cartography, memory=memory)
+    for opp in opps:
+        for c in (opp.target_categories or []):
+            assert c in allowed_categories, (
+                f"Invalid category '{c}' in opportunity for theme {opp.theme}. "
+                f"Must be a valid WQ Brain dataset category."
+            )
 
 
 def test_syntax_repair_response_schema():
@@ -90,10 +99,8 @@ def test_syntax_repair_response_schema():
 
     repair = SyntaxRepairResponse(
         expression="group_neutralize(close, industry)",
-        rationale="Fixed arity error",
     )
     assert repair.expression == "group_neutralize(close, industry)"
-    assert repair.rationale == "Fixed arity error"
 
 
 def test_deduplicate_failed_checks_and_cues():
