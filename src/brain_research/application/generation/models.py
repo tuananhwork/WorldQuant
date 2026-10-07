@@ -37,9 +37,8 @@ class CompatibleFieldList(list[str]):
 class GeneratedAlphaBatch(StrictModel):
     """Bounded LLM batch whose identity must match the formulation context."""
 
-    hypothesis: str = Field(min_length=1, max_length=8_192)
-    expressions: list[str] = Field(min_length=1, max_length=32)
-    rationale: list[str] = Field(default_factory=list, max_length=32)
+    hypothesis: str = Field(min_length=1, max_length=1024)
+    expressions: list[str] = Field(min_length=1, max_length=16)
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
     context_snapshot_hash: str | None = Field(

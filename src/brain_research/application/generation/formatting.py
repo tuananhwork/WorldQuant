@@ -656,14 +656,11 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             parts.append(f"nature={nature}")
 
         raw_freq = field_value(field, "update_frequency")
-        if raw_freq and (
-            not hasattr(field, "__fields_set__")
-            or "update_frequency" in getattr(field, "__fields_set__", set())
-        ):
+        if raw_freq:
             parts.append(f"update_frequency={raw_freq}")
         else:
             freq = infer_field_frequency(name)
-            if freq and freq != "daily_matrix":
+            if freq:
                 parts.append(f"update_frequency={freq}")
 
         raw_hint = field_value(field, "handling_hint")

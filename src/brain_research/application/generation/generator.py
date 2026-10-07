@@ -34,6 +34,8 @@ from brain_research.application.generation.feedback import (
     _build_cartography_feedback,
     _build_correlation_feedback,
     _build_prior_feedback,
+    analyze_field_cluster_exhaustion,
+    build_field_exhaustion_feedback,
     build_remediation_feedback,
 )
 from brain_research.application.generation.formatting import (
@@ -213,20 +215,19 @@ class AlphaGenerator:
             f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
-            "- AST Depth Limit: Maximum AST depth is 5. Keep formulas parsimonious and avoid nesting arithmetic operations more than two layers.\n"
+            "- AST Depth Limit: Maximum AST depth is 8. Construct mathematically cohesive expressions with appropriate depth matching the hypothesis mechanism.\n"
             "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- MANDATORY SAFE DENOMINATOR: Every divide(num, denom) must protect denom against zero using offset bounds or scale normalization.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Ratio division operations must ensure the denominator is numerically bounded and protected against near-zero division or extreme scale distortion.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
-            "- Homogeneous Metric Space: When adding/subtracting two signals, both terms must share the same normalized space (both ranked or both z-scored). Never subtract unranked raw products from quantile rankings.\n\n"
+            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited). Combine factors additively rather than multiplying ranks.\n"
+            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited).\n"
             "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Bound factors using catalog rank or scale transforms to prevent weight concentration.\n"
+            "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
             "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
             "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
-            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -542,31 +543,16 @@ class AlphaGenerator:
             }
         )
         raw_selected_prompt_fields = list(prompt_fields)
-        max_prompt_cap = 8 if (short_horizon or len(raw_selected_prompt_fields) <= 8) else 20
-        if prompt_contract_fields:
-            contract_set = {str(f).lower() for f in prompt_contract_fields}
-            combined_fields = list(prompt_contract_fields)
-            for f in prompt_fields:
-                if str(f).lower() not in contract_set and len(combined_fields) < max_prompt_cap:
-                    combined_fields.append(f)
-            prompt_fields = CompatibleFieldList(
-                combined_fields, compatibility=compatibility
-            )
-        else:
-            prompt_fields = CompatibleFieldList(
-                prompt_fields, compatibility=compatibility
-            )
-        if short_horizon:
-            clean_prompt_fields = [
-                f for f in prompt_fields
-                if not is_field_incompatible_with_short_horizon(
-                    f,
-                    next((item for item in self.compiler.catalog.fields if item.name == f), None),
-                )
-            ]
-            prompt_fields = CompatibleFieldList(
-                clean_prompt_fields, compatibility=compatibility
-            )
+        # ADR-175 Pure VFR Architecture: 100% Vector RAG Primacy.
+        # Completely eliminate legacy regex contract fields (FieldIntentMapper) from prompt_fields.
+        # The fields presented to the LLM are exclusively the semantic fields retrieved by VFR
+        # matching the research hypothesis target_data_descriptions.
+        max_prompt_cap = 20
+        vfr_field_list = list(prompt_fields)[:max_prompt_cap]
+
+        prompt_fields = CompatibleFieldList(
+            vfr_field_list, compatibility=compatibility
+        )
         raw_prompt_field_set = {
             str(field).lower() for field in raw_selected_prompt_fields
         }
@@ -623,7 +609,10 @@ class AlphaGenerator:
                 continue
             resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
             resolved_regular = [
-                name for name in resolved if _is_regular_catalog_field(name)
+                name
+                for name in resolved
+                if _is_regular_catalog_field(name)
+                and (not allowed_context_fields or name in allowed_context_fields)
             ]
             if intent and resolved_regular:
                 intent_contract_lines.append(
@@ -671,6 +660,7 @@ class AlphaGenerator:
                 )
 
         feedback_section = ""
+        exhaustion_map_section = ""
         # Every post-simulation generation must see compact outcome telemetry.
         # Keep the payload bounded through _build_prior_feedback (top 2 items)
         # instead of dropping feedback once the history grows beyond one
@@ -692,6 +682,13 @@ class AlphaGenerator:
                 feedback_section = (
                     "Prior Simulation Results & Metric Feedback:\n" + feedback_section
                 )
+
+            # ADR-177: Compute empirical field-pair exhaustion and saturation map
+            exhaustion_analysis = analyze_field_cluster_exhaustion(
+                prior_experiments=prior_experiments,
+                active_fields=prompt_fields,
+            )
+            exhaustion_map_section = build_field_exhaustion_feedback(exhaustion_analysis)
 
         corr_data = known_correlations
         if corr_data is None and memory is not None:
@@ -846,20 +843,19 @@ class AlphaGenerator:
             f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
             "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
             f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
-            "- AST Depth Limit: Maximum AST depth is 5. Keep formulas parsimonious and avoid nesting arithmetic operations more than two layers.\n"
+            "- AST Depth Limit: Maximum AST depth is 8. Construct mathematically cohesive expressions with appropriate depth matching the hypothesis mechanism.\n"
             "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- MANDATORY SAFE DENOMINATOR: Every divide(num, denom) must protect denom against zero using offset bounds or scale normalization.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Ratio division operations must ensure the denominator is numerically bounded and protected against near-zero division or extreme scale distortion.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
-            "- Homogeneous Metric Space: When adding/subtracting two signals, both terms must share the same normalized space (both ranked or both z-scored). Never subtract unranked raw products from quantile rankings.\n\n"
+            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited). Combine factors additively rather than multiplying ranks.\n"
+            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited).\n"
             "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Bound factors using catalog rank or scale transforms to prevent weight concentration.\n"
+            "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
             "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
             "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
-            "- Sub-Universe Stationarity: Center and neutralize cross-sectional signals relative to subindustry or industry groups.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )
 
@@ -887,6 +883,22 @@ class AlphaGenerator:
             dynamic_exploration_section,
             horizon_guidance,
         ]
+
+        target_univ = str(kwargs.get("universe") or "TOP3000")
+        target_del = str(kwargs.get("delay") or "1")
+        target_reg = str(kwargs.get("region") or "USA")
+        sim_settings_dict = kwargs.get("simulation_settings") if isinstance(kwargs.get("simulation_settings"), dict) else {}
+        decay_val = str(sim_settings_dict.get("decay") or "10")
+        truncation_val = str(sim_settings_dict.get("truncation") or "0.08")
+
+        runtime_env_section = (
+            "SIMULATION RUNTIME ENVIRONMENT (Platform Backtest Parameters):\n"
+            f"- Target Universe: {target_univ} (Region: {target_reg})\n"
+            f"- Execution Latency: Delay = {target_del} trading day(s)\n"
+            f"- Capital Position Bound: Truncation = {truncation_val}\n"
+            f"- Execution Engine Decay: Portfolio-level linear smoothing of {decay_val} trading days is automatically applied by the simulator."
+        )
+        user_prompt_parts.append(runtime_env_section)
         if allocation_contract_section:
             user_prompt_parts.append(allocation_contract_section)
         if intent_contract_section:
@@ -911,6 +923,8 @@ class AlphaGenerator:
             user_prompt_parts.append(parent_telemetry_section)
         if feedback_section:
             user_prompt_parts.append(feedback_section)
+        if exhaustion_map_section:
+            user_prompt_parts.append(exhaustion_map_section)
         if remediation_section:
             user_prompt_parts.append(remediation_section)
         if cartography_section:
@@ -1382,6 +1396,7 @@ class AlphaGenerator:
                     "referenced field is outside the active prompt/intent/allocation scope",
                 )
                 continue
+            # Pure LLM formula sovereignty (ADR-176): preserve LLM expression as validated without code mutation
             norm_expr = validation.normalized_expression
             fp = hashlib.sha256(norm_expr.encode("utf-8")).hexdigest()
             if fp in seen_raw_fingerprints:

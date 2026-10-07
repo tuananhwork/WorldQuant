@@ -1584,6 +1584,57 @@ def format_catalog_anchors_for_prompt(anchors: Sequence[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _atomize_data_descriptions(descriptions: Sequence[str]) -> list[str]:
+    """Split compound descriptions into single-variable atomic queries (ADR-171).
+
+    Prevents embedding centroid drift when LLM groups multiple accounting or market metrics
+    into a single long prose clause.
+    """
+    if not descriptions:
+        return []
+
+    atomic_queries: list[str] = []
+    split_pattern = re.compile(
+        r";\s*|,\s*(?:and|as well as|alongside|with)\s+|\s+(?:as well as|alongside)\s+|,\s*",
+        re.IGNORECASE,
+    )
+
+    for d in descriptions:
+        d_clean = str(d).strip()
+        if not d_clean:
+            continue
+        parts = split_pattern.split(d_clean)
+        expanded_parts: list[str] = []
+        for p in parts:
+            if " and " in p and not any(
+                term in p.lower()
+                for term in ("profit and loss", "research and development", "bid and ask")
+            ):
+                expanded_parts.extend(re.split(r"\s+and\s+", p, flags=re.IGNORECASE))
+            else:
+                expanded_parts.append(p)
+
+        for p in expanded_parts:
+            p_strip = p.strip()
+            p_strip = re.sub(
+                r"^(?:and|with|as well as|alongside|or)\s+", "", p_strip, flags=re.IGNORECASE
+            ).strip()
+            p_strip = re.sub(
+                r"\s+(?:and|with|as well as|alongside|or)$", "", p_strip, flags=re.IGNORECASE
+            ).strip()
+            if len(p_strip) >= 6:
+                atomic_queries.append(p_strip)
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for q in atomic_queries:
+        q_low = q.lower()
+        if q_low not in seen:
+            seen.add(q_low)
+            result.append(q)
+    return result or [str(d).strip() for d in descriptions if str(d).strip()]
+
+
 def retrieve_fields_by_vector_descriptions(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -1628,21 +1679,22 @@ def retrieve_fields_by_vector_descriptions(
 
     excluded_set = {str(f).lower() for f in (excluded_field_names or [])}
 
-    descriptions: list[str] = []
+    raw_descriptions: list[str] = []
     if hasattr(packet, "target_field_descriptions") and packet.target_field_descriptions:
-        descriptions.extend(str(d) for d in packet.target_field_descriptions if d)
+        raw_descriptions.extend(str(d) for d in packet.target_field_descriptions if d)
     elif hasattr(packet, "target_data_descriptions") and packet.target_data_descriptions:
-        descriptions.extend(str(d) for d in packet.target_data_descriptions if d)
+        raw_descriptions.extend(str(d) for d in packet.target_data_descriptions if d)
     elif hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
-        descriptions.extend(str(k) for k in packet.target_field_keywords if k)
+        raw_descriptions.extend(str(k) for k in packet.target_field_keywords if k)
     elif getattr(packet, "hypothesis", None):
-        descriptions.append(str(packet.hypothesis))
+        raw_descriptions.append(str(packet.hypothesis))
+
+    descriptions: list[str] = _atomize_data_descriptions(raw_descriptions)
     from brain_research.adapters.vector_store import (
         get_embedding_model,
         get_vector_store_client,
         search_vector_datafields,
     )
-
     catalog_fields = list(getattr(catalog, "fields", ()) or ())
     field_meta_by_name: dict[str, Any] = {}
     for item in catalog_fields:

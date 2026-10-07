@@ -239,7 +239,7 @@ def has_unconstrained_divide(expression: str) -> bool:
 def stabilize_unstable_denominators(
     expression: str, catalog: BrainCatalog | None = None
 ) -> str:
-    """Deprecated passthrough: does NOT mutate expressions to preserve LLM formula sovereignty.
+    """Pure LLM formula sovereignty (ADR-150 / ADR-161 / ADR-176): passthrough without mutating expressions.
 
     All mathematical formulation decisions belong 100% to the LLM via Diagnostic Feedback.
     """

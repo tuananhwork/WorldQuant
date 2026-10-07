@@ -33,6 +33,7 @@ class CatalogField(StrictModel):
     # Optional rich metadata supplied by live catalogs. Legacy/custom catalogs may omit it.
     field_role: str | None = None
     nature: str | None = None
+    update_frequency: str | None = None
     handling_hint: str | None = None
     supported_horizons: list[int] = Field(default_factory=list)
     horizons: list[int] = Field(default_factory=list)

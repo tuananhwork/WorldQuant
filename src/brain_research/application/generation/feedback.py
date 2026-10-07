@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 from typing import Any
 
 from brain_research.application.context_compiler import compress_correlation_feedback
@@ -329,14 +332,44 @@ def _format_compact_experiment_feedback(
     min_fitness: float,
     is_positive: bool = False,
     theme: str | None = None,
+    *,
+    returns: float | None = None,
+    margin: float | None = None,
+    drawdown: float | None = None,
+    long_count: int | float | None = None,
+    short_count: int | float | None = None,
+    concentration: float | None = None,
+    concentration_limit: float | None = None,
+    fields_used: list[str] | None = None,
 ) -> str:
-    """Format a single experiment into a single-line directive with masked formula syntax."""
-    theme_desc = f"in theme {theme}" if theme else "in this theme"
-    masked_target = f"(Prior signal {theme_desc})"
+    """Format a single experiment into a concise directive with full-spectrum telemetry (ADR-174 & ADR-177)."""
+    if fields_used:
+        masked_target = f"(Prior signal using fields: [{', '.join(fields_used[:6])}])"
+    else:
+        theme_desc = f"in theme {theme}" if theme else "in this theme"
+        masked_target = f"(Prior signal {theme_desc})"
+
+    # Full-spectrum metrics telemetry formatting
+    metrics_parts = [f"Sharpe: {sharpe:.2f}", f"Fitness: {fitness:.2f}"]
+    if returns is not None:
+        metrics_parts.append(f"Return: {returns:.2%}")
+    if margin is not None:
+        margin_bps = margin * 10000 if abs(margin) < 0.1 else margin
+        metrics_parts.append(f"Margin: {margin_bps:.1f} bps")
+    if drawdown is not None:
+        metrics_parts.append(f"MaxDD: {drawdown:.1%}")
+    if long_count is not None and short_count is not None:
+        metrics_parts.append(f"Holdings: {int(long_count)}L/{int(short_count)}S")
+    if concentration is not None:
+        conc_str = f"Concentration: {concentration:.1%}"
+        if concentration_limit is not None:
+            conc_str += f" (Limit: {concentration_limit:.1%})"
+        metrics_parts.append(conc_str)
+    metrics_summary_str = ", ".join(metrics_parts)
 
     if is_positive:
         return (
-            f"- [PASSED (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: '[Masked Formula]' -> "
+            f"- [PASSED ({metrics_summary_str})]: '[Masked Formula]' -> "
             "Fix: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations."
         )
 
@@ -360,7 +393,7 @@ def _format_compact_experiment_feedback(
             or ("lookback" in reason_lower and "positive integer" in reason_lower)
         ):
             return (
-                f"- [FAILED - Lookback Constraint (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+                f"- [FAILED - Lookback Constraint ({metrics_summary_str})]: {masked_target} -> "
                 f"Diagnostic: {LOOKBACK_POSITIVE_DIRECTIVE}"
             )
         if (
@@ -368,11 +401,11 @@ def _format_compact_experiment_feedback(
             or "event inputs" in reason_lower
         ):
             return (
-                f"- [FAILED - Event Type Mismatch (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+                f"- [FAILED - Event Type Mismatch ({metrics_summary_str})]: {masked_target} -> "
                 f"Diagnostic: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
             )
         return (
-            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+            f"- [FAILED - {reason} ({metrics_summary_str})]: {masked_target} -> "
             "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
         )
 
@@ -409,10 +442,16 @@ def _format_compact_experiment_feedback(
         or "VARIANCE" in reasons_combined
     ):
         return (
-            f"- [FAILED - Concentrated Weight (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+            f"- [FAILED - Concentrated Weight ({metrics_summary_str})]: {masked_target} -> "
             "Fix: Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
             "The utilized dataset fields may have high sparsity across the target universe. "
             "Consider combining with broad-coverage fundamental or price-volume indicators."
+        )
+
+    if "UNCONSTRAINED_DIVIDE" in reasons_combined:
+        return (
+            f"- [FAILED - Unconstrained Divisor ({metrics_summary_str})]: {masked_target} -> "
+            "Diagnostic: Ratio division operation contains raw unbounded divisor; ensure denominator is mathematically bounded against extreme leverage."
         )
 
     if sharpe <= -0.50:
@@ -423,26 +462,27 @@ def _format_compact_experiment_feedback(
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
+        telemetry_suffix = f" ({metrics_summary_str})" if returns is not None else ""
         return (
-            f"- [FAILED - Low Sharpe ({sharpe:.2f})]: {masked_target} -> "
+            f"- [FAILED - Low Sharpe ({sharpe:.2f})]{telemetry_suffix}: {masked_target} -> "
             "Fix: Observed sub-threshold Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
         return (
-            f"- [FAILED - Low Fitness ({fitness:.2f})]: {masked_target} -> "
+            f"- [FAILED - Low Fitness ({metrics_summary_str})]: {masked_target} -> "
             "Fix: Observed fitness is below active policy threshold; assess field coverage, signal redundancy, and structural trade-offs."
         )
 
     if reasons:
         reason = reasons[0]
         return (
-            f"- [FAILED - {reason} (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+            f"- [FAILED - {reason} ({metrics_summary_str})]: {masked_target} -> "
             "Fix: Review catalog-defined syntax, arity, units, and field compatibility."
         )
 
     return (
-        f"- [FAILED - Unverified (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
+        f"- [FAILED - Unverified ({metrics_summary_str})]: {masked_target} -> "
         "Fix: Review catalog-defined syntax, arity, units, and field compatibility."
     )
 
@@ -594,6 +634,17 @@ def _build_prior_feedback(
                 sharpe = metrics.get("sharpe", 0.0)
                 turnover = metrics.get("turnover", 0.0)
                 fitness = metrics.get("fitness", 0.0)
+                returns = metrics.get("returns", metrics.get("annualized_return"))
+                margin = metrics.get("margin")
+                drawdown = metrics.get("drawdown", metrics.get("max_drawdown"))
+                long_count = metrics.get("longCount", metrics.get("long_count"))
+                short_count = metrics.get("shortCount", metrics.get("short_count"))
+            else:
+                returns = None
+                margin = None
+                drawdown = None
+                long_count = None
+                short_count = None
 
             eval_passed = (
                 getattr(eval_dec, "passed", False)
@@ -608,6 +659,7 @@ def _build_prior_feedback(
                 and fitness >= min_fitness
             )
 
+            fields_used = extract_expression_field_tokens(expr)
             line = _format_compact_experiment_feedback(
                 expr=expr,
                 sharpe=sharpe,
@@ -621,13 +673,220 @@ def _build_prior_feedback(
                 min_sharpe=min_sharpe,
                 min_fitness=min_fitness,
                 is_positive=is_positive,
+                returns=float(returns) if returns is not None else None,
+                margin=float(margin) if margin is not None else None,
+                drawdown=float(drawdown) if drawdown is not None else None,
+                long_count=long_count,
+                short_count=short_count,
+                fields_used=fields_used if fields_used else None,
             )
             formatted_lines.append(line)
 
     if not formatted_lines:
         return ""
 
-    header = "Relevant Historical Experiments for this Signal Theme:\nPrior Simulation Telemetry (Top 2 Concise Directives):"
+    header = "Relevant Historical Experiments for this Signal Theme:"
     return "\n".join([header, *formatted_lines])
+
+
+# ============================================================================
+# Factor Cluster Exhaustion & Saturated Map (ADR-177)
+# ============================================================================
+
+_EXCLUDED_GROUP_TOKENS: frozenset[str] = frozenset({
+    "subindustry", "industry", "sector", "market", "exchange",
+    "country", "currency", "group", "subindustry_id", "sector_id",
+})
+
+_FASTEXPR_OPERATOR_NAMES: frozenset[str] = frozenset({
+    "rank", "group_rank", "group_neutralize", "group_zscore", "zscore",
+    "ts_rank", "ts_zscore", "ts_delta", "ts_decay_linear", "ts_mean",
+    "ts_std_dev", "ts_backfill", "ts_av_diff", "ts_max", "ts_min",
+    "divide", "multiply", "add", "subtract", "max", "min", "abs",
+    "if_else", "greater", "less", "equals", "trade_when", "densify",
+    "quantile", "clip", "winsorize", "log", "exp", "sqrt",
+})
+
+
+def extract_expression_field_tokens(expression: str) -> list[str]:
+    """Extract distinct non-group, non-operator catalog field tokens from an expression."""
+    if not expression or not isinstance(expression, str):
+        return []
+    raw_tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", expression)
+    extracted: list[str] = []
+    seen: set[str] = set()
+    for tok in raw_tokens:
+        tok_low = tok.lower()
+        if (
+            tok_low in _EXCLUDED_GROUP_TOKENS
+            or tok_low in _FASTEXPR_OPERATOR_NAMES
+            or tok_low.startswith("pv13_")
+            or tok_low.isdigit()
+            or len(tok_low) <= 1
+        ):
+            continue
+        if tok not in seen:
+            seen.add(tok)
+            extracted.append(tok)
+    return sorted(extracted)
+
+
+@dataclass(frozen=True)
+class FieldClusterItem:
+    """Statistics for a specific combination of fields tested across iterations."""
+    fields: tuple[str, ...]
+    attempts: int
+    best_sharpe: float
+    best_fitness: float
+    best_return: float | None = None
+    best_margin: float | None = None
+
+
+@dataclass(frozen=True)
+class FieldClusterAnalysis:
+    """Classification of empirical factor space exploration into saturated, elite, and unexplored."""
+    saturated_clusters: list[FieldClusterItem] = dc_field(default_factory=list)
+    elite_anchors: list[FieldClusterItem] = dc_field(default_factory=list)
+    unexplored_fields: list[str] = dc_field(default_factory=list)
+
+
+def analyze_field_cluster_exhaustion(
+    prior_experiments: Sequence[Any] | None,
+    active_fields: Sequence[str] | None = None,
+    min_saturation_attempts: int = 3,
+    saturation_sharpe_ceiling: float = 0.40,
+    elite_sharpe_threshold: float = 1.00,
+) -> FieldClusterAnalysis:
+    """Analyze prior simulation history to identify saturated factor combinations and elite anchors."""
+    if not prior_experiments:
+        clean_active = [
+            str(f).strip()
+            for f in (active_fields or [])
+            if str(f).strip() and str(f).lower() not in _EXCLUDED_GROUP_TOKENS
+        ]
+        return FieldClusterAnalysis(unexplored_fields=sorted(set(clean_active)))
+
+    cluster_stats: dict[tuple[str, ...], dict[str, Any]] = {}
+    globally_explored_fields: set[str] = set()
+
+    for exp in prior_experiments:
+        expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
+        if not expr:
+            continue
+        fields = tuple(extract_expression_field_tokens(expr))
+        if not fields:
+            continue
+        globally_explored_fields.update(fields)
+
+        sharpe = 0.0
+        fitness = 0.0
+        returns = None
+        margin = None
+        if sim is not None:
+            metrics = getattr(sim, "metrics", {}) or {}
+            sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
+            fitness = float(metrics.get("fitness", 0.0) or 0.0)
+            returns = metrics.get("returns", metrics.get("annualized_return"))
+            margin = metrics.get("margin")
+        elif isinstance(exp, dict) and "metrics" in exp:
+            metrics = exp.get("metrics") or {}
+            sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
+            fitness = float(metrics.get("fitness", 0.0) or 0.0)
+            returns = metrics.get("returns")
+            margin = metrics.get("margin")
+
+        if fields not in cluster_stats:
+            cluster_stats[fields] = {
+                "attempts": 0,
+                "best_sharpe": float("-inf"),
+                "best_fitness": float("-inf"),
+                "best_return": None,
+                "best_margin": None,
+            }
+        c = cluster_stats[fields]
+        c["attempts"] += 1
+        if sharpe > c["best_sharpe"]:
+            c["best_sharpe"] = sharpe
+            c["best_fitness"] = fitness
+            c["best_return"] = float(returns) if returns is not None else None
+            c["best_margin"] = float(margin) if margin is not None else None
+
+    saturated_list: list[FieldClusterItem] = []
+    elite_list: list[FieldClusterItem] = []
+
+    for fields, stat in cluster_stats.items():
+        item = FieldClusterItem(
+            fields=fields,
+            attempts=stat["attempts"],
+            best_sharpe=stat["best_sharpe"],
+            best_fitness=stat["best_fitness"],
+            best_return=stat["best_return"],
+            best_margin=stat["best_margin"],
+        )
+        if item.attempts >= min_saturation_attempts and item.best_sharpe < saturation_sharpe_ceiling:
+            saturated_list.append(item)
+        if item.best_sharpe >= elite_sharpe_threshold:
+            elite_list.append(item)
+
+    saturated_list.sort(key=lambda x: (x.attempts, x.best_sharpe), reverse=True)
+    elite_list.sort(key=lambda x: x.best_sharpe, reverse=True)
+
+    unexplored: list[str] = []
+    for f in (active_fields or []):
+        f_str = str(f).strip()
+        if (
+            f_str
+            and f_str not in globally_explored_fields
+            and f_str.lower() not in _EXCLUDED_GROUP_TOKENS
+            and not f_str.lower().startswith("pv13_")
+        ):
+            unexplored.append(f_str)
+
+    return FieldClusterAnalysis(
+        saturated_clusters=saturated_list,
+        elite_anchors=elite_list,
+        unexplored_fields=sorted(set(unexplored)),
+    )
+
+
+def build_field_exhaustion_feedback(analysis: FieldClusterAnalysis) -> str:
+    """Format empirical exhaustion map into clean English prompt feedback without prompt priming (ADR-177)."""
+    if (
+        not analysis.saturated_clusters
+        and not analysis.elite_anchors
+        and not analysis.unexplored_fields
+    ):
+        return ""
+
+    lines: list[str] = ["EMPIRICAL FIELD-PAIR EXPLORATION & SATURATION MAP:"]
+
+    if analysis.saturated_clusters:
+        lines.append(
+            "- Saturated Field Combinations (Tested >= 3 iterations with persistent sub-threshold Sharpe < 0.40):"
+        )
+        for sat in analysis.saturated_clusters[:3]:
+            fields_str = ", ".join(sat.fields)
+            lines.append(
+                f"  * [{fields_str}]: {sat.attempts} attempts (Best Sharpe: {sat.best_sharpe:.2f}, Status: SATURATED)"
+            )
+
+    if analysis.elite_anchors:
+        lines.append("- High-Performance Anchor Combinations (Observed Sharpe >= 1.00):")
+        for elite in analysis.elite_anchors[:2]:
+            fields_str = ", ".join(elite.fields)
+            telemetry_parts = [f"Best Sharpe: {elite.best_sharpe:.2f}"]
+            if elite.best_return is not None:
+                telemetry_parts.append(f"Return: {elite.best_return:.2%}")
+            if elite.best_margin is not None:
+                mbps = elite.best_margin * 10000 if abs(elite.best_margin) < 0.1 else elite.best_margin
+                telemetry_parts.append(f"Margin: {mbps:.2f} bps")
+            lines.append(f"  * [{fields_str}]: {elite.attempts} attempts ({', '.join(telemetry_parts)})")
+
+    if analysis.unexplored_fields:
+        lines.append(
+            f"- Under-Explored Mapped Fields: [{', '.join(analysis.unexplored_fields[:8])}]"
+        )
+
+    return "\n".join(lines)
 
 
