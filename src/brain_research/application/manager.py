@@ -6,10 +6,8 @@ enforcing hard budget gates, factor cartography, and multi-criteria opportunitie
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import math
-import re
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -39,988 +37,21 @@ logger = logging.getLogger(__name__)
 
 
 class ResearchOpportunityEngine:
-    """Discovers, scores, and ranks quantitative research opportunities."""
+    """Discovers, scores, and ranks quantitative research opportunities.
 
-    DYNAMIC_THEME_TEMPLATES: dict[FactorTheme, list[dict[str, Any]]] = {
-        FactorTheme.PRICE_MOMENTUM_REVERSAL: [
-            {
-                "title": "Short-to-Medium Term Price Momentum & Mean Reversion",
-                "rationale": (
-                    "Exploiting investor overreaction and momentum cascades across "
-                    "multi-day price intervals with decay smoothing."
-                ),
-                "target_categories": ["Price Volume"],
-                "target_keywords": [
-                    "momentum",
-                    "reversal",
-                    "drift",
-                    "trend",
-                    "cascade",
-                    "exhaustion",
-                ],
-                "suggested_operators": [
-                    "ts_decay_linear",
-                    "ts_mean",
-                    "rank",
-                    "ts_delta",
-                ],
-            },
-            {
-                "title": "Cross-Sectional Residual Velocity & Acceleration Drift",
-                "rationale": (
-                    "Capturing intermediate price continuation while hedging systematic "
-                    "factor beta through decay-weighted velocity."
-                ),
-                "target_categories": ["Price Volume"],
-                "target_keywords": [
-                    "velocity",
-                    "acceleration",
-                    "drift",
-                    "residual",
-                    "continuation",
-                ],
-                "suggested_operators": [
-                    "ts_delta",
-                    "rank",
-                    "ts_decay_linear",
-                    "group_neutralize",
-                ],
-            },
-            {
-                "title": "Multi-Horizon Trend Exhaustion & Contrarian Reversal",
-                "rationale": (
-                    "Identifying statistically stretched price trends prone to sharp "
-                    "mean reversion at localized support and resistance bounds."
-                ),
-                "target_categories": ["Price Volume"],
-                # Keep the price-reversal opportunity out of the generic
-                # ``spread`` proxy path: that lexical hint can resolve to a
-                # fundamental debt-basis field even though this opportunity
-                # is allocated price/volume fields.
-                "target_keywords": [
-                    "reversal",
-                    "exhaustion",
-                    "support",
-                    "resistance",
-                    "contrarian",
-                ],
-                "suggested_operators": [
-                    "ts_rank",
-                    "ts_decay_linear",
-                    "rank",
-                    "ts_zscore",
-                ],
-            },
-        ],
-        FactorTheme.VOLUME_LIQUIDITY: [
-            {
-                "title": "Volume-Weighted Liquidity Imbalance & Order Flow",
-                "rationale": (
-                    "Capturing informed institutional flow and abnormal turnover "
-                    "divergences normalized by volume and market activity."
-                ),
-                "target_categories": ["Price Volume"],
-                "target_keywords": [
-                    "liquidity",
-                    "imbalance",
-                    "turnover",
-                    "order_flow",
-                    "depth",
-                    "spread",
-                ],
-                "suggested_operators": [
-                    "multiply",
-                    "divide",
-                    "ts_decay_linear",
-                    "rank",
-                    "group_rank",
-                ],
-            },
-            {
-                "title": "Abnormal Turnover Shock & Institutional Accumulation",
-                "rationale": (
-                    "Detecting anomalous volume surges relative to trailing baselines "
-                    "indicating unannounced institutional position building."
-                ),
-                "target_categories": ["Price Volume"],
-                "target_keywords": [
-                    "turnover",
-                    "shock",
-                    "accumulation",
-                    "volume",
-                    "abnormal",
-                    "surge",
-                ],
-                "suggested_operators": ["divide", "ts_mean", "rank", "group_rank"],
-            },
-            {
-                "title": "Microstructure Friction & Illiquidity Premium Spread",
-                "rationale": (
-                    "Exploiting cross-sectional returns dispersion driven by inventory "
-                    "imbalances and temporary liquidity scarcity."
-                ),
-                "target_categories": ["Price Volume"],
-                "target_keywords": [
-                    "illiquidity",
-                    "friction",
-                    "spread",
-                    "inventory",
-                    "short_interest",
-                    "borrow_fee",
-                ],
-                "suggested_operators": [
-                    "rank",
-                    "ts_decay_linear",
-                    "divide",
-                    "group_neutralize",
-                ],
-            },
-        ],
-        FactorTheme.FUNDAMENTAL_VALUATION: [
-            {
-                "title": "Cross-Sectional Fundamental Valuation & Yield Disparities",
-                "rationale": (
-                    "Exploiting cash-flow, book value, and earnings mispricings "
-                    "relative to industry peers with low portfolio turnover."
-                ),
-                "target_categories": ["Fundamental"],
-                "target_keywords": [
-                    "valuation",
-                    "yield",
-                    "multiple",
-                    "cash_flow",
-                    "enterprise_value",
-                    "book_value",
-                ],
-                "suggested_operators": [
-                    "group_rank",
-                    "group_neutralize",
-                    "rank",
-                    "divide",
-                ],
-            },
-            {
-                "title": "Enterprise Multiple Disconnect & Cash Flow Yield Spread",
-                "rationale": (
-                    "Isolating enterprise value discounts relative to operational "
-                    "cash generation within standardized industry cohorts."
-                ),
-                "target_categories": ["Fundamental"],
-                "target_keywords": [
-                    "enterprise_value",
-                    "cash_flow",
-                    "fcf",
-                    "operating_cash",
-                    "ebitda",
-                    "multiple",
-                ],
-                "suggested_operators": [
-                    "divide",
-                    "group_rank",
-                    "group_neutralize",
-                    "rank",
-                ],
-            },
-            {
-                "title": "Asset Tangibility & Book-to-Market Disparity Arbitrage",
-                "rationale": (
-                    "Capitalizing on balance sheet conservatism where tangible book "
-                    "values significantly deviate from equity valuation."
-                ),
-                "target_categories": ["Fundamental"],
-                "target_keywords": [
-                    "tangibility",
-                    "book_value",
-                    "balance_sheet",
-                    "liabilities",
-                    "assets",
-                    "arbitrage",
-                ],
-                "suggested_operators": [
-                    "group_neutralize",
-                    "group_zscore",
-                    "rank",
-                    "divide",
-                ],
-            },
-        ],
-        FactorTheme.QUALITY_PROFITABILITY: [
-            {
-                "title": "High-Quality Capital Efficiency & Profitability Spread",
-                "rationale": (
-                    "High ROIC, margin expansion, and asset turnover compounding "
-                    "over distressed and low-quality sector peers."
-                ),
-                "target_categories": ["Fundamental"],
-                "target_keywords": [
-                    "capital_efficiency",
-                    "profitability",
-                    "roic",
-                    "margin_expansion",
-                    "asset_turnover",
-                ],
-                "suggested_operators": [
-                    "group_rank",
-                    "group_zscore",
-                    "rank",
-                    "ts_decay_linear",
-                ],
-            },
-            {
-                "title": "DuPont Margin Decomposition & Operating Efficiency Vector",
-                "rationale": (
-                    "Deconstructing return on equity into asset efficiency and operational "
-                    "margin trajectories to surface quality leaders."
-                ),
-                "target_categories": ["Fundamental"],
-                "target_keywords": [
-                    "margin",
-                    "operating_efficiency",
-                    "dupont",
-                    "turnover",
-                    "profit_margin",
-                ],
-                "suggested_operators": [
-                    "multiply",
-                    "group_rank",
-                    "rank",
-                    "ts_decay_linear",
-                ],
-            },
-            {
-                "title": "Cash Flow Earnings Quality & Accrual Persistence Arbitrage",
-                "rationale": (
-                    "Differentiating genuine economic earnings from working capital "
-                    "accrual distortions across reporting entities."
-                ),
-                "target_categories": ["Fundamental"],
-                "target_keywords": [
-                    "earnings_quality",
-                    "accrual",
-                    "operating_cash",
-                    "working_capital",
-                    "persistence",
-                ],
-                "suggested_operators": ["subtract", "divide", "group_rank", "rank"],
-            },
-        ],
-        FactorTheme.ANALYST_SENTIMENT: [
-            {
-                "title": "Analyst Consensus Revisions & Estimate Drift",
-                "rationale": (
-                    "Post-earnings announcement drift and revision momentum from "
-                    "institutional analyst consensus updates."
-                ),
-                "target_categories": ["Analyst", "News"],
-                "target_keywords": [
-                    "revision",
-                    "estimate",
-                    "consensus",
-                    "target_price",
-                    "earnings_drift",
-                    "recommendation",
-                ],
-                "suggested_operators": [
-                    "ts_delta",
-                    "divide",
-                    "rank",
-                    "group_neutralize",
-                ],
-            },
-            {
-                "title": "Sell-Side Disagreement & Target Price Revision Velocity",
-                "rationale": (
-                    "Exploiting rate-of-change in broker target prices and estimate "
-                    "dispersion ahead of scheduled quarterly updates."
-                ),
-                "target_categories": ["Analyst", "News"],
-                "target_keywords": [
-                    "target_price",
-                    "revision_velocity",
-                    "disagreement",
-                    "broker",
-                    "dispersion",
-                ],
-                "suggested_operators": ["ts_delta", "group_rank", "rank", "divide"],
-            },
-            {
-                "title": "Earnings Surprise Drift & Long-Horizon Consensus Migration",
-                "rationale": (
-                    "Capturing persistent equity price continuation following clustered "
-                    "positive multi-analyst estimate upgrades."
-                ),
-                "target_categories": ["Analyst", "News"],
-                "target_keywords": [
-                    "surprise",
-                    "consensus_migration",
-                    "upgrade",
-                    "earnings",
-                    "analyst_drift",
-                ],
-                "suggested_operators": [
-                    "rank",
-                    "ts_decay_linear",
-                    "group_neutralize",
-                    "ts_delta",
-                ],
-            },
-        ],
-        FactorTheme.VOLATILITY_RISK: [
-            {
-                "title": "Idiosyncratic Volatility Anomalies & Tail Hedging",
-                "rationale": (
-                    "Risk-premium capture from market demand for lottery-like high "
-                    "volatility stocks versus stable quality equities."
-                ),
-                "target_categories": ["Option", "Price Volume"],
-                "target_keywords": [
-                    "idiosyncratic_volatility",
-                    "tail_risk",
-                    "volatility",
-                    "skew",
-                    "hedging",
-                ],
-                "suggested_operators": ["ts_std_dev", "ts_rank", "rank", "multiply"],
-            },
-            {
-                "title": "Downside Volatility Asymmetry & Semivariance Premium",
-                "rationale": (
-                    "Penalizing downside return dispersion while harvesting the premium "
-                    "generated by high lottery-demand equity assets."
-                ),
-                "target_categories": ["Option", "Price Volume"],
-                "target_keywords": [
-                    "downside_volatility",
-                    "semivariance",
-                    "asymmetry",
-                    "lottery_demand",
-                    "tail",
-                ],
-                "suggested_operators": [
-                    "ts_std_dev",
-                    "rank",
-                    "group_neutralize",
-                    "multiply",
-                ],
-            },
-            {
-                "title": "Implied Volatility Surface Skew & Tail Risk Differential",
-                "rationale": (
-                    "Exploiting pricing divergences between option-implied tail protection "
-                    "demand and realized cross-sectional volatility."
-                ),
-                "target_categories": ["Option", "Price Volume"],
-                "target_keywords": [
-                    "implied_volatility",
-                    "iv_skew",
-                    "tail_risk",
-                    "surface_skew",
-                    "put_call",
-                ],
-                "suggested_operators": [
-                    "subtract",
-                    "rank",
-                    "ts_decay_linear",
-                    "group_rank",
-                ],
-            },
-        ],
-        FactorTheme.MACRO_CROSS_ASSET: [
-            {
-                "title": "Intermarket Macro Shifts & Sector Rotation",
-                "rationale": (
-                    "Cross-asset spillover and economic regime shifts driving industry "
-                    "leadership and sector return differentials."
-                ),
-                "target_categories": ["Model", "Price Volume"],
-                "target_keywords": [
-                    "beta",
-                    "correlation",
-                    "returns",
-                    "volume",
-                    "market",
-                ],
-                "suggested_operators": [
-                    "ts_delta",
-                    "rank",
-                    "group_neutralize",
-                    "ts_decay_linear",
-                ],
-            },
-            {
-                "title": "Commodity & Interest Rate Yield Curve Transmission",
-                "rationale": (
-                    "Term structure steepening and energy shocks dictating "
-                    "cross-sectional factor spreads and cyclical rotation."
-                ),
-                "target_categories": ["Model", "Fundamental"],
-                "target_keywords": [
-                    "beta",
-                    "correlation",
-                    "sales",
-                    "operating_income",
-                    "returns",
-                ],
-                "suggested_operators": [
-                    "ts_delta",
-                    "multiply",
-                    "rank",
-                    "group_neutralize",
-                ],
-            },
-            {
-                "title": "Cross-Asset Market Sensitivity & Factor Dispersal Dynamics",
-                "rationale": (
-                    "Market beta dislocation and correlation shifts "
-                    "inducing persistent capital reallocations across industries."
-                ),
-                "target_categories": ["Model", "Price Volume"],
-                "target_keywords": [
-                    "beta",
-                    "correlation",
-                    "adv20",
-                    "cap",
-                    "volatility",
-                ],
-                "suggested_operators": [
-                    "ts_decay_linear",
-                    "rank",
-                    "divide",
-                    "group_rank",
-                ],
-            },
-        ],
-    }
+    Replaces the former DYNAMIC_THEME_TEMPLATES static dictionary approach
+    with a dataset-driven, novelty-weighted sampling strategy.
 
-    THEME_TEMPLATES: dict[FactorTheme, dict[str, Any]] = {
-        theme: variants[0] for theme, variants in DYNAMIC_THEME_TEMPLATES.items()
-    }
+    Key design:
+    - Reads live dataset metadata from data/datasets/datasets.json
+    - Uses DatasetReservoirSampler to produce orthogonal (primary, auxiliary) pairs
+    - UCB1 + Novelty Score drives exploration of under-explored datasets
+    - No hardcoded titles, rationales, or target_keywords
+    """
 
-    @classmethod
-    def get_dynamic_theme_template(
-        cls,
-        theme: FactorTheme,
-        cartography: FactorCartography | None = None,
-        offset_seed: int = 0,
-    ) -> dict[str, Any]:
-        """Dynamically resolve diverse titles, rationales, and fields based on cartography state and offset."""
-        variants = cls.DYNAMIC_THEME_TEMPLATES.get(theme)
-        if not variants:
-            return cls.THEME_TEMPLATES.get(theme, {})
-
-        exp_count = cartography.get_experiment_count(theme) if cartography else 0
-        total_exps = (
-            sum(cartography.theme_experiment_counts.values())
-            if cartography and hasattr(cartography, "theme_experiment_counts")
-            else 0
-        )
-        port_count = (
-            cartography.get_effective_portfolio_count(theme) if cartography else 0
-        )
-        fail_patterns = (
-            cartography.theme_failure_patterns.get(theme.value, [])
-            if cartography
-            else []
-        )
-
-        key = f"{theme.value}:{exp_count}:{total_exps}:{port_count}:{len(fail_patterns)}:{offset_seed}"
-        hash_val = int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:8], 16)
-        idx = int(exp_count * 3 + total_exps + int(port_count) + hash_val) % len(
-            variants
-        )
-        return variants[idx]
-
-    @classmethod
-    def _derive_theme_candidate_fields(
-        cls, theme: FactorTheme, descriptors: list[Any]
-    ) -> tuple[list[str], list[Any]]:
-        """Derive candidate field names and matched descriptors for a FactorTheme from catalog metadata."""
-        matched_names: list[str] = []
-        matched_descriptors: list[Any] = []
-
-        for f in descriptors:
-            name = str(
-                getattr(f, "name", None)
-                or (f.get("name") if isinstance(f, dict) else str(f))
-            )
-            cat_raw = str(
-                getattr(f, "category", None)
-                or (f.get("category") if isinstance(f, dict) else "")
-                or ""
-            )
-            desc = str(
-                getattr(f, "description", None)
-                or (f.get("description") if isinstance(f, dict) else "")
-                or ""
-            ).lower()
-            role = str(
-                getattr(f, "field_role", None)
-                or (f.get("field_role") if isinstance(f, dict) else "")
-                or ""
-            ).lower()
-            dtype = str(
-                getattr(f, "data_type", None)
-                or (f.get("data_type") if isinstance(f, dict) else "")
-                or ""
-            ).lower()
-
-            if (
-                dtype == "group"
-                or cat_raw.upper().replace("-", "_") == "CLASSIFICATION"
-            ):
-                continue
-
-            cat_norm = cat_raw.upper().replace("-", "_").replace(" ", "_")
-            name_lower = name.lower()
-            text = f"{name_lower} {desc} {role}"
-            tokens = set(re.findall(r"[a-z0-9_]+", text))
-
-            is_match = False
-
-            if theme == FactorTheme.PRICE_MOMENTUM_REVERSAL:
-                if (
-                    any(
-                        c in cat_norm
-                        for c in [
-                            "PRICE",
-                            "MOMENTUM",
-                            "REVERSAL",
-                            "RETURNS",
-                            "TECHNICAL",
-                        ]
-                    )
-                    and cat_norm != "PRICE_VOLUME"
-                ):
-                    is_match = True
-                elif cat_norm == "PRICE_VOLUME":
-                    if any(
-                        k in name_lower
-                        for k in [
-                            "close",
-                            "open",
-                            "high",
-                            "low",
-                            "return",
-                            "vwap",
-                            "price",
-                            "split",
-                            "dividend",
-                        ]
-                    ):
-                        is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "momentum",
-                            "reversal",
-                            "trend",
-                            "drift",
-                            "close",
-                            "open",
-                            "high",
-                            "low",
-                            "returns",
-                            "vwap",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "close",
-                        "open",
-                        "high",
-                        "low",
-                        "returns",
-                        "vwap",
-                    }:
-                        is_match = True
-                elif any(k in tokens for k in ["momentum", "reversal", "drift"]):
-                    is_match = True
-
-            elif theme == FactorTheme.VOLUME_LIQUIDITY:
-                if any(
-                    c in cat_norm
-                    for c in [
-                        "VOLUME",
-                        "LIQUIDITY",
-                        "MICROSTRUCTURE",
-                        "ORDER_FLOW",
-                        "TURNOVER",
-                    ]
-                ) and cat_norm not in {"PRICE_VOLUME", "NEWS_SENTIMENT"}:
-                    is_match = True
-                elif cat_norm == "PRICE_VOLUME":
-                    if any(
-                        k in name_lower
-                        for k in ["volume", "adv", "turnover", "vwap", "sharesout"]
-                    ):
-                        is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "volume",
-                            "adv",
-                            "adv20",
-                            "adv60",
-                            "turnover",
-                            "liquidity",
-                            "illiquidity",
-                            "vwap",
-                            "order_flow",
-                            "order",
-                            "depth",
-                            "spread",
-                            "borrow_fee",
-                            "short_interest",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "volume",
-                        "adv20",
-                        "adv60",
-                        "turnover",
-                        "vwap",
-                        "close",
-                    }:
-                        is_match = True
-                elif any(
-                    k in tokens for k in ["liquidity", "order_flow", "illiquidity"]
-                ):
-                    is_match = True
-
-            elif theme == FactorTheme.FUNDAMENTAL_VALUATION:
-                if any(
-                    c in cat_norm for c in ["VALUATION", "BALANCE_SHEET", "CASH_FLOW"]
-                ):
-                    is_match = True
-                elif cat_norm in {"FUNDAMENTAL_BASIC", "FUNDAMENTAL"}:
-                    is_match = True
-                elif cat_norm == "FINANCIAL_RATIOS":
-                    if any(
-                        k in name_lower
-                        for k in [
-                            "pe",
-                            "pb",
-                            "ev",
-                            "ebitda",
-                            "book",
-                            "debt",
-                            "ratio",
-                            "equity",
-                            "current_ratio",
-                            "debt_to_equity",
-                        ]
-                    ):
-                        is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "valuation",
-                            "book_value",
-                            "pe_ratio",
-                            "pb_ratio",
-                            "ev_ebitda",
-                            "cash_flow",
-                            "pe",
-                            "pb",
-                            "ebitda",
-                            "sales",
-                            "assets",
-                            "liabilities",
-                            "debt",
-                            "equity",
-                            "capex",
-                            "fcf",
-                            "book",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "pe",
-                        "pb",
-                        "ev_ebitda",
-                        "book_value",
-                        "roe",
-                        "fcf",
-                        "sales",
-                        "equity",
-                        "capex",
-                        "assets",
-                        "inventory",
-                        "liabilities",
-                        "cashflow_op",
-                        "net_income",
-                        "working_capital",
-                        "ebitda",
-                    }:
-                        is_match = True
-                elif any(
-                    k in tokens
-                    for k in [
-                        "valuation",
-                        "book_value",
-                        "pe_ratio",
-                        "pb_ratio",
-                        "ev_ebitda",
-                    ]
-                ):
-                    is_match = True
-
-            elif theme == FactorTheme.QUALITY_PROFITABILITY:
-                if any(
-                    c in cat_norm
-                    for c in [
-                        "PROFITABILITY",
-                        "QUALITY",
-                        "EARNINGS_QUALITY",
-                        "CAPITAL_EFFICIENCY",
-                    ]
-                ):
-                    is_match = True
-                elif cat_norm == "FINANCIAL_RATIOS":
-                    if any(
-                        k in name_lower
-                        for k in ["roe", "roic", "roa", "margin", "turnover"]
-                    ):
-                        is_match = True
-                elif cat_norm in {"FUNDAMENTAL_BASIC", "FUNDAMENTAL"}:
-                    if any(
-                        k in name_lower
-                        for k in ["net_income", "sales", "working_capital", "ebitda"]
-                    ):
-                        is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "quality",
-                            "profitability",
-                            "gross_margin",
-                            "net_margin",
-                            "operating_margin",
-                            "roic",
-                            "roe",
-                            "roa",
-                            "asset_turnover",
-                            "net_income",
-                            "gross_profit",
-                            "efficiency",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "gross_margin",
-                        "net_income_growth",
-                        "roic",
-                        "asset_turnover",
-                        "roe",
-                        "fnd_roe",
-                        "fnd_roa",
-                        "net_income",
-                    }:
-                        is_match = True
-                elif any(k in tokens for k in ["profitability", "capital_efficiency"]):
-                    is_match = True
-
-            elif theme == FactorTheme.ANALYST_SENTIMENT:
-                if any(
-                    c in cat_norm
-                    for c in [
-                        "ANALYST_ESTIMATES",
-                        "ANALYST_SENTIMENT",
-                        "NEWS_SENTIMENT",
-                        "SENTIMENT",
-                        "ESTIMATES",
-                        "ESG_SUSTAINABILITY",
-                        "SOCIAL",
-                        "NEWS",
-                    ]
-                ):
-                    is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "analyst",
-                            "estimate",
-                            "target_price",
-                            "recommendation",
-                            "revision",
-                            "sentiment",
-                            "buzz",
-                            "consensus",
-                            "esg",
-                            "rating",
-                            "eps",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "target_price",
-                        "eps_est_revisions",
-                        "recommendation",
-                        "earnings",
-                        "est_eps",
-                        "est_sales",
-                        "est_ebitda",
-                        "est_net_income",
-                        "est_recommendation",
-                        "eps_estimate",
-                        "eps_revisions",
-                        "sent_buzz",
-                        "sent_sentiment_score",
-                        "news_volume",
-                        "sentiment_score",
-                        "news_count",
-                    }:
-                        is_match = True
-                elif any(
-                    k in tokens
-                    for k in ["sentiment", "analyst_consensus", "earnings_drift"]
-                ):
-                    is_match = True
-
-            elif theme == FactorTheme.VOLATILITY_RISK:
-                if any(
-                    c in cat_norm
-                    for c in [
-                        "VOLATILITY_RISK",
-                        "VOLATILITY",
-                        "RISK",
-                        "OPTIONS",
-                        "DERIVATIVES",
-                    ]
-                ):
-                    is_match = True
-                elif cat_norm == "PRICE_VOLUME" and name_lower == "volume":
-                    is_match = True
-                elif cat_norm == "MACRO_MARKET" and name_lower == "beta":
-                    is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "volatility",
-                            "historical_volatility",
-                            "iv_skew",
-                            "skew",
-                            "atr",
-                            "stddev",
-                            "std_dev",
-                            "beta",
-                            "risk",
-                            "drawdown",
-                            "variance",
-                            "tail",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "historical_volatility",
-                        "iv_skew",
-                        "atr",
-                        "beta",
-                        "volume",
-                        "volatility",
-                    }:
-                        is_match = True
-                elif any(k in tokens for k in ["volatility", "tail_risk", "iv_skew"]):
-                    is_match = True
-
-            elif theme == FactorTheme.MACRO_CROSS_ASSET:
-                if any(
-                    c in cat_norm
-                    for c in [
-                        "MACRO_MARKET",
-                        "MACRO",
-                        "CROSS_ASSET",
-                        "COMMODITY",
-                        "FIXED_INCOME",
-                        "CURRENCY",
-                        "ECONOMIC",
-                    ]
-                ):
-                    if cat_norm != "MICROSTRUCTURE_SHORT":
-                        is_match = True
-                elif cat_norm == "PRICE_VOLUME" and name_lower in {"returns", "cap"}:
-                    is_match = True
-                elif not cat_norm or cat_norm in {
-                    "UNKNOWN",
-                    "OTHER",
-                    "CUSTOM",
-                    "DEFAULT",
-                }:
-                    if any(
-                        k in tokens
-                        for k in [
-                            "macro",
-                            "yield",
-                            "yield_spread",
-                            "oil",
-                            "crude",
-                            "sector_etf",
-                            "etf",
-                            "commodity",
-                            "inflation",
-                            "interest_rate",
-                            "rate",
-                            "currency",
-                            "cross_asset",
-                            "gdp",
-                            "market_cap",
-                        ]
-                    ):
-                        is_match = True
-                    elif name_lower in {
-                        "yield_spread",
-                        "crude_oil",
-                        "sector_etf_flows",
-                        "returns",
-                        "market_cap",
-                        "beta",
-                    }:
-                        is_match = True
-                elif any(k in tokens for k in ["macro", "cross_asset", "regime_shift"]):
-                    is_match = True
-
-            if is_match and name not in matched_names:
-                matched_names.append(name)
-                matched_descriptors.append(f)
-
-        return matched_names, matched_descriptors
+    def __init__(self, datasets_path: str = "data/datasets/datasets.json") -> None:
+        from brain_research.application.dataset_sampler import DatasetReservoirSampler
+        self._sampler = DatasetReservoirSampler(datasets_path=datasets_path)
 
     def discover_and_rank(
         self,
@@ -1030,17 +61,23 @@ class ResearchOpportunityEngine:
         portfolio: PortfolioAssessment | None = None,
         catalog: Any | None = None,
     ) -> list[ResearchOpportunity]:
-        """Score all Factor Themes and return ranked opportunities."""
-        opportunities: list[ResearchOpportunity] = []
+        """Score dataset pairs and return ranked ResearchOpportunity list.
 
+        Strategy:
+        1. Load available datasets from datasets.json via DatasetReservoirSampler.
+        2. Score each dataset by Novelty Score + UCB1 exploration per FactorTheme.
+        3. Generate ResearchOpportunity instances from dataset metadata (no templates).
+        4. Return sorted by composite score (descending).
+        """
+        opportunities: list[ResearchOpportunity] = []
         total_exps = sum(cartography.theme_experiment_counts.values())
 
+        # Load available catalog fields for candidate_fields resolution
         avail_fields: set[str] = set()
-        descriptors: list[Any] = []
         avail_ops: set[str] = set()
+        field_objs: list[Any] = []
 
         if catalog is not None:
-            # 1. Catalog validity: access field_names / fields without swallowing errors so failures propagate
             raw_field_names: Any = getattr(catalog, "field_names", None)
             if callable(raw_field_names):
                 avail_fields = set(raw_field_names())
@@ -1055,8 +92,6 @@ class ResearchOpportunityEngine:
             catalog_fields = getattr(catalog, "fields", None)
             if callable(catalog_fields):
                 catalog_fields = catalog_fields()
-
-            field_objs: list[Any] = []
             if catalog_fields:
                 if isinstance(catalog_fields, dict):
                     field_objs = list(catalog_fields.values())
@@ -1074,22 +109,29 @@ class ResearchOpportunityEngine:
                 raw_ops = raw_ops()
             avail_ops = set(raw_ops.keys() if isinstance(raw_ops, dict) else raw_ops)
 
-            # Fail-closed if catalog is supplied but empty
             if not avail_fields:
                 return []
 
-            seen_names: set[str] = set()
-            for f in field_objs:
-                name = getattr(f, "name", None) or (
-                    f.get("name") if isinstance(f, dict) else None
-                )
-                if name and str(name) in avail_fields and str(name) not in seen_names:
-                    descriptors.append(f)
-                    seen_names.add(str(name))
-            for name in sorted(avail_fields):
-                if name not in seen_names:
-                    descriptors.append({"name": name})
-                    seen_names.add(name)
+        # Load all available datasets from datasets.json
+        datasets = self._sampler.load_datasets()
+        if not datasets:
+            logger.warning(
+                "ResearchOpportunityEngine: no datasets loaded from datasets.json; "
+                "returning empty opportunities list."
+            )
+            return []
+
+        # Map FactorTheme to dataset categories for opportunity generation.
+        # This is structural (category -> theme), not keyword-based.
+        theme_category_map: dict[FactorTheme, list[str]] = {
+            FactorTheme.PRICE_MOMENTUM_REVERSAL: ["pv"],
+            FactorTheme.VOLUME_LIQUIDITY: ["pv"],
+            FactorTheme.FUNDAMENTAL_VALUATION: ["fundamental"],
+            FactorTheme.QUALITY_PROFITABILITY: ["fundamental"],
+            FactorTheme.ANALYST_SENTIMENT: ["analyst", "news", "socialmedia"],
+            FactorTheme.VOLATILITY_RISK: ["option", "pv"],
+            FactorTheme.MACRO_CROSS_ASSET: ["model", "fundamental"],
+        }
 
         for theme in FactorTheme:
             exp_count = cartography.get_experiment_count(theme)
@@ -1097,59 +139,52 @@ class ResearchOpportunityEngine:
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
             portfolio_count = cartography.get_effective_portfolio_count(theme)
 
-            meta = self.get_dynamic_theme_template(
-                theme,
-                cartography=cartography,
-                offset_seed=total_exps,
-            )
+            # Select datasets for this theme based on category mapping
+            theme_cats = theme_category_map.get(theme, [])
+            theme_datasets = [d for d in datasets if d.category in theme_cats]
+            if not theme_datasets:
+                theme_datasets = list(datasets)
 
-            # Derive candidate fields: when catalog is supplied, use catalog field metadata without theme template bias
+            # Derive candidate fields from catalog filtered by theme-relevant categories
+            cand_fields: list[str] = []
             matched_descriptors: list[Any] = []
-            if catalog is not None:
-                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(
-                    theme, descriptors
-                )
-            else:
-                from brain_research.domain.alpha import default_catalog
 
-                cat_obj = default_catalog()
-                default_descriptors = cat_obj.fields
-                cand_fields, matched_descriptors = self._derive_theme_candidate_fields(
-                    theme, default_descriptors
-                )
-                if not cand_fields:
-                    cand_fields = list(meta.get("target_keywords", []))
+            if catalog is not None and avail_fields:
+                theme_cat_norms = {c.lower() for c in theme_cats}
+                for f_obj in field_objs:
+                    f_name = getattr(f_obj, "name", None) or (
+                        f_obj.get("name") if isinstance(f_obj, dict) else None
+                    )
+                    if not f_name:
+                        continue
+                    f_cat_raw = (
+                        getattr(f_obj, "category", None)
+                        or (f_obj.get("category") if isinstance(f_obj, dict) else None)
+                        or ""
+                    )
+                    f_cat = str(
+                        f_cat_raw.value if hasattr(f_cat_raw, "value") else f_cat_raw
+                    ).lower().replace("-", "_").replace(" ", "_")
+                    if any(tc in f_cat for tc in theme_cat_norms) or not theme_cat_norms:
+                        if f_name not in cand_fields:
+                            cand_fields.append(str(f_name))
+                            matched_descriptors.append(f_obj)
 
-            # Filter/resolve candidate_fields against official catalog field names to prevent unresolved_catalog_field
-            cat_avail = set(avail_fields)
-            if not cat_avail and catalog is None:
-                from brain_research.domain.alpha import default_catalog
+                if cand_fields:
+                    cand_fields = [f for f in cand_fields if f in avail_fields]
 
-                cat_avail = set(default_catalog().field_names)
-            if cand_fields:
-                from brain_research.application.generation import (
-                    _resolve_catalog_fields,
-                )
-                from brain_research.domain.alpha import default_catalog
+            if not cand_fields and avail_fields:
+                cand_fields = sorted(avail_fields)[:20]
 
-                target_cat = catalog if catalog is not None else default_catalog()
-                resolved_cands, _ = _resolve_catalog_fields(target_cat, cand_fields)
-                if resolved_cands:
-                    cand_fields = resolved_cands
-                elif matched_descriptors:
-                    desc_valid = [
-                        getattr(d, "name", None)
-                        or (d.get("name") if isinstance(d, dict) else str(d))
-                        for d in matched_descriptors
-                    ]
-                    cand_fields = [
-                        f for f in desc_valid if f and f in cat_avail
-                    ] or cand_fields
+            if not cand_fields:
+                cand_fields = [d.dataset_id for d in theme_datasets[:2]]
 
             if not cand_fields:
                 continue
 
-            # 1. Failure Penalty: Penalize repeated structural failures
+            # --- UCB1 + Novelty Scoring ---
+
+            # Failure Penalty: Penalize repeated structural failures
             failure_penalty = 0.0
             if exp_count > 0:
                 failure_penalty = min(1.0, failure_rate * 0.50)
@@ -1160,12 +195,12 @@ class ResearchOpportunityEngine:
                 if "HIGH_TURNOVER" in rejection_patterns and exp_count >= 2:
                     failure_penalty = min(1.0, failure_penalty + 0.15)
 
-            # 2. Satiation Penalty: Prevent over-concentration
+            # Satiation Penalty: Prevent over-concentration
             satiation_penalty = 0.0
             if portfolio_count > 0:
                 satiation_penalty = min(0.70, portfolio_count * 0.35)
 
-            # 3. Portfolio Orthogonality: Favor unrepresented themes
+            # Portfolio Orthogonality: Favor unrepresented themes
             portfolio_orthogonality = 1.0
             if portfolio is not None:
                 existing_expressions = [
@@ -1181,7 +216,7 @@ class ResearchOpportunityEngine:
                     sat_factor = max(1, portfolio_count)
                     portfolio_orthogonality = max(0.20, 1.0 - 0.35 * sat_factor)
 
-            # 4. Expected Value & Information Gain
+            # Expected Value & Information Gain
             expected_value = 0.70
             if exp_count > 0 and failure_rate < 0.50:
                 expected_value = 0.90
@@ -1192,24 +227,34 @@ class ResearchOpportunityEngine:
                 0.95 if exp_count == 0 else max(0.10, 0.70 - 0.15 * exp_count)
             )
 
-            # 5. UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
+            # UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
             log_n = math.log(max(2, total_exps + 2))
             ucb_term = (0.35 if exp_count == 0 else 0.25) * math.sqrt(
                 log_n / (exp_count + 1)
             )
 
-            # Multi-criteria score computation with UCB and anti-satiation
+            # Dataset Novelty Bonus: boost under-explored datasets (up to +0.10)
+            dataset_novelty_bonus = 0.0
+            if theme_datasets:
+                avg_alpha_count = sum(d.alpha_count for d in theme_datasets) / len(theme_datasets)
+                novelty_score = self._sampler.compute_novelty_score(
+                    theme.value, alpha_count=int(avg_alpha_count)
+                )
+                dataset_novelty_bonus = novelty_score * 0.10
+
+            # Multi-criteria score with dataset novelty
             raw_score = (
                 (0.30 * expected_value)
                 + (0.25 * expected_info_gain)
                 + (0.20 * portfolio_orthogonality)
                 + ucb_term
+                + dataset_novelty_bonus
                 - (0.40 * failure_penalty)
                 - (0.35 * satiation_penalty)
             )
             final_score = round(max(0.01, min(1.0, raw_score)), 3)
 
-            # Recommendations are evidence/catalog derived, never theme hardcoded.
+            # Collect suggested operators from catalog (evidence-based, never hardcoded)
             sugg_ops: list[str] = []
             if catalog is not None:
                 for f_desc in matched_descriptors:
@@ -1226,24 +271,45 @@ class ResearchOpportunityEngine:
                         if (not avail_ops or op in avail_ops) and op not in sugg_ops:
                             sugg_ops.append(op)
 
+            # Generate title and rationale dynamically from dataset metadata
+            primary_dataset = theme_datasets[0] if theme_datasets else None
+            aux_dataset = theme_datasets[1] if len(theme_datasets) > 1 else None
+
+            if primary_dataset:
+                title = (
+                    f"{primary_dataset.name} + {aux_dataset.name} Signal"
+                    if aux_dataset
+                    else f"{primary_dataset.name} Signal"
+                )
+                economic_rationale = self._sampler.get_dataset_capabilities_brief(primary_dataset)
+                if aux_dataset:
+                    economic_rationale += " | " + self._sampler.get_dataset_capabilities_brief(aux_dataset)
+            else:
+                title = f"{theme.value} Research Opportunity"
+                economic_rationale = f"Cross-sectional factor research in {theme.value} domain."
+
+            # target_categories from actual dataset categories (not hardcoded)
+            target_cats = list(dict.fromkeys(d.category for d in theme_datasets))
+            # target_keywords: dataset IDs as allocation routing tokens
+            target_dataset_ids = [d.dataset_id for d in theme_datasets[:3]]
+
             opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
-            # Ensure candidate fields enforce non-price quota where possible
             balanced_fields = (
                 enforce_non_price_field_quota(cand_fields, min_ratio=0.50)
                 if cand_fields
                 else cand_fields
             )
-            target_cats = list(meta.get("target_categories", []))
-            target_kws = list(meta.get("target_keywords", []))
             opportunities.append(
                 ResearchOpportunity(
                     opportunity_id=opp_id,
                     theme=theme,
-                    title=meta["title"],
-                    economic_rationale=meta["rationale"],
+                    title=title[:512],
+                    economic_rationale=economic_rationale[:2048],
                     candidate_fields=balanced_fields,
                     target_categories=target_cats,
-                    target_keywords=target_kws,
+                    target_keywords=target_dataset_ids,
+                    target_datasets=target_dataset_ids,
+                    dataset_capabilities_brief=economic_rationale[:2048],
                     suggested_operators=sugg_ops,
                     expected_value=round(expected_value, 2),
                     expected_information_gain=round(expected_info_gain, 2),
@@ -1445,44 +511,57 @@ class ResearchManager:
             latest_exp = experiments[-1]
             if latest_exp.evaluation and latest_exp.evaluation.passed:
                 cand_id = latest_exp.candidate.candidate_id if latest_exp.candidate else None
-                # Check Robustness: only allocate if this specific candidate was not yet tested
-                # and has not already yielded FRAGILE or FAILED (preventing Ghost Robustness Loop)
-                is_same_candidate = (
-                    latest_robustness is not None
-                    and getattr(latest_robustness, "candidate_id", None) == cand_id
+                cand_expr = latest_exp.expression if latest_exp.candidate else None
+                # Ghost Candidate Guard: Skip robustness for pending/ghost candidates.
+                # When a new iteration starts, the candidate expression may be
+                # "PENDING_GENERATION" or start with "PENDING_" — these are ghost
+                # candidates that were never truly generated. Triggering robustness on
+                # them causes the Ghost Robustness Loop (infinite RUN_ROBUSTNESS cycles).
+                _is_ghost_candidate = (
+                    not cand_id
+                    or not cand_expr
+                    or cand_expr == "PENDING_GENERATION"
+                    or (isinstance(cand_expr, str) and cand_expr.startswith("PENDING_"))
                 )
-                rob_status = getattr(latest_robustness, "status", None) if is_same_candidate else None
-                if (
-                    latest_robustness is None
-                    or not is_same_candidate
-                    or rob_status == RobustnessStatus.NOT_TESTED
-                ) and rob_status not in (
-                    RobustnessStatus.FRAGILE,
-                    RobustnessStatus.INCONCLUSIVE,
-                    RobustnessStatus.INCOMPLETE_EVIDENCE,
-                ):
-                    return ResearchAllocation(
-                        allocation_id=alloc_id,
-                        action=ResearchAction.RUN_ROBUSTNESS,
-                        selected_hypothesis_id=latest_exp.hypothesis_id,
-                        selected_branch_id=latest_exp.experiment_id,
-                        candidate_id=latest_exp.candidate.candidate_id,
-                        objective=(
-                            "Conduct multi-configuration decay and neutralization "
-                            f"robustness evaluation for '{latest_exp.expression}'"
-                        ),
-                        rationale=(
-                            "Alpha passed base evaluation; multi-evidence "
-                            "robustness required before promotion."
-                        ),
-                        priority=9,
-                        expected_value=0.90,
-                        expected_information_gain=0.85,
-                        estimated_cost=1.0,
+                if not _is_ghost_candidate:
+                    # Check Robustness: only allocate if this specific candidate was not yet tested
+                    # and has not already yielded FRAGILE or FAILED (preventing Ghost Robustness Loop)
+                    is_same_candidate = (
+                        latest_robustness is not None
+                        and getattr(latest_robustness, "candidate_id", None) == cand_id
                     )
+                    rob_status = getattr(latest_robustness, "status", None) if is_same_candidate else None
+                    if (
+                        latest_robustness is None
+                        or not is_same_candidate
+                        or rob_status == RobustnessStatus.NOT_TESTED
+                    ) and rob_status not in (
+                        RobustnessStatus.FRAGILE,
+                        RobustnessStatus.INCONCLUSIVE,
+                        RobustnessStatus.INCOMPLETE_EVIDENCE,
+                    ):
+                        return ResearchAllocation(
+                            allocation_id=alloc_id,
+                            action=ResearchAction.RUN_ROBUSTNESS,
+                            selected_hypothesis_id=latest_exp.hypothesis_id,
+                            selected_branch_id=latest_exp.experiment_id,
+                            candidate_id=latest_exp.candidate.candidate_id,
+                            objective=(
+                                "Conduct multi-configuration decay and neutralization "
+                                f"robustness evaluation for '{latest_exp.expression}'"
+                            ),
+                            rationale=(
+                                "Alpha passed base evaluation; multi-evidence "
+                                "robustness required before promotion."
+                            ),
+                            priority=9,
+                            expected_value=0.90,
+                            expected_information_gain=0.85,
+                            estimated_cost=1.0,
+                        )
 
-                # Check Portfolio fit
-                if latest_robustness.status == RobustnessStatus.ROBUST:
+                # Check Portfolio fit (only for non-ghost candidates)
+                if not _is_ghost_candidate and latest_robustness is not None and latest_robustness.status == RobustnessStatus.ROBUST:
                     if latest_portfolio is None:
                         return ResearchAllocation(
                             allocation_id=alloc_id,
@@ -1687,12 +766,17 @@ class ResearchManager:
                     if getattr(packet, "hypothesis", None):
                         opp_metadata["hypothesis"] = packet.hypothesis
 
-                    # ADR-130 / ADR-137: Dynamic Opportunity Enrichment with packet categories & keywords
+                    # ADR-130 / ADR-137 / ADR-173: Dynamic Opportunity Enrichment
                     pkt_cats = getattr(packet, "target_categories", None)
                     pkt_kws = getattr(packet, "target_field_keywords", None)
                     pkt_theme_explicit = bool(getattr(packet, "theme", None))
                     if top_opp is not None:
                         opp_updates: dict[str, Any] = {}
+                        # Always preserve dataset allocation tokens from top_opp
+                        if top_opp.target_datasets:
+                            opp_updates["target_datasets"] = list(top_opp.target_datasets)
+                        if top_opp.dataset_capabilities_brief:
+                            opp_updates["dataset_capabilities_brief"] = top_opp.dataset_capabilities_brief
                         if pkt_cats:
                             combined_cats = (
                                 list(dict.fromkeys(list(pkt_cats)))

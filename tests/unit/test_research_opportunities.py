@@ -113,17 +113,27 @@ def test_opportunity_engine_favors_orthogonal_portfolio_themes() -> None:
     assert fund_opp.portfolio_orthogonality >= price_opp.portfolio_orthogonality
 
 
-def test_price_reversal_opportunity_avoids_ambiguous_spread_proxy() -> None:
-    """Price reversal allocation must not seed the fundamental debt-spread proxy."""
-    engine = ResearchOpportunityEngine()
-    opportunities = engine.DYNAMIC_THEME_TEMPLATES[FactorTheme.PRICE_MOMENTUM_REVERSAL]
-    exhaustion = next(
-        item
-        for item in opportunities
-        if item["title"] == "Multi-Horizon Trend Exhaustion & Contrarian Reversal"
-    )
+def test_price_reversal_opportunity_no_hardcoded_templates() -> None:
+    """Price reversal allocation uses dataset-driven opportunities, not hardcoded templates.
 
-    assert "spread" not in exhaustion["target_keywords"]
+    Updated from Phase 1 refactor: DYNAMIC_THEME_TEMPLATES has been removed.
+    This test now verifies the new behavior: discover_and_rank() returns dataset-based
+    opportunities without any hardcoded template titles.
+    """
+    engine = ResearchOpportunityEngine()
+    # DYNAMIC_THEME_TEMPLATES must be removed (verified by test_manager_no_hardcode.py)
+    assert not hasattr(engine, "DYNAMIC_THEME_TEMPLATES"), (
+        "DYNAMIC_THEME_TEMPLATES must be removed. Use discover_and_rank() instead."
+    )
+    # Verify discover_and_rank still returns PRICE_MOMENTUM_REVERSAL opportunities
+    cartography = FactorCartography()
+    memory = ResearchMemory()
+    opps = engine.discover_and_rank(cartography=cartography, memory=memory)
+    price_opps = [o for o in opps if o.theme == FactorTheme.PRICE_MOMENTUM_REVERSAL]
+    assert len(price_opps) >= 1, "discover_and_rank must return PRICE_MOMENTUM_REVERSAL opportunity"
+    # Dataset-based: title should NOT contain the old hardcoded template string
+    for opp in price_opps:
+        assert "Multi-Horizon Trend Exhaustion & Contrarian Reversal" not in opp.title
 
 
 def test_price_allocation_keywords_do_not_become_model_intents() -> None:
@@ -271,25 +281,26 @@ def test_planner_formulate_from_opportunity() -> None:
     assert "autonomous_opportunity" in hyp.tags
 
 
-def test_dynamic_theme_templates_diversity() -> None:
-    """Requirement 2: THEME_TEMPLATES must be dynamic and not repeat static strings across rounds."""
+def test_opportunity_engine_covers_all_factor_themes() -> None:
+    """discover_and_rank() must return one opportunity per FactorTheme.
+
+    Updated from Phase 1 refactor: DYNAMIC_THEME_TEMPLATES and get_dynamic_theme_template()
+    have been removed. This test now verifies the dataset-driven replacement produces
+    opportunities for all themes.
+    """
     engine = ResearchOpportunityEngine()
-    observed_titles: set[str] = set()
-    observed_rationales: set[str] = set()
-
-    for exp_step in range(12):
-        cart = FactorCartography()
-        for _ in range(exp_step):
-            cart.record_experiment(FactorTheme.MACRO_CROSS_ASSET, passed=False)
-        tmpl = engine.get_dynamic_theme_template(
-            FactorTheme.MACRO_CROSS_ASSET,
-            cartography=cart,
-            offset_seed=exp_step,
-        )
-        observed_titles.add(tmpl["title"])
-        observed_rationales.add(tmpl["rationale"])
-
-    assert len(observed_titles) >= 2, f"Expected varied titles, got {observed_titles}"
-    assert len(observed_rationales) >= 2, (
-        f"Expected varied rationales, got {observed_rationales}"
+    assert not hasattr(engine, "get_dynamic_theme_template"), (
+        "get_dynamic_theme_template() must be removed. Opportunities are dataset-driven."
     )
+    cartography = FactorCartography()
+    memory = ResearchMemory()
+    opps = engine.discover_and_rank(cartography=cartography, memory=memory)
+    assert len(opps) == len(FactorTheme), (
+        f"discover_and_rank must return one opportunity per FactorTheme. "
+        f"Expected {len(FactorTheme)}, got {len(opps)}"
+    )
+    # Each opportunity must have a non-empty title and rationale (dataset-derived)
+    for opp in opps:
+        assert opp.title, f"Opportunity for {opp.theme} must have a title"
+        assert opp.economic_rationale, f"Opportunity for {opp.theme} must have an economic_rationale"
+        assert opp.score > 0.0, f"Opportunity for {opp.theme} must have positive score"

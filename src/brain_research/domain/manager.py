@@ -97,8 +97,10 @@ class ResearchOpportunity(StrictModel):
     candidate_fields: list[str] = Field(default_factory=list)
     target_categories: list[str] = Field(default_factory=list)
     target_keywords: list[str] = Field(default_factory=list)
+    target_datasets: list[str] = Field(default_factory=list)
+    dataset_capabilities_brief: str = ""
     suggested_operators: list[str] = Field(default_factory=list)
-    target_horizon_days: int = 1
+    target_horizon_days: int | None = None
     expected_value: float = Field(default=0.5, ge=0.0, le=1.0)
     expected_information_gain: float = Field(default=0.5, ge=0.0, le=1.0)
     portfolio_orthogonality: float = Field(default=1.0, ge=0.0, le=1.0)
