@@ -530,14 +530,29 @@ class ResearchManager:
                         and getattr(latest_robustness, "candidate_id", None) == cand_id
                     )
                     rob_status = getattr(latest_robustness, "status", None) if is_same_candidate else None
+                    # ADR-193: Check if this candidate was already tested in experiments history or memory
+                    already_tested_in_history = bool(
+                        cand_id
+                        and any(
+                            (getattr(e, "experiment_id", "") or "").startswith(f"rob-{cand_id}")
+                            or (getattr(e, "candidate", None) and getattr(e.candidate, "candidate_id", "").startswith(f"rob-{cand_id}"))
+                            or (isinstance(getattr(e, "experiment_config", None), dict) and getattr(e, "experiment_config", {}).get("variant_type") == "robustness" and cand_id in (getattr(e, "experiment_id", "") or ""))
+                            for e in (list(experiments or []) + list(getattr(self.memory, "experiments", []) or []))
+                        )
+                    )
                     if (
-                        latest_robustness is None
-                        or not is_same_candidate
-                        or rob_status == RobustnessStatus.NOT_TESTED
-                    ) and rob_status not in (
-                        RobustnessStatus.FRAGILE,
-                        RobustnessStatus.INCONCLUSIVE,
-                        RobustnessStatus.INCOMPLETE_EVIDENCE,
+                        not already_tested_in_history
+                        and (
+                            latest_robustness is None
+                            or not is_same_candidate
+                            or rob_status == RobustnessStatus.NOT_TESTED
+                        )
+                        and rob_status not in (
+                            RobustnessStatus.ROBUST,
+                            RobustnessStatus.FRAGILE,
+                            RobustnessStatus.INCONCLUSIVE,
+                            RobustnessStatus.INCOMPLETE_EVIDENCE,
+                        )
                     ):
                         return ResearchAllocation(
                             allocation_id=alloc_id,

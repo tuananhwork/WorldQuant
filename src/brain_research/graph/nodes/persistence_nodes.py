@@ -136,15 +136,33 @@ def _route_after_manager(
     ):
         return "persist_memory"
     if action == ResearchAction.RUN_ROBUSTNESS.value:
-        if current.candidate is not None and getattr(
-            current.candidate, "expression", None
-        ):
+        cand_expr = (
+            getattr(current.candidate, "expression", None)
+            if current.candidate
+            else None
+        )
+        is_concrete_cand = bool(
+            cand_expr
+            and str(cand_expr).strip() not in ("", "PENDING_GENERATION")
+            and not str(cand_expr).strip().startswith("PENDING_")
+            and getattr(current.candidate, "candidate_id", "") != "candidate-fixture"
+        )
+        if is_concrete_cand:
             return "robustness_agent"
         return "hypothesis_agent"
     if action == ResearchAction.PROMOTE_ALPHA.value:
-        if current.candidate is not None and getattr(
-            current.candidate, "expression", None
-        ):
+        cand_expr = (
+            getattr(current.candidate, "expression", None)
+            if current.candidate
+            else None
+        )
+        is_concrete_cand = bool(
+            cand_expr
+            and str(cand_expr).strip() not in ("", "PENDING_GENERATION")
+            and not str(cand_expr).strip().startswith("PENDING_")
+            and getattr(current.candidate, "candidate_id", "") != "candidate-fixture"
+        )
+        if is_concrete_cand:
             return "submit_preflight"
         return "hypothesis_agent"
     return "hypothesis_agent"
