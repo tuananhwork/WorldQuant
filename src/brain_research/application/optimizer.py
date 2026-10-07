@@ -853,6 +853,28 @@ class AlphaOptimizerEngine:
                         except Exception:
                             pass
                 else:
+                    # ADR-186: Do NOT early-stop at Step 1 if the only evaluated variants were inherited initial_variants!
+                    # Initial variants are pre-existing siblings from the previous batch; if they do not beat the champion,
+                    # the champion must NOT be abandoned—we must proceed to active parametric and structural mutation.
+                    used_inherited_only = bool(step == 1 and initial_variants)
+                    if used_inherited_only and step < self.max_steps:
+                        logger.info(
+                            f"[Optimizer] Step {step}: Inherited variants did not improve baseline score {best_score:.4f}. "
+                            f"Continuing to active optimization sweep (ADR-186)."
+                        )
+                        if step_obs is not None and hasattr(step_obs, "update"):
+                            try:
+                                step_obs.update(
+                                    output={
+                                        "status": "INHERITED_VARIANTS_UNIMPROVED",
+                                        "improved": False,
+                                        "best_score": best_score,
+                                    }
+                                )
+                            except Exception:
+                                pass
+                        continue
+
                     logger.info(
                         f"[Optimizer] Early stopping at step {step}: No variant improved score over {best_score:.4f}"
                     )
