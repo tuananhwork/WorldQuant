@@ -219,6 +219,13 @@ def _optimize_agent(
                     or (current.hypotheses[0] if getattr(current, "hypotheses", None) else None)
                 ),
                 packet=getattr(current, "seed_packet", None),
+                initial_variants=(
+                    list(current.candidate_batch)
+                    if current.candidate_batch
+                    else list(current.candidate_queue)
+                    if current.candidate_queue
+                    else None
+                ),
             )
         except BrowserOperationTimeoutError as exc:
             logger.warning(

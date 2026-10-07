@@ -8,7 +8,7 @@ before final submission while breaking promotion deadlocks via pass-first priori
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
@@ -252,8 +252,9 @@ class AlphaOptimizerEngine:
         parallel_workers: int | None = None,
         hypothesis: Any | None = None,
         packet: Any | None = None,
+        initial_variants: Sequence[str | AlphaCandidate] | None = None,
     ) -> OptimizationResult:
-        """Run iterative Pareto hill-climbing optimization on the candidate."""
+        """Run iterative Pareto hill-climbing optimization on the candidate (ADR-180)."""
         eval_policy = evaluation_policy or EvaluationPolicy(version="default-optimizer")
         initial_metrics = initial_simulation.metrics.copy()
         if initial_evaluation.scorecard:
@@ -315,24 +316,23 @@ class AlphaOptimizerEngine:
             else:
                 curr_failing_checks = []
 
-            # Invoke variant generation gracefully supporting single-arg monkey patches and adaptive turnover pruning (ADR-127)
-            curr_to = float(best_metrics.get("turnover", 0.0) or 0.0)
-            curr_sh = float(best_metrics.get("sharpe", 0.0) or 0.0)
-            try:
-                variants = self.generate_optimization_variants(
-                    best_cand.expression,
-                    curr_failing_checks,
-                    curr_rejections,
-                    observed_turnover=curr_to,
-                    observed_sharpe=curr_sh,
-                    candidate=best_cand,
-                    simulation=best_sim,
-                    evaluation=best_eval,
-                    hypothesis=hypothesis,
-                    packet=packet,
-                    policy=eval_policy,
-                )
-            except TypeError:
+            # ADR-180: Use pre-computed refined variants from decision node at Step 1 to prevent double Modeler invocation
+            variants: list[str] = []
+            if step == 1 and initial_variants:
+                for iv in initial_variants:
+                    expr_str = getattr(iv, "expression", str(iv)).strip()
+                    if expr_str and expr_str not in variants:
+                        variants.append(expr_str)
+                if variants:
+                    logger.info(
+                        "[Optimizer] Step 1: Inherited %d refined variants from decision node (ADR-180); skipping duplicate Modeler invocation.",
+                        len(variants),
+                    )
+
+            if not variants:
+                # Invoke variant generation gracefully supporting single-arg monkey patches and adaptive turnover pruning (ADR-127)
+                curr_to = float(best_metrics.get("turnover", 0.0) or 0.0)
+                curr_sh = float(best_metrics.get("sharpe", 0.0) or 0.0)
                 try:
                     variants = self.generate_optimization_variants(
                         best_cand.expression,
@@ -340,9 +340,24 @@ class AlphaOptimizerEngine:
                         curr_rejections,
                         observed_turnover=curr_to,
                         observed_sharpe=curr_sh,
+                        candidate=best_cand,
+                        simulation=best_sim,
+                        evaluation=best_eval,
+                        hypothesis=hypothesis,
+                        packet=packet,
+                        policy=eval_policy,
                     )
                 except TypeError:
-                    variants = self.generate_optimization_variants(best_cand.expression)
+                    try:
+                        variants = self.generate_optimization_variants(
+                            best_cand.expression,
+                            curr_failing_checks,
+                            curr_rejections,
+                            observed_turnover=curr_to,
+                            observed_sharpe=curr_sh,
+                        )
+                    except TypeError:
+                        variants = self.generate_optimization_variants(best_cand.expression)
 
             if not variants:
                 logger.info(
