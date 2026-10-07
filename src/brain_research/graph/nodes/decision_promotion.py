@@ -54,6 +54,7 @@ from brain_research.domain.readiness import (
     CandidateReadinessService,
 )
 from brain_research.domain.robustness import RobustnessTestType
+from brain_research.domain.transformations import sanitize_ast_root_wrappers
 from brain_research.domain.unit_validation import expression_validation_errors
 from brain_research.graph.nodes.common import (
     _bind_candidate_to_current_contract,
@@ -397,6 +398,14 @@ def _robustness_agent(
         ):
             base_sharpe = float(current.simulation.metrics["sharpe"])
 
+        # ADR-192: Synchronize Robustness Simulation Settings with Candidate / Optimizer
+        # Prefer the candidate's actual simulation settings (decay=0, truncation=0.05) over stale defaults
+        effective_base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+        if current.simulation and current.simulation.settings:
+            effective_base_settings.update(dict(current.simulation.settings))
+        elif current.candidate and getattr(current.candidate, "simulation_settings", None):
+            effective_base_settings.update(dict(current.candidate.simulation_settings))
+
         use_progressive = (
             getattr(service, "include_universe_test", False)
             or current.workflow_mode in ("multi_fidelity", "screening")
@@ -408,7 +417,7 @@ def _robustness_agent(
                 candidate=current.candidate,
                 browser=browser,
                 base_sharpe=base_sharpe,
-                base_settings=current.simulation_settings,
+                base_settings=effective_base_settings,
                 evaluation_policy=current.evaluation_policy,
                 run_id=current.run_id,
                 iteration_id=current.iteration_id,
@@ -431,8 +440,11 @@ def _robustness_agent(
             experiments: list[CandidateExperiment] = []
             early_stopped = False
             for idx, variant in enumerate(robustness_variants, 1):
+                clean_var_expr, clean_var_settings = sanitize_ast_root_wrappers(
+                    variant.expression, effective_base_settings
+                )
                 if expression_validation_errors(
-                    variant.expression, current.catalog or default_catalog()
+                    clean_var_expr, current.catalog or default_catalog()
                 ):
                     continue
                 req = SimulationRequest(
@@ -440,8 +452,8 @@ def _robustness_agent(
                         current.run_id, current.iteration_id, variant.candidate_id
                     ),
                     candidate_id=variant.candidate_id,
-                    expression=variant.expression,
-                    settings=current.simulation_settings,
+                    expression=clean_var_expr,
+                    settings=clean_var_settings,
                 )
                 # ADR-191: Emit compact, informative sub-span for each robustness configuration
                 with LangfuseTracer.trace_span(
