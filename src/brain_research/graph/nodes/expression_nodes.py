@@ -731,6 +731,7 @@ def _expression_agent(
                             negative_constraints=generation_constraints,
                             failure_context=current.failure_context
                             or state.get("failure_context"),
+                            selected_prompt_fields=selected_prompt_fields,
                         )
                     else:
                         assert generator is not None
@@ -763,6 +764,7 @@ def _expression_agent(
                             negative_constraints=generation_constraints,
                             failure_context=current.failure_context
                             or state.get("failure_context"),
+                            selected_prompt_fields=selected_prompt_fields,
                         )
                 except TypeError:
                     try:
@@ -1269,7 +1271,17 @@ def _expression_agent(
                     ],
                 )
                 last_coverage_result = cov_result
-                if cov_result.simulation_allowed:
+                # ADR-162 / ADR-182: Parity with generator.py semantic gate.
+                # Allow simulation if simulation_allowed is True OR if the only blocking reason
+                # is partial intent coverage (at least one required intent is covered).
+                # Do NOT block mathematically valid, high-quality expressions just because the LLM
+                # chose to focus on a subset of the hypothesis intents to keep formula depth clean.
+                can_simulate = cov_result.simulation_allowed or (
+                    cov_result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+                    and bool(getattr(cov_result, "coverage", None))
+                    and bool(getattr(cov_result.coverage, "covered_intents", []))
+                )
+                if can_simulate:
                     passed_idx = idx
                     passed_coverage_result = cov_result
                     break
