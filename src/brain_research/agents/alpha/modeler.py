@@ -30,7 +30,6 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.transformations import (
-    auto_patch_safe_denominators,
     has_unconstrained_divide,
 )
 
@@ -152,6 +151,7 @@ class AlphaModeler:
             "7. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
             "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '='. "
             "All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
+            "   - CRITICAL GROUP OPERATOR NESTING LIMIT (MAX DEPTH <= 2): Group operators (group_rank, group_neutralize, group_zscore, group_scale) must NEVER be nested more than 2 levels deep! Stacking group_rank inside another group_rank destroys variance and triggers hard validation errors. Use simple rank() or ts_rank() for inner components and reserve group_neutralize strictly for the outer portfolio wrapper.\n"
             "   - Functional Formulation: Prefer explicit functional prefix operators matching catalog signatures "
             "over ambiguous parenthesized infix arithmetic to guarantee valid AST compilation.\n"
             "   - Grouping Field Arity: Group operators strictly require a valid categorical grouping field identifier from the provided allowed grouping fields list as their classification parameter. "
@@ -813,6 +813,15 @@ class AlphaModeler:
             if not raw_expr:
                 continue
 
+            from brain_research.domain.ast.stabilizers import (
+                auto_flatten_nested_group_ranks,
+                auto_patch_safe_denominators,
+            )
+
+            # ADR-203: Auto-flatten nested group operators and auto-patch safe denominators
+            raw_expr = auto_flatten_nested_group_ranks(raw_expr)
+            raw_expr = auto_patch_safe_denominators(raw_expr)
+
             is_strict_valid, strict_errors = preflight_validator.validate_expression(
                 raw_expr
             )
@@ -1314,6 +1323,15 @@ class AlphaModeler:
             raw_expr = str(item.expression).strip()
             if not raw_expr:
                 continue
+
+            from brain_research.domain.ast.stabilizers import (
+                auto_flatten_nested_group_ranks,
+                auto_patch_safe_denominators,
+            )
+
+            # ADR-203: Auto-flatten nested group operators and auto-patch safe denominators
+            raw_expr = auto_flatten_nested_group_ranks(raw_expr)
+            raw_expr = auto_patch_safe_denominators(raw_expr)
 
             is_strict_valid, strict_errors = preflight_validator.validate_expression(
                 raw_expr

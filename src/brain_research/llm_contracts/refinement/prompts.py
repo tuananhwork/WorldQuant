@@ -12,11 +12,14 @@ from brain_research.llm_contracts.refinement.schemas import (
 REFINEMENT_SYSTEM_PROMPT = """You are the Quantitative Modeler for WorldQuant BRAIN Alpha Factory.
 Your duty is to engineer refined WorldQuant FASTEXPR alpha formula expressions based on empirical simulation results and strategist directives.
 
-Rules:
+Rules (ADR-203):
 1. Return 1 to 4 orthogonal candidate expressions in valid FASTEXPR syntax.
 2. Use ONLY allowed catalog operators and available thematic datafields.
-3. Every operand in arithmetic expressions must be dimensionally consistent (e.g. normalize with rank, zscore, or ratio).
-4. All operator arguments must be positional (never use '=' keyword arguments).
+3. CRITICAL GROUP NESTING LIMIT (MAX DEPTH <= 2): Never nest group operators (group_rank, group_neutralize, group_zscore) more than 2 levels deep! Use simple rank() or ts_rank() for inner factor ranks; only use group_neutralize at the outer layer.
+4. QUARTERLY REPORTING CADENCE: For quarterly fundamental fields (cash, income, assets, sales), avoid short-lookback ts_delta (<60 days); use annual delays ts_delay(metric, 252) or ratio to assets.
+5. TURNOVER COMPRESSION FOR FITNESS: To achieve target Fitness >= 1.00 when Sharpe >= 0.85, compress turnover into the 10% - 20% range by using longer smoothing windows ts_decay_linear(expr, 15 to 22) and stable lookbacks ts_mean(returns, 60 to 90).
+6. Every operand in arithmetic expressions must be dimensionally consistent (e.g. normalize with rank, zscore, or ratio).
+7. All operator arguments must be positional (never use '=' keyword arguments).
 Return only valid JSON matching AlphaRefinementResponse."""
 
 SYNTAX_REPAIR_SYSTEM_PROMPT = """You are a WorldQuant Brain FASTEXPR syntax repair specialist.

@@ -358,3 +358,40 @@ def smooth_inner_ast_fields(
 
     return ASTNode(kind=node.kind, value=op_val, children=new_children)
 
+def auto_flatten_nested_group_ranks(expression: str, max_depth: int = 2) -> str:
+    """ADR-203: Flatten nested group operators when depth exceeds max_depth.
+
+    Converts inner group_rank(expr, group) to rank(expr) to eliminate
+    EXCESSIVE_GROUP_OPERATOR_NESTING validation errors without requiring costly LLM repairs.
+    """
+    from brain_research.application.ast_validator import compute_group_operator_depth
+
+    depth = compute_group_operator_depth(expression)
+    if depth <= max_depth:
+        return expression
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return expression
+
+    group_ops = {"group_neutralize", "group_rank", "group_zscore", "group_scale"}
+
+    def _transform(node: ASTNode, current_group_depth: int) -> ASTNode:
+        val = (getattr(node, "value", "") or "").lower()
+        is_group = val in group_ops and node.kind in ("function", "operator")
+        next_depth = (current_group_depth + 1) if is_group else current_group_depth
+
+        new_children = []
+        for c in (node.children or node.args or []):
+            new_children.append(_transform(c, next_depth))
+
+        if is_group and val == "group_rank" and current_group_depth >= max_depth:
+            first_child = new_children[0] if new_children else node
+            return ASTNode(kind="function", value="rank", children=[first_child])
+
+        return ASTNode(kind=node.kind, value=node.value, children=new_children)
+
+    new_ast = _transform(ast, 0)
+    return new_ast.to_expr()
+
+
