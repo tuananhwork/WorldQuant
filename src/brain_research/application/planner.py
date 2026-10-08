@@ -385,19 +385,18 @@ class ResearchPlanner:
                 window="in-sample",
             ),
         ]
-        theme_val = getattr(opportunity.theme, "value", str(opportunity.theme))
-        target_cats_map: dict[str, list[str]] = {
-            "PRICE_MOMENTUM_REVERSAL": ["PRICE_VOLUME"],
-            "VOLUME_LIQUIDITY": ["PRICE_VOLUME"],
-            "FUNDAMENTAL_VALUATION": ["FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS"],
-            "QUALITY_PROFITABILITY": ["FUNDAMENTAL_BASIC", "FINANCIAL_RATIOS"],
-            "ANALYST_SENTIMENT": ["ANALYST_ESTIMATES"],
-            "VOLATILITY_RISK": ["OPTIONS", "PRICE_VOLUME"],
-            "MACRO_CROSS_ASSET": ["MACRO_MARKET", "PRICE_VOLUME"],
-        }
-        opp_cats = getattr(
-            opportunity, "target_categories", None
-        ) or target_cats_map.get(theme_val, ["PRICE_VOLUME"])
+        # ADR-201: Derive opportunity categories directly from opportunity or candidate fields
+        opp_cats = list(getattr(opportunity, "target_categories", None) or [])
+        if not opp_cats and getattr(opportunity, "candidate_fields", None):
+            # Extract categories from catalog metadata for the candidate fields
+            field_cats = {
+                getattr(f, "category", "")
+                for f in getattr(self.catalog, "fields", [])
+                if getattr(f, "name", "") in opportunity.candidate_fields and getattr(f, "category", None)
+            }
+            opp_cats = [c for c in field_cats if c]
+        if not opp_cats:
+            opp_cats = ["Fundamental", "Analyst", "Price Volume"]
         opp_kws = getattr(opportunity, "target_keywords", None) or list(
             opportunity.candidate_fields[:10]
         )

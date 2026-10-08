@@ -57,7 +57,7 @@ class ResearchOpportunityEngine:
         self,
         *,
         cartography: FactorCartography,
-        memory: ResearchMemory,
+        memory: ResearchMemory | None = None,
         portfolio: PortfolioAssessment | None = None,
         catalog: Any | None = None,
     ) -> list[ResearchOpportunity]:
@@ -121,25 +121,28 @@ class ResearchOpportunityEngine:
             )
             return []
 
-        # Map FactorTheme to dataset categories for opportunity generation.
-        # This is structural (category -> theme), not keyword-based.
-        theme_category_map: dict[FactorTheme, list[str]] = {
-            FactorTheme.PRICE_MOMENTUM_REVERSAL: ["pv"],
-            FactorTheme.VOLUME_LIQUIDITY: ["pv"],
-            FactorTheme.FUNDAMENTAL_VALUATION: ["fundamental"],
-            FactorTheme.QUALITY_PROFITABILITY: ["fundamental"],
-            FactorTheme.ANALYST_SENTIMENT: ["analyst", "news", "socialmedia"],
-            FactorTheme.VOLATILITY_RISK: ["option", "pv"],
+        # ADR-201: Discover opportunities directly from actual dataset categories.
+        # Eliminate static theme_category_map to unlock all 14 datasets and 4,367 datafields.
+        dataset_categories = sorted(list({d.category for d in datasets}))
+        cat_to_theme = {
+            "pv": FactorTheme.VOLUME_LIQUIDITY,
+            "fundamental": FactorTheme.FUNDAMENTAL_VALUATION,
+            "analyst": FactorTheme.ANALYST_SENTIMENT,
+            "news": FactorTheme.ANALYST_SENTIMENT,
+            "socialmedia": FactorTheme.ANALYST_SENTIMENT,
+            "option": FactorTheme.VOLATILITY_RISK,
+            "macro": FactorTheme.MACRO_CROSS_ASSET,
         }
 
-        for theme in theme_category_map:
+        for cat in dataset_categories:
+            theme = cat_to_theme.get(cat, FactorTheme.FUNDAMENTAL_VALUATION)
             exp_count = cartography.get_experiment_count(theme)
             failure_rate = cartography.get_failure_rate(theme)
             rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
             portfolio_count = cartography.get_effective_portfolio_count(theme)
 
             # Select datasets for this theme based on category mapping
-            theme_cats = theme_category_map.get(theme, [])
+            theme_cats = [cat]
             theme_datasets = [d for d in datasets if d.category in theme_cats]
             if not theme_datasets:
                 theme_datasets = list(datasets)
@@ -695,14 +698,6 @@ class ResearchManager:
                     or is_fresh_packet_exploration
                 ):
                     preferred_key = str(target_theme_source).strip().upper()
-                    preferred_key = {
-                        "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
-                        "PRICE_MOMENTUM_REVERSAL": "PRICE_MOMENTUM_REVERSAL",
-                        "FUNDAMENTAL_QUALITY": "QUALITY_PROFITABILITY",
-                        "QUALITY_PROFITABILITY": "QUALITY_PROFITABILITY",
-                        "SHORT_INTEREST": "VOLATILITY_RISK",
-                        "VOLATILITY_RISK": "VOLATILITY_RISK",
-                    }.get(preferred_key, preferred_key)
                     themed_opps = [
                         opportunity
                         for opportunity in ranked_opps
@@ -994,15 +989,6 @@ def enforce_non_price_field_quota(
 class ThemeSelector:
     """Selects the next research FactorTheme using Round-Robin or Multi-Armed Bandit (MAB)."""
 
-    DEFAULT_THEME_CYCLE: list[FactorTheme] = [
-        FactorTheme.ANALYST_SENTIMENT,
-        FactorTheme.QUALITY_PROFITABILITY,
-        FactorTheme.VOLATILITY_RISK,
-        FactorTheme.FUNDAMENTAL_VALUATION,
-        FactorTheme.VOLUME_LIQUIDITY,
-        FactorTheme.PRICE_MOMENTUM_REVERSAL,
-    ]
-
     def __init__(
         self,
         strategy: str = "round_robin",
@@ -1010,7 +996,7 @@ class ThemeSelector:
         exploration_constant: float = 1.414,
     ) -> None:
         self.strategy = strategy.lower()
-        self.themes = themes or list(self.DEFAULT_THEME_CYCLE)
+        self.themes = themes or list(FactorTheme)
         self.exploration_constant = exploration_constant
 
     def select_next_theme(

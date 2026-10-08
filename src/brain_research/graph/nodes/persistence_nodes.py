@@ -811,9 +811,9 @@ def _persist_memory(
                 theme_val = getattr(current.current_hypothesis, "theme", None)
             if not theme_val and current.research_allocation:
                 theme_val = current.research_allocation.metadata.get("theme")
-            if not theme_val:
-                theme_val = FactorTheme.PRICE_MOMENTUM_REVERSAL
             expr = current.candidate.expression if current.candidate else None
+            if not theme_val:
+                theme_val = memory.cartography.infer_theme(expr or "") if expr else FactorTheme.FUNDAMENTAL_VALUATION
             memory.cartography.record_promoted_alpha(theme_val, expression=expr)
 
         if (

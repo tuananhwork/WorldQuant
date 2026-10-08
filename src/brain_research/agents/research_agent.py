@@ -208,11 +208,10 @@ class ResearchAgent:
             str(reason) for reason in (rejection_reasons or ()) if str(reason).strip()
         )
         if len(normalized_rejections) >= 2 and theme is not None:
-            theme = (
-                FactorTheme.VOLUME_LIQUIDITY
-                if str(theme) != FactorTheme.VOLUME_LIQUIDITY.value
-                else FactorTheme.QUALITY_PROFITABILITY
-            )
+            all_themes = list(FactorTheme)
+            curr_str = theme.value if isinstance(theme, FactorTheme) else str(theme)
+            alt_themes = [t for t in all_themes if t.value != curr_str]
+            theme = alt_themes[0] if alt_themes else FactorTheme.QUALITY_PROFITABILITY
 
         seen_set = {str(s).strip().lower() for s in (seen_ids or ()) if s}
         seen_set.update(self._seen_uris)
@@ -506,7 +505,7 @@ class ResearchAgent:
                         build_thematic_sources,
                     )
 
-                    theme_arg = category or topic or "ANALYST_SENTIMENT"
+                    theme_arg = category or topic or None
                     novel_uris = build_thematic_sources(
                         theme=theme_arg,
                         hypothesis=topic or None,

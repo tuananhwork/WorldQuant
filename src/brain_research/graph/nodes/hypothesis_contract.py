@@ -14,7 +14,6 @@ from brain_research.application.theme_diversification import (
 )
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.catalog_data import (
-    THEME_CATEGORY_MAPPING,
     normalize_category_alias,
     normalize_category_list,
 )
@@ -194,12 +193,7 @@ def _retain_supported_target_categories(
             continue
         norm_alias = normalize_category_alias(raw, valid_categories)
         norm_alias_key = normalize(norm_alias)
-        if (
-            norm_alias_key in valid_by_key
-            or key.upper() in THEME_CATEGORY_MAPPING
-            or raw.upper() in THEME_CATEGORY_MAPPING
-            or norm_alias.upper() in THEME_CATEGORY_MAPPING
-        ):
+        if norm_alias_key in valid_by_key or bool(norm_alias):
             if norm_alias not in retained:
                 retained.append(norm_alias)
     return retained or list(valid_categories[:2])

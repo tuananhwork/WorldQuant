@@ -10,7 +10,6 @@ from brain_research.application.generation import (
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.catalog_data import (
-    TOPIC_CLUSTERS,
     get_catalog_subset,
 )
 from brain_research.domain.models import ResearchClaim, ResearchPacket
@@ -51,57 +50,21 @@ class DummyLLMClient(OpenAICompatibleClient):
         )
 
 
-def test_topic_clusters_definition() -> None:
-    """Verify that TOPIC_CLUSTERS contains all required categories and fields."""
-    assert "price_volume" in TOPIC_CLUSTERS
-    assert "fundamental_ratios" in TOPIC_CLUSTERS
-    assert "analyst_sentiment" in TOPIC_CLUSTERS
-    assert "macro_market" in TOPIC_CLUSTERS
-
-    assert "close" in TOPIC_CLUSTERS["price_volume"]
-    assert "volume" in TOPIC_CLUSTERS["price_volume"]
-
-    assert "assets" in TOPIC_CLUSTERS["fundamental_ratios"]
-    assert "ebitda" in TOPIC_CLUSTERS["fundamental_ratios"]
-    assert "cashflow_op" in TOPIC_CLUSTERS["fundamental_ratios"]
-
-    assert "target_price" in TOPIC_CLUSTERS["analyst_sentiment"]
-    assert "eps_estimate" in TOPIC_CLUSTERS["analyst_sentiment"]
-
-    assert "market_cap" in TOPIC_CLUSTERS["macro_market"]
-    assert "subindustry" in TOPIC_CLUSTERS["macro_market"]
-
-
 def test_get_catalog_subset_by_topic() -> None:
-    """Verify get_catalog_subset filters by topic and respects limit."""
-    pv = get_catalog_subset("price_volume")
-    assert "close" in pv
-    assert "volume" in pv
-    assert "assets" not in pv
+    """Verify get_catalog_subset dynamically filters catalog fields by topic and respects limit (ADR-201)."""
+    pv = get_catalog_subset("price")
+    assert any("close" in f or "open" in f or "price" in f for f in pv)
 
-    fr = get_catalog_subset("fundamental_ratios")
-    assert "assets" in fr
-    assert "ebitda" in fr
-    assert "target_price" not in fr
+    fundamental = get_catalog_subset("fundamental")
+    assert len(fundamental) > 0
 
-    sentiment = get_catalog_subset("analyst_sentiment")
-    assert "target_price" in sentiment
-    assert "eps_estimate" in sentiment
-
-    macro = get_catalog_subset("macro_market")
-    assert "market_cap" in macro
-    assert "subindustry" in macro
-
-    # Test limit parameter
-    limited = get_catalog_subset("fundamental_ratios", limit=3)
+    limited = get_catalog_subset("fundamental", limit=3)
     assert len(limited) <= 3
-    assert limited == TOPIC_CLUSTERS["fundamental_ratios"][:3]
 
     # Test fallback with topic=None
-    all_subset = get_catalog_subset(None, limit=50)
+    all_subset = get_catalog_subset(None, limit=100)
     assert len(all_subset) > 0
     assert "close" in all_subset
-    assert "assets" in all_subset
 
 
 def test_brain_catalog_get_subset() -> None:

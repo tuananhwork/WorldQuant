@@ -17,7 +17,6 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.alpha import BrainCatalog, CatalogOperator
-from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING, TOPIC_CLUSTERS
 from brain_research.domain.models import ResearchClaim, ResearchPacket, StrictModel
 from brain_research.domain.transformations import (
     extract_expression_skeleton,
@@ -367,12 +366,13 @@ def is_field_incompatible_with_short_horizon(
     name: str,
     meta: Any | None = None,
     *,
-    is_pure_liquidity_topic: bool = True,
+    is_pure_liquidity_topic: bool = False,
 ) -> bool:
-    """Return True if field is strictly prohibited for short-horizon research (<= 30 days)."""
+    """ADR-201: Return True only if field has strictly incompatible long tenor (>1 year).
+
+    Does not purge fundamental or quarterly fields so multi-domain factor models can freely explore.
+    """
     if is_long_tenor_field(name):
-        return True
-    if is_pure_liquidity_topic and is_quarterly_or_fundamental_field(name, meta):
         return True
     return False
 
@@ -1273,16 +1273,6 @@ def compute_semantic_compatibility(
             return True, 1.0
         if tc_clean in fc_clean or fc_clean in tc_clean:
             return True, 0.85
-        tc_upper = re.sub(r"[^a-zA-Z0-9]+", "_", tc).strip("_").upper()
-        if tc_upper in THEME_CATEGORY_MAPPING:
-            mapped_cats = [
-                re.sub(r"[^a-z0-9]+", "_", c.lower()).strip("_")
-                for c in THEME_CATEGORY_MAPPING[tc_upper].get("categories", [])
-            ]
-            if fc_clean in mapped_cats or any(
-                mc in fc_clean or fc_clean in mc for mc in mapped_cats
-            ):
-                return True, 1.0
         tc_toks = _tokenize(tc_clean)
         fc_toks = _tokenize(fc_clean)
         if tc_toks and fc_toks:
@@ -1432,11 +1422,6 @@ def discover_theme_catalog_anchors(
     """
     theme_upper = str(theme or "").upper().strip()
     target_cats: set[str] = set()
-    if theme_upper in THEME_CATEGORY_MAPPING:
-        target_cats.update(
-            c.upper()
-            for c in THEME_CATEGORY_MAPPING[theme_upper].get("categories", [])
-        )
 
     if any(k in theme_upper for k in ("ANALYST", "ESTIMATE", "EARNINGS", "REVISION")):
         target_cats.add("ANALYST")
@@ -2078,22 +2063,9 @@ def retrieve_semantic_fields(
     mapped_target_categories: set[str] = set()
 
     for raw_cat in raw_requested_categories:
-        clean_key = re.sub(r"[^a-zA-Z0-9]+", "_", raw_cat).strip("_").upper()
         norm_cat = re.sub(r"[^a-z0-9]+", "_", raw_cat.lower()).strip("_")
         if norm_cat:
             effective_categories.add(norm_cat)
-
-        if clean_key in THEME_CATEGORY_MAPPING:
-            theme_info = THEME_CATEGORY_MAPPING[clean_key]
-            for mapped_cat in theme_info.get("categories", []):
-                m_norm = re.sub(r"[^a-z0-9]+", "_", mapped_cat.lower()).strip("_")
-                if m_norm:
-                    effective_categories.add(m_norm)
-                    mapped_target_categories.add(m_norm)
-            for kw in theme_info.get("keywords", []):
-                if kw and kw not in effective_keywords:
-                    effective_keywords.append(kw)
-        elif norm_cat:
             mapped_target_categories.add(norm_cat)
 
     # Extract target data descriptions if present
@@ -2130,8 +2102,6 @@ def retrieve_semantic_fields(
         for t in doc_tokens:
             df[t] = df.get(t, 0) + 1
 
-    topic_cluster_fields = set(TOPIC_CLUSTERS.get(topic, [])) if topic else set()
-
     def lexical_score_field(name: str) -> float:
         meta = metadata[name]
         has_meta = meta is not None
@@ -2147,9 +2117,6 @@ def retrieve_semantic_fields(
 
         # Direct name token match bonus
         score += 3.0 * len(query & tokens(name))
-
-        if name in topic_cluster_fields:
-            score += 4.0
 
         # Target categories bonus (Decision 36 Stage 2 Thematic Routing)
         cat_key = re.sub(r"[^a-z0-9]+", "_", cat.lower()).strip("_")

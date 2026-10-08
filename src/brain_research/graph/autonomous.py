@@ -140,9 +140,6 @@ from brain_research.domain.ast_evaluator import (
 )
 from brain_research.domain.ast_evaluator import parse_ast as parse_ast
 from brain_research.domain.catalog_data import (
-    THEME_CATEGORY_MAPPING as THEME_CATEGORY_MAPPING,
-)
-from brain_research.domain.catalog_data import (
     normalize_category_alias as normalize_category_alias,
 )
 from brain_research.domain.catalog_data import (

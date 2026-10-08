@@ -141,7 +141,7 @@ def _legacy_select_prompt_fields(
         elif any(k in text for k in ["macro", "market", "sector", "industry", "beta"]):
             candidate_topic = "macro_market"
 
-    from brain_research.domain.catalog_data import TOPIC_CLUSTERS, get_catalog_subset
+    from brain_research.domain.catalog_data import get_catalog_subset
 
     selected_set: set[str] = set()
 
@@ -231,20 +231,12 @@ def _legacy_select_prompt_fields(
                         break
                     add_catalog_field(fname)
 
-    # 5. Fallback multi-category sampling via TOPIC_CLUSTERS
-    for cat_name in (
-        "price_volume",
-        "analyst_estimates",
-        "microstructure_short",
-        "financial_ratios",
-        "fundamental_basic",
-        "esg_sustainability",
-        "news_sentiment",
-    ):
-        for field_name in TOPIC_CLUSTERS.get(cat_name, []):
-            if len(selected_set) >= 64:
-                break
-            add_catalog_field(field_name)
+    # 5. Dynamic multi-category sampling from catalog fields directly
+    for cat_f in getattr(catalog, "fields", []) or []:
+        if len(selected_set) >= 64:
+            break
+        c_name = getattr(cat_f, "name", str(cat_f))
+        add_catalog_field(c_name)
 
     # 6. Dynamic catalog fallback (no dependence on static field lists)
     if len(selected_set) < 64:

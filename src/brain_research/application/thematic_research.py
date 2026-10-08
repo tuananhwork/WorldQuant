@@ -228,23 +228,24 @@ def build_thematic_sources(
     sources: list[str] = []
 
     # 1. Determine arXiv quantitative query (supports flexible dynamic paper keyword mapping & rotation)
-    rot_list = THEME_ARXIV_QUERIES_ROTATION.get(th_enum) if th_enum else None
     if custom_queries and theme and theme in custom_queries:
         arxiv_q = custom_queries[theme]
     elif custom_queries and th_enum and th_enum in custom_queries:
         arxiv_q = custom_queries[th_enum]
-    elif rot_list:
+    elif dynamic_keywords:
+        # ADR-201: Prioritize dynamic datafield & concept keywords over static rotation
+        kw_terms = " OR ".join(
+            f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords
+        )
+        arxiv_q = f"cat:q-fin.PM AND ({kw_terms})"
+    elif th_enum and th_enum in THEME_ARXIV_QUERIES_ROTATION:
+        rot_list = THEME_ARXIV_QUERIES_ROTATION[th_enum]
         query_idx = (
             effective_start // 3
             + int(iteration_index or 0)
             + (int(start_index) // 20 if start_index else 0)
         ) % len(rot_list)
         arxiv_q = rot_list[query_idx]
-    elif dynamic_keywords:
-        kw_terms = " OR ".join(
-            f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords
-        )
-        arxiv_q = f"cat:q-fin.PM AND ({kw_terms})"
     elif th_enum and th_enum in THEME_ARXIV_QUERIES:
         arxiv_q = THEME_ARXIV_QUERIES[th_enum]
     elif hypothesis:
@@ -350,8 +351,8 @@ def build_thematic_sources(
         not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed
     ) and not has_macro_rejection:
         fred_series = THEME_FRED_SERIES.get(
-            th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL, ["DTWEXBGS", "T10Y2Y"]
-        )
+            th_enum, ["DTWEXBGS", "T10Y2Y"]
+        ) if th_enum else ["DTWEXBGS", "T10Y2Y"]
         series_idx = (effective_start // 3) % len(fred_series)
         chosen_series = fred_series[series_idx]
         sources.append(
@@ -372,9 +373,10 @@ def build_thematic_sources(
         )
 
     # 3. Add diverse research provider source (NBER, SEC, BoE, Quantpedia, Fed, ECB, EIA, World Bank)
-    candidate_providers = THEME_DIVERSE_SOURCES.get(
-        th_enum or FactorTheme.PRICE_MOMENTUM_REVERSAL,
-        ["https://www.nber.org/rss/new.xml", "https://quantpedia.com/feed/"],
+    candidate_providers = (
+        THEME_DIVERSE_SOURCES.get(th_enum)
+        if th_enum and th_enum in THEME_DIVERSE_SOURCES
+        else ["https://www.nber.org/rss/new.xml", "https://quantpedia.com/feed/"]
     )
     if candidate_providers:
         provider_idx = (effective_start // 3) % len(candidate_providers)
