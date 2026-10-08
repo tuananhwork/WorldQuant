@@ -219,13 +219,14 @@ class AlphaGenerator:
             "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics or protective lower bounds (e.g. bounding raw normalizers with max(denom, positive_constant) or add(abs(denom), positive_constant)). Bare unconstrained denominators violate preflight execution rules.\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics or protective lower bounds with a positive offset (e.g. bounding raw normalizers with max(abs(denom), positive_constant)). Bare unconstrained denominators violate preflight execution rules.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
             "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
             "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited).\n"
-            "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
+            "- Scale Normalization & Financial Ratio Consistency: When formulating accounting ratios, always normalize by a scale denominator like assets, equity, sales, or cap before ranking. Never divide dollar metrics by volume shares without price; sales divided by adv20 is prohibited.\n"
+            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
             "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
             "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
@@ -705,7 +706,7 @@ class AlphaGenerator:
             )
             if feedback_section:
                 feedback_section = (
-                    "Prior Simulation Results & Metric Feedback:\n" + feedback_section
+                    "Prior Simulation Results & Metric Feedback:\nPrior Simulation Telemetry:\n" + feedback_section
                 )
 
             # ADR-177: Compute empirical field-pair exhaustion and saturation map
@@ -872,13 +873,14 @@ class AlphaGenerator:
             "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics or protective lower bounds (e.g. bounding raw normalizers with max(denom, positive_constant) or add(abs(denom), positive_constant)). Bare unconstrained denominators violate preflight execution rules.\n"
+            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics or protective lower bounds with a positive offset (e.g. bounding raw normalizers with max(abs(denom), positive_constant)). Bare unconstrained denominators violate preflight execution rules.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
             "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
             "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
             "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- FINANCIAL RATIO CONSISTENCY: Normalize dollar accounting signals by Scale Normalizers (cap, enterprise_value, assets, sales) before ranking. Never divide dollar metrics by volume shares without price (sales/adv20 prohibited).\n"
-            "- Ensure signal persistence and turnover align with horizon using structural persistence, regime triggers, or portfolio decay rather than redundant time-series smoothing.\n"
+            "- Scale Normalization & Financial Ratio Consistency: When formulating accounting ratios, always normalize by a scale denominator like assets, equity, sales, or cap before ranking. Never divide dollar metrics by volume shares without price; sales divided by adv20 is prohibited.\n"
+            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
             "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
             "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"

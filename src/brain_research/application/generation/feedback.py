@@ -685,7 +685,7 @@ def _build_prior_feedback(
     if not formatted_lines:
         return ""
 
-    header = "Relevant Historical Experiments for this Signal Theme:"
+    header = "Prior Simulation Telemetry - Relevant Historical Experiments for this Signal Theme:"
     return "\n".join([header, *formatted_lines])
 
 
