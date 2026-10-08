@@ -8,6 +8,9 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.models import AlphaCandidate, ExpressionCoverage, StrictModel
+from brain_research.llm_contracts.generation import (
+    GeneratedAlphaBatch as GeneratedAlphaBatch,
+)
 
 
 class CompatibleFieldList(list[str]):
@@ -32,18 +35,6 @@ class CompatibleFieldList(list[str]):
             self.compatibility.get("unmatched_proxies", [])
         )
         self.telemetry: dict[str, Any] = dict(self.compatibility)
-
-
-class GeneratedAlphaBatch(StrictModel):
-    """Bounded LLM batch whose identity must match the formulation context."""
-
-    hypothesis: str = Field(min_length=1, max_length=1024)
-    expressions: list[str] = Field(min_length=1, max_length=16)
-    hypothesis_id: str | None = Field(default=None, max_length=128)
-    lineage_id: str | None = Field(default=None, max_length=128)
-    context_snapshot_hash: str | None = Field(
-        default=None, min_length=64, max_length=64
-    )
 
 
 class GenerationResult(StrictModel):

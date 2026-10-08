@@ -46,7 +46,7 @@ Mọi quyết định kiến trúc, công nghệ hoặc thay đổi quy trình v
 
 1. **Quy tắc đặt tên file bắt buộc (Mandatory File Naming Convention):**
    - Định dạng: `docs/decisions/<id>-<kebab-case-slug>.md`.
-   - Trong đó `<id>` là số nguyên tăng dần liên tục, được xác định bằng: `max(id hiện có trong bảng README.md) + 1` (ví dụ hiện tại là `61`, quyết định tiếp theo bắt buộc là `62-<kebab-case-slug>.md`).
+   - Trong đó `<id>` là số nguyên tăng dần liên tục, được xác định bằng: `max(id hiện có trong thư mục docs/decisions/) + 1` (ví dụ: nếu quyết định mới nhất hiện có là `196-*.md`, quyết định tiếp theo bắt buộc là `197-<kebab-case-slug>.md`).
    - Tuyệt đối **không** tạo file không có số thứ tự (như `worldquant-brain-*.md`, `alpha-*.md` hay `fix-*.md`).
    - Slug dùng tiếng Anh kebab-case, mô tả đúng bản chất kỹ thuật cốt lõi (ngắn gọn dưới 8 từ).
 2. **Cấu trúc nội dung chuẩn của Decision Record:**

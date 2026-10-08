@@ -62,105 +62,54 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## 5. Docs-First, Delegated Implementation, and Evidence
 
-For any change that is not a trivial single-file change with no contract,
-architectural, security, or operational impact (for example: a feature,
-cross-module change, data/schema change, behavior change affecting existing
-contracts, refactor across files, security/safety change, or an
-architectural/operational decision), the agent MUST follow this order. If the
-change is substantial documentation-only work, delegation may target independent
-content review, convention compliance, or source verification instead of code
-implementation.
+For any change that is not a trivial single-file change with no contract, architectural, security, or operational impact:
 
-1. **Write the document first.** Create or update the appropriate Vietnamese
-   document under `docs/` before changing implementation code. Use a plan/spec/PRD
-   for implementation scope and acceptance criteria; use a decision record under
-   `docs/decisions/<id>-<kebab-case-slug>.md` for an architectural or operational decision, including the
-   required `docs/decisions/README.md` timeline table row. The document MUST state
-   scope, assumptions, dependencies, acceptance criteria, risks, and rollback or
-   stop conditions. The prerequisite document MUST exist and satisfy
-   `docs/dev_rules/AI_DOCUMENT_RULES.md` before implementation or delegation
-   begins. Do not proceed to the next gate when this prerequisite is missing.
-2. **Delegate implementation.** After the document exists, create one or more
-   focused subagents to implement the work. Match the number of subagents to the
-   feature size: one for a bounded change, multiple for independent vertical
-   slices or parallel research/review. Give each subagent an explicit scope,
-   contract, files or modules, tests, and handoff evidence. Do not delegate
-   overlapping write scopes without coordination.
-3. **Audit before concluding.** After implementation, run an independent audit
-   against the document, diff, tests, security boundaries, and acceptance
-   criteria. The audit MUST be performed by a different agent/person or an
-   explicitly fresh review context; self-review by the implementation author
-   alone does not satisfy this gate. Resolve or explicitly report every finding
-   before declaring completion. Do not conclude while this audit or its finding
-   disposition is missing.
-4. **Conclude with concrete evidence.** Final conclusions MUST cite observable
-   evidence: exact file paths and relevant lines or diff summary, commands run,
-   exit codes, test counts/results, lint/type-check output, and any known
-   limitations. Do not use unsupported qualitative claims such as “works”,
-   “safe”, “complete”, or “high quality” without the corresponding evidence.
-   Distinguish verified facts, assumptions, and unresolved issues.
+1. **Write the document first.** Create or update the appropriate Vietnamese document under `docs/` before changing implementation code (`docs/plans/`, `docs/specs/`, `docs/prds/`, or `docs/decisions/<id>-<kebab-case-slug>.md`). Document MUST state scope, assumptions, dependencies, acceptance criteria, risks, and rollback/stop conditions. Satisfy `docs/dev_rules/AI_DOCUMENT_RULES.md`.
+2. **Delegate implementation.** Create one or more focused subagents with explicit non-overlapping scope, contract, files, tests, and handoff evidence.
+3. **Audit before concluding.** Run an independent audit against document, diff, tests, security boundaries, and acceptance criteria.
+4. **Conclude with concrete evidence.** Cite observable evidence: exact file paths/lines, commands run, exit codes, test counts/results, lint/type-check outputs. No unsupported qualitative claims.
 
-For trivial single-file changes with no contract, architectural, security, or
-operational impact, the agent may skip the separate planning document and
-subagent delegation, but MUST still define a check and report concrete evidence.
-
-### Scripts Management (Reusable vs Ad-hoc)
-
-- **Reusable CLI scripts**: When writing scripts or utilities intended for repeated use (maintenance, data fetching, audits, batch operations), place them inside `scripts/` and register them in `scripts/index.md` with their arguments, usage, and a short description.
-- **Ad-hoc / temporary scripts**: When writing quick throwaway scripts (probes, inspection helpers, single-use migration/eval thunks), place them inside `.local/`.
-- Once execution finishes in that chat turn and an ad-hoc script is confirmed no longer needed, delete/clean it up immediately so it does not clutter the repository.
+### Scripts Management
+- **Reusable CLI scripts**: Place inside `scripts/` and register in `scripts/index.md`.
+- **Ad-hoc / temporary scripts**: Place inside `.local/` and clean up immediately after the round.
 
 ### Required handoff record
+Every non-trivial completion must report: document path, subagent scopes/results, audit disposition, and concrete command/output evidence bundle.
 
-For every non-trivial change, the final response MUST identify (and the
-relevant plan/report SHOULD preserve as a reviewable repository artifact):
+## 6. LLM Prompt Architecture (Pure English & Zero Bias)
 
-- the document path created or updated before implementation;
-- each subagent's scope and resulting files/tests;
-- the audit performed and findings disposition; and
-- the evidence bundle: commands, exit codes, and concrete outputs.
+Adhere strictly to `docs/dev_rules/LLM_PROMPT_RULES.md`:
+- **100% Pure Standard English**: All system/user prompts, diagnostic cues, and reflection directives must be technical English only (Vietnamese is strictly for `docs/`, UI, CLI logs).
+- **Zero Sample Alpha Bias**: Never hardcode formula examples, templates, or paper formula patterns.
+- **Generic Creative Exploration**: Supply grammar, operators, retrieved fields, and economic intuition without dictating archetypes.
+- **Dynamic Policy & Catalog**: Never hardcode magic numbers; dynamically inject policy thresholds and catalog metadata.
 
-## 6. LLM Prompt Architecture: English Standard, Zero Sample Bias, and Generic Creative Freedom
+## 7. LLM Schema Architecture (Typed Contracts & Domain Isolation)
 
-All LLM prompts across the system must strictly adhere to `docs/dev_rules/LLM_PROMPT_RULES.md`:
+Adhere strictly to `docs/dev_rules/LLM_SCHEMA_RULES.md`:
+- **Dual Typed Contracts**: Every LLM task must define `InputT` and `OutputT` inheriting `StrictContractModel`. No raw `dict[str, Any]`.
+- **Domain Isolation**: `domain/models.py` contains core domain entities only. All LLM DTOs and prompt tasks live under `src/brain_research/llm_contracts/<task>/`.
+- **Pydantic-Driven Tools**: Define tools via `BaseTool[ArgsT, ReturnT]` with automatic argument validation. Never write raw JSON Schema dictionaries.
+- **Agentic ReAct Tasks**: Encapsulate tool loops in `BaseAgenticTask` with `max_turns` and deterministic fallback.
+- **Client Protocol**: Standardize on `LLMClientProtocol`. Prohibit `is_mock_obj` test inspection hacks in production code.
 
-- **100% Pure Standard English**: All system prompts, user prompts, context compiler assemblies, hypothesis generation contexts, diagnostic cues, and reflection/remediation directives must be written strictly in standard technical English. Vietnamese is strictly reserved for human-facing surfaces (`docs/`, UI dashboard, CLI developer logs).
-- **Zero Sample Alpha Hardcoding / No Prompt Priming**: Never hardcode sample alpha expressions, formula examples (e.g. `rank(...)`, `add(abs(x), 0.001)`, `rank(volume)`), or prescriptive formula templates into prompts. Never inject raw paper formula patterns into prompts or prioritize them over LLM generation.
-- **Generic & Creative Exploration**: Keep prompts generic. Supply foundational primitives (FASTEXPR grammar, catalog operators and signatures, dynamically retrieved fields with metadata, economic intuition, policy constraints) without dictating structural archetypes or formula recipes. Allow the LLM full freedom to innovate and explore novel alpha spaces.
-- **Dynamic Policy & Dynamic Catalog**: Never hardcode magic threshold numbers (Sharpe, turnover, fitness) or static field lists (`CORE_PROMPT_FIELDS`). All thresholds and fields must be dynamically resolved from the active `EvaluationPolicy` and `BrainCatalog`.
-- **Objective Diagnostic Feedback**: When simulation fails, report objective quantitative metrics and trade-offs; never prescribe specific operators or formula fixes.
+## 8. Definition of Successful Submitted Alpha (Live WQ Brain Standard)
 
-## 7. Definition of Successful Submitted Alpha (Live WQ Brain Submission Standard)
+- **Real Platform Submission & API Confirmation Required**: Local mock, simulation, or unit test pass is NEVER considered a completed submission. The alpha MUST be submitted via WorldQuant Brain Direct API / platform and listed in OS tracking state (`https://platform.worldquantbrain.com/alphas/submitted`).
+- **Strict Distinction**: Explicitly distinguish `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`.
 
-When the user requests to successfully create/submit an alpha ("tạo thành công submitted alpha", "nộp alpha thành công"):
-- **Real Platform Submission & API Confirmation Required**: A local mock, unit test simulation, or fixture test pass is NEVER considered a completed submission. The alpha MUST be submitted successfully through the WorldQuant Brain Direct API / platform.
-- **Authoritative Status on WQ Brain**: Success is ONLY established after confirming that the alpha has been received by WorldQuant Brain and is officially listed in the Out-of-Sample (OS) tracking state on `https://platform.worldquantbrain.com/alphas/submitted` (or verified via live API probe with a valid external WorldQuant alpha ID).
-- **Strict Distinction between Simulation vs Real Submission**: Explicitly distinguish between local unit/integration simulation (`SIMULATED`) and live production submission (`REAL`). Never state or imply that an alpha has been submitted to WorldQuant unless real platform API evidence exists.
+## 9. Objective, Full-Spectrum Metrics Reporting
 
-## 8. Objective, Full-Spectrum Metrics Reporting (Anti-Hyperbole & No Cherry-Picking Standard)
+- **Full Spectrum Required**: Report complete unvarnished metrics across ALL checks (`Sharpe`, `Fitness`, `Turnover`, `Returns`, `Drawdown`, `Margin`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `UNITS`, `SELF_CORRELATION`). Never cherry-pick.
+- **Anti-Hyperbole**: Never describe a candidate failing platform checks as "successful" or "ready".
+- **Population Transparency**: Report aggregate failure distributions across simulation batches.
 
-When discussing, reporting, or auditing research runs, iterations, and simulated alpha candidates:
-- **Full Spectrum Metrics Required**: The agent MUST report the complete, unvarnished quantitative truth across ALL relevant metrics and checks (`Sharpe`, `Fitness`, `Turnover`, `Returns`, `Drawdown`, `Margin`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `UNITS`, `SELF_CORRELATION`). Never cherry-pick 1 or 2 high numbers (e.g. citing only a high Sharpe) while glossing over failing checks.
-- **Anti-Hyperbole & Strict Honesty**: Never praise or describe an alpha as "successful", "ready", "elite", or "top-tier" if it fails any platform checks (such as `CONCENTRATED_WEIGHT`, `LOW_FITNESS`, or `HIGH_TURNOVER`). Clearly label candidates that fail checks as non-submittable / needing remediation.
-- **Population-Level Failure Transparency**: Explicitly report aggregate failure distributions across the simulation population (e.g., % of simulations failing `LOW_FITNESS`, % failing `CONCENTRATED_WEIGHT`, % with `UNITS` warnings) to give an accurate diagnosis of pipeline health.
+## 10. Standard for Trace & Observation Audit (Langfuse REST API First)
 
-## 9. Standard for Trace & Observation Audit (Langfuse REST API First)
-
-When auditing, debugging, or observing any pipeline execution given a **Trace ID** or **Observation ID**:
-- **Mandatory Langfuse REST API Over Raw Logs**: Never scan local text logs or terminal stdout to locate trace/observation details. Logs are not persisted by default, lack trace indexing, and interleave asynchronous calls. Always query the Langfuse REST API directly using credentials and host loaded securely from `.env`.
-  - Trace endpoint: `GET {LANGFUSE_HOST}/api/public/traces/{trace_id}`
-  - Observation endpoint: `GET {LANGFUSE_HOST}/api/public/observations/{observation_id}`
-  - Auth: HTTP Basic Auth with `base64("{LANGFUSE_PUBLIC_KEY}:{LANGFUSE_SECRET_KEY}")`. Never print, log, or leak secret keys to stdout.
-- **Selective Observation Filtering (Prevent Context Overflow)**: Traces routinely produce 100+ observations and megabytes of JSON. Never dump raw trace payloads into agent context. Filter programmatically using Python:
-  - `GENERATION`: Extract LLM prompts, completions, token usage, latency, and costs for target nodes (`llm:AlphaRefinementResponse`, `llm:GeneratedAlphaBatch`, `llm:ResearchHypothesisBatch`).
-  - `SPAN` / `AGENT`: Filter by span name prefix:
-    - `simulate_alpha:*`: Extract `input.expression`, `output.status`, `output.alpha_id`, and `output.metrics` (`sharpe`, `fitness`, `turnover`, `returns`, `drawdown`).
-    - `evaluate_alpha:*`: Extract `output.passed` and `output.rejection_reasons`.
-    - `optimizer:*`: Extract `optimizer:step:*` and `optimizer:variant:*` to inspect optimization mutations, variant evaluations, and score progressions.
-- **Observation ID to Trace Traversal**: When given an isolated `Observation ID`, fetch `/api/public/observations/{obs_id}` first, inspect its payload, and extract `traceId` to expand the full execution context if needed.
-- **Cross-Reference with Application Database (`data/brain-research.db`)**:
-  - The Langfuse trace root metadata carries `run_id`. Use this `run_id` to query relational SQLite tables (`candidates`, `simulations`, `evaluations`, `audit_events`, `runs`) for cross-verification.
-  - If given only a `run_id`, locate the associated `trace_id` inside `runs.state_json` -> `trace_context.trace_id`.
+When auditing with **Trace ID** or **Observation ID**:
+- **Langfuse REST API Over Raw Logs**: Query `GET {LANGFUSE_HOST}/api/public/traces/{trace_id}` and `observations/{observation_id}` with Basic Auth.
+- **Selective Filtering**: Filter `GENERATION` (prompts, tokens, costs) and `SPAN` / `AGENT` prefixes (`simulate_alpha:*`, `evaluate_alpha:*`, `optimizer:*`).
+- **Database Cross-Reference**: Correlate `run_id` and `trace_id` with relational tables in `data/brain-research.db`.
 
 ---
 

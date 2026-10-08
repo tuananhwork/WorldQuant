@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field
 
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.planner import detect_stagnation as detect_stagnation
@@ -35,6 +35,13 @@ from brain_research.domain.transformations import (
     decompose_signal_components,
     extract_denominator_components,
     has_division_operator,
+)
+from brain_research.llm_contracts.synthesis import (
+    FindingReflectionInput,
+    FindingReflectionTask,
+)
+from brain_research.llm_contracts.synthesis import (
+    SynthesisReflection as SynthesisReflection,
 )
 
 
@@ -873,53 +880,6 @@ def _is_mock(obj: Any) -> bool:
     return type(obj).__module__.startswith("unittest.mock")
 
 
-class SynthesisReflection(BaseModel):
-    """Structured output from LLM dynamic finding reflection."""
-
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
-
-    conclusion: str = Field(
-        min_length=1,
-        max_length=4_096,
-        description="Concise synthesis under 1000 tokens (1-2 tightly written paragraphs) focusing exclusively on the underlying economic mechanism and key empirical facts.",
-    )
-    confidence: float = Field(default=0.7, ge=0.0, le=1.0)
-    evidence_summary: str = Field(default="", max_length=16_384)
-    tags: list[str] = Field(default_factory=list, max_length=6)
-
-    @field_validator("tags", mode="before")
-    @classmethod
-    def _sanitize_tags(cls, v: Any) -> list[str]:
-        if not v:
-            return []
-        if isinstance(v, str):
-            raw_items = [item.strip() for item in v.split(",")] if "," in v else [v]
-        elif isinstance(v, (list, tuple, set)):
-            raw_items = list(v)
-        else:
-            raw_items = [str(v)]
-
-        cleaned_tags: list[str] = []
-        for item in raw_items:
-            tag_str = str(item).strip().lower()
-            cleaned = re.sub(r"[^a-z0-9_]+", "_", tag_str)
-            cleaned = re.sub(r"_+", "_", cleaned).strip("_")
-            # A model can technically return one syntactically valid but
-            # unbounded concatenated tag. Keep the trace and prompt context
-            # bounded without changing ordinary short semantic tags.
-            if len(cleaned) > 64:
-                cleaned = cleaned[:64].rstrip("_")
-            if cleaned and cleaned not in cleaned_tags:
-                cleaned_tags.append(cleaned)
-        return cleaned_tags[:6]
-
-    @property
-    def next_actions(self) -> list[str]:
-        """Expose only a safe, deterministic directive for legacy graph consumers."""
-        return [
-            "Compare observed metrics with active policy thresholds and document the measured trade-offs."
-        ]
-
 
 def _build_reflection_prompt(
     *,
@@ -1565,10 +1525,10 @@ class FindingSynthesizer:
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            except TypeError, AttributeError:
+            except (TypeError, AttributeError):
                 try:
                     raw_response = gen.generate(user_prompt)
-                except TypeError, AttributeError:
+                except (TypeError, AttributeError):
                     raw_response = gen.generate()
         elif (
             is_mock_obj
@@ -1589,80 +1549,47 @@ class FindingSynthesizer:
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            except TypeError, AttributeError:
+            except (TypeError, AttributeError):
                 try:
                     raw_response = gen(user_prompt)
-                except TypeError, AttributeError:
+                except (TypeError, AttributeError):
                     raw_response = gen()
         else:
-            if hasattr(gen, "reflect") and callable(getattr(gen, "reflect")):
-                try:
-                    raw_response = gen.reflect(
-                        hypothesis=hypothesis,
-                        experiments=experiments,
-                        peak_metrics=peak_metrics,
-                        failure_reasons=failure_reasons,
-                        prompt=user_prompt,
-                    )
-                except TypeError:
-                    try:
-                        raw_response = gen.reflect(user_prompt)
-                    except TypeError:
-                        raw_response = gen.reflect()
-            elif hasattr(gen, "complete_json") and callable(
-                getattr(gen, "complete_json")
-            ):
-                try:
-                    raw_response = gen.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=SynthesisReflection,
-                        temperature=1.0,
-                        max_tokens=2048,
-                        metadata=reflection_metadata,
-                        name="llm:finding_synthesis_reflection",
-                    )
-                except TypeError:
-                    raw_response = gen.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=SynthesisReflection,
-                    )
-            elif (
-                hasattr(gen, "client")
-                and hasattr(gen.client, "complete_json")
-                and callable(getattr(gen.client, "complete_json", None))
-            ):
-                try:
-                    raw_response = gen.client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=SynthesisReflection,
-                        temperature=1.0,
-                        max_tokens=2048,
-                        metadata=reflection_metadata,
-                        name="llm:finding_synthesis_reflection",
-                    )
-                except TypeError:
-                    raw_response = gen.client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=SynthesisReflection,
-                    )
-            elif hasattr(gen, "generate") and callable(getattr(gen, "generate")):
-                try:
-                    raw_response = gen.generate(
-                        hypothesis=hypothesis,
-                        experiments=experiments,
-                        peak_metrics=peak_metrics,
-                        failure_reasons=failure_reasons,
-                        prompt=user_prompt,
-                    )
-                except TypeError, AttributeError:
-                    try:
-                        raw_response = gen.generate(user_prompt)
-                    except TypeError, AttributeError:
-                        raw_response = gen.generate()
+            client = getattr(gen, "client", gen)
+            if hasattr(client, "complete_json") and callable(getattr(client, "complete_json", None)):
+                hyp_stmt = getattr(hypothesis, "statement", None) or (
+                    hypothesis.get("statement") if isinstance(hypothesis, dict) else str(hypothesis)
+                )
+                task = FindingReflectionTask()
+                finding_input = FindingReflectionInput(
+                    hypothesis_statement=str(hyp_stmt or ""),
+                    experiments=experiments or [],
+                    peak_metrics=peak_metrics or {},
+                    failure_reasons=failure_reasons or [],
+                )
+                raw_response = task.execute(
+                    client,
+                    finding_input,
+                    temperature=1.0,
+                    max_tokens=2048,
+                    metadata=reflection_metadata,
+                )
+            elif hasattr(gen, "reflect") and callable(getattr(gen, "reflect", None)):
+                raw_response = gen.reflect(
+                    hypothesis=hypothesis,
+                    experiments=experiments,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=failure_reasons,
+                    prompt=user_prompt,
+                )
+            elif hasattr(gen, "generate") and callable(getattr(gen, "generate", None)):
+                raw_response = gen.generate(
+                    hypothesis=hypothesis,
+                    experiments=experiments,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=failure_reasons,
+                    prompt=user_prompt,
+                )
             elif callable(gen):
                 try:
                     raw_response = gen(
@@ -1672,16 +1599,15 @@ class FindingSynthesizer:
                         failure_reasons=failure_reasons,
                         prompt=user_prompt,
                     )
-                except TypeError, AttributeError:
+                except (TypeError, AttributeError):
                     try:
                         raw_response = gen(user_prompt)
-                    except TypeError, AttributeError:
+                    except (TypeError, AttributeError):
                         raw_response = gen()
             else:
                 raise TypeError(
                     f"Generator {type(gen)} does not implement reflect, complete_json, client.complete_json, generate, or __call__"
                 )
-
         return _parse_reflection_response(raw_response)
 
     def _heuristic_synthesize(

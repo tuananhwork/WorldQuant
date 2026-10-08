@@ -7,8 +7,6 @@ import os
 import re
 from typing import Any, cast
 
-from pydantic import ValidationError
-
 from brain_research.application.context_compiler import (
     discover_theme_catalog_anchors,
     format_catalog_anchors_for_prompt,
@@ -19,7 +17,7 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_formulation,
     sanitize_english_context,
 )
-from brain_research.application.llm import LLMContractError, OpenAICompatibleClient
+from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_contracts import (
     FieldIntentMapper,
     ResearchSourceGate,
@@ -85,6 +83,10 @@ from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
     pipeline_mode_for_run,
+)
+from brain_research.llm_contracts.hypothesis import (
+    HypothesisBatchTask,
+    HypothesisInput,
 )
 
 __all__ = [
@@ -948,36 +950,21 @@ def _hypothesis_agent(
                 f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
                 f"Theme Guidance: {theme_guidance['economic_rationale']}\n"
             )
-
             pivot_formulation: HypothesisFormulation | None = None
-            raw_pivot: Any = None
             try:
-                try:
-                    raw_pivot = client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=ResearchHypothesisBatch,
-                        temperature=0.5,
-                        metadata=hypothesis_llm_metadata,
-                        strict_schema=False,
-                    )
-                except TypeError, LLMContractError, ValidationError:
-                    try:
-                        raw_pivot = client.complete_json(
-                            system=system_prompt,
-                            user=user_prompt,
-                            response_model=HypothesisFormulation,
-                            temperature=0.5,
-                            metadata=hypothesis_llm_metadata,
-                            strict_schema=False,
-                        )
-                    except TypeError:
-                        raw_pivot = client.complete_json(
-                            system=system_prompt,
-                            user=user_prompt,
-                            response_model=HypothesisFormulation,
-                            temperature=0.5,
-                        )
+                raw_pivot = HypothesisBatchTask().execute_with_fallback(
+                    client,
+                    HypothesisInput(
+                        target_universe=prompt_target_univ,
+                        target_region=prompt_target_reg,
+                        active_theme=active_theme.value,
+                        theme_guidance=str(theme_guidance.get("economic_rationale", "")),
+                        custom_system_prompt=system_prompt,
+                        custom_user_prompt=user_prompt,
+                        is_pivot=True,
+                    ),
+                    metadata=hypothesis_llm_metadata,
+                )
             except Exception as exc:
                 logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
                 raw_pivot = None
@@ -1388,34 +1375,20 @@ def _hypothesis_agent(
                     f"{prior_hyp_context}"
                     "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
                 )
-
                 try:
-                    try:
-                        batch_res = client.complete_json(
-                            system=system_prompt,
-                            user=user_prompt,
-                            response_model=ResearchHypothesisBatch,
-                            temperature=0.5,
-                            metadata=hypothesis_llm_metadata,
-                            strict_schema=False,
-                        )
-                    except TypeError, LLMContractError, ValidationError:
-                        try:
-                            batch_res = client.complete_json(
-                                system=system_prompt,
-                                user=user_prompt,
-                                response_model=HypothesisFormulation,
-                                temperature=0.5,
-                                metadata=hypothesis_llm_metadata,
-                                strict_schema=False,
-                            )
-                        except TypeError:
-                            batch_res = client.complete_json(
-                                system=system_prompt,
-                                user=user_prompt,
-                                response_model=HypothesisFormulation,
-                                temperature=0.5,
-                            )
+                    batch_res = HypothesisBatchTask().execute_with_fallback(
+                        client,
+                        HypothesisInput(
+                            target_universe=prompt_target_univ,
+                            target_region=prompt_target_reg,
+                            active_theme=active_theme.value if hasattr(active_theme, "value") else str(active_theme),
+                            theme_guidance=str(theme_guidance.get("economic_rationale", "") if isinstance(theme_guidance, dict) else theme_guidance),
+                            custom_system_prompt=system_prompt,
+                            custom_user_prompt=user_prompt,
+                            is_pivot=False,
+                        ),
+                        metadata=hypothesis_llm_metadata,
+                    )
                     if (
                         isinstance(batch_res, ResearchHypothesisBatch)
                         and batch_res.hypotheses

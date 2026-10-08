@@ -13,12 +13,52 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from enum import Enum, StrEnum
+from enum import StrEnum
 from math import isfinite
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from typing_extensions import Self
+
+from brain_research.llm_contracts.cartography import (
+    DataCartographyConceptMapping as DataCartographyConceptMapping,
+)
+from brain_research.llm_contracts.cartography import (
+    DataCartographyContract as DataCartographyContract,
+)
+from brain_research.llm_contracts.hypothesis import (
+    FalsificationMetricThreshold as FalsificationMetricThreshold,
+)
+from brain_research.llm_contracts.hypothesis import (
+    HypothesisFormulation as HypothesisFormulation,
+)
+from brain_research.llm_contracts.hypothesis import (
+    ResearchHypothesisBatch as ResearchHypothesisBatch,
+)
+from brain_research.llm_contracts.refinement import (
+    AlphaRefinementResponse as AlphaRefinementResponse,
+)
+from brain_research.llm_contracts.refinement import (
+    RefinedAlphaCandidate as RefinedAlphaCandidate,
+)
+from brain_research.llm_contracts.refinement import (
+    SyntaxRepairResponse as SyntaxRepairResponse,
+)
+from brain_research.llm_contracts.strategist import (
+    CandidateBatchDisposition as CandidateBatchDisposition,
+)
+from brain_research.llm_contracts.strategist import (
+    CandidateDispositionType as CandidateDispositionType,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType as StrategicDecisionType,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDirective as StrategicDirective,
+)
+from brain_research.llm_contracts.strategist import (
+    SynthesisReflectionDecision as SynthesisReflectionDecision,
+)
 
 FAILURE_CODE_MAX_LENGTH = 128
 FAILURE_CODE_TRUNCATION_SUFFIX = "...[truncated]"
@@ -207,137 +247,6 @@ class Horizon(StrictModel):
     unit: HorizonUnit
 
 
-class FalsificationMetricThreshold(StrictModel):
-    """Metric threshold for quantitative hypothesis falsification."""
-
-    metric: str
-    operator: str  # "<", ">", "<=", ">="
-    threshold: float
-    rationale: str = ""
-    window: str | None = None
-
-
-class HypothesisFormulation(StrictModel):
-    """Bounded structured hypothesis formulation with immutable lineage identity."""
-
-    @model_validator(mode="before")
-    @classmethod
-    def normalize_provider_shapes(cls, value: Any) -> Any:
-        """Accept common JSON-mode provider shapes before strict validation."""
-
-        if not isinstance(value, dict):
-            return value
-        data = dict(value)
-        rationale = data.get("rationale")
-        if isinstance(rationale, dict):
-            sourced = rationale.get("sourced_evidence", [])
-            if isinstance(sourced, list):
-                evidence = [str(item).strip() for item in sourced if str(item).strip()]
-                data["rationale"] = (
-                    "Sourced evidence: " + "; ".join(evidence) if evidence else ""
-                )
-            else:
-                data["rationale"] = str(sourced or "")
-            assumptions = rationale.get("assumptions")
-            if isinstance(assumptions, list) and not data.get("assumptions"):
-                data["assumptions"] = assumptions
-        if isinstance(data.get("falsification_thresholds"), dict):
-            # Qualitative descriptions cannot become numeric policy thresholds.
-            # The graph derives missing thresholds from the active policy.
-            data["falsification_thresholds"] = []
-        elif isinstance(data.get("falsification_thresholds"), list) and any(
-            not isinstance(item, dict) for item in data["falsification_thresholds"]
-        ):
-            data["falsification_thresholds"] = []
-        horizon = data.get("holding_horizon_days")
-        if isinstance(horizon, dict):
-            for key in ("max", "value", "min"):
-                candidate = horizon.get(key)
-                if isinstance(candidate, int) and not isinstance(candidate, bool):
-                    data["holding_horizon_days"] = candidate
-                    break
-        elif isinstance(horizon, list):
-            numeric_horizons = [
-                item
-                for item in horizon
-                if isinstance(item, int) and not isinstance(item, bool)
-            ]
-            if numeric_horizons:
-                data["holding_horizon_days"] = max(numeric_horizons)
-        if data.get("expected_direction") is None:
-            data["expected_direction"] = "null"
-        elif isinstance(data.get("expected_direction"), str):
-            exp_dir = str(data["expected_direction"]).strip()
-            if len(exp_dir) > 256:
-                data["expected_direction"] = exp_dir[:256]
-
-        for list_field in (
-            "falsification_criteria",
-            "assumptions",
-            "target_proxies",
-            "target_categories",
-            "target_field_keywords",
-            "target_data_descriptions",
-            "target_field_descriptions",
-            "supporting_claim_ids",
-            "target_intents",
-        ):
-            if list_field in data:
-                raw_val = data[list_field]
-                if raw_val is None:
-                    data[list_field] = []
-                elif isinstance(raw_val, str):
-                    val_str = raw_val.strip()
-                    if not val_str:
-                        data[list_field] = []
-                    elif any(sep in val_str for sep in (",", ";", "\n")):
-                        data[list_field] = [
-                            item.strip()
-                            for item in re.split(r"[,;\n]+", val_str)
-                            if item.strip()
-                        ]
-                    else:
-                        data[list_field] = [val_str]
-                elif isinstance(raw_val, list):
-                    data[list_field] = [
-                        str(item).strip() for item in raw_val if str(item).strip()
-                    ]
-        descs = data.get("target_field_descriptions")
-        if descs and not data.get("target_data_descriptions"):
-            data["target_data_descriptions"] = list(descs)
-        if "target_intents" in data and isinstance(data["target_intents"], list):
-            data["target_intents"] = data["target_intents"][:8]
-        return data
-
-    title: str = Field(min_length=1, max_length=256)
-    statement: str = Field(min_length=1, max_length=2048)
-    rationale: str = Field(default="", max_length=2048)
-    # Provider-compatible alias used by evidence-first planners.
-    mechanism: str | None = Field(default=None, max_length=2048)
-    lineage_id: str | None = Field(default=None, min_length=1, max_length=128)
-    context_snapshot_hash: str | None = Field(
-        default=None, min_length=64, max_length=64
-    )
-    target_proxies: list[str] = Field(default_factory=list, max_length=32)
-    expected_direction: str = Field(default="positive", max_length=256)
-    holding_horizon_days: int = Field(default=20, ge=1, le=10_000)
-    falsification_criteria: list[str] = Field(default_factory=list, max_length=32)
-    falsification_thresholds: list[FalsificationMetricThreshold] = Field(
-        default_factory=list, max_length=32
-    )
-    target_categories: list[str] = Field(default_factory=list, max_length=16)
-    target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
-    target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
-    target_field_descriptions: list[str] = Field(default_factory=list, max_length=16)
-    supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
-    target_intents: list[str] = Field(default_factory=list, max_length=8)
-    assumptions: list[str] = Field(default_factory=list, max_length=8)
-
-
-class ResearchHypothesisBatch(StrictModel):
-    """Batch of structured hypothesis formulations from LLM or research planning."""
-
-    hypotheses: list[HypothesisFormulation] = Field(min_length=1, max_length=10)
 
 
 class FalsificationCriterion(StrictModel):
@@ -931,141 +840,7 @@ class AlphaCandidate(StrictModel):
     field_intents: list[str] = Field(default_factory=list, max_length=64)
 
 
-class RefinedAlphaCandidate(StrictModel):
-    """Single candidate expression produced by the LLM Alpha Refiner."""
 
-    expression: str = Field(min_length=1, max_length=16_384)
-    rationale: str = Field(default="", max_length=4096)
-    intended_improvements: list[str] = Field(default_factory=list)
-
-
-class AlphaRefinementResponse(StrictModel):
-    """Structured response contract for pure-LLM alpha formula refinement."""
-
-    refined_candidates: list[RefinedAlphaCandidate] = Field(
-        default_factory=list, max_length=12
-    )
-
-
-class SyntaxRepairResponse(StrictModel):
-    """Minimal schema for deterministic AST syntax repair."""
-
-    expression: str = Field(min_length=1, max_length=2048)
-
-
-class StrategicDecisionType(str, Enum):
-    """High-level strategic path selected by the LLM Strategist."""
-
-    DEEP_REFINE = "DEEP_REFINE"
-    ORTHOGONAL_PIVOT = "ORTHOGONAL_PIVOT"
-    EXPLORATION_JUMP = "EXPLORATION_JUMP"
-    CONTINUE_HYPOTHESIS = "CONTINUE_HYPOTHESIS"
-    NEW_HYPOTHESIS = "NEW_HYPOTHESIS"
-    PROMOTE = "PROMOTE"
-    ABANDON = "ABANDON"
-
-
-class StrategicDirective(StrictModel):
-    """Actionable guidance for mathematical alpha formula engineering."""
-
-    action: str = Field(description="Actionable guidance for formula engineering")
-    intended_improvement: str = Field(
-        description="Target metric to improve, e.g. Sharpe, Turnover, Margin"
-    )
-
-
-class CandidateDispositionType(str, Enum):
-    """Actionable disposition assigned to each candidate in a batch by the LLM Strategist."""
-
-    PROMOTE = "PROMOTE"
-    REFINE = "REFINE"
-    DISCARD = "DISCARD"
-
-
-class CandidateBatchDisposition(StrictModel):
-    """Specific disposition decision for a candidate within the evaluated batch."""
-
-    candidate_id: str = Field(description="ID of the evaluated candidate")
-    disposition: CandidateDispositionType = Field(
-        default=CandidateDispositionType.DISCARD,
-        description="Strategic disposition (PROMOTE, REFINE, or DISCARD)",
-    )
-
-
-class SynthesisReflectionDecision(StrictModel):
-    """Structured response contract for pure-LLM Strategist reflection and decision."""
-
-    economic_diagnosis: str = Field(
-        description="Deep qualitative and quantitative analysis of the observed market anomaly and failure bottlenecks"
-    )
-    chosen_decision: StrategicDecisionType = Field(
-        description="High-level strategic path selected by the LLM Strategist"
-    )
-    target_candidate_id: str | None = Field(
-        default=None,
-        description="Specific candidate ID in lineage to evolve from, enabling natural peak rollback",
-    )
-    confidence_score: float = Field(
-        default=0.85,
-        ge=0.0,
-        le=1.0,
-        description="Confidence in the proposed direction",
-    )
-    strategic_directives: list[StrategicDirective] = Field(
-        default_factory=list,
-        description="Specific, non-prescriptive mathematical instructions for the Modeler",
-    )
-    forbidden_motifs: list[str] = Field(
-        default_factory=list,
-        description="Mathematical patterns or operators to avoid",
-    )
-    suggested_operator_pool: list[str] = Field(
-        default_factory=list,
-        description="Allowed catalog operators relevant to this strategy",
-    )
-    batch_dispositions: list[CandidateBatchDisposition] = Field(
-        default_factory=list,
-        description="Autonomous disposition for each individual candidate in the evaluated batch (PROMOTE, REFINE, or DISCARD)",
-    )
-
-
-class DataCartographyConceptMapping(StrictModel):
-    """Mapping of a single economic concept from the hypothesis to specific catalog datafields (ADR-181)."""
-
-    concept_name: str = Field(description="Name or description of the economic/accounting concept")
-    selected_fields: list[str] = Field(
-        default_factory=list,
-        description="Catalog datafields selected to represent this economic concept",
-    )
-    rationale: str = Field(
-        default="",
-        description="Economic and quantitative justification for selecting these specific datafields",
-    )
-
-
-class DataCartographyContract(StrictModel):
-    """Authoritative contract output produced by the DataCartographerAgent via tool exploration (ADR-181)."""
-
-    cartography_status: str = Field(
-        default="COMPLETED",
-        description="Status of the data cartography exploration (COMPLETED, PARTIAL, FAILED)",
-    )
-    reasoning_summary: str = Field(
-        default="",
-        description="Synthesis explaining how the selected fields fulfill all hypothesis pillars without redundancy",
-    )
-    mapped_concepts: list[DataCartographyConceptMapping] = Field(
-        default_factory=list,
-        description="Detailed concept-by-concept datafield mapping",
-    )
-    final_selected_fields: list[str] = Field(
-        default_factory=list,
-        description="Authoritative, deduplicated list of catalog datafields for expression generation",
-    )
-    suggested_grouping_field: str = Field(
-        default="subindustry",
-        description="Canonical classification field to anchor cross-sectional grouping and neutralization",
-    )
 
 
 class SimulationRequest(StrictModel):

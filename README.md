@@ -1,9 +1,9 @@
 # WorldQuant Brain Alpha Factory
 
 Nền tảng tự hành nghiên cứu và phát triển tín hiệu định lượng (Alpha) cho WorldQuant BRAIN dựa trên Python 3.14 và LangGraph:
-**Research → Generate → AST / Static Validate → Deduplicate → Simulate → Evaluate → Reconcile → Gated Submit**
+**Research & Data Cartography → Expression Generation → AST Validation → Screening Sim & Eval → Full Simulation → Evaluation → Strategist Decision → Post-IS Optimization → Robustness → Promotion → Reconcile → Gated Submit**
 
-Hệ thống tích hợp vòng lặp học hỏi tự hoàn thiện (Self-Improving Feedback Loop), bộ nhớ phát hiện định lượng dài hạn (Findings Memory), quản lý tương quan danh mục (Portfolio Correlation), dual-persistence (PostgreSQL / SQLite), Web Dashboard thời gian thực và hệ thống ngắt mạch khẩn cấp (Emergency Stop & Soft Pause).
+Hệ thống tích hợp kiến trúc LangGraph DAG 22 nodes tự hành, vòng lặp học hỏi tự hoàn thiện (Self-Improving Feedback Loop), bộ nhớ phát hiện định lượng dài hạn (Findings Memory), tối ưu hóa đa mục tiêu Pareto (Post-IS Optimizer), kiểm thử độ bền đa kịch bản (Robustness Suite), quản lý tương quan danh mục (Portfolio Correlation), dual-persistence (PostgreSQL / SQLite), Web Dashboard thời gian thực và hệ thống ngắt mạch khẩn cấp (Emergency Stop & Soft Pause).
 
 ---
 
@@ -213,12 +213,12 @@ Truy cập Langfuse Web UI tại: `http://127.0.0.1:3000`.
 ```
 .
 ├── src/brain_research/             # Mã nguồn ứng dụng chính
-│   ├── adapters/                   # Browser CDP, Direct API, Live Probe, LLM client
-│   ├── agents/                     # Supervisor, Research, Alpha, Browser, Evaluation agents
-│   ├── application/                # Contracts, artifacts, worker, submission, audit, tracing
+│   ├── adapters/                   # Browser CDP, Direct API, Live Probe
+│   ├── agents/                     # Research, Alpha (Modeler, Strategist), Data Cartographer, Evaluation
+│   ├── application/                # LLM client, generation, analysis, optimizer, robustness, tracing
 │   ├── benchmark/                  # Memory findings, portfolio metrics, protocols
-│   ├── domain/                     # Expressions, parser, AST compiler, policy, models
-│   ├── graph/                      # LangGraph DAG state, workflow builder, pipeline nodes
+│   ├── domain/                     # Expressions, AST compiler/stabilizers, policy, catalog, models
+│   ├── graph/                      # LangGraph autonomous DAG, workflow builder, state, nodes/
 │   ├── persistence/                # SQLAlchemy models, SQLite & Postgres checkpointers
 │   ├── ui_dist/                    # Bản build production của Web Dashboard
 │   ├── api.py                      # FastAPI routes, SSE streaming, control endpoints

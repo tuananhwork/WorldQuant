@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository status
 
 - **Python & Packaging**: Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
-- **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph, FastAPI control plane, and dual SQLite/PostgreSQL persistence.
+- **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph DAG (22 nodes), FastAPI control plane, and dual SQLite/PostgreSQL persistence.
 - **Frontend Dashboard**: Web UI built with Vite, React, TypeScript, and Tailwind CSS under `ui/`, served production-ready from `src/brain_research/ui_dist/`.
 - **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `worker`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `report`, `export-report`, `status`, `queue`, `approve-policy`, `approve-submit`, `check-submit`, `probe`, `catalog`, `prune-checkpoints`, `prune-orphaned-experiments`).
 - **Safety Gates**: Real WorldQuant Submit is strictly policy-gated (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false` by default, requiring explicit verification and quota).
@@ -43,13 +43,9 @@ uv run python -m compileall -q src tests main.py
 
 ### CLI operations
 ```bash
-# Run system preflight diagnostics
+# System diagnostics and research runs
 uv run python main.py doctor
-
-# Run single or loop research execution
 uv run python main.py run --loop --max-iterations 10
-
-# Run continuous background autonomous worker
 RESEARCH_LOOP_ENABLED=true uv run python main.py worker
 
 # Circuit breaker & pause controls
@@ -76,148 +72,72 @@ uv run python main.py catalog sync --delay 2.1
 uv run python main.py catalog sync --operators-only
 uv run python main.py catalog sync --force-operators
 
-# Maintenance: prune old SQLite checkpoints and vacuum
+# Maintenance
 uv run python main.py prune-checkpoints --older-than-days 7
-
-# Maintenance: purge orphaned experiment records from DB
 uv run python main.py prune-orphaned-experiments --dry-run
 uv run python main.py prune-orphaned-experiments --confirm
 ```
 
-### Web Dashboard & API
+### Web Dashboard & Docker
 ```bash
-# Start FastAPI backend & dashboard UI
+# FastAPI backend & UI
 uv run uvicorn brain_research.api:app --reload
-
-# Build UI assets (Vite/React/Tailwind) into src/brain_research/ui_dist
 cd ui && npm install && npm run build && cd ..
-```
 
-### Docker, PostgreSQL & Langfuse Observability
-```bash
-# Launch PostgreSQL and FastAPI API
+# Docker PostgreSQL + API
 docker compose up --build -d
 docker compose ps
-
-# Health & readiness checks
 curl -fsS http://127.0.0.1:8000/healthz
 curl -fsS http://127.0.0.1:8000/readyz
-
-# Run Alembic database migrations
 uv run alembic upgrade head
-
-# Run autonomous worker container profile
-RESEARCH_LOOP_ENABLED=true docker compose --profile worker up --build -d worker
-
-# Optional: Launch Langfuse observability stack (ClickHouse, MinIO, Redis, Postgres, Langfuse UI)
-docker compose -f docker-compose.langfuse.yml up -d
 ```
 
-## ECC and TDD rules
+## Core Engineering Rules & Pointers
 
-### Everything Claude Code (ECC) guidelines
+All engineering activities must adhere strictly to canonical standards under `docs/dev_rules/`:
 
-- **Tooling boundary**: `.claude/` contains the vendored ECC plugin/skills/agents ecosystem (`v2.2.0`). Treat it as external repository tooling. Never edit files in `.claude/` merely to satisfy linters.
-- **Targeted validation**: Application checks must strictly target `src`, `tests`, and `main.py` (e.g. `uv run ruff check src tests main.py`).
-- **Agent orchestration**: Apply specialized agent mindsets proactively:
-  - Complex feature planning or refactoring: plan phases and risks before execution.
-  - **Docs-first for non-trivial work**: before implementing a feature, cross-module change, contract/data change, refactor, security/safety change, or architectural/operational decision, create or update the appropriate Vietnamese document under `docs/` with scope, assumptions, dependencies, acceptance criteria, risks, and rollback/stop conditions.
-  - **Delegate after documentation**: once the document exists, create one or more focused subagents according to feature size; give each an explicit non-overlapping scope, contract, tests, and handoff evidence.
-  - **Audit before conclusion**: independently audit the implementation against the document, diff, acceptance criteria, tests, and security boundaries; resolve or report every finding.
-  - **Evidence-based conclusion**: conclusions must cite exact paths/lines or diff summaries, commands, exit codes, and concrete test/lint/type-check results; do not make unsupported qualitative claims.
-  - Architectural decisions: adhere to contracts and bounded vertical slices.
-  - Quality and security checks: review diffs for vulnerabilities, boundary validation, and leaked secrets before committing.
-  - For trivial changes, planning/delegation may be skipped, but a concrete verification check and evidence are still required.
-  - See `docs/dev_rules/CLAUDE.md`, section 5, for the mandatory workflow and handoff record.
-  - **Reusable scripts**: when writing reusable CLI utilities/scripts intended for repeated use, place them in `scripts/` and register them with a short description in `scripts/index.md`.
-  - **Ad-hoc scripts**: save temporary/ad-hoc single-use scripts in `.local/`; clean them up immediately after the interaction round once no longer needed.
-- **Core design principles**:
-  - *Immutability*: Always create and return new objects or state structures; never mutate in-place parameters or shared state.
-  - *Security-first*: Validate all inputs at domain boundaries, enforce rate limits/auth boundaries, and never hardcode secrets.
-  - *Surgical execution*: Touch only what is strictly required to satisfy the goal; avoid speculative abstractions.
-- **Workflow surface**: `skills/` is the canonical workflow surface; `commands/` is retained only for legacy compatibility.
-- **LLM prompt architecture & de-biasing**: Adhere strictly to `docs/dev_rules/LLM_PROMPT_RULES.md`:
-  - *100% Pure Standard English*: All prompts, feedback, cues, and directives must be in standard technical English (Vietnamese is strictly for human documentation, UI, and CLI logs).
-  - *Zero Sample Alpha Hardcoding*: Never hardcode sample alpha formulas, formula examples, or prescriptive formula recipes in prompts.
-  - *Generic & Creative Exploration*: Keep prompts generic, supplying grammar, operators, dynamically retrieved fields, and economic intuition without steering toward fixed archetypes.
-  - *Dynamic Policy & Catalog*: Dynamically inject policy thresholds and catalog metadata; never hardcode magic numbers or static field lists.
-  - *Objective Diagnostic Feedback*: Report quantitative observed vs threshold metrics and trade-offs without dictating specific formula fixes.
+1. **Agent Behavior & Protocol (`docs/dev_rules/CLAUDE.md`)**:
+   - *Think before coding*: Explicit assumptions, surgical changes, no speculative abstractions.
+   - *Docs-first mandatory gate*: For any non-trivial change, write Vietnamese doc under `docs/` first (`docs/plans/`, `docs/specs/`, `docs/prds/`, or decision record).
+   - *Subagent delegation & independent audit*: Delegate with isolated scopes; conduct independent audit before declaring completion.
+   - *Evidence-based conclusion*: Report concrete paths/lines, commands, exit codes, and test outputs.
+   - *Scripts*: Reusable in `scripts/` (index in `scripts/index.md`); ad-hoc in `.local/` (clean up immediately).
 
-### Test-Driven Development (TDD) rules
+2. **Test-Driven Development (TDD)**:
+   - Mandatory Red-Green-Refactor cycle. Minimum 80% test coverage target.
+   - Never weaken assertions to force tests to pass; fix underlying implementation.
 
-- **Mandatory Red-Green-Refactor cycle**:
-  1. **Red**: Write the test first before writing any implementation code. Run the test and verify it fails with the expected failure (`uv run pytest tests/path/to/test.py -q`).
-  2. **Green**: Write the minimal application code in `src/` necessary to make the test pass.
-  3. **Refactor**: Clean up and simplify the implementation, maintain immutability and readability, and verify all tests continue to pass.
-- **Coverage standard**: Maintain >= 80% test coverage on application code (`uv run pytest --cov=src --cov-report=term-missing`).
-- **Test layers and integrity**:
-  - Separate unit tests (`tests/unit/`, marked for fast execution via `-m "not slow"`) from end-to-end/acceptance tests.
-  - Never weaken, disable, or mock away failing assertions to force tests to pass; fix the underlying implementation unless the specification/contract has explicitly changed.
-  - Explicitly verify external interaction boundaries: distinguish `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`.
+3. **Live Submission Standard & Metrics Reporting**:
+   - *Real WQ Brain submission only*: Local mock/simulation pass is NEVER a completed submission. Success requires external alpha ID and OS listing on platform.
+   - *Full-spectrum metrics*: Report Sharpe, Fitness, Turnover, Margin, Drawdown, Returns, and failing checks objectively. Anti-hyperbole standard.
 
-### Definition of Successful Submitted Alpha (Live WQ Brain Standard)
+4. **Observability & Trace Auditing**:
+   - Langfuse REST API first: Always query `GET /api/public/traces/{id}` or `observations/{id}` using `.env` credentials. Never dump raw megabyte logs.
 
-When the user requests to successfully create/submit an alpha ("tạo thành công submitted alpha", "nộp alpha thành công"):
-- **Real Platform Submission & API Confirmation Required**: A local mock, unit test simulation, or fixture test pass is NEVER considered a completed submission. The alpha MUST be submitted successfully through the WorldQuant Brain Direct API / platform.
-- **Authoritative Status on WQ Brain**: Success is ONLY established after confirming that the alpha has been received by WorldQuant Brain and is officially listed in the Out-of-Sample (OS) tracking state on `https://platform.worldquantbrain.com/alphas/submitted` (or verified via live API probe with a valid external WorldQuant alpha ID).
-- **Strict Distinction between Simulation vs Real Submission**: Explicitly distinguish between local unit/integration simulation (`SIMULATED`) and live production submission (`REAL`). Never state or imply that an alpha has been submitted to WorldQuant unless real platform API evidence exists.
+5. **LLM Prompt Architecture (`docs/dev_rules/LLM_PROMPT_RULES.md`)**:
+   - 100% Pure Standard English across all prompts, feedback, and cues.
+   - Zero sample alpha hardcoding and zero prompt priming.
+   - Generic creative exploration; dynamic policy thresholds and catalog metadata injection.
 
-### Objective, Full-Spectrum Metrics Reporting (Anti-Hyperbole & No Cherry-Picking Standard)
+6. **LLM Schema Architecture (`docs/dev_rules/LLM_SCHEMA_RULES.md`)**:
+   - Dual typed contracts: Every task defines `InputT` and `OutputT` inheriting `StrictContractModel`.
+   - Domain isolation: Keep `domain/models.py` clean; place LLM tasks in `src/brain_research/llm_contracts/`.
+   - Pydantic-driven tools: Define tools via `BaseTool` with typed argument validation. No raw JSON schema dicts.
+   - Standard client protocol: Eliminate `is_mock_obj` introspection hacks in production code.
 
-When discussing, reporting, or auditing research runs, iterations, and simulated alpha candidates:
-- **Full Spectrum Metrics Required**: The agent MUST report the complete, unvarnished quantitative truth across ALL relevant metrics and checks (`Sharpe`, `Fitness`, `Turnover`, `Returns`, `Drawdown`, `Margin`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `UNITS`, `SELF_CORRELATION`). Never cherry-pick 1 or 2 high numbers (e.g. citing only a high Sharpe) while glossing over failing checks.
-- **Anti-Hyperbole & Strict Honesty**: Never praise or describe an alpha as "successful", "ready", "elite", or "top-tier" if it fails any platform checks (such as `CONCENTRATED_WEIGHT`, `LOW_FITNESS`, or `HIGH_TURNOVER`). Clearly label candidates that fail checks as non-submittable / needing remediation.
-- **Population-Level Failure Transparency**: Explicitly report aggregate failure distributions across the simulation population (e.g., % of simulations failing `LOW_FITNESS`, % failing `CONCENTRATED_WEIGHT`, % with `UNITS` warnings) to give an accurate diagnosis of pipeline health.
-
-### Standard for Trace & Observation Audit (Langfuse REST API First)
-
-When auditing, debugging, or observing execution given a **Trace ID** or **Observation ID**:
-- **Mandatory Langfuse REST API Over Raw Logs**: Never scan local text logs or terminal stdout to locate trace/observation details (logs lack trace indexing and are unpersisted by default). Query the Langfuse REST API directly using credentials and host loaded securely from `.env`:
-  - Trace endpoint: `GET {LANGFUSE_HOST}/api/public/traces/{trace_id}`
-  - Observation endpoint: `GET {LANGFUSE_HOST}/api/public/observations/{observation_id}`
-  - Auth: HTTP Basic Auth with `base64("{LANGFUSE_PUBLIC_KEY}:{LANGFUSE_SECRET_KEY}")`. Never print, log, or leak secret keys to stdout.
-- **Selective Observation Filtering (Prevent Context Overflow)**: Traces routinely produce 100+ observations and megabytes of JSON. Never dump raw trace payloads into agent context. Filter programmatically using Python:
-  - `GENERATION`: Extract LLM prompts, completions, token usage, latency, and costs for target nodes (`llm:AlphaRefinementResponse`, `llm:GeneratedAlphaBatch`, `llm:ResearchHypothesisBatch`).
-  - `SPAN` / `AGENT`: Filter by span name prefix:
-    - `simulate_alpha:*`: Extract `input.expression`, `output.status`, `output.alpha_id`, and `output.metrics` (`sharpe`, `fitness`, `turnover`, `returns`, `drawdown`).
-    - `evaluate_alpha:*`: Extract `output.passed` and `output.rejection_reasons`.
-    - `optimizer:*`: Extract `optimizer:step:*` and `optimizer:variant:*` to inspect optimization mutations, variant evaluations, and score progressions.
-- **Observation ID to Trace Traversal**: When given an isolated `Observation ID`, fetch `/api/public/observations/{obs_id}` first, inspect its payload, and extract `traceId` to expand the full execution context if needed.
-- **Cross-Reference with Application Database (`data/brain-research.db`)**:
-  - The Langfuse trace root metadata carries `run_id`. Use this `run_id` to query relational SQLite tables (`candidates`, `simulations`, `evaluations`, `audit_events`, `runs`) for cross-verification.
-  - If given only a `run_id`, locate the associated `trace_id` inside `runs.state_json` -> `trace_context.trace_id`.
+7. **Documentation Conventions & Decision Records (`docs/dev_rules/AI_DOCUMENT_RULES.md`)**:
+   - PRDs, plans, specs, reports, decisions written in Vietnamese under matching `docs/` directory.
+   - Every architectural or operating decision must be recorded as `docs/decisions/<id>-<kebab-case-slug>.md` where `<id> = max(existing) + 1`, and indexed in `docs/decisions/README.md`.
 
 ## Architecture & Codebase Map
 
-The system is organized into modular vertical components under `src/brain_research/`:
-
-- **Supervisor / LangGraph (`src/brain_research/graph/`)**: Orchestrates typed state through policy loading, catalog loading, research, expression generation, AST validation, deduplication, browser simulation, evaluation, preflight, submission, reconciliation, self-improving memory updates, and persistence.
-- **Research Agent (`src/brain_research/agents/research_agent.py`)**: Ingests allowlisted external sources (arXiv, SEC, NBER, OECD, etc.), computes content hashes, validates look-ahead/leakage metadata, and produces cited research packets.
-- **Alpha Agent (`src/brain_research/agents/alpha_agent.py`)**: Formulates investment hypotheses, maps field/operator catalogs, compiles AST FASTEXPR expressions, generates fingerprint hashes, and removes semantic duplicates.
-- **Brain Browser Agent (`src/brain_research/agents/brain_browser_agent.py`)**: Manages headless Chrome/CDP adapters, handles simulation execution and polling, extracts simulation results, and performs gated submission with post-action state verification (distinguishes `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`).
-- **Evaluation Agent (`src/brain_research/agents/evaluation_agent.py`)**: Evaluates simulation metrics against versioned policy (Sharpe, fitness, turnover, portfolio correlation, train/test Sharpe gap) and logs audit rejection reasons.
-- **Memory & Portfolio Management (`src/brain_research/benchmark/`, `src/brain_research/domain/`)**: Tracks long-term findings across research loops, monitors multi-alpha correlation, and updates adaptive prompt guidance.
-- **Control Plane & Web UI (`src/brain_research/api.py`, `ui/`)**: FastAPI app delivering REST APIs, Server-Sent Events (SSE) live updates, DAG workflow visualization, candidate lineage tracing, telemetry, and manual override controls.
-- **Persistence Layer (`src/brain_research/persistence/`)**: SQLAlchemy 2.0 models and migrations (`migrations/`), durable checkpointing with SQLite (`.local/checkpoints.sqlite`) or PostgreSQL, and append-only audit trail.
-- **Observability (`src/brain_research/application/tracing.py`)**: Native Langfuse trace logging for all LLM calls, agent decisions, and tool executions.
-
-## Safety & Operational Boundaries
-
-- **Opt-in Autonomous Submission**: Autonomous submission is disabled by default (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false`). It requires valid simulation evidence, evaluation approval, clear emergency stop, positive submission quota, and confirmed submission contract.
-- **Anti-Bot & Auth Safeguards**: Never attempt to bypass CAPTCHA, MFA, user consent, rate limits, or anti-bot protections. If external state is ambiguous or authentication is required, halt execution and flag for human review.
-- **Dual Circuit Breakers**:
-  - `emergency-stop`: Immediate hard shutdown across all background and scheduled jobs.
-  - `pause`: Soft pause preventing initiation of new external actions while allowing in-flight tasks to reconcile gracefully.
-
-## Documentation conventions
-
-`docs/dev_rules/AI_DOCUMENT_RULES.md` is authoritative for AI-generated project documents:
-
-- Write PRDs, plans, specifications, research reports, decisions, runbooks, and reports in Vietnamese.
-- Put each document directly under the matching type directory (`docs/prds/`, `plans/`, `specs/`, `research/`, `decisions/`, `runbooks/`, `reports/`, or `dev_rules/`); do not create project- or agent-named document folders.
-- New documents require status, update date, objective, references, assumptions, open questions, author/agent, and a short change log. Technical documents should also state scope and contracts or acceptance criteria when applicable.
-- Every major architecture or operating decision must be recorded in a new file under `docs/decisions/<id>-<kebab-case-slug>.md` (where `<id>` is a sequential integer, e.g. `62-...`), and its timeline row must be added into the table in `docs/decisions/README.md`.
-- Separate verified facts, assumptions, proposals, decisions, and open questions. Keep source URI, publication/retrieval/as-of dates, and snapshot hashes for research claims used in alpha generation.
-- Do not place credentials, cookies, tokens, passwords, or unredacted personal data in code, logs, prompts, screenshots, artifacts, or documentation.
-
-For branching, commit format, and synchronization commands, follow `docs/dev_rules/GIT.md`. Keep changes focused and update the PRD before changing the plan when product scope changes.
+- **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline (`autonomous.py`), workflow builder (`workflow.py`), state model (`state.py`), modular nodes under `graph/nodes/` (cartography, hypothesis, expression, decision, simulation, persistence).
+- **Specialized Agents (`src/brain_research/agents/`)**:
+  - `research_agent.py`: Ingests allowlisted external sources and produces cited research packets.
+  - `data_cartographer/`: Explores and maps catalog datafields to hypothesis concepts via autonomous tools.
+  - `alpha/`: Modeler (FASTEXPR compilation, AST repair, mutation) and Strategist (reflection and disposition decisions).
+  - `browser_agent.py`: Simulation polling, gated submission, post-action state verification.
+  - `evaluation_agent.py`: Multi-metric evaluation against versioned policy.
+- **Application Services (`src/brain_research/application/`)**: LLM client (`llm.py`), generator (`generation/`), optimizer (`optimizer.py`), analysis (`analysis.py`), robustness suite (`robustness.py`), tracing (`tracing.py`).
+- **Domain Models & FastExpr (`src/brain_research/domain/`)**: Catalog models (`catalog_data.py`), AST parser, stabilizers and transformations (`ast/`), evaluation policy and core entities (`models.py`).
+- **Persistence & API (`src/brain_research/persistence/`, `api.py`)**: SQLite/PostgreSQL checkpointing, SQLAlchemy 2.0 models, FastAPI routes, SSE telemetry.

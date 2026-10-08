@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from brain_research.application.tracing import LangfuseTracer, compute_model_cost
 from brain_research.config import Settings
+from brain_research.llm_contracts.base import StepResult
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -349,6 +350,55 @@ class OpenAICompatibleClient:
             raise LLMContractError(
                 f"LLM provider request did not complete after {attempts} attempts ({last_failure})"
             )
+
+    def chat_turn(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        temperature: float = 0.2,
+        max_tokens: int | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> StepResult:
+        """Perform a single chat turn optionally supplying tools for agentic exploration."""
+        body: dict[str, Any] = {
+            "model": self.model_name,
+            "temperature": temperature,
+            "messages": messages,
+        }
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+
+        response = self._post_with_retries(body)
+        response.raise_for_status()
+        payload = response.json()
+        self._record_usage(payload)
+
+        choices = payload.get("choices", [])
+        if not choices:
+            return StepResult(content=None, tool_calls=[], assistant_message={}, finish_reason="stop")
+
+        choice = choices[0]
+        msg = choice.get("message", {})
+        raw_tool_calls = msg.get("tool_calls", [])
+        parsed_tool_calls: list[dict[str, Any]] = []
+        for tc in raw_tool_calls:
+            fn = tc.get("function", {})
+            parsed_tool_calls.append({
+                "id": tc.get("id", ""),
+                "name": fn.get("name", ""),
+                "arguments": fn.get("arguments", "{}"),
+            })
+
+        return StepResult(
+            content=msg.get("content"),
+            tool_calls=parsed_tool_calls,
+            assistant_message=msg,
+            finish_reason=choice.get("finish_reason", "stop"),
+        )
 
     def close(self) -> None:
         self._client.close()

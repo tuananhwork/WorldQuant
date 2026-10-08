@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
 import numpy as np
@@ -32,59 +32,11 @@ from brain_research.domain.models import (
     ResearchPacket,
     StrictModel,
 )
+from brain_research.llm_contracts.synthesis import (
+    LLMResearchIdea as LLMResearchIdea,
+)
 
 logger = logging.getLogger(__name__)
-
-
-class LLMResearchIdea(StrictModel):
-    """Structured quantitative market anomaly thesis generated autonomously by LLM."""
-
-    anomaly_name: str = Field(
-        min_length=3,
-        max_length=512,
-        description="Concise academic title of the market anomaly or quantitative factor thesis",
-    )
-    factor_category: str = Field(
-        default="GENERAL_EQUITY_FACTOR",
-        max_length=256,
-        description="Factor category (e.g. FUNDAMENTAL_EFFICIENCY, ANALYST_SENTIMENT, ORDER_FLOW, VOLATILITY_SKEW)",
-    )
-    economic_rationale: str = Field(
-        min_length=10,
-        max_length=512,
-        description="Economic intuition explaining why this mispricing or structural factor return persists",
-    )
-    market_mechanism: str = Field(
-        min_length=5,
-        max_length=256,
-        description="Specific behavioral, structural, friction, or institutional mechanism driving the signal",
-    )
-    expected_direction: Literal["POSITIVE", "NEGATIVE"] = Field(
-        default="POSITIVE",
-        description="Expected directional return relationship with the formulated signal",
-    )
-    target_categories: list[str] = Field(
-        default_factory=list,
-        description="Target WorldQuant catalog categories (e.g. ['FUNDAMENTAL', 'ANALYST'])",
-    )
-    target_field_keywords: list[str] = Field(
-        default_factory=list,
-        description="Keywords representing underlying financial measurements for catalog mapping",
-    )
-    target_data_descriptions: list[str] = Field(
-        default_factory=list,
-        description="Natural language descriptions of required data fields for vector catalog lookup",
-    )
-    holding_horizon_days: int = Field(
-        default=20,
-        ge=1,
-        le=252,
-        description="Expected holding horizon in trading days",
-    )
-    falsification_criteria: list[str] = Field(
-        default_factory=list,
-        description="Empirical conditions under which the economic hypothesis is rejected",
-    )
 
 
 class OrthogonalFeedbackPayload(StrictModel):

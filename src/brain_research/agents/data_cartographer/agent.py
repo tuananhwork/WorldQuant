@@ -21,104 +21,25 @@ from brain_research.domain.models import (
     DataCartographyConceptMapping,
     DataCartographyContract,
 )
+from brain_research.llm_contracts.cartography import (
+    CartographyInput,
+    ConceptSearchTool,
+    DataCartographyTask,
+    DatasetBrowseTool,
+    ExactSearchTool,
+    InspectSpecsTool,
+)
+from brain_research.llm_contracts.tools.base import BaseTool
 
 logger = logging.getLogger(__name__)
 
-
+# Pydantic-driven tool definitions (ADR-181, ADR-197)
+_DUMMY_BACKEND: Any = None
 TOOL_DEFINITIONS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "find_fields_by_semantic_concept",
-            "description": "Search catalog datafields using vector semantic similarity matching financial concepts.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "concept_query": {
-                        "type": "string",
-                        "description": "Natural language description of the target financial or accounting variable",
-                    },
-                    "category": {
-                        "type": "string",
-                        "description": "Optional category filter (e.g. 'ANALYST', 'OPTION', 'PRICE_VOLUME', 'FUNDAMENTAL')",
-                    },
-                    "min_coverage": {
-                        "type": "number",
-                        "description": "Minimum required data coverage threshold (default: 0.65)",
-                    },
-                    "top_k": {
-                        "type": "integer",
-                        "description": "Maximum number of fields to return (default: 8)",
-                    },
-                },
-                "required": ["concept_query"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_fields_by_exact_terms",
-            "description": "Search datafields by exact term matching across names and descriptions (ideal for concrete variables like volume, adv20, cap, pcr_oi).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "terms": {
-                        "type": "string",
-                        "description": "Space-separated keywords to search for across field names",
-                    },
-                    "category": {
-                        "type": "string",
-                        "description": "Optional category filter",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Maximum number of fields to return (default: 10)",
-                    },
-                },
-                "required": ["terms"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "explore_dataset_catalog",
-            "description": "Browse datafields belonging directly to an allocated dataset ID (e.g. 'pv1', 'option8', 'analyst4', 'fundamental6').",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "dataset_id": {
-                        "type": "string",
-                        "description": "Exact dataset ID to browse",
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Maximum number of fields to return (default: 15)",
-                    },
-                },
-                "required": ["dataset_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "inspect_field_specs",
-            "description": "Inspect detailed technical specifications (coverage, delay, data_type, nature, update_frequency) for candidate fields.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "field_names": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "List of candidate field names to inspect",
-                    },
-                },
-                "required": ["field_names"],
-            },
-        },
-    },
+    ConceptSearchTool(_DUMMY_BACKEND).to_openai_tool(),
+    ExactSearchTool(_DUMMY_BACKEND).to_openai_tool(),
+    DatasetBrowseTool(_DUMMY_BACKEND).to_openai_tool(),
+    InspectSpecsTool(_DUMMY_BACKEND).to_openai_tool(),
 ]
 
 
@@ -135,33 +56,22 @@ class DataCartographerAgent:
         self.catalog = catalog or default_catalog()
         self.tools = DataCartographerTools(self.catalog)
         self.max_turns = max_turns
+        self.tool_instances: dict[str, BaseTool[Any, Any]] = {
+            "find_fields_by_semantic_concept": ConceptSearchTool(self.tools),
+            "search_fields_by_exact_terms": ExactSearchTool(self.tools),
+            "explore_dataset_catalog": DatasetBrowseTool(self.tools),
+            "inspect_field_specs": InspectSpecsTool(self.tools),
+        }
 
     def _execute_tool(self, name: str, args: dict[str, Any]) -> Any:
-        """Dispatch and execute a tool by name."""
-        if name == "find_fields_by_semantic_concept":
-            return self.tools.find_fields_by_semantic_concept(
-                concept_query=args.get("concept_query", ""),
-                category=args.get("category"),
-                min_coverage=float(args.get("min_coverage", 0.65)),
-                top_k=int(args.get("top_k", 8)),
-            )
-        elif name == "search_fields_by_exact_terms":
-            return self.tools.search_fields_by_exact_terms(
-                terms=args.get("terms", ""),
-                category=args.get("category"),
-                limit=int(args.get("limit", 10)),
-            )
-        elif name == "explore_dataset_catalog":
-            return self.tools.explore_dataset_catalog(
-                dataset_id=args.get("dataset_id", ""),
-                limit=int(args.get("limit", 15)),
-            )
-        elif name == "inspect_field_specs":
-            return self.tools.inspect_field_specs(
-                field_names=args.get("field_names", []),
-            )
-        else:
-            return {"error": f"Unknown tool '{name}'"}
+        """Dispatch and execute a tool by name using typed Pydantic validation."""
+        tool = self.tool_instances.get(name)
+        if tool is not None:
+            try:
+                return tool.execute_raw(args)
+            except Exception as exc:
+                return {"error": f"Tool execution error: {exc}"}
+        return {"error": f"Unknown tool '{name}'"}
 
     def explore_and_map(
         self,
@@ -171,6 +81,25 @@ class DataCartographerAgent:
         saturation_feedback: str | None = None,
     ) -> DataCartographyContract:
         """Execute the multi-turn ReAct loop to explore and map datafields."""
+        # Use centralized BaseAgenticTask if client implements chat_turn (ADR-197)
+        if hasattr(self.llm_client, "chat_turn") and callable(getattr(self.llm_client, "chat_turn")):
+            cartography_input = CartographyInput(
+                hypothesis_statement=str(hypothesis.get("statement", "")),
+                anomaly_name=str(hypothesis.get("anomaly_name", hypothesis.get("title", ""))),
+                target_concepts=list(
+                    hypothesis.get("target_data_descriptions", [])
+                    or hypothesis.get("target_atomic_concepts", [])
+                ),
+                target_categories=list(hypothesis.get("target_categories", [])),
+                target_proxies=list(hypothesis.get("target_proxies", [])),
+                allocation_contract=dict(allocation_contract or {}),
+                saturation_feedback=saturation_feedback,
+            )
+            task = DataCartographyTask(
+                tools=list(self.tool_instances.values()),
+                fallback_synthesizer=lambda p, obs: self._synthesize_fallback_contract(hypothesis, set()),
+            )
+            return task.execute(self.llm_client, cartography_input, max_turns=self.max_turns)
         initial_user_prompt = build_data_cartographer_user_prompt(
             hypothesis=hypothesis,
             allocation_contract=allocation_contract,

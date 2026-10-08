@@ -1,0 +1,56 @@
+"""Prompt templates for Hypothesis Formulation and Pivot Tasks."""
+
+from __future__ import annotations
+
+from brain_research.llm_contracts.hypothesis.schemas import HypothesisInput
+
+HYPOTHESIS_SYSTEM_PROMPT = """You are the Lead Quantitative Theorist for WorldQuant BRAIN Alpha Factory.
+Your duty is to formulate falsifiable, economically sound alpha research hypotheses.
+
+Rules:
+1. Focus strictly on cross-sectional equity anomalies verifiable using WorldQuant catalog data.
+2. Formulate explicit, testable economic mechanisms (e.g. underreaction, liquidity friction, institutional flow constraints).
+3. Specify 2 to 4 quantifiable falsification criteria with clear thresholds (e.g. Sharpe < 1.25, Turnover > 0.70).
+4. Identify target catalog categories and natural language descriptors of the underlying economic measures.
+5. Provide expected direction (positive or negative) and holding horizon (10 to 60 trading days).
+Return only valid JSON matching ResearchHypothesisBatch or HypothesisFormulation."""
+
+
+def build_hypothesis_user_prompt(payload: HypothesisInput) -> str:
+    if payload.custom_user_prompt:
+        return payload.custom_user_prompt
+    parts = [
+        f"Target Universe: {payload.target_universe} ({payload.target_region})",
+        payload.claims_context,
+        payload.allocation_context,
+        payload.policy_context,
+        payload.historical_memory_context,
+        f"Available Platform Categories: {', '.join(payload.available_catalog_categories)}",
+        payload.catalog_anchors_context,
+    ]
+
+    if payload.is_pivot and payload.falsified_hypothesis_details:
+        falsified = payload.falsified_hypothesis_details
+        parts.append(
+            "PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
+            f"- Statement: {falsified.get('statement', 'N/A')}\n"
+            f"- Mechanism: {falsified.get('mechanism', 'N/A')}\n"
+            f"- Falsification Criteria: {falsified.get('criteria', 'N/A')}"
+        )
+        if payload.diagnostic_feedback:
+            parts.append(f"Diagnostic Feedback: {payload.diagnostic_feedback}")
+        parts.append(
+            f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
+            f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism "
+            f"under the investment theme '{payload.active_theme.upper()}' that resolves prior failure modes.\n\n"
+            f"Recommended Exploration Theme: {payload.active_theme.upper()}\n"
+            f"Theme Guidance: {payload.theme_guidance}"
+        )
+    else:
+        parts.append(
+            f"Active Research Theme: {payload.active_theme.upper()}\n"
+            f"Theme Guidance: {payload.theme_guidance}\n\n"
+            "Formulate 1 to 3 distinct hypotheses exploring this theme."
+        )
+
+    return "\n\n".join(p for p in parts if p.strip())
