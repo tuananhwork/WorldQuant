@@ -182,6 +182,7 @@ class DataCartographerTools:
                             "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
                             "description": str(f_meta.description or ""),
                             "match_relevance": match_score,
+                            "similarity_score": round(match_score / 100.0, 4),
                         },
                     )
                 )

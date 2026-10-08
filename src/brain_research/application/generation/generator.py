@@ -202,12 +202,19 @@ class AlphaGenerator:
         objective_hierarchy_section = build_objective_hierarchy()
         math_context_section = extract_academic_math_context(packet)
 
+        factor_interaction_section = (
+            "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES (ADR-202):\n"
+            "- Ratio Scaling / Uncertainty Normalization: Strongly prefer structuring signals as ratios where directional changes are scaled by uncertainty, dispersion, or volatility metrics (e.g. dividing time-series changes of estimates or disclosures by their forecast dispersion, implied volatility spread, or rolling standard deviation with safe positive offset in denominator).\n"
+            "- Cross-Dimensional Modulation: Combine multiple economic pillars via multiplicative interaction, conditional gating, or ratio scaling rather than naive unweighted linear addition (avoid unweighted add(rank_a, rank_b, rank_c)).\n\n"
+        )
+
         return (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
             "(keys: 'hypothesis' and 'expressions').\n"
             "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
-            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds."
+            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
+            f"{factor_interaction_section}"
             f"{catalog_meta_section}\n\n"
             f"{math_context_section}\n\n"
             f"{objective_hierarchy_section}\n\n"
@@ -853,7 +860,10 @@ class AlphaGenerator:
             f"- Evaluation Policy Requirements: Target Sharpe >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, Turnover <= {max_to:.2f}.\n\n"
             "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:\n"
             "- Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). Balance return magnitude with holding horizon.\n"
-            "- Horizon Alignment: For low-frequency fundamental/estimate metrics, use appropriate medium lookbacks (10-30 days) and decay smoothing to control turnover.\n"
+            "- Horizon Alignment: For low-frequency fundamental/estimate metrics, use appropriate medium lookbacks (10-30 days) and decay smoothing to control turnover.\n\n"
+            "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES (ADR-202):\n"
+            "- Ratio Scaling / Uncertainty Normalization: Strongly prefer structuring signals as ratios where directional changes are scaled by uncertainty, dispersion, or volatility metrics (e.g. dividing time-series changes of estimates or disclosures by their forecast dispersion, implied volatility spread, or rolling standard deviation with safe positive offset in denominator).\n"
+            "- Cross-Dimensional Modulation: Combine multiple economic pillars via multiplicative interaction, conditional gating, or ratio scaling rather than naive unweighted linear addition (avoid unweighted add(rank_a, rank_b, rank_c)).\n"
         )
 
         system_prompt = (

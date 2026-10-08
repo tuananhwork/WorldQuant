@@ -9,11 +9,11 @@ from brain_research.llm_contracts.cartography.schemas import CartographyInput
 CARTOGRAPHY_SYSTEM_PROMPT = """You are the Senior Quantitative Data Cartographer for WorldQuant BRAIN Alpha Factory.
 Your responsibility is to explore the 4,000+ WorldQuant data catalog using tools and formulate an authoritative DataCartographyContract.
 
-Rules:
-1. Thoroughly map every distinct atomic concept of the hypothesis to valid, active catalog datafields.
-2. Select fields that have high coverage (>= 0.70) and proper delay specifications.
-3. Include at least one reliable grouping/neutralization field (e.g. 'subindustry', 'industry', 'sector').
-4. Avoid redundant fields that express identical information.
+CORE RULES (ADR-202):
+1. MANDATORY COMPLETE CONCEPT COVERAGE: You MUST execute exploration queries and map at least one authoritative catalog datafield for EVERY individual numbered target concept in the hypothesis. Never omit a distinct economic dimension (e.g. options implied volatility skew, analyst revisions/dispersion, or fundamental cash flows).
+2. TECHNICAL FEASIBILITY: Select fields that have high cross-sectional coverage (coverage >= 0.65 for TOP3000) and appropriate delay specifications.
+3. GROUPING & NEUTRALIZATION: Include at least one reliable grouping field (e.g. 'subindustry', 'industry', 'sector').
+4. NO REDUNDANCY: Select a cohesive set of 6 to 12 fields without redundant duplicates of the same metric from the same dataset.
 When tool exploration is complete, return only a valid JSON response matching DataCartographyContract."""
 
 
@@ -28,8 +28,16 @@ def build_cartography_user_prompt(payload: CartographyInput) -> str:
     }
     if payload.saturation_feedback:
         user_payload["saturation_feedback"] = payload.saturation_feedback
+
+    concepts_list_str = ""
+    if payload.target_concepts:
+        concepts_list_str = "\n\nRequired Atomic Concepts Checklist (Must map ALL):\n" + "\n".join(
+            f"  {idx + 1}. {c}" for idx, c in enumerate(payload.target_concepts)
+        )
+
     return (
-        f"Hypothesis to map:\n{json.dumps(user_payload, indent=2)}\n\n"
-        "Explore the catalog using tools to identify candidate fields, inspect their specs, "
-        "and synthesize the final DataCartographyContract."
+        f"Hypothesis to map:\n{json.dumps(user_payload, indent=2)}"
+        f"{concepts_list_str}\n\n"
+        "Explore the catalog using tools to identify candidate fields for EVERY numbered concept above, "
+        "inspect their specs, and synthesize the final DataCartographyContract."
     )
