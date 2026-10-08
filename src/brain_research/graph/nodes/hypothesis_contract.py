@@ -711,10 +711,34 @@ def _align_hypothesis_to_allocation(
         _catalog_backed_intents(catalog, raw_llm_intents) if raw_llm_intents else []
     )
     merged_intents = list(dict.fromkeys([*valid_llm_intents, *intents]))[:8]
+    existing_cats = list(getattr(hypothesis, "target_categories", []) or [])
+    existing_kws = list(getattr(hypothesis, "target_field_keywords", []) or [])
+    existing_tags = list(getattr(hypothesis, "tags", []) or [])
+
+    # Check if hypothesis has stale targets from a different theme or explicit contract metadata
+    has_explicit_allocation_targets = (
+        isinstance(allocation, dict)
+        and bool(
+            allocation.get("metadata", {}).get("target_categories")
+            or allocation.get("metadata", {}).get("target_keywords")
+        )
+    )
+    is_stale_theme_hypothesis = bool(
+        existing_tags and not any(t == theme.value or theme.value in t for t in existing_tags)
+    )
+
+    if has_explicit_allocation_targets or is_stale_theme_hypothesis:
+        final_categories = categories[:16]
+        final_keywords = keywords
+    else:
+        # ADR-182: Preserve LLM hypothesis keywords and categories via union for fresh hypotheses
+        final_categories = list(dict.fromkeys([*existing_cats, *categories]))[:16]
+        final_keywords = list(dict.fromkeys([*existing_kws, *keywords]))[:32]
+
     return hypothesis.model_copy(
         update={
-            "target_categories": categories[:16],
-            "target_field_keywords": keywords,
+            "target_categories": final_categories or categories[:16],
+            "target_field_keywords": final_keywords or keywords,
             "target_intents": merged_intents or intents,
             "tags": list(dict.fromkeys([*hypothesis.tags, theme.value])),
         }

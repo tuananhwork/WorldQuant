@@ -29,7 +29,10 @@ from brain_research.domain.models import (
     SyntaxRepairResponse,
     SynthesisReflectionDecision,
 )
-from brain_research.domain.transformations import has_unconstrained_divide
+from brain_research.domain.transformations import (
+    auto_patch_safe_denominators,
+    has_unconstrained_divide,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -916,6 +919,15 @@ class AlphaModeler:
                         raise
                     break
 
+            # ADR-196: Deterministic Safe Denominator Auto-Patch Fallback
+            if not val.valid and has_unconstrained_divide(raw_expr):
+                auto_patched = auto_patch_safe_denominators(raw_expr)
+                if auto_patched != raw_expr:
+                    val_patched = compiler.validate(auto_patched)
+                    if val_patched.valid:
+                        raw_expr = auto_patched
+                        val = val_patched
+
             if not val.valid:
                 continue
 
@@ -1408,6 +1420,15 @@ class AlphaModeler:
                     if _is_timeout_error(exc):
                         raise
                     break
+
+            # ADR-196: Deterministic Safe Denominator Auto-Patch Fallback
+            if not val.valid and has_unconstrained_divide(raw_expr):
+                auto_patched = auto_patch_safe_denominators(raw_expr)
+                if auto_patched != raw_expr:
+                    val_patched = compiler.validate(auto_patched)
+                    if val_patched.valid:
+                        raw_expr = auto_patched
+                        val = val_patched
 
             if not val.valid:
                 continue

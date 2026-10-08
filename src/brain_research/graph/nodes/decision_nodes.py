@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 from typing import TYPE_CHECKING, Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
@@ -70,6 +72,8 @@ from brain_research.graph.workflow import (
     next_iteration_id,
 )
 
+logger = logging.getLogger(__name__)
+
 TERMINAL_STATUSES: set[str] = {
     RunStatus.PAUSED.value,
     RunStatus.BLOCKED.value,
@@ -93,6 +97,15 @@ def _resolve_status_for_running(current: GraphStateModel) -> str:
     if status_val in TERMINAL_STATUSES:
         return status_val
     return RunStatus.RUNNING.value
+
+
+def compute_motif_signature(expression: str) -> str:
+    """ADR-196: Compute structural signature of expression by normalizing numeric parameters."""
+    if not expression:
+        return ""
+    normalized = re.sub(r"[0-9]+(.[0-9]+)?", "N", expression)
+    normalized = re.sub(r"s+", "", normalized)
+    return normalized
 
 
 def compute_refinement_depth(lineage: list[str]) -> int:
@@ -191,6 +204,39 @@ def _inner_research_decision_impl(
         output["status"] = RunStatus.BLOCKED.value
         output["errors"] = bound_errors(
             [*current.errors, "run duration budget exceeded before decision"]
+        )
+        return output
+
+    # ADR-196: Motif Stagnation Circuit Breaker
+    cand_expr = current.candidate.expression if current.candidate else ""
+    motif_sig = compute_motif_signature(cand_expr)
+    motif_attempts = dict(current.motif_attempts or {})
+    motif_count = motif_attempts.get(motif_sig, 0) if motif_sig else 0
+    is_passed = bool(current.evaluation and current.evaluation.passed)
+
+    if motif_sig and motif_count >= 2 and not is_passed:
+        logger.info(
+            "[CircuitBreaker] Motif '%s' attempted %d times without passing evaluation. Triggering NEW_HYPOTHESIS.",
+            motif_sig[:60],
+            motif_count,
+        )
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+            candidate_id=current.candidate.candidate_id if current.candidate else None,
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+                "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
+                "candidate_id": current.candidate.candidate_id if current.candidate else None,
+                "motif_attempts": motif_attempts,
+                "status": _resolve_status_for_running(current),
+            }
         )
         return output
 
@@ -775,11 +821,9 @@ def _inner_research_decision_impl(
                 for r in (current.evaluation.rejection_reasons or [])
             )
         )
-        if (current.evaluation is not None and current.evaluation.passed) or (
-            cand_sh >= 1.20 and cand_pnl >= 500000.0 and not has_subuniverse_failure
-        ):
+        if current.evaluation is not None and current.evaluation.passed:
             chosen_decision = StrategicDecisionType.PROMOTE
-            economic_diagnosis = f"Candidate achieved Elite performance (Sharpe {cand_sh:.2f}, PnL ${cand_pnl:,.0f}); promoting to optimizer / submission pipeline."
+            economic_diagnosis = f"Candidate passed all evaluation checks (Sharpe {cand_sh:.2f}, PnL ${cand_pnl:,.0f}); promoting to submission pipeline."
         elif current.candidate is not None:
             chosen_decision = StrategicDecisionType.DEEP_REFINE
             economic_diagnosis = (
@@ -1539,6 +1583,35 @@ def _inner_research_decision_impl(
         )
         return output
 
+    cand_expr = current.candidate.expression if current.candidate else ""
+    motif_sig = compute_motif_signature(cand_expr)
+    motif_attempts = dict(current.motif_attempts or {})
+    motif_count = motif_attempts.get(motif_sig, 0) if motif_sig else 0
+
+    # ADR-196: Motif Stagnation Circuit Breaker
+    # If the same structural motif has been attempted/optimized >= 2 times and candidate did not pass,
+    # break the endless mutation/optimizer loop and force NEW_HYPOTHESIS.
+    if motif_sig and motif_count >= 2:
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+            candidate_id=current.candidate.candidate_id if current.candidate else None,
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+                "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
+                "candidate_id": current.candidate.candidate_id if current.candidate else None,
+                "motif_attempts": motif_attempts,
+                "status": _resolve_status_for_running(current),
+            }
+        )
+        return output
+
     is_candidate_viable_for_opt = bool(
         current.candidate
         and current.evaluation
@@ -1554,6 +1627,9 @@ def _inner_research_decision_impl(
     )
 
     if is_candidate_viable_for_opt:
+        updated_motif_attempts = dict(motif_attempts)
+        if motif_sig:
+            updated_motif_attempts[motif_sig] = motif_count + 1
         output = _with_event(
             current,
             "research_decision",
@@ -1594,6 +1670,7 @@ def _inner_research_decision_impl(
                 "candidate_queue": preserved_queue,
                 "submission_request": cast(Any, None),
                 "next_candidate_queued": False,
+                "motif_attempts": updated_motif_attempts,
                 "status": _resolve_status_for_running(current),
             }
         )

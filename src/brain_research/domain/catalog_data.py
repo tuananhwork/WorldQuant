@@ -2500,3 +2500,55 @@ def normalize_category_list(
         if norm and norm not in result:
             result.append(norm)
     return result
+
+
+def is_valid_alpha_matrix_field(
+    field_meta: Any,
+    min_coverage: float = 0.65,
+    max_delay: int | None = None,
+) -> bool:
+    """Universal Schema-Driven Field Validator (ADR-182).
+
+    Evaluates fields cleanly based on catalog schema attributes (data_type, is_event,
+    coverage, delay) instead of fragile string prefixes/regexes.
+    """
+    if field_meta is None:
+        return False
+
+    # 1. Reject event-type fields
+    if getattr(field_meta, "is_event", False) is True:
+        return False
+    data_type = str(getattr(field_meta, "data_type", "") or "").lower().strip()
+    if data_type in ("event", "event_type", "event-type", "vector", "group", "classification"):
+        return False
+
+    # 2. Check cross-sectional coverage
+    cov = getattr(field_meta, "coverage", None)
+    if cov is not None:
+        try:
+            f_name = str(getattr(field_meta, "name", "") or "").lower().strip()
+            from brain_research.application.context_compiler import (
+                CANONICAL_FUNDAMENTAL_FIELDS,
+            )
+            eff_cov = (
+                0.90
+                if f_name in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
+                else float(cov)
+            )
+            if eff_cov < min_coverage:
+                return False
+        except (ValueError, TypeError):
+            pass
+
+    # 3. Check delay if max_delay specified
+    if max_delay is not None:
+        del_val = getattr(field_meta, "delay", None)
+        if del_val is not None:
+            try:
+                if int(del_val) > max_delay:
+                    return False
+            except (ValueError, TypeError):
+                pass
+
+    return True
+

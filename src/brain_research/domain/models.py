@@ -1029,6 +1029,45 @@ class SynthesisReflectionDecision(StrictModel):
     )
 
 
+class DataCartographyConceptMapping(StrictModel):
+    """Mapping of a single economic concept from the hypothesis to specific catalog datafields (ADR-181)."""
+
+    concept_name: str = Field(description="Name or description of the economic/accounting concept")
+    selected_fields: list[str] = Field(
+        default_factory=list,
+        description="Catalog datafields selected to represent this economic concept",
+    )
+    rationale: str = Field(
+        default="",
+        description="Economic and quantitative justification for selecting these specific datafields",
+    )
+
+
+class DataCartographyContract(StrictModel):
+    """Authoritative contract output produced by the DataCartographerAgent via tool exploration (ADR-181)."""
+
+    cartography_status: str = Field(
+        default="COMPLETED",
+        description="Status of the data cartography exploration (COMPLETED, PARTIAL, FAILED)",
+    )
+    reasoning_summary: str = Field(
+        default="",
+        description="Synthesis explaining how the selected fields fulfill all hypothesis pillars without redundancy",
+    )
+    mapped_concepts: list[DataCartographyConceptMapping] = Field(
+        default_factory=list,
+        description="Detailed concept-by-concept datafield mapping",
+    )
+    final_selected_fields: list[str] = Field(
+        default_factory=list,
+        description="Authoritative, deduplicated list of catalog datafields for expression generation",
+    )
+    suggested_grouping_field: str = Field(
+        default="subindustry",
+        description="Canonical classification field to anchor cross-sectional grouping and neutralization",
+    )
+
+
 class SimulationRequest(StrictModel):
     """Browser simulation input; it contains no credentials or cookies."""
 

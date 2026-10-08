@@ -140,6 +140,7 @@ class GraphState(TypedDict, total=False):
     hypothesis_queue: NotRequired[list[dict[str, Any]]]
     parent_candidate: NotRequired[dict[str, Any] | None]
     peak_candidate_rollback_attempts: NotRequired[dict[str, int]]
+    motif_attempts: NotRequired[dict[str, int]]
 
 
 MAX_STATE_AUDIT_EVENTS: int = 40
@@ -572,6 +573,7 @@ class GraphStateModel(StrictModel):
     parent_candidate: AlphaCandidate | dict[str, Any] | None = None
     fallback_telemetry: dict[str, Any] = Field(default_factory=dict)
     peak_candidate_rollback_attempts: dict[str, int] = Field(default_factory=dict)
+    motif_attempts: dict[str, int] = Field(default_factory=dict)
 
     @field_validator("parent_candidate", mode="before")
     @classmethod

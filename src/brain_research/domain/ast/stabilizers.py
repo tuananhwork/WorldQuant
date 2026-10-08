@@ -236,6 +236,70 @@ def has_unconstrained_divide(expression: str) -> bool:
     return bool(find_unconstrained_denominators(expression))
 
 
+def auto_patch_safe_denominators(expression: str) -> str:
+    """ADR-196: Deterministically wrap unconstrained denominators with safe non-zero offsets.
+
+    Converts raw divide(num, denom) into divide(num, add(abs(denom), 0.001)) or
+    divide(num, add(denom, 1000)) for volume/adv fields, eliminating the need
+    for LLM syntax repair calls.
+    """
+    if not expression or ("divide" not in expression and "/" not in expression):
+        return expression
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return expression
+
+    def _patch(node: ASTNode) -> ASTNode:
+        children = node.children or node.args
+        val = node.value or node.name
+        new_children = [_patch(c) for c in children]
+
+        if (
+            (node.kind in ("function", "operator") or node.node_type == "operator")
+            and val == "divide"
+            and len(new_children) >= 2
+        ):
+            num_node = new_children[0]
+            denom_node = new_children[1]
+            denom_str = denom_node.to_expr().strip()
+
+            if not is_denominator_stabilized(denom_str):
+                lower_denom = denom_str.lower()
+                is_vol = any(
+                    k in lower_denom
+                    for k in ("volume", "adv", "sharesout", "shares", "cap", "pv13")
+                )
+                if is_vol:
+                    safe_denom = ASTNode(
+                        kind="function",
+                        value="add",
+                        children=[denom_node, ASTNode(kind="number", value="1000")],
+                    )
+                else:
+                    safe_denom = ASTNode(
+                        kind="function",
+                        value="add",
+                        children=[
+                            ASTNode(
+                                kind="function",
+                                value="abs",
+                                children=[denom_node],
+                            ),
+                            ASTNode(kind="number", value="0.001"),
+                        ],
+                    )
+                new_children = [num_node, safe_denom] + new_children[2:]
+
+        new_node = node.clone()
+        new_node.children = new_children
+        new_node.args = new_children
+        return new_node
+
+    patched_ast = _patch(ast)
+    return patched_ast.to_expr()
+
+
 def stabilize_unstable_denominators(
     expression: str, catalog: BrainCatalog | None = None
 ) -> str:
@@ -244,17 +308,6 @@ def stabilize_unstable_denominators(
     All mathematical formulation decisions belong 100% to the LLM via Diagnostic Feedback.
     """
     return expression
-
-
-KNOWN_GROUP_FIELDS: set[str] = {
-    "subindustry",
-    "sector",
-    "industry",
-    "market",
-    "group",
-    "subindustry_id",
-    "sector_id",
-}
 
 
 def smooth_inner_ast_fields(

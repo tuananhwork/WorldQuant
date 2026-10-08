@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, cast
@@ -541,6 +542,23 @@ def _robustness_agent(
                 ):
                     break
                 if service.early_stop_on_first_failure and not eval_dec.passed:
+                    early_stopped = True
+                    break
+
+                # ADR-196: Adaptive Robustness Early-Stopping
+                # When mathematical threshold (pass_rate >= 60%) is no longer reachable,
+                # stop early to avoid wasting WorldQuant API simulations.
+                failed_tests = sum(
+                    1 for e in experiments if e.evaluation and not e.evaluation.passed
+                )
+                max_allowed_fails = math.floor(len(robustness_variants) * (1.0 - 0.60))
+                if len(robustness_variants) >= 4 and failed_tests > max_allowed_fails:
+                    logger.info(
+                        "[Robustness] Mathematical failure reached (%d failures > max allowed %d/%d). Early stopping.",
+                        failed_tests,
+                        max_allowed_fails,
+                        len(robustness_variants),
+                    )
                     early_stopped = True
                     break
 

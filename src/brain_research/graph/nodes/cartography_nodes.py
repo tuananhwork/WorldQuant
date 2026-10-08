@@ -1,0 +1,119 @@
+"""Graph node for Autonomous DataCartographer Agent (ADR-181).
+
+Executes autonomous tool-guided catalog exploration between hypothesis_agent
+and planner_agent/expression_agent, producing an authoritative DataCartographyContract.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from brain_research.agents.data_cartographer.agent import DataCartographerAgent
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.models import (
+    DataCartographyConceptMapping,
+    DataCartographyContract,
+)
+from brain_research.graph.nodes.common import _with_event
+from brain_research.graph.state import GraphState, GraphStateModel
+
+logger = logging.getLogger(__name__)
+
+
+def _data_cartographer_agent(
+    agent: DataCartographerAgent | None = None,
+    llm_client: Any | None = None,
+) -> Callable[[GraphState], GraphState]:
+    """Factory creating the data_cartographer_agent node function."""
+
+    def node(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        if current.current_hypothesis is None:
+            return _with_event(
+                current,
+                "data_cartographer_agent",
+                "CARTOGRAPHY_SKIPPED",
+                reason="NO_CURRENT_HYPOTHESIS",
+            )
+
+        active_catalog = current.catalog or default_catalog()
+
+        # Build agent instance if not provided
+        active_agent = agent
+        if active_agent is None and llm_client is not None:
+            active_agent = DataCartographerAgent(
+                llm_client=llm_client,
+                catalog=active_catalog,
+                max_turns=6,
+            )
+
+        # Prepare input payload for exploration
+        hyp_dict = current.current_hypothesis.model_dump(mode="json")
+        alloc_dict = current.allocation_contract or {}
+        runtime_env = {
+            "target_universe": current.simulation_settings.get("universe", "TOP3000") if current.simulation_settings else "TOP3000",
+            "market_delay": current.simulation_settings.get("delay", 1) if current.simulation_settings else 1,
+            "min_required_coverage": 0.65,
+        }
+
+        # Execute autonomous exploration
+        contract: DataCartographyContract
+        if active_agent is not None:
+            contract = active_agent.explore_and_map(
+                hypothesis=hyp_dict,
+                allocation_contract=alloc_dict,
+                runtime_environment=runtime_env,
+            )
+        else:
+            # Fallback when llm_client is missing
+            from brain_research.agents.data_cartographer.tools import (
+                DataCartographerTools,
+            )
+
+            tools = DataCartographerTools(active_catalog)
+            concepts = current.current_hypothesis.target_data_descriptions or []
+            mapped: list[DataCartographyConceptMapping] = []
+            selected = []
+            for c in concepts[:6]:
+                res = tools.find_fields_by_semantic_concept(c, top_k=2)
+                f_names = [r["name"] for r in res if "name" in r]
+                mapped.append(
+                    DataCartographyConceptMapping(
+                        concept_name=str(c)[:128],
+                        selected_fields=f_names,
+                        rationale=f"Direct catalog retrieval for {str(c)[:60]}",
+                    )
+                )
+                selected.extend(f_names)
+
+            deduped = list(dict.fromkeys(selected)) or ["volume", "adv20", "cap", "sharesout", "returns"]
+            contract = DataCartographyContract(
+                cartography_status="COMPLETED",
+                reasoning_summary="Fallback direct mapping across hypothesis atomic concepts.",
+                mapped_concepts=mapped,
+                final_selected_fields=deduped[:16],
+                suggested_grouping_field="subindustry",
+            )
+
+        output = _with_event(
+            current,
+            "data_cartographer_agent",
+            "DATA_CARTOGRAPHY_COMPLETED",
+            selected_fields=contract.final_selected_fields,
+            concept_count=len(contract.mapped_concepts),
+            grouping_field=contract.suggested_grouping_field,
+        )
+
+        # Update state: populate selected_prompt_fields directly from the authoritative contract
+        output["selected_prompt_fields"] = list(contract.final_selected_fields)
+        if current.allocation_contract:
+            merged_contract = dict(current.allocation_contract)
+            merged_contract["candidate_fields"] = list(contract.final_selected_fields)
+            merged_contract["allocation_candidate_fields"] = list(contract.final_selected_fields)
+            output["allocation_contract"] = merged_contract
+
+        return output
+
+    return node

@@ -81,6 +81,10 @@ class LLMResearchIdea(StrictModel):
         le=252,
         description="Expected holding horizon in trading days",
     )
+    falsification_criteria: list[str] = Field(
+        default_factory=list,
+        description="Empirical conditions under which the economic hypothesis is rejected",
+    )
 
 
 class OrthogonalFeedbackPayload(StrictModel):
@@ -597,7 +601,6 @@ def assemble_research_packet_from_llm_idea(
     import re
 
     from brain_research.application.context_compiler import (
-        CANONICAL_FUNDAMENTAL_FIELDS,
         _metric_stem,
     )
 
@@ -610,6 +613,8 @@ def assemble_research_packet_from_llm_idea(
         if str(c).strip()
     }
 
+    from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
+
     def _is_valid_synthesis_field(fname: str, hit_cat: str = "") -> bool:
         f_low = fname.lower()
         if (
@@ -620,7 +625,7 @@ def assemble_research_packet_from_llm_idea(
             return False
         f_obj = cat_field_map.get(fname)
         if f_obj is not None:
-            if getattr(f_obj, "is_event", False) is True:
+            if not is_valid_alpha_matrix_field(f_obj, min_coverage=0.65):
                 return False
             ds_id = str(getattr(f_obj, "dataset_id", "") or "").lower()
             subcat = str(getattr(f_obj, "subcategory", "") or "").lower()
@@ -633,15 +638,6 @@ def assemble_research_packet_from_llm_idea(
                 if f_cat_key and f_cat_key not in ("unknown", "other") and not any(
                     ac in f_cat_key or f_cat_key in ac for ac in allowed_cat_keys
                 ):
-                    return False
-            cov = getattr(f_obj, "coverage", None)
-            if cov is not None:
-                eff_cov = (
-                    0.90
-                    if f_low in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
-                    else float(cov)
-                )
-                if eff_cov < 0.65:
                     return False
         elif allowed_cat_keys and hit_cat:
             h_cat_key = re.sub(r"[^a-z0-9]+", "_", hit_cat.lower()).strip("_")

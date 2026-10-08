@@ -47,16 +47,14 @@ THEME_GUIDANCE_CATALOG: dict[InvestmentThemeEnum, dict[str, Any]] = {
     },
     InvestmentThemeEnum.INSTITUTIONAL_FLOW: {
         "description": (
-            "Capture persistent institutional capital accumulation, insider executive conviction signals, "
+            "Capture persistent institutional capital accumulation, "
             "analyst revision consensus, and order flow conviction signals."
         ),
         "target_categories": ["Model", "Fundamental", "Analyst", "Price Volume"],
         "target_keywords": [
             "institution",
-            "insider",
             "shares_held",
             "fund_flow",
-            "13f",
             "concentration",
             "analyst_consensus",
             "target_price_revision",

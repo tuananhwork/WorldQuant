@@ -62,6 +62,7 @@ from brain_research.domain.ast.sanitizers import (
 )
 from brain_research.domain.ast.stabilizers import (
     _is_already_stabilized_denom,
+    auto_patch_safe_denominators,
     classify_component_role,
     extract_denominator_components,
     find_unconstrained_denominators,
@@ -95,6 +96,7 @@ __all__ = [
     "ast_operator_perturbation",
     "ast_structural_mutation",
     "ast_subtree_mutation",
+    "auto_patch_safe_denominators",
     "canonical_simulation_request_identity",
     "classify_component_role",
     "contains_operator_family",

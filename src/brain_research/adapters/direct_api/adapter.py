@@ -200,26 +200,18 @@ class BrainDirectApiAdapter(BrowserAdapter):
     def _retry_after_seconds(resp: httpx.Response, default: float = 30.0) -> float:
         raw = resp.headers.get("Retry-After")
         if raw is None:
-            if "PYTEST_CURRENT_TEST" in os.environ and default >= 30.0:
-                return 0.01
-            return (
-                max(30.0, default)
-                if "PYTEST_CURRENT_TEST" not in os.environ
-                else default
-            )
+            if "PYTEST_CURRENT_TEST" in os.environ:
+                return 0.01 if default >= 5.0 else default
+            return max(5.0, default)
         try:
             value = float(raw.strip())
-        except TypeError, ValueError:
-            if "PYTEST_CURRENT_TEST" in os.environ and default >= 30.0:
-                return 0.01
-            return (
-                max(30.0, default)
-                if "PYTEST_CURRENT_TEST" not in os.environ
-                else default
-            )
+        except (TypeError, ValueError):
+            if "PYTEST_CURRENT_TEST" in os.environ:
+                return 0.01 if default >= 5.0 else default
+            return max(5.0, default)
         if "PYTEST_CURRENT_TEST" in os.environ:
             return value if value >= 0 else default
-        return max(30.0, value)
+        return max(1.0, value)
 
     def _ingest_correlation_feedback(
         self, feedback: Any, request: SubmissionRequest
@@ -489,16 +481,28 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     f"Authentication failed on POST {path}: {resp.status_code}"
                 )
             if resp.status_code == 429:
-                retry_after = self._retry_after_seconds(resp, default=30.0)
+                is_slot_limit = "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in resp.text
+                retry_after = self._retry_after_seconds(
+                    resp, default=15.0 if is_slot_limit else 30.0
+                )
                 self._rate_pacer.trigger_pause(retry_after)
                 if attempt < max_retries - 1:
-                    logger.warning(
-                        "Rate limited (429) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
-                        path,
-                        retry_after,
-                        attempt + 1,
-                        max_retries,
-                    )
+                    if is_slot_limit:
+                        logger.warning(
+                            "WorldQuant Brain concurrent simulation slot limit reached (CONCURRENT_SIMULATION_LIMIT_EXCEEDED) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
+                            path,
+                            retry_after,
+                            attempt + 1,
+                            max_retries,
+                        )
+                    else:
+                        logger.warning(
+                            "Rate limited (429) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
+                            path,
+                            retry_after,
+                            attempt + 1,
+                            max_retries,
+                        )
                     self._sleep_with_deadline(
                         retry_after,
                         deadline=deadline,
@@ -853,27 +857,27 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                 region=settings_block.get("region", "USA"),
                                 universe=settings_block.get("universe", "TOP3000"),
                                 sharpe=(
-                                    float(is_block.get("sharpe"))
+                                    float(is_block["sharpe"])
                                     if is_block.get("sharpe") is not None
                                     else None
                                 ),
                                 fitness=(
-                                    float(is_block.get("fitness"))
+                                    float(is_block["fitness"])
                                     if is_block.get("fitness") is not None
                                     else None
                                 ),
                                 turnover=(
-                                    float(is_block.get("turnover"))
+                                    float(is_block["turnover"])
                                     if is_block.get("turnover") is not None
                                     else None
                                 ),
                                 returns=(
-                                    float(is_block.get("returns"))
+                                    float(is_block["returns"])
                                     if is_block.get("returns") is not None
                                     else None
                                 ),
                                 self_correlation=(
-                                    float(is_block.get("selfCorrelation"))
+                                    float(is_block["selfCorrelation"])
                                     if is_block.get("selfCorrelation") is not None
                                     else None
                                 ),
@@ -1056,10 +1060,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
         client_ctx = self._client()
         sim_id: str | None = None
         timeout = (
-            getattr(self.settings, "wqb_simulation_poll_timeout_seconds", 120.0)
-            or 120.0
+            getattr(self.settings, "wqb_simulation_poll_timeout_seconds", 300.0)
+            or 300.0
         )
-        deadline = time.monotonic() + timeout
+        post_timeout = min(60.0, timeout)
+        post_deadline = time.monotonic() + post_timeout
         try:
             normalized_settings = _normalize_settings(
                 request.settings, app_settings=self.settings
@@ -1073,7 +1078,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 client_ctx,
                 "/simulations",
                 payload,
-                deadline=deadline,
+                deadline=post_deadline,
                 operation_key=request.operation_key,
             )
             if "Location" in resp.headers:
@@ -1093,6 +1098,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 raise BrowserContractError(
                     "Simulation submission succeeded but no simulation ID was returned"
                 )
+
+            # Reset poll deadline so queue/submit wait does not consume simulation computation timeout
+            deadline = time.monotonic() + timeout
 
             # Exponential Backoff Async Polling Loop
             poll_interval = getattr(
@@ -1312,6 +1320,25 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if self._http_client is None:
                 client_ctx.close()
 
+    def _worker_pool_concurrency(
+        self,
+        max_concurrency: int | None = None,
+        max_workers: int | None = None,
+    ) -> int:
+        raw_concurrency = (
+            max_concurrency
+            if max_concurrency is not None
+            else (
+                max_workers
+                if max_workers is not None
+                else (
+                    getattr(self.settings, "max_concurrent_simulations", None)
+                    or getattr(self.settings, "wqb_max_concurrent_simulations", 2)
+                )
+            )
+        )
+        return max(1, int(raw_concurrency) if raw_concurrency is not None else 2)
+
     def simulate_batch(
         self,
         requests_or_candidates: Sequence[SimulationRequest | AlphaCandidate],
@@ -1433,13 +1460,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
             return [r for r in results if r is not None]
 
         # 3. Determine concurrency
-        raw_concurrency = (
-            max_concurrency
-            or max_workers
-            or getattr(self.settings, "max_concurrent_simulations", None)
-            or getattr(self.settings, "wqb_max_concurrent_simulations", 5)
-        )
-        concurrency: int = int(raw_concurrency) if raw_concurrency is not None else 5
+        concurrency = self._worker_pool_concurrency(max_concurrency, max_workers)
         concurrency = max(1, min(concurrency, len(requests_to_execute)))
 
         # 4. Worker simulation with error isolation, staggered initiation, and 429 backoff
@@ -1456,9 +1477,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         )
         rate_limiter = _PoolRateLimiter(initial_backoff=initial_backoff)
 
-        # Stagger delay base (e.g. 0.5s * worker_idx to prevent hitting WorldQuant API at the same millisecond)
+        # Stagger delay base (e.g. 1.5s * worker_idx to prevent hitting WorldQuant API at the same millisecond)
         stagger_step = getattr(
-            self.settings, "wqb_simulation_stagger_delay_seconds", 0.5
+            self.settings, "wqb_simulation_stagger_delay_seconds", 1.5
         )
         if poll_interval is not None and poll_interval < 0.1:
             stagger_step = min(stagger_step, poll_interval)

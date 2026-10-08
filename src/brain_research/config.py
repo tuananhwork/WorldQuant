@@ -81,10 +81,12 @@ class Settings(BaseSettings):
     wqb_api_hourly_rate_limit: int = Field(default=1800, ge=100, le=2000)
     wqb_daily_simulation_limit: int = Field(default=2000, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=50, ge=0, le=1_000)
-    wqb_max_concurrent_simulations: int = Field(default=10, ge=1, le=50)
-    wqb_simulation_batch_size: int = Field(default=5, ge=1, le=50)
-    max_concurrent_simulations: int = Field(default=10, ge=1, le=50)
-    simulation_batch_size: int = Field(default=5, ge=1, le=50)
+    wqb_max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
+    wqb_simulation_batch_size: int = Field(default=4, ge=1, le=50)
+    max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
+    simulation_batch_size: int = Field(default=4, ge=1, le=50)
+    wqb_simulation_stagger_delay_seconds: float = Field(default=1.5, ge=0.0, le=30.0)
+    simulation_stagger_delay_seconds: float = Field(default=1.5, ge=0.0, le=30.0)
     wqb_simulation_matrix: list[dict[str, str]] = Field(
         default_factory=lambda: [
             {
@@ -297,7 +299,7 @@ class Settings(BaseSettings):
     optimizer_elite_fitness_threshold: float = Field(default=1.30, ge=0.5)
     optimizer_elite_margin_bps_threshold: float = Field(default=10.0, ge=0.0)
     optimizer_elite_max_drawdown_threshold: float = Field(default=0.08, ge=0.0, le=1.0)
-    optimizer_parallel_simulations: int = Field(default=4, ge=1, le=16)
+    optimizer_parallel_simulations: int = Field(default=2, ge=1, le=16)
     optimizer_max_variants_per_step: int = Field(default=12, ge=4, le=48)
     optimizer_pass_early_exit_enabled: bool = Field(default=True)
     optimizer_pass_early_exit_sharpe: float = Field(default=1.70, ge=1.25)
@@ -433,6 +435,17 @@ class Settings(BaseSettings):
                 and "simulation_batch_size" not in data
             ):
                 data["simulation_batch_size"] = data["wqb_simulation_batch_size"]
+
+            if (
+                "simulation_stagger_delay_seconds" in data
+                and "wqb_simulation_stagger_delay_seconds" not in data
+            ):
+                data["wqb_simulation_stagger_delay_seconds"] = data["simulation_stagger_delay_seconds"]
+            elif (
+                "wqb_simulation_stagger_delay_seconds" in data
+                and "simulation_stagger_delay_seconds" not in data
+            ):
+                data["simulation_stagger_delay_seconds"] = data["wqb_simulation_stagger_delay_seconds"]
         return data
 
     @model_validator(mode="after")
@@ -473,6 +486,34 @@ class Settings(BaseSettings):
         elif self.simulation_batch_size != self.wqb_simulation_batch_size:
             object.__setattr__(
                 self, "simulation_batch_size", self.wqb_simulation_batch_size
+            )
+
+        if (
+            "simulation_stagger_delay_seconds" in self.model_fields_set
+            and "wqb_simulation_stagger_delay_seconds" not in self.model_fields_set
+        ):
+            object.__setattr__(
+                self,
+                "wqb_simulation_stagger_delay_seconds",
+                self.simulation_stagger_delay_seconds,
+            )
+        elif (
+            "wqb_simulation_stagger_delay_seconds" in self.model_fields_set
+            and "simulation_stagger_delay_seconds" not in self.model_fields_set
+        ):
+            object.__setattr__(
+                self,
+                "simulation_stagger_delay_seconds",
+                self.wqb_simulation_stagger_delay_seconds,
+            )
+        elif (
+            self.simulation_stagger_delay_seconds
+            != self.wqb_simulation_stagger_delay_seconds
+        ):
+            object.__setattr__(
+                self,
+                "simulation_stagger_delay_seconds",
+                self.wqb_simulation_stagger_delay_seconds,
             )
         if (
             self.wqb_autonomous_submit_enabled

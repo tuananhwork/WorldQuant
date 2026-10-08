@@ -133,8 +133,11 @@ def _resolve_thematic_fields(
         CANONICAL_FUNDAMENTAL_FIELDS,
         _metric_stem,
     )
+    from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
 
     def _is_invalid_thematic_field(name: str, obj: Any) -> bool:
+        if obj is not None and not is_valid_alpha_matrix_field(obj, min_coverage=0.65):
+            return True
         f_low = name.lower()
         if (
             name in EVENT_TYPE_FIELDS
@@ -144,29 +147,11 @@ def _resolve_thematic_fields(
         ):
             return True
         if obj is not None:
-            if getattr(obj, "is_event", False) or getattr(obj, "event", False):
-                return True
-            dtype = (
-                str(getattr(obj, "data_type", getattr(obj, "type", "")) or "")
-                .strip()
-                .lower()
-            )
-            if dtype in {"event", "event_type", "event-type", "vector", "group", "classification"}:
-                return True
             ds_id = str(getattr(obj, "dataset_id", "") or "").lower()
             subcat = str(getattr(obj, "subcategory", "") or "").lower()
             desc_low = str(getattr(obj, "description", "") or "").lower()
             if ds_id == "fundamental2" or "footnote" in subcat or "forecast type" in desc_low:
                 return True
-            cov = getattr(obj, "coverage", None)
-            if cov is not None:
-                eff_cov = (
-                    0.90
-                    if f_low in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
-                    else float(cov)
-                )
-                if eff_cov < 0.65:
-                    return True
         return False
 
     target_cats: set[str] = set()

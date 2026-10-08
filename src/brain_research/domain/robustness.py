@@ -501,6 +501,23 @@ class RobustnessAnalyzer:
                 f"{pass_rate * 100:.1f}% pass rate (N_eff={eff_trials}). Mean Sharpe={mean_s:.2f} "
                 f"(std={std_s:.2f}), DSR={dsr:.2f}."
             )
+        elif (
+            ((metric_stability.get("mean_sharpe", 0.0) >= 1.70) or (bool(sharpe_values) and max(sharpe_values) >= 1.80))
+            and pass_rate >= 0.60
+            and not cliff_detected
+            and dsr >= 0.80
+        ):
+            # ADR-196: Soft robustness parity for elite alphas with pass_rate >= 60%
+            status = RobustnessStatus.ROBUST
+            confidence = round(min(0.95, 0.60 + 0.05 * total_tested + 0.15 * dsr), 2)
+            passed = True
+            mean_s = metric_stability.get("mean_sharpe", 0.0)
+            std_s = metric_stability.get("sharpe_std_dev", 0.0)
+            summary = (
+                f"Alpha validated as ROBUST (Elite Soft Parity) across {total_tested} configs with "
+                f"{pass_rate * 100:.1f}% pass rate (N_eff={eff_trials}). Mean Sharpe={mean_s:.2f} "
+                f"(std={std_s:.2f}), DSR={dsr:.2f}."
+            )
         else:
             status = RobustnessStatus.FRAGILE
             confidence = round(min(0.90, 0.60 + 0.10 * failed_count), 2)

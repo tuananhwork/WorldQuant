@@ -662,6 +662,17 @@ def build_autonomous_workflow(
             ),
         ),
     )
+    from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
+
+    builder.add_node(
+        "data_cartographer_agent",
+        cast(
+            Any,
+            traced_graph_node("data_cartographer_agent", "agent")(
+                lambda s: _data_cartographer_agent(llm_client=llm_client)(s)
+            ),
+        ),
+    )
     builder.add_node(
         "planner_agent",
         cast(
@@ -830,7 +841,8 @@ def build_autonomous_workflow(
             "persist_memory": "persist_memory",
         },
     )
-    builder.add_edge("hypothesis_agent", "planner_agent")
+    builder.add_edge("hypothesis_agent", "data_cartographer_agent")
+    builder.add_edge("data_cartographer_agent", "planner_agent")
     builder.add_edge("planner_agent", "expression_agent")
     builder.add_conditional_edges(
         "expression_agent",
