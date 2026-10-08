@@ -734,7 +734,7 @@ def build_autonomous_workflow(
         cast(
             Any,
             traced_graph_node("evaluate", "agent")(
-                lambda state: _evaluate(state, evaluation_agent)
+                lambda state: _evaluate(state, evaluation_agent, browser=browser)
             ),
         ),
     )

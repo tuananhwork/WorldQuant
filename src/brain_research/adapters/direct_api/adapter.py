@@ -766,6 +766,37 @@ class BrainDirectApiAdapter(BrowserAdapter):
             if owns_client:
                 client_ctx.close()
 
+    def fetch_alpha_check(
+        self, alpha_id: str, client: httpx.Client | None = None
+    ) -> dict[str, dict[str, Any]]:
+        """ADR-199: Fetch authoritative platform checks via GET /alphas/{alpha_id}/check.
+
+        Returns a dictionary mapping check names (e.g. 'SELF_CORRELATION') to their
+        detailed check results dict ({'name': ..., 'result': ..., 'value': ...}).
+        """
+        if not alpha_id:
+            return {}
+        client_ctx = client or self._client()
+        owns_client = client is None and self._http_client is None
+        try:
+            url = f"{self.settings.wqb_api_base_url.rstrip('/')}/alphas/{alpha_id}/check"
+            resp = client_ctx.get(url, headers=self._headers(client_ctx), timeout=10.0)
+            if resp.status_code == 200:
+                data = resp.json()
+                is_checks = data.get("is", {}).get("checks", [])
+                return {
+                    str(c.get("name", "")): c
+                    for c in is_checks
+                    if isinstance(c, dict) and c.get("name")
+                }
+            return {}
+        except Exception as exc:
+            logger.debug("Failed fetching /check for alpha %s: %s", alpha_id, exc)
+            return {}
+        finally:
+            if owns_client:
+                client_ctx.close()
+
     def sync_os_daily_pnl(
         self,
         engine: Any | None = None,
@@ -1435,6 +1466,12 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 ) as cache_span_obs:
                     if cache_span_obs is not None and hasattr(cache_span_obs, "update"):
                         try:
+                            cache_meta: dict[str, Any] = {}
+                            if reused_res.alpha_id:
+                                cache_meta["alpha_id"] = reused_res.alpha_id
+                                cache_meta["platform_url"] = (
+                                    f"https://platform.worldquantbrain.com/alphas/{reused_res.alpha_id}"
+                                )
                             cache_span_obs.update(
                                 output={
                                     "status": (
@@ -1445,8 +1482,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                     "alpha_id": reused_res.alpha_id,
                                     "metrics": reused_res.metrics,
                                     "error_code": reused_res.error_code,
+                                    "checks": reused_res.checks or [],
                                     "cache_hit": True,
-                                }
+                                },
+                                metadata=cache_meta or None,
                             )
                         except Exception:
                             pass
@@ -1511,6 +1550,12 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 ) -> SimulationResult:
                     if span_obs is not None and hasattr(span_obs, "update"):
                         try:
+                            sim_meta: dict[str, Any] = {}
+                            if result_obj.alpha_id:
+                                sim_meta["alpha_id"] = result_obj.alpha_id
+                                sim_meta["platform_url"] = (
+                                    f"https://platform.worldquantbrain.com/alphas/{result_obj.alpha_id}"
+                                )
                             span_obs.update(
                                 output={
                                     "status": result_obj.status.value
@@ -1519,7 +1564,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                     "alpha_id": result_obj.alpha_id,
                                     "metrics": result_obj.metrics,
                                     "error_code": result_obj.error_code,
-                                }
+                                    "checks": result_obj.checks or [],
+                                },
+                                metadata=sim_meta or None,
                             )
                         except Exception:
                             pass

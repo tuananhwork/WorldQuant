@@ -312,7 +312,7 @@ class SignalCorrelationMemory:
 def compute_pnl_correlation(
     returns_a: Sequence[float],
     returns_b: Sequence[float],
-    method: str = "spearman",
+    method: str = "pearson",
     min_obs: int = 10,
 ) -> float:
     """Compute time-series correlation (Spearman or Pearson) between two return vectors.
@@ -340,7 +340,7 @@ def check_signal_correlation(
     candidate_returns: Sequence[float],
     memory: SignalCorrelationMemory,
     threshold: float = 0.65,
-    method: str = "spearman",
+    method: str = "pearson",
     candidate_id: str = "candidate",
 ) -> CorrelationCheckResult:
     """Evaluate candidate_returns against all return vectors in SignalCorrelationMemory.
@@ -1067,7 +1067,7 @@ class PortfolioManager:
         candidate_returns: Sequence[float],
         memory: SignalCorrelationMemory | None = None,
         threshold: float | None = None,
-        method: str = "spearman",
+        method: str = "pearson",
         candidate_id: str = "candidate",
     ) -> CorrelationCheckResult:
         """Evaluate candidate_returns against SignalCorrelationMemory."""

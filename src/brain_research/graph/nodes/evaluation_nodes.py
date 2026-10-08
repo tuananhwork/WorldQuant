@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from collections.abc import Callable
@@ -50,6 +51,8 @@ from brain_research.graph.state import (
 from brain_research.graph.workflow import (
     _run_budget_expired,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def compute_candidate_composite_score(
@@ -412,7 +415,9 @@ def _build_evaluation_failure_context(
 
 
 def _evaluate_impl(
-    state: GraphState, evaluation_agent: EvaluationAgent | None = None
+    state: GraphState,
+    evaluation_agent: EvaluationAgent | None = None,
+    browser: Any | None = None,
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
 
@@ -653,7 +658,74 @@ def _evaluate_impl(
                     rejection_reasons=list(decision.rejection_reasons),
                     lineage=list(evaluated_candidate.lineage),
                 )
+                cand_checks_summary = {
+                    str(c.get("name", "")): str(c.get("result", ""))
+                    for c in (sim_res.checks or [])
+                    if isinstance(c, dict) and c.get("name")
+                }
+                # ADR-199: Gated Self-Correlation Check for IS-Passed Alphas
+                cand_self_corr_val: float | None = None
+                if (
+                    decision.passed
+                    and cand_checks_summary.get("SELF_CORRELATION") == "PENDING"
+                    and sim_res.alpha_id
+                    and browser is not None
+                    and hasattr(browser, "fetch_alpha_check")
+                ):
+                    try:
+                        remote_checks = browser.fetch_alpha_check(sim_res.alpha_id)
+                        if "SELF_CORRELATION" in remote_checks:
+                            sc_chk = remote_checks["SELF_CORRELATION"]
+                            cand_checks_summary["SELF_CORRELATION"] = str(sc_chk.get("result", "PENDING"))
+                            if sc_chk.get("value") is not None:
+                                try:
+                                    cand_self_corr_val = float(sc_chk["value"])
+                                except (ValueError, TypeError):
+                                    pass
+                            updated_scorecard = dict(decision.scorecard or {})
+                            if cand_self_corr_val is not None:
+                                updated_scorecard["self_correlation"] = cand_self_corr_val
+                            if sc_chk.get("result") == "FAIL":
+                                decision = decision.model_copy(
+                                    update={
+                                        "passed": False,
+                                        "scorecard": updated_scorecard,
+                                        "rejection_reasons": [
+                                            *decision.rejection_reasons,
+                                            f"WQ_CHECK_FAILED:SELF_CORRELATION (score={cand_self_corr_val})",
+                                        ],
+                                    }
+                                )
+                            elif cand_self_corr_val is not None:
+                                decision = decision.model_copy(
+                                    update={"scorecard": updated_scorecard}
+                                )
+                    except Exception as exc:
+                        logger.debug("Failed gated self-correlation check for alpha %s: %s", sim_res.alpha_id, exc)
+                exp = exp.model_copy(
+                    update={
+                        "evaluation": decision,
+                        "decision": decision,
+                        "rejection_reasons": list(decision.rejection_reasons),
+                    }
+                )
                 batch_evals.append((evaluated_candidate, sim_res, decision, exp))
+                cand_units_msg = next(
+                    (
+                        c.get("message")
+                        for c in (sim_res.checks or [])
+                        if isinstance(c, dict)
+                        and c.get("name") == "UNITS"
+                        and c.get("message")
+                    ),
+                    None,
+                )
+                cand_comp_score = round(
+                    compute_candidate_composite_score(
+                        sim_res.metrics or {}, sim_res.checks, decision.passed
+                    ),
+                    4,
+                )
                 if eval_span_obs is not None and hasattr(eval_span_obs, "update"):
                     try:
                         eval_span_obs.update(
@@ -663,7 +735,13 @@ def _evaluate_impl(
                                 "sharpe": (sim_res.metrics or {}).get("sharpe"),
                                 "fitness": (sim_res.metrics or {}).get("fitness"),
                                 "turnover": (sim_res.metrics or {}).get("turnover"),
+                                "returns": (sim_res.metrics or {}).get("returns"),
+                                "pnl": (sim_res.metrics or {}).get("pnl"),
+                                "composite_score": cand_comp_score,
+                                "self_correlation": cand_self_corr_val,
                                 "rejection_reasons": decision.rejection_reasons,
+                                "checks_summary": cand_checks_summary,
+                                "units_warning": cand_units_msg,
                             }
                         )
                     except Exception:
@@ -770,6 +848,52 @@ def _evaluate_impl(
                         )
                     except ValueError, TypeError:
                         pass
+                returns_val = sim_m.get("returns")
+                if returns_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="returns",
+                            value=float(returns_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
+                        pass
+
+                LangfuseTracer.record_score(
+                    name="composite_score",
+                    value=cand_comp_score,
+                    data_type="NUMERIC",
+                    metadata={"candidate_id": cand_id_str},
+                    trace_id=target_trace_id,
+                    observation_id=obs_id,
+                )
+
+                if cand_self_corr_val is not None:
+                    try:
+                        LangfuseTracer.record_score(
+                            name="self_correlation",
+                            value=float(cand_self_corr_val),
+                            data_type="NUMERIC",
+                            metadata={"candidate_id": cand_id_str},
+                            trace_id=target_trace_id,
+                            observation_id=obs_id,
+                        )
+                    except (ValueError, TypeError):
+                        pass
+
+                if not decision.passed and decision.rejection_reasons:
+                    primary_fail = str(decision.rejection_reasons[0])
+                    LangfuseTracer.record_score(
+                        name="primary_failure_reason",
+                        value=primary_fail,
+                        data_type="CATEGORICAL",
+                        metadata={"candidate_id": cand_id_str},
+                        trace_id=target_trace_id,
+                        observation_id=obs_id,
+                    )
 
         if not batch_evals:
             output = _with_event(
@@ -826,6 +950,12 @@ def _evaluate_impl(
             if not best_dec.passed
             else None
         )
+        best_comp_score = round(
+            compute_candidate_composite_score(
+                best_sim.metrics or {}, best_sim.checks, best_dec.passed
+            ),
+            4,
+        )
         output = _with_event(
             current,
             "evaluate",
@@ -835,14 +965,21 @@ def _evaluate_impl(
             batch_evaluated=len(batch_evals),
             passing_count=len(passing_evals),
             reflection_feedback=batch_feedback,
+            composite_score=best_comp_score,
         )
         output["candidate"] = best_cand.model_dump(mode="json")
         output["candidate_id"] = best_cand.candidate_id
         output["simulation"] = best_sim.model_dump(mode="json")
         output["evaluation"] = best_dec.model_dump(mode="json")
+        output["rejection_reasons"] = list(best_dec.rejection_reasons)
         output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
         output["reflection_feedback"] = batch_feedback
         output["batch_summary"] = batch_summary
+        output["batch_overview"] = batch_summary
+        output["best_composite_score"] = best_comp_score
+        best_sc = getattr(best_dec, "scorecard", {}) or {}
+        if best_sc.get("self_correlation") is not None:
+            output["self_correlation"] = best_sc.get("self_correlation")
         output["batch_count"] = len(batch_evals)
         output["passing_count"] = len(passing_evals)
         batch_quarantined = list(current.quarantined_fields or [])
@@ -1074,6 +1211,43 @@ def _evaluate_impl(
                 ],
             }
         )
+    # ADR-199: Gated Self-Correlation Check for Single IS-Passed Candidate
+    single_self_corr_val: float | None = None
+    if (
+        decision.passed
+        and current.simulation
+        and current.simulation.alpha_id
+        and browser is not None
+        and hasattr(browser, "fetch_alpha_check")
+    ):
+        try:
+            remote_checks = browser.fetch_alpha_check(current.simulation.alpha_id)
+            if "SELF_CORRELATION" in remote_checks:
+                sc_chk = remote_checks["SELF_CORRELATION"]
+                if sc_chk.get("value") is not None:
+                    try:
+                        single_self_corr_val = float(sc_chk["value"])
+                    except (ValueError, TypeError):
+                        pass
+                updated_sc = dict(decision.scorecard or {})
+                if single_self_corr_val is not None:
+                    updated_sc["self_correlation"] = single_self_corr_val
+                if sc_chk.get("result") == "FAIL":
+                    decision = decision.model_copy(
+                        update={
+                            "passed": False,
+                            "scorecard": updated_sc,
+                            "rejection_reasons": [
+                                *decision.rejection_reasons,
+                                f"WQ_CHECK_FAILED:SELF_CORRELATION (score={single_self_corr_val})",
+                            ],
+                        }
+                    )
+                elif single_self_corr_val is not None:
+                    decision = decision.model_copy(update={"scorecard": updated_sc})
+        except Exception as exc:
+            logger.debug("Failed gated self-correlation check for single alpha %s: %s", current.simulation.alpha_id, exc)
+
     single_feedback = (
         build_evaluation_reflection_feedback(
             current.candidate.expression if current.candidate else "",
@@ -1122,6 +1296,8 @@ def _evaluate_impl(
     output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
     output["reflection_feedback"] = single_feedback
     output["quarantined_fields"] = list(current.quarantined_fields or [])
+    if single_self_corr_val is not None:
+        output["self_correlation"] = single_self_corr_val
     if not decision.passed:
         if decision.failure_context is not None:
             output["failure_context"] = decision.failure_context.model_dump(mode="json")
@@ -1226,9 +1402,11 @@ def _evaluate_impl(
 
 
 def _evaluate(
-    state: GraphState, evaluation_agent: EvaluationAgent | None = None
+    state: GraphState,
+    evaluation_agent: EvaluationAgent | None = None,
+    browser: Any | None = None,
 ) -> GraphState:
-    output = _evaluate_impl(state, evaluation_agent=evaluation_agent)
+    output = _evaluate_impl(state, evaluation_agent=evaluation_agent, browser=browser)
     merged = GraphStateModel.from_state(cast(GraphState, {**state, **output}))
     if merged.simulation_settings and isinstance(output, dict):
         output["simulation_settings"] = merged.simulation_settings

@@ -220,6 +220,37 @@ def _activate_observation(observation: Any) -> Generator[None, None, None]:
             _ACTIVE_TRACE_CONTEXT.reset(token)
 
 
+ALLOWED_ROOT_METADATA_KEYS: set[str] = {
+    "run_id",
+    "version",
+    "release",
+    "environment",
+    "requested_iterations",
+    "iteration_limit",
+    "research_loop_enabled",
+    "wqb_adapter_mode",
+    "source_uris",
+    "theme",
+    "selected_theme",
+    "total_simulations",
+    "total_candidates",
+    "run_verdict",
+    "status",
+    "execution_mode",
+    "user_id",
+    "session_id",
+    "resourceAttributes",
+    "scope",
+}
+
+
+def sanitize_root_trace_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
+    """ADR-198: Strip leaf-level candidate, optimizer, and node attributes from root trace metadata."""
+    if not metadata or not isinstance(metadata, dict):
+        return {}
+    return {k: v for k, v in metadata.items() if k in ALLOWED_ROOT_METADATA_KEYS}
+
+
 class LangfuseTracer:
     """Manages Langfuse client and provides structured tracing context managers."""
 
@@ -338,13 +369,13 @@ class LangfuseTracer:
             or "local"
         )
 
-        full_meta = {
+        full_meta = sanitize_root_trace_metadata({
             "run_id": run_id,
             "version": version,
             "release": release,
             "environment": environment,
             **(metadata or {}),
-        }
+        })
         prop_cm = None
         obs_cm = None
         obs = None
@@ -1375,6 +1406,22 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 if "sufficient_for_promotion" in packet
                 else _safe_get(rp_raw, "sufficient_for_promotion", False)
             )
+        elif name == "data_cartographer_agent":
+            contract = _safe_dict(result, "allocation_contract")
+            fields = (
+                result.get("selected_prompt_fields")
+                if isinstance(result, dict)
+                else None
+            ) or []
+            output.update(
+                {
+                    "selected_theme": contract.get("selected_theme"),
+                    "opportunity_id": contract.get("opportunity_id"),
+                    "target_categories": contract.get("target_categories") or [],
+                    "selected_prompt_fields": fields if isinstance(fields, list) else [],
+                    "prompt_fields_count": len(fields) if isinstance(fields, list) else 0,
+                }
+            )
         elif name == "research_manager":
             alloc = _safe_dict(result, "research_allocation")
             budget = _safe_dict(result, "research_budget")
@@ -1560,26 +1607,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 output["candidate_ids"] = cand_ids
             if cand_exprs:
                 output["candidate_expressions"] = cand_exprs
-            if (
-                isinstance(batch, list)
-                and batch
-                and any(
-                    (isinstance(c, dict) and c.get("candidate_id"))
-                    or getattr(c, "candidate_id", None)
-                    for c in batch
-                )
-            ):
-                output["candidate_batch"] = [
-                    {
-                        "candidate_id": getattr(c, "candidate_id", None)
-                        or (c.get("candidate_id") if isinstance(c, dict) else None),
-                        "expression": getattr(c, "expression", None)
-                        or (c.get("expression") if isinstance(c, dict) else None),
-                        "fingerprint": getattr(c, "fingerprint", None)
-                        or (c.get("fingerprint") if isinstance(c, dict) else None),
-                    }
-                    for c in batch
-                ]
+            # ADR-198: Omit duplicated 1.5 KB candidate_batch since candidate_ids and candidate_expressions already record batch items
             output["block_reason"] = event_payload.get("reason")
             output["error_code"] = event_payload.get("error_code")
             output["error_type"] = event_payload.get("error_type")
@@ -1811,6 +1839,25 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 if "turnover" in scorecard
                 else sim_metrics.get("turnover")
             )
+            output["returns"] = (
+                scorecard.get("returns")
+                if scorecard.get("returns") is not None
+                else sim_metrics.get("returns")
+            )
+            output["pnl"] = (
+                scorecard.get("pnl")
+                if scorecard.get("pnl") is not None
+                else sim_metrics.get("pnl")
+            )
+            output["composite_score"] = (
+                result.get("best_composite_score")
+                or result.get("composite_score")
+            )
+            output["candidate_id"] = (
+                result.get("candidate_id")
+                or eval_res.get("candidate_id")
+                or _safe_dict(result, "candidate").get("candidate_id")
+            )
 
             max_dd = (
                 scorecard.get("max_drawdown")
@@ -1879,6 +1926,10 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 output["batch_count"] = len(sim_batch)
             if "batch_summary" in result and result.get("batch_summary"):
                 output["batch_summary"] = result.get("batch_summary")
+                output["batch_overview"] = result.get("batch_summary")
+            elif "batch_overview" in result and result.get("batch_overview"):
+                output["batch_overview"] = result.get("batch_overview")
+                output["batch_summary"] = result.get("batch_overview")
             exps = result.get("experiments") or []
             if (
                 isinstance(exps, list)
@@ -1985,7 +2036,13 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 )
             )
             output["scorecard"] = scorecard if scorecard else None
-            output["diagnostic_report"] = diagnostic_report or None
+            # ADR-198: Prune oversized diagnostic_report in trace output to lean summary
+            if diagnostic_report:
+                output["diagnostic_report"] = {
+                    "stability_flag": diagnostic_report.get("stability_flag"),
+                    "root_cause_attribution": diagnostic_report.get("root_cause_attribution"),
+                    "fault_culprit": str(diagnostic_report.get("fault_culprit") or "")[:80],
+                }
             output["diagnostic_summary"] = _diagnostic_summary(diagnostic_report)
 
             fail_cat = (
@@ -1997,8 +2054,19 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                     else _safe_get(result, "failure_category")
                 )
             )
-            if fail_cat is not None:
-                output["failure_category"] = fail_cat
+            rejs = (
+                eval_res.get("rejection_reasons")
+                or (result.get("rejection_reasons") if isinstance(result, dict) else None)
+                or []
+            )
+            if fail_cat and "(" not in str(fail_cat):
+                output["failure_category"] = str(fail_cat)
+            elif rejs:
+                output["failure_category"] = str(rejs[0])
+            elif diagnostic_report and diagnostic_report.get("root_cause_attribution"):
+                output["failure_category"] = str(diagnostic_report["root_cause_attribution"])
+            else:
+                output["failure_category"] = "UNSPECIFIED_FAILURE"
 
             diag_sev = (
                 eval_res.get("diagnostic_severity")
@@ -2013,12 +2081,6 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 output["diagnostic_severity"] = diag_sev
             elif diagnostic_report.get("stability_flag") is not None:
                 output["diagnostic_severity"] = diagnostic_report.get("stability_flag")
-            if "failure_category" not in output:
-                failure_category = diagnostic_report.get(
-                    "fault_culprit"
-                ) or diagnostic_report.get("root_cause_attribution")
-                if failure_category:
-                    output["failure_category"] = failure_category
 
             output["remediation_variants"] = eval_res.get("remediation_variants", [])
             output["findings_count"] = (
@@ -2257,6 +2319,16 @@ def _extract_node_trace_metadata(name: str, state: GraphState) -> dict[str, Any]
     card_hash = card.get("card_hash") or hypothesis.get("card_hash")
     if card_hash is not None:
         metadata.setdefault("card_hash", card_hash)
+    cand = _safe_dict(state, "candidate")
+    cid = state.get("candidate_id") or cand.get("candidate_id")
+    if cid is not None:
+        metadata["candidate_id"] = cid
+    plan = _safe_dict(state, "experiment_plan") or _safe_dict(state, "plan")
+    if plan.get("plan_id"):
+        metadata["plan_id"] = plan.get("plan_id")
+    theme = state.get("research_topic") or state.get("theme")
+    if theme:
+        metadata["theme"] = theme
     return metadata
 
 
