@@ -34,6 +34,82 @@ from brain_research.domain.transformations import has_unconstrained_divide
 logger = logging.getLogger(__name__)
 
 
+def _compute_differential_lineage_contrast(
+    curr_cid: str | None,
+    curr_m: dict[str, Any],
+    prior_exps: Sequence[Any] | None,
+) -> dict[str, Any] | None:
+    """ADR-195: Compute mathematical delta contrast between peak historical candidate and current candidate."""
+    if not prior_exps:
+        return None
+
+    peak_cand_id = None
+    peak_expr = None
+    peak_sh = -999.0
+    peak_m: dict[str, Any] = {}
+
+    for exp in prior_exps:
+        if isinstance(exp, dict):
+            c_obj = exp.get("candidate") if isinstance(exp.get("candidate"), dict) else {}
+            cid = exp.get("candidate_id") or c_obj.get("candidate_id")
+            expr = exp.get("expression") or c_obj.get("expression")
+            sim_m = exp.get("metrics") or ((exp.get("simulation") or {}).get("metrics") if isinstance(exp.get("simulation"), dict) else {}) or {}
+        else:
+            c_obj_cand = getattr(exp, "candidate", None)
+            cid = getattr(c_obj_cand, "candidate_id", None) if c_obj_cand else getattr(exp, "candidate_id", None)
+            expr = getattr(c_obj_cand, "expression", None) if c_obj_cand else getattr(exp, "expression", None)
+            sim_obj = getattr(exp, "simulation", None)
+            sim_m = getattr(exp, "metrics", {}) or (getattr(sim_obj, "metrics", {}) if sim_obj else {}) or {}
+
+        try:
+            sh = float(sim_m.get("sharpe", -999.0) or -999.0)
+        except (ValueError, TypeError):
+            sh = -999.0
+
+        if cid and cid != curr_cid and sh > peak_sh:
+            peak_sh = sh
+            peak_cand_id = cid
+            peak_expr = expr
+            peak_m = sim_m
+
+    if not peak_cand_id or peak_sh <= 0.0:
+        return None
+
+    def _get_f(m: dict[str, Any], *keys: str) -> float:
+        for k in keys:
+            v = m.get(k)
+            if v is not None:
+                try:
+                    return float(v)
+                except (ValueError, TypeError):
+                    pass
+        return 0.0
+
+    c_sh = _get_f(curr_m, "sharpe", "is_sharpe")
+    c_fit = _get_f(curr_m, "fitness", "is_fitness")
+    c_ret = _get_f(curr_m, "returns", "is_returns")
+    c_to = _get_f(curr_m, "turnover", "is_turnover")
+
+    p_sh = _get_f(peak_m, "sharpe", "is_sharpe")
+    p_fit = _get_f(peak_m, "fitness", "is_fitness")
+    p_ret = _get_f(peak_m, "returns", "is_returns")
+    p_to = _get_f(peak_m, "turnover", "is_turnover")
+
+    return {
+        "peak_candidate_id": peak_cand_id,
+        "peak_expression": peak_expr,
+        "peak_metrics": {
+            "sharpe": p_sh,
+            "fitness": p_fit,
+            "returns": p_ret,
+            "turnover": p_to,
+        },
+        "delta_sharpe": round(c_sh - p_sh, 4),
+        "delta_fitness": round(c_fit - p_fit, 4),
+        "delta_returns": round(c_ret - p_ret, 4),
+        "delta_turnover": round(c_to - p_to, 4),
+    }
+
 class AlphaModeler:
 
     def __init__(
@@ -587,6 +663,15 @@ class AlphaModeler:
             user_payload["prior_generation_batch_outcomes"] = list(
                 prior_generation_batch_outcomes
             )
+        # ADR-195: Inject differential lineage contrast against peak historical performer
+        contrast = _compute_differential_lineage_contrast(
+            cand_id,
+            sim_metrics,
+            prior_generation_batch_outcomes or negative_memory_prior_variants,
+        )
+        if contrast is not None:
+            user_payload["differential_lineage_contrast"] = contrast
+
         if generation_info is not None:
             user_payload["generation_info"] = generation_info
         if specific_bottleneck_directive is not None:
@@ -1183,6 +1268,14 @@ class AlphaModeler:
             user_payload["prior_generation_batch_outcomes"] = list(
                 prior_generation_batch_outcomes
             )
+        # ADR-195: Inject differential lineage contrast against peak historical performer
+        contrast = _compute_differential_lineage_contrast(
+            cand_id,
+            sim_metrics,
+            prior_generation_batch_outcomes or negative_memory_prior_variants,
+        )
+        if contrast is not None:
+            user_payload["differential_lineage_contrast"] = contrast
 
         user_prompt = json.dumps(user_payload, indent=2)
 

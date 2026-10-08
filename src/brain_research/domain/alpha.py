@@ -1532,15 +1532,36 @@ def _extract_failed_checks_and_cues(
         elif norm_key == "FITNESS":
             obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
             lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            obs_sh = scorecard.get("is_sharpe") if scorecard.get("is_sharpe") is not None else scorecard.get("sharpe")
+            obs_ret = scorecard.get("is_returns") if scorecard.get("is_returns") is not None else scorecard.get("returns")
             obs_to = scorecard.get("is_turnover") if scorecard.get("is_turnover") is not None else scorecard.get("turnover")
             to_info = f" (observed Turnover: {obs_to:.1%})" if isinstance(obs_to, (int, float)) else ""
-            diag = (
-                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}). "
-                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). "
-                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty "
-                f"on the Fitness denominator. Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
-                f"will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
-            )
+            diag_parts = [
+                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
+                "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
+                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator.",
+            ]
+            if (
+                isinstance(obs_sh, (int, float))
+                and obs_sh >= 1.25
+                and isinstance(obs_ret, (int, float))
+                and obs_ret > 0.0
+                and isinstance(obs_to, (int, float))
+                and obs_to > 0.0
+            ):
+                req_fit = float(limit) if isinstance(limit, (int, float)) and limit > 0 else 1.0
+                max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
+                to_deficit = max(0.0, obs_to - max_allowed_to)
+                diag_parts.append(
+                    f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
+                    f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
+                )
+            else:
+                diag_parts.append(
+                    "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
+                    "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+                )
+            diag = " ".join(diag_parts)
         elif not diag or "failed validation" in str(diag).lower():
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
 
@@ -1595,15 +1616,36 @@ def _extract_failed_checks_and_cues(
         elif norm_key == "FITNESS":
             obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
             lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
+            obs_sh = scorecard.get("is_sharpe") if scorecard.get("is_sharpe") is not None else scorecard.get("sharpe")
+            obs_ret = scorecard.get("is_returns") if scorecard.get("is_returns") is not None else scorecard.get("returns")
             obs_to = scorecard.get("is_turnover") if scorecard.get("is_turnover") is not None else scorecard.get("turnover")
             to_info = f" (observed Turnover: {obs_to:.1%})" if isinstance(obs_to, (int, float)) else ""
-            diag = (
-                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}). "
-                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). "
-                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty "
-                f"on the Fitness denominator. Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
-                f"will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
-            )
+            diag_parts = [
+                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
+                "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
+                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator.",
+            ]
+            if (
+                isinstance(obs_sh, (int, float))
+                and obs_sh >= 1.25
+                and isinstance(obs_ret, (int, float))
+                and obs_ret > 0.0
+                and isinstance(obs_to, (int, float))
+                and obs_to > 0.0
+            ):
+                req_fit = float(limit) if isinstance(limit, (int, float)) and limit > 0 else 1.0
+                max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
+                to_deficit = max(0.0, obs_to - max_allowed_to)
+                diag_parts.append(
+                    f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
+                    f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
+                )
+            else:
+                diag_parts.append(
+                    "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
+                    "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+                )
+            diag = " ".join(diag_parts)
         elif val is not None:
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
         else:

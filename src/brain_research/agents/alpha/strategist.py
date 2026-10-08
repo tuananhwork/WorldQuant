@@ -10,6 +10,7 @@ from brain_research.agents.alpha.fields import (
     _curate_grouping_fields,
     _resolve_thematic_fields,
 )
+from brain_research.agents.alpha.modeler import _compute_differential_lineage_contrast
 from brain_research.application.hypothesis_planning import (
     compact_historical_experiments,
 )
@@ -414,6 +415,11 @@ class AlphaStrategist:
             },
             "failed_checks_and_cues": formatted_failed_checks,
             "lineage_experiment_history": formatted_experiments,
+            "differential_lineage_contrast": _compute_differential_lineage_contrast(
+                cand_id,
+                scorecard_lookup,
+                experiments or formatted_experiments,
+            ),
             "recent_research_findings": recent_findings_summary,
             "current_hypothesis": {
                 "hypothesis_id": cand_hyp_id
