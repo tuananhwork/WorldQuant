@@ -754,11 +754,35 @@ class ResearchManager:
                     ]
                     if diversified_opps:
                         ranked_opps = diversified_opps
+                elif not preferred_theme and hypotheses:
+                    # ADR-200: Theme Saturation Penalty - actively diversify across iterations
+                    recent_themes = {
+                        str(getattr(h, "theme", "") or "").strip().upper()
+                        for h in hypotheses[-2:]
+                        if getattr(h, "theme", None)
+                    }
+                    if recent_themes:
+                        unrepresented = [
+                            o for o in ranked_opps if o.theme.value not in recent_themes
+                        ]
+                        if unrepresented:
+                            ranked_opps = unrepresented
+
                 top_opp = ranked_opps[0] if ranked_opps else None
                 top_opp_id = top_opp.opportunity_id if top_opp else None
-                top_theme = (
-                    top_opp.theme.value if top_opp else "PRICE_MOMENTUM_REVERSAL"
-                )
+                if top_opp:
+                    top_theme = top_opp.theme.value
+                else:
+                    recent_themes = {
+                        str(getattr(h, "theme", "") or "").strip().upper()
+                        for h in hypotheses[-2:]
+                        if getattr(h, "theme", None)
+                    }
+                    all_theme_vals = [
+                        t.value for t in FactorTheme if t.value not in recent_themes
+                    ] or [t.value for t in FactorTheme]
+                    idx_seed = len(hypotheses)
+                    top_theme = all_theme_vals[idx_seed % len(all_theme_vals)]
                 theme_title = top_opp.title if top_opp else "Factor Research"
                 exp_val = top_opp.expected_value if top_opp else 0.75
                 info_gain = top_opp.expected_information_gain if top_opp else 0.90
@@ -951,9 +975,13 @@ def enforce_non_price_field_quota(
         if len(non_price_fields) >= min_non_price
         else non_price_fields
     )
-    remaining_needed = target_size - len(chosen_non_price)
+    if sample_size is None and len(non_price_fields) < min_non_price and chosen_non_price:
+        max_allowed_price = math.floor(len(chosen_non_price) * (1.0 - min_ratio) / min_ratio)
+        chosen_price = price_fields[:max_allowed_price]
+    else:
+        remaining_needed = target_size - len(chosen_non_price)
+        chosen_price = price_fields[:remaining_needed]
 
-    chosen_price = price_fields[:remaining_needed]
     result = list(chosen_non_price) + list(chosen_price)
 
     if len(result) < target_size:
@@ -991,11 +1019,33 @@ class ThemeSelector:
         iteration_index: int | str | None = None,
     ) -> FactorTheme:
         """Select next theme based on configured strategy."""
-        if not self.themes:
-            return FactorTheme.PRICE_MOMENTUM_REVERSAL
-
         idx_num = 0
         if iteration_index is not None:
+            if isinstance(iteration_index, int):
+                idx_num = iteration_index
+            elif isinstance(iteration_index, str):
+                if "-" in iteration_index and iteration_index.split("-")[-1].isdigit():
+                    idx_num = int(iteration_index.split("-")[-1])
+                elif iteration_index.isdigit():
+                    idx_num = int(iteration_index)
+                else:
+                    import hashlib
+
+                    idx_num = int(
+                        hashlib.md5(iteration_index.encode()).hexdigest()[:6], 16
+                    )
+
+        if not self.themes:
+            all_themes = [
+                FactorTheme.ANALYST_SENTIMENT,
+                FactorTheme.QUALITY_PROFITABILITY,
+                FactorTheme.VOLATILITY_RISK,
+                FactorTheme.FUNDAMENTAL_VALUATION,
+                FactorTheme.VOLUME_LIQUIDITY,
+                FactorTheme.PRICE_MOMENTUM_REVERSAL,
+            ]
+            idx = idx_num % len(all_themes)
+            return all_themes[idx]
             if isinstance(iteration_index, int):
                 idx_num = iteration_index
             elif isinstance(iteration_index, str):

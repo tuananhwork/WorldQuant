@@ -309,7 +309,7 @@ class ResearchAgent:
             f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{theme}".encode()
         ).hexdigest()[:8]
         fallback_text = (
-            f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}, theme={theme or 'PRICE_MOMENTUM_REVERSAL'}]; "
+            f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}, theme={theme or 'DYNAMIC_MULTI_FACTOR'}]; "
             f"NOT external research evidence. Hypothesis context: {hypothesis}. "
             f"Novelty seed: {seed_hash}."
         )

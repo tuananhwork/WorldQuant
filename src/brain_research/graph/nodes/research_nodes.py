@@ -253,7 +253,7 @@ def _research_manager(
             preferred_theme=(
                 current.research_topic
                 if current.research_topic
-                and current.research_topic != "market-neutral price signal"
+                and current.research_topic not in ("market-neutral price signal", "autonomous-data-driven-exploration")
                 and current.research_decision not in {"NEW_HYPOTHESIS", ExperimentDecision.NEW_HYPOTHESIS}
                 else None
             ),

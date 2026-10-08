@@ -249,11 +249,11 @@ def build_thematic_sources(
         arxiv_q = THEME_ARXIV_QUERIES[th_enum]
     elif hypothesis:
         normalized_hypothesis = hypothesis.lower()
-        if any(
-            token in normalized_hypothesis
-            for token in ("market-neutral", "cross-sectional", "price signal")
-        ):
-            th_enum = FactorTheme.PRICE_MOMENTUM_REVERSAL
+        for cand_th in FactorTheme:
+            th_kw = cand_th.value.lower().split("_")
+            if any(k in normalized_hypothesis for k in th_kw if len(k) > 3):
+                th_enum = cand_th
+                break
         words = re.findall(r"\b[a-zA-Z]{3,}\b", normalized_hypothesis)
         stopwords = {
             "the",

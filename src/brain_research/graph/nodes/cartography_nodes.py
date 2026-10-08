@@ -88,7 +88,14 @@ def _data_cartographer_agent(
                 )
                 selected.extend(f_names)
 
-            deduped = list(dict.fromkeys(selected)) or ["volume", "adv20", "cap", "sharesout", "returns"]
+            deduped = list(dict.fromkeys(selected)) or [
+                "volume",
+                "adv20",
+                "operating_cash_flow",
+                "enterprise_value",
+                "returns",
+                "subindustry",
+            ]
             contract = DataCartographyContract(
                 cartography_status="COMPLETED",
                 reasoning_summary="Fallback direct mapping across hypothesis atomic concepts.",
