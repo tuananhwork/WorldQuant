@@ -1,4 +1,20 @@
-"""Research decision graph nodes connecting LangGraph to StrategicDecisionService (ADR-211, codebase-design)."""
+"""Decision Node Module Flow Map:
+  [Evaluated Candidate / Simulation Metrics]
+                      │
+                      ▼
+            [Circuit Breaker / Budget] ───EXCEEDED───► [Blocked / New Hypothesis]
+                      │
+                     PASS
+                      ▼
+          StrategicDecisionService (Deep Service)
+                      │
+     ┌────────────────┼────────────────────────┬──────────────────┐
+     ▼                ▼                        ▼                  ▼
+ [PROMOTE]      [DEEP_REFINE]          [EXPLORATION_JUMP]   [NEW_HYPOTHESIS]
+     │                │                        │                  │
+     ▼                ▼                        ▼                  ▼
+(promotion_agent) (optimize_agent)      (hypothesis_agent)   (research_agent)
+"""
 
 from __future__ import annotations
 
@@ -75,7 +91,23 @@ def _decision_agent(
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
 ) -> Callable[[GraphState], GraphState]:
-    """Thin LangGraph node adapter delegating to StrategicDecisionService (ADR-211)."""
+    """Factory producing the thin LangGraph decision_agent node adapter (ADR-211).
+
+    [ROLE]: Điều phối phản tư lượng hóa và phân bổ hướng đi tiếp theo của Alpha.
+    [INPUTS]:
+      - current.candidate: AlphaCandidate (Trạng thái EVALUATED hoặc None)
+      - current.simulation: CandidateSimulation (Chứa PnL, Sharpe, Turnover, Checks)
+      - current.evaluation: CandidateEvaluation (Chứa Rejection Reasons và Scorecard)
+      - current.experiments: Sequence[CandidateExperiment] (Lịch sử mô phỏng)
+    [DEEP DELEGATE]:
+      - brain_research.application.decision_service.StrategicDecisionService
+    [INVARIANTS]:
+      - [GUARD:PROMOTE_PRIORITY] Candidate đạt chuẩn (Sharpe >= 1.25, Fitness >= 1.00) bắt buộc PROMOTE.
+      - [GUARD:PURITY] Node adapter tuyệt đối không chứa logic tính toán PnL hay crossover heuristic.
+      - [GUARD:NO_EMPTY_QUEUE] Không bao giờ đẩy candidate PENDING_GENERATION vào queue.
+    [EVENTS]:
+      - DECISION_MADE, CANDIDATE_REJECTED, FIELD_QUARANTINED, BUDGET_EXCEEDED
+    """
     from brain_research.application.decision_service import StrategicDecisionService
 
     service = StrategicDecisionService(alpha_agent=alpha_agent, planner=planner)

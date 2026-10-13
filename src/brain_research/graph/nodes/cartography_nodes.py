@@ -1,7 +1,23 @@
-"""Graph node for Autonomous DataCartographer Agent (ADR-181).
-
-Executes autonomous tool-guided catalog exploration between hypothesis_agent
-and planner_agent/expression_agent, producing an authoritative DataCartographyContract.
+"""Data Cartography Node Flow Map:
+  [Current Hypothesis & Concept Descriptions]
+                      │
+                      ▼
+            [Hypothesis Present?] ───NO───► [CARTOGRAPHY_SKIPPED]
+                      │
+                     YES
+                      ▼
+     DataCartographerAgent.explore_and_map()
+                      │
+     ┌────────────────┴────────────────┐
+     ▼                                 ▼
+[Autonomous Tools: FTS5/Vector]   [Fallback Deterministic Tools]
+     │                                 │
+     └────────────────┬────────────────┘
+                      ▼
+     [Authoritative DataCartographyContract]
+                      │
+                      ▼
+             (planner / expression)
 """
 
 from __future__ import annotations
@@ -27,7 +43,21 @@ def _data_cartographer_agent(
     agent: DataCartographerAgent | None = None,
     llm_client: Any | None = None,
 ) -> Callable[[GraphState], GraphState]:
-    """Factory creating the data_cartographer_agent node function."""
+    """Factory creating the data_cartographer_agent node function (ADR-181).
+
+    [ROLE]: Điều phối Agent tự hành khám phá trường dữ liệu khớp với ý niệm giả thuyết.
+    [INPUTS]:
+      - current.current_hypothesis: ResearchHypothesis (Ý niệm, mô tả biến, conditioning)
+      - current.allocation_contract: dict[str, Any] (Hạn ngạch và mục tiêu dataset)
+      - current.simulation_settings: dict[str, Any] (Universe, Delay)
+    [DEEP DELEGATE]:
+      - brain_research.agents.data_cartographer.agent.DataCartographerAgent
+    [INVARIANTS]:
+      - [GUARD:NO_HALLUCINATION] Trường dữ liệu được chọn bắt buộc tồn tại trong catalog thật.
+      - [GUARD:MIN_COVERAGE] Tỷ lệ bao phủ khái niệm đạt chuẩn >= 0.65.
+    [EVENTS]:
+      - CARTOGRAPHY_SKIPPED, CARTOGRAPHY_EXPLORATION_COMPLETED
+    """
 
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:

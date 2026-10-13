@@ -121,6 +121,14 @@ Adhere strictly to `docs/dev_rules/CODEBASE_DESIGN_RULES.md`:
 - **Expression Invariants**: Guarantee mathematical expression safety via `ExpressionStabilizer.stabilize()` (max group depth <= 2, bounded denominators, anti-concentration).
 - **The Two-Adapter Rule**: Do not create speculative abstractions without at least two real adapters.
 
+## 12. Code Comment & Graph Code Rules (Agent-Navigable Codebase)
+
+Adhere strictly to `docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md`:
+- **Mandatory for any code touch**: Every implementation, bug fix, or refactoring touching `src/brain_research/` MUST apply these rules.
+- **Module-Level Flow Map**: Every node and application service file must begin with an ASCII flow map docstring.
+- **5-Field Node Contract**: Every node function must have a docstring declaring `[ROLE]`, `[INPUTS]`, `[DEEP DELEGATE]`, `[INVARIANTS]`, and `[EVENTS]`.
+- **Forensic Tagging**: All inline comments for conditionals or boundaries must use standardized searchable tags (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`, `[INVARIANT:...]`, `[CIRCUIT_BREAKER]`). Prohibit dead code comments or vague notes.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

@@ -137,6 +137,12 @@ All engineering activities must adhere strictly to canonical standards under `do
    - *Expression Invariant Protection*: All FASTEXPR expressions must be stabilized via `ExpressionStabilizer.stabilize()` (max group depth <= 2, safe denominators, anti-concentration).
    - *The Two-Adapter Rule*: Never introduce an abstraction seam unless at least 2 concrete adapters satisfy it.
 
+9. **Code Comment & Graph Code Rules (`docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md`)**:
+   - *Mandatory across all edits*: Any implementation, bug fix, or refactoring touching code (`src/brain_research/`) MUST adhere strictly to these rules.
+   - *Module Flow Map*: Every node or application service file must begin with an ASCII flow map docstring.
+   - *5-Field Node Contract*: Every graph node must declare `[ROLE]`, `[INPUTS]`, `[DEEP DELEGATE]`, `[INVARIANTS]`, and `[EVENTS]`.
+   - *Forensic Tagging*: Replace vague inline comments with standardized searchable anchors (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`, `[INVARIANT:...]`, `[CIRCUIT_BREAKER]`). No dead code or vague commentary.
+
 ## Architecture & Codebase Map
 
 - **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline (`autonomous.py`), workflow builder (`workflow.py`), state model (`state.py`), modular nodes under `graph/nodes/` (cartography, hypothesis, expression, decision, simulation, persistence).

@@ -1,4 +1,20 @@
-"""Planning nodes for autonomous research graph."""
+"""Planner Node Module Flow Map:
+  [Current Hypothesis & Research Packet]
+                      │
+                      ▼
+            [Hypothesis Present?] ───NO───► [PLANNER_SKIPPED]
+                      │
+                     YES
+                      ▼
+     ExperimentPlanner.plan_experiment()
+                      │
+     ┌────────────────┴────────────────┐
+     ▼                                 ▼
+[Deterministic Plan Generated]    [Stagnation / Queue Exhaustion]
+     │                                 │
+     ▼                                 ▼
+(expression_agent)               (hypothesis_agent)
+"""
 
 from __future__ import annotations
 
@@ -43,6 +59,21 @@ from brain_research.graph.state import (
 def _planner_agent(
     planner: ExperimentPlanner | None = None,
 ) -> Callable[[GraphState], GraphState]:
+    """Factory creating the planner_agent node function.
+
+    [ROLE]: Xây dựng kế hoạch thí nghiệm định lượng dựa trên giả thuyết và intent mapping.
+    [INPUTS]:
+      - current.current_hypothesis: ResearchHypothesis (Ý niệm cần lập kế hoạch)
+      - current.hypothesis_card: CanonicalHypothesisCard (Thẻ cấu trúc giả thuyết)
+      - current.allocation_contract: dict[str, Any] (Hạn ngạch phân bổ)
+    [DEEP DELEGATE]:
+      - brain_research.application.planner.ExperimentPlanner
+    [INVARIANTS]:
+      - [GUARD:SYNC_LINEAGE] Thí nghiệm mới phải liên kết chặt chẽ với lineage của hypothesis.
+      - [GUARD:NO_STAGNATION] Nếu phát hiện chu kỳ lặp lại, kích hoạt cơ chế đổi đề tài.
+    [EVENTS]:
+      - PLANNER_SKIPPED, PLAN_FORMULATED
+    """
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:
         if current.current_hypothesis is None:
