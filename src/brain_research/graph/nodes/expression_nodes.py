@@ -13,6 +13,7 @@ from brain_research.application.context_compiler import (
 )
 from brain_research.application.generation import (
     AlphaGenerator,
+    GenerationRequest,
     GenerationScopeUnsupportedError,
 )
 from brain_research.application.llm import LLMContractError
@@ -52,6 +53,7 @@ from brain_research.graph.nodes.common import (
     _research_memory_from_payload,
     _with_event,
     logger,
+    typed_node,
 )
 from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
@@ -740,8 +742,8 @@ def _expression_agent(
                         )
                     else:
                         assert generator is not None
-                        generated = generator.generate(
-                            packet_to_use,
+                        gen_req = GenerationRequest(
+                            packet=packet_to_use,
                             mode=mode,
                             parent_candidate=parent_candidate,
                             prior_experiments=current.experiments,
@@ -771,6 +773,7 @@ def _expression_agent(
                             or state.get("failure_context"),
                             selected_prompt_fields=selected_prompt_fields,
                         )
+                        generated = generator.generate(gen_req)
                 except TypeError:
                     try:
                         if alpha_agent is not None:
@@ -1548,8 +1551,8 @@ def _expression_agent(
     return wrapped_node
 
 
-def _static_validate(state: GraphState) -> GraphState:
-    current = GraphStateModel.from_state(state)
+@typed_node
+def _static_validate(current: GraphStateModel) -> dict[str, Any]:
     catalog = current.catalog or default_catalog()
     compiler = ExpressionCompiler(catalog)
     preflight_validator = StrictAstPreflightValidator(catalog)
@@ -1800,8 +1803,8 @@ def _dedupe(
     """
     seen: set[tuple[str, str]] = set()
 
-    def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
+    @typed_node
+    def node(current: GraphStateModel) -> dict[str, Any]:
 
         def _is_in_audit(fp: str) -> bool:
             for e in current.audit_events:

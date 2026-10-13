@@ -26,7 +26,7 @@ from brain_research.domain.models import (
     ResearchPacket,
     RunStatus,
 )
-from brain_research.graph.nodes.common import _with_event, logger
+from brain_research.graph.nodes.common import _with_event, logger, typed_node
 from brain_research.graph.nodes.hypothesis_nodes import (
     _fallback_packet_claim,
     _scope_hypothesis_to_run,
@@ -43,8 +43,8 @@ from brain_research.graph.state import (
 def _planner_agent(
     planner: ExperimentPlanner | None = None,
 ) -> Callable[[GraphState], GraphState]:
-    def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
+    @typed_node
+    def node(current: GraphStateModel) -> dict[str, Any]:
         if current.current_hypothesis is None:
             return _with_event(
                 current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"

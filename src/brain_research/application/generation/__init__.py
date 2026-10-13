@@ -45,6 +45,7 @@ from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,
     CompatibleFieldList,
     GeneratedAlphaBatch,
+    GenerationRequest,
     GenerationResult,
     GenerationScopeUnsupportedError,
 )
@@ -70,6 +71,8 @@ __all__ = [
     "CatalogContextUnsupportedError",
     "CompatibleFieldList",
     "CORE_PROMPT_FIELDS",
+    "GenerationRequest",
+    "GenerationResult",
     "StructuralFieldSlots",
     "format_structural_slots_for_prompt",
     "organize_structural_field_slots",

@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.models import AlphaCandidate, ExpressionCoverage, StrictModel
+from brain_research.llm_contracts.base import StrictContractModel
 from brain_research.llm_contracts.generation import (
     GeneratedAlphaBatch as GeneratedAlphaBatch,
 )
@@ -67,6 +68,44 @@ class GenerationResult(StrictModel):
     compatibility_score: float | None = None
     is_supported: bool | None = None
     expression_coverage: ExpressionCoverage | None = None
+
+
+class GenerationRequest(StrictContractModel):
+    """Immutable DTO encapsulating all generation inputs and constraints (ADR-211)."""
+
+    packet: Any
+    mode: str = "exploration"
+    parent_candidate: Any | None = None
+    mutation_targets: list[str] | None = None
+    ast_distance_constraints: tuple[float, float] | None = None
+    prior_experiments: list[Any] | None = None
+    cartography: Any | None = None
+    known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None
+    memory: Any | None = None
+    topic: str | None = None
+    regime: str | None = None
+    policy: Any | None = None
+    excluded_expressions: list[str] | None = None
+    temperature: float | None = None
+    reflection_directives: list[str] | None = None
+    diagnostic_culprits: list[str] | None = None
+    negative_constraints: str | list[str] | None = None
+    excluded_field_names: list[str] | set[str] | None = None
+    failure_context: Any | None = None
+    region: str = "USA"
+    delay: int = 1
+    universe: str = "TOP3000"
+    target_keywords: list[str] | None = None
+    target_categories: list[str] | None = None
+    allocation_contract: dict[str, Any] | None = None
+    simulation_settings: dict[str, Any] | None = None
+    canonical_hypothesis_card: Any | None = None
+    field_intent_map: Any | None = None
+    pipeline_v2_mode: str = "exploration"
+    quarantined_fields: list[str] | None = None
+    selected_prompt_fields: list[str] | None = None
+    force_subspace: str | None = None
+
 
 
 class CatalogContextUnsupportedError(ValueError):

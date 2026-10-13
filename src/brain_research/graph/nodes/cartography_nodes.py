@@ -17,7 +17,7 @@ from brain_research.domain.models import (
     DataCartographyContract,
     IntentMapStatus,
 )
-from brain_research.graph.nodes.common import _with_event
+from brain_research.graph.nodes.common import _with_event, typed_node
 from brain_research.graph.state import GraphState, GraphStateModel
 
 logger = logging.getLogger(__name__)
@@ -29,8 +29,8 @@ def _data_cartographer_agent(
 ) -> Callable[[GraphState], GraphState]:
     """Factory creating the data_cartographer_agent node function."""
 
-    def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
+    @typed_node
+    def node(current: GraphStateModel) -> dict[str, Any]:
         if current.current_hypothesis is None:
             return _with_event(
                 current,

@@ -47,6 +47,7 @@ from brain_research.application.generation.formatting import (
 from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,
     CompatibleFieldList,
+    GenerationRequest,
     GenerationResult,
     GenerationScopeUnsupportedError,
 )
@@ -245,7 +246,7 @@ class AlphaGenerator:
 
     def generate(
         self,
-        packet: ResearchPacket,
+        packet: ResearchPacket | GenerationRequest,
         *,
         mode: Literal["exploration", "exploitation"] | str = "exploration",
         parent_candidate: AlphaCandidate
@@ -270,6 +271,43 @@ class AlphaGenerator:
         failure_context: Any | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
+        if isinstance(packet, GenerationRequest):
+            req = packet
+            packet = req.packet
+            mode = req.mode
+            parent_candidate = req.parent_candidate
+            mutation_targets = req.mutation_targets
+            prior_experiments = req.prior_experiments
+            cartography = req.cartography
+            known_correlations = req.known_correlations
+            memory = req.memory
+            topic = req.topic
+            regime = req.regime
+            policy = req.policy
+            excluded_expressions = req.excluded_expressions
+            temperature = req.temperature
+            reflection_directives = req.reflection_directives
+            diagnostic_culprits = req.diagnostic_culprits
+            negative_constraints = req.negative_constraints
+            excluded_field_names = req.excluded_field_names
+            failure_context = req.failure_context
+            kwargs = {
+                "region": req.region,
+                "delay": req.delay,
+                "universe": req.universe,
+                "target_keywords": req.target_keywords,
+                "target_categories": req.target_categories,
+                "allocation_contract": req.allocation_contract,
+                "simulation_settings": req.simulation_settings,
+                "canonical_hypothesis_card": req.canonical_hypothesis_card,
+                "field_intent_map": req.field_intent_map,
+                "pipeline_v2_mode": req.pipeline_v2_mode,
+                "quarantined_fields": req.quarantined_fields,
+                "selected_prompt_fields": req.selected_prompt_fields,
+                "force_subspace": req.force_subspace,
+                **kwargs,
+            }
+
         import brain_research.application.generation as _pkg
 
         select_prompt_fields_fn = kwargs.get("select_prompt_fields_fn") or getattr(
