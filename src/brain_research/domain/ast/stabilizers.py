@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.ast.node import ASTNode
@@ -675,5 +676,94 @@ def ensure_anti_concentration_bounds(expression: str) -> str:
 
     protected_ast = _protect(ast)
     return protected_ast.to_expr()
+
+
+@dataclass(frozen=True)
+class StabilizationResult:
+    """Encapsulates the immutable result of expression stabilization (ADR-210)."""
+
+    expression: str
+    was_modified: bool
+    modifications: tuple[str, ...]
+    depth: int = 1
+    is_valid: bool = True
+
+
+class ExpressionStabilizer:
+    """Deep module facade encapsulating all domain AST stabilization, sanitization,
+    depth pruning, and anti-concentration protections (ADR-210, codebase-design)."""
+
+    def __init__(self, catalog: BrainCatalog | None = None) -> None:
+        from brain_research.domain.alpha import default_catalog
+
+        self.catalog = catalog or default_catalog()
+
+    def stabilize(self, expression: str) -> StabilizationResult:
+        """Run comprehensive stabilization pipeline on expression, protecting invariants."""
+        if not expression or not expression.strip():
+            return StabilizationResult(
+                expression=expression,
+                was_modified=False,
+                modifications=(),
+                depth=0,
+                is_valid=False,
+            )
+
+        current = expression.strip()
+        original = current
+        modifications: list[str] = []
+
+        # 1. Unconstrained denominators (ADR-196)
+        if has_unconstrained_divide(current):
+            patched = auto_patch_safe_denominators(current)
+            if patched != current:
+                modifications.append("safe_denominators")
+                current = patched
+
+        # 2. Flatten excessive nested group operators (ADR-203 max depth <= 2)
+        flattened = auto_flatten_nested_group_ranks(current, max_depth=2)
+        if flattened != current:
+            modifications.append("group_operator_depth_pruning")
+            current = flattened
+
+        # 3. Overall AST depth pruning (ADR-204)
+        pruned = auto_prune_ast_depth(current)
+        if pruned != current:
+            modifications.append("ast_depth_pruning")
+            current = pruned
+
+        # 4. Quantile alignment across metric spaces
+        aligned = auto_align_heterogeneous_quantiles(current)
+        if aligned != current:
+            modifications.append("quantile_alignment")
+            current = aligned
+
+        # 5. Anti-concentration bounds (ADR-204)
+        bounded = ensure_anti_concentration_bounds(current)
+        if bounded != current:
+            modifications.append("anti_concentration_bounds")
+            current = bounded
+
+        # 6. Sanitize duplicate outer wrappers (ADR-201/ADR-204)
+        from brain_research.domain.ast.sanitizers import sanitize_ast_root_wrappers
+
+        sanitized, _ = sanitize_ast_root_wrappers(current)
+        if sanitized != current:
+            modifications.append("root_wrapper_sanitization")
+            current = sanitized
+
+        # Compute final depth & validity
+        from brain_research.domain.ast.parser import get_ast_depth
+
+        final_depth = get_ast_depth(current)
+
+        return StabilizationResult(
+            expression=current,
+            was_modified=bool(current != original or modifications),
+            modifications=tuple(modifications),
+            depth=final_depth,
+            is_valid=True,
+        )
+
 
 

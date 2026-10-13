@@ -51,6 +51,30 @@ PersistCallback = Callable[[GraphStateModel], None]
 DuplicateCheck = Callable[..., bool]
 
 
+def typed_node(
+    func: Callable[[GraphStateModel], dict[str, Any] | GraphStateModel],
+) -> Callable[[GraphState], GraphState]:
+    """Decorator / wrapper bridging LangGraph TypedDict state and immutable GraphStateModel (ADR-210, codebase-design).
+
+    Eliminates repetitive boilerplate across 22 nodes by automatically parsing
+    GraphStateModel.from_state, invoking the typed handler, and merging back
+    into GraphState while preserving invariants.
+    """
+    from typing import cast
+
+    def wrapper(state: GraphState) -> GraphState:
+        current = GraphStateModel.from_state(state)
+        updates = func(current)
+        if isinstance(updates, GraphStateModel):
+            return updates.to_state()
+        output = dict(state)
+        if isinstance(updates, dict):
+            output.update(updates)
+        return cast(GraphState, output)
+
+    return wrapper
+
+
 def _graph_lineage_payload(state: GraphStateModel) -> dict[str, str]:
     """Collect provenance already present at the graph boundary.
 

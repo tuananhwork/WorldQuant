@@ -61,6 +61,8 @@ from brain_research.domain.ast.sanitizers import (
     unwrap_outer_groups,
 )
 from brain_research.domain.ast.stabilizers import (
+    ExpressionStabilizer,
+    StabilizationResult,
     _is_already_stabilized_denom,
     auto_align_heterogeneous_quantiles,
     auto_patch_safe_denominators,
@@ -80,8 +82,10 @@ from brain_research.domain.ast.stabilizers import (
 __all__ = [
     "ASTGeneticEngine",
     "ASTNode",
+    "ExpressionStabilizer",
     "MCTSNode",
     "MCTSMutationEngine",
+    "StabilizationResult",
     "SubUniverseStabilizer",
     "TransformationLibrary",
     "TransformationResult",
