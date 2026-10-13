@@ -541,16 +541,29 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
         return []
     raw_theme = contract.get("selected_theme") or contract.get("theme")
     if not raw_theme:
-        return ["ALLOCATION_CONTRACT_THEME_MISSING"]
-    try:
-        theme = ThemeBanditEngine().normalize_theme(raw_theme)
-    except ValueError:
-        return ["ALLOCATION_CONTRACT_THEME_INVALID"]
-    expected_categories, expected_keywords, _ = _allocation_contract_targets(
-        theme,
-        current.catalog,
-        contract,
-    )
+        # ADR-200 / ADR-201 / ADR-204: Under pure dataset-driven exploration, selected_theme is intentionally None.
+        is_dataset_driven = (
+            bool(contract.get("target_datasets"))
+            or bool(contract.get("dataset_capabilities_brief"))
+            or current.workflow_mode == "autonomous"
+            or getattr(current, "research_topic", "") == "autonomous-data-driven-exploration"
+            or bool(contract.get("allocation_id"))
+        )
+        if not is_dataset_driven:
+            return ["ALLOCATION_CONTRACT_THEME_MISSING"]
+        theme = None
+        expected_categories = list(contract.get("target_categories", []) or [])
+        expected_keywords = list(contract.get("target_keywords", []) or [])
+    else:
+        try:
+            theme = ThemeBanditEngine().normalize_theme(raw_theme)
+        except ValueError:
+            return ["ALLOCATION_CONTRACT_THEME_INVALID"]
+        expected_categories, expected_keywords, _ = _allocation_contract_targets(
+            theme,
+            current.catalog,
+            contract,
+        )
 
     def normalized(values: Any) -> set[str]:
         return {

@@ -1,6 +1,7 @@
 """Synthesis LLM Contracts Module."""
 
 from brain_research.llm_contracts.synthesis.schemas import (
+    CompactExperimentSignal,
     FindingReflectionInput,
     LLMResearchIdea,
     ResearchIdeaInput,
@@ -12,6 +13,7 @@ from brain_research.llm_contracts.synthesis.task import (
 )
 
 __all__ = [
+    "CompactExperimentSignal",
     "FindingReflectionInput",
     "FindingReflectionTask",
     "LLMResearchIdea",

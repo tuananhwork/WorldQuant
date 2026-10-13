@@ -23,6 +23,16 @@ class DataCartographyConceptMapping(StrictContractModel):
     )
 
 
+class FieldSpecification(StrictContractModel):
+    """Enriched datafield specification carrying cadence, unit, and sub-universe suitability (ADR-206)."""
+
+    name: str = Field(description="Catalog datafield name")
+    cadence: str = Field(default="DAILY", description="Data update frequency: QUARTERLY, ANNUAL, or DAILY")
+    unit: str = Field(default="UNKNOWN", description="Measurement unit: DOLLAR_PER_SHARE, CURRENCY, RATIO, VOLATILITY_POINT, SHARE_COUNT, PERCENT, UNKNOWN")
+    is_event: bool = Field(default=False, description="Whether field is event-driven discrete data")
+    subuniverse_suitability: str = Field(default="UNIVERSAL_TOP3000", description="Suitability: UNIVERSAL_TOP3000, LARGE_CAP_ONLY, or HIGH_LIQUIDITY_ONLY")
+
+
 class DataCartographyContract(StrictContractModel):
     """Authoritative contract output produced by the Data Cartographer."""
 
@@ -36,11 +46,19 @@ class DataCartographyContract(StrictContractModel):
     )
     mapped_concepts: list[DataCartographyConceptMapping] = Field(
         default_factory=list,
+        min_length=1,
+        max_length=16,
         description="Detailed concept-by-concept datafield mapping",
     )
     final_selected_fields: list[str] = Field(
         default_factory=list,
+        min_length=1,
+        max_length=16,
         description="Deduplicated list of authoritative datafields to be exposed to Alpha Modeler",
+    )
+    field_specifications: dict[str, FieldSpecification] = Field(
+        default_factory=dict,
+        description="Enriched metadata per field specifying cadence, unit, and universe suitability",
     )
     suggested_grouping_field: str | None = Field(
         default=None,

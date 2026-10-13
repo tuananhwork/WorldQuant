@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import ConfigDict, Field, field_validator
@@ -117,10 +118,23 @@ class ResearchIdeaInput(StrictContractModel):
     feedback_reason: str | None = None
 
 
+class CompactExperimentSignal(StrictContractModel):
+    """Compact lightweight representation of an evaluated experiment signal (ADR-205)."""
+
+    experiment_id: str
+    expression: str = Field(default="", max_length=1024)
+    sharpe: float = 0.0
+    fitness: float = 0.0
+    turnover: float = 0.0
+    failed_checks: list[str] = Field(default_factory=list, max_length=10)
+    passed: bool = False
+
+
 class FindingReflectionInput(StrictContractModel):
     """Strict input contract for Finding Reflection Synthesis."""
 
     hypothesis_statement: str
-    experiments: list[Any] = Field(default_factory=list)
+    experiments: Sequence[Any] = Field(default_factory=list)
     peak_metrics: dict[str, Any] = Field(default_factory=dict)
     failure_reasons: list[str] = Field(default_factory=list)
+    candidate_expression: str = Field(default="", max_length=1024)

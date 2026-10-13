@@ -26,6 +26,9 @@ from brain_research.llm_contracts.cartography import (
 from brain_research.llm_contracts.cartography import (
     DataCartographyContract as DataCartographyContract,
 )
+from brain_research.llm_contracts.cartography import (
+    FieldSpecification as FieldSpecification,
+)
 from brain_research.llm_contracts.hypothesis import (
     FalsificationMetricThreshold as FalsificationMetricThreshold,
 )
@@ -1320,6 +1323,7 @@ class ResearchHypothesis(StrictModel):
     target_field_keywords: list[str] = Field(default_factory=list)
     target_data_descriptions: list[str] = Field(default_factory=list)
     target_field_descriptions: list[str] = Field(default_factory=list)
+    target_atomic_concepts: list[str] = Field(default_factory=list)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -1337,6 +1341,12 @@ class ResearchHypothesis(StrictModel):
             descs = data.get("target_field_descriptions")
             if descs and not data.get("target_data_descriptions"):
                 data["target_data_descriptions"] = list(descs)
+            if "target_atomic_concepts" in data:
+                raw_c = data["target_atomic_concepts"]
+                if isinstance(raw_c, list):
+                    data["target_atomic_concepts"] = [str(x).strip() for x in raw_c if str(x).strip()]
+            elif data.get("target_data_descriptions"):
+                data["target_atomic_concepts"] = list(data["target_data_descriptions"])
         return data
 
     @property

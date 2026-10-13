@@ -157,14 +157,23 @@ class DataCartographerTools:
             name_low = name.lower()
 
             # Score match relevance: exact name match > name token match > description match
+            common_generic_terms = {
+                "equity", "price", "return", "returns", "option", "options",
+                "volume", "day", "days", "trailing", "quarterly", "annual",
+                "rate", "value", "total", "ratio", "share", "shares",
+            }
             match_score = 0
-            if any(t == name_low for t in clean_terms):
-                match_score += 100
+            is_exact = any(t == name_low for t in clean_terms)
+            if is_exact:
+                if len(clean_terms) >= 3 and name_low in common_generic_terms:
+                    match_score += 5
+                else:
+                    match_score += 100
             if all(t in name_low for t in clean_terms):
                 match_score += 50
-            elif any(t in name_low for t in clean_terms):
-                match_score += 20
-            if any(t in desc for t in clean_terms):
+            elif not is_exact and any(t in name_low or (len(t) >= 4 and name_low in t) for t in clean_terms):
+                match_score += 30
+            if any(t in desc for t in clean_terms if len(t) >= 4):
                 match_score += 10
 
             if match_score > 0:

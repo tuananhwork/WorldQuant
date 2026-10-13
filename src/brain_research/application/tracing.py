@@ -2329,6 +2329,10 @@ def _extract_node_trace_metadata(name: str, state: GraphState) -> dict[str, Any]
     theme = state.get("research_topic") or state.get("theme")
     if theme:
         metadata["theme"] = theme
+    # ADR-204: Tag inner graph cycle lineage so long iterative runs are distinguishable
+    exp_count = len(state.get("experiments") or [])
+    metadata["experiment_cycle"] = exp_count
+    metadata["cycle_id"] = f"{state.get('iteration_id', 'iter')}:cycle-{exp_count}"
     return metadata
 
 

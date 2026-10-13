@@ -47,7 +47,6 @@ from brain_research.application.generation.formatting import (
 from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,
     CompatibleFieldList,
-    GeneratedAlphaBatch,
     GenerationResult,
     GenerationScopeUnsupportedError,
 )
@@ -73,6 +72,10 @@ from brain_research.domain.models import (
     ResearchPacket,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
+from brain_research.llm_contracts.generation import (
+    AlphaGenerationInput,
+    AlphaGenerationTask,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +171,7 @@ class AlphaGenerator:
         ]
         if 0.80 <= parent_sharpe < 1.0:
             parent_telemetry_lines.append(
-                "- Non-Linear Interaction & Structural Transformation Guidance: Candidate Sharpe is approaching the hurdle threshold but may be bottlenecked by linear additive combinations. Experiment with non-linear transformations (such as power scaling, time-series standardization, multiplicative interaction terms, or volatility scale ratios) to break out of additive bottlenecks while preserving core economic intuition."
+                "- Non-Linear Interaction & Structural Transformation Guidance: Candidate Sharpe is approaching the hurdle threshold. Experiment with non-linear scale transformations (such as ratio scaling or time-series standardization) or temporal smoothing to optimize Fitness while preserving core economic intuition."
             )
         return "\n".join(parent_telemetry_lines)
 
@@ -861,9 +864,9 @@ class AlphaGenerator:
             "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:\n"
             "- Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). Balance return magnitude with holding horizon.\n"
             "- Horizon Alignment: For low-frequency fundamental/estimate metrics, use appropriate medium lookbacks (10-30 days) and decay smoothing to control turnover.\n\n"
-            "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES (ADR-202):\n"
+            "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES (ADR-202 & ADR-206):\n"
             "- Ratio Scaling / Uncertainty Normalization: Strongly prefer structuring signals as ratios where directional changes are scaled by uncertainty, dispersion, or volatility metrics (e.g. dividing time-series changes of estimates or disclosures by their forecast dispersion, implied volatility spread, or rolling standard deviation with safe positive offset in denominator).\n"
-            "- Cross-Dimensional Modulation: Combine multiple economic pillars via multiplicative interaction, conditional gating, or ratio scaling rather than naive unweighted linear addition (avoid unweighted add(rank_a, rank_b, rank_c)).\n"
+            "- Cross-Dimensional Orthogonal Combination: Combine orthogonal economic pillars additively via weighted or ranked combinations (add(rank_a, rank_b)) or conditional regime gating (trade_when). Avoid multiplying continuous group ranks (multiply(group_rank, group_rank)), which compresses distributions toward zero and triggers concentrated weight failures.\n"
         )
 
         system_prompt = (
@@ -1059,92 +1062,69 @@ class AlphaGenerator:
                 f"the requested hypothesis{suffix}"
             )
 
-        # ADR-112: 100% Pure LLM Re-prompting loop with negative feedback when initial batch fails
-        max_reprompt_attempts = 2
-        response = None
-        current_user_prompt = user_prompt
-
-        for reprompt_iter in range(max_reprompt_attempts):
-            try:
-                raw_response = self.client.complete_json(
-                    system=system_prompt,
-                    user=current_user_prompt,
-                    response_model=GeneratedAlphaBatch,
-                    temperature=min(1.2, effective_temperature + reprompt_iter * 0.15),
-                    max_tokens=2_048,
-                    metadata={
-                        "packet_id": packet.packet_id,
-                        "hypothesis_id": hypothesis_id,
-                        "lineage_id": lineage_id,
-                        "context_snapshot_hash": context_snapshot_hash,
-                        "selected_prompt_fields": raw_selected_prompt_fields,
-                        "prompt_fields_count": len(prompt_fields),
-                        "mode": mode,
-                        "reprompt_iteration": reprompt_iter,
-                        "compatibility_score": compat_score,
-                        "is_supported": is_supported,
-                        "catalog_supported": compat_dict.get(
-                            "catalog_supported", False
-                        ),
-                        "catalog_support_basis": compat_dict.get(
-                            "catalog_support_basis"
-                        ),
-                        "field_intent_map_status": intent_map_status
-                        or compat_dict.get("field_intent_map_status"),
-                        "mandatory_status": compat_dict.get("mandatory_status", {}),
-                        "matched_proxies": compat_dict.get("matched_proxies", []),
-                        "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
-                        "required_intent_fields": list(required_intent_fields),
-                        "incompatible_required_intent_fields": list(
-                            incompatible_required_intent_fields
-                        ),
-                        "allocation_candidate_fields": list(
-                            regular_allocation_candidate_fields
-                        ),
-                        "unresolved_allocation_fields": list(
-                            unresolved_allocation_fields
-                        ),
-                        "allocation_diagnostics": list(allocation_diagnostics),
-                        "authoritative_scope_fields": list(
-                            dict.fromkeys(
-                                [
-                                    *required_intent_fields,
-                                    *regular_allocation_candidate_fields,
-                                ]
-                            )
-                        ),
-                        "allocation_contract": {
-                            **allocation_contract_data,
-                            "candidate_fields": list(
-                                regular_allocation_candidate_fields
-                            ),
-                        },
-                    },
-                )
-            except TypeError:
-                raw_response = self.client.complete_json(
-                    system=system_prompt,
-                    user=current_user_prompt,
-                    response_model=GeneratedAlphaBatch,
-                    temperature=min(1.2, effective_temperature + reprompt_iter * 0.15),
-                )
-
-            response = raw_response
-            # Quick validation check on raw response expressions
-            raw_exprs = getattr(raw_response, "expressions", None) or []
-            valid_count = sum(
-                1 for e in raw_exprs if self.compiler.validate(str(e)).valid
-            )
-            if valid_count > 0 or reprompt_iter == max_reprompt_attempts - 1:
-                break
-
-            # Construct diagnostic negative prompt for re-prompting
-            current_user_prompt = (
-                f"{user_prompt}\n\n"
-                f"NEGATIVE CONSTRAINT FEEDBACK (Attempt {reprompt_iter + 2}/{max_reprompt_attempts}):\n"
-                f"The previous expressions were rejected due to invalid FASTEXPR syntax, arity mismatch, or out-of-context fields.\n"
-                f"Generate novel, mathematically valid expressions strictly matching the catalog fields and operator grammar provided above."
-            )
+        # ADR-205: Execute via typed AlphaGenerationTask with reprompting
+        prompt_meta = {
+            "packet_id": packet.packet_id,
+            "hypothesis_id": hypothesis_id,
+            "lineage_id": lineage_id,
+            "context_snapshot_hash": context_snapshot_hash,
+            "selected_prompt_fields": raw_selected_prompt_fields,
+            "prompt_fields_count": len(prompt_fields),
+            "mode": mode,
+            "compatibility_score": compat_score,
+            "is_supported": is_supported,
+            "catalog_supported": compat_dict.get("catalog_supported", False),
+            "catalog_support_basis": compat_dict.get("catalog_support_basis"),
+            "field_intent_map_status": intent_map_status or compat_dict.get("field_intent_map_status"),
+            "mandatory_status": compat_dict.get("mandatory_status", {}),
+            "matched_proxies": compat_dict.get("matched_proxies", []),
+            "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
+            "required_intent_fields": list(required_intent_fields),
+            "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
+            "allocation_candidate_fields": list(regular_allocation_candidate_fields),
+            "unresolved_allocation_fields": list(unresolved_allocation_fields),
+            "allocation_diagnostics": list(allocation_diagnostics),
+            "authoritative_scope_fields": list(
+                dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
+            ),
+            "allocation_contract": {
+                **allocation_contract_data,
+                "candidate_fields": list(regular_allocation_candidate_fields),
+            },
+        }
+        field_specs_data = {}
+        if cartography is not None and hasattr(cartography, "field_specifications") and cartography.field_specifications:
+            field_specs_data = {
+                name: spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec
+                for name, spec in cartography.field_specifications.items()
+            }
+        gen_input = AlphaGenerationInput(
+            hypothesis_statement=str(packet.hypothesis or ""),
+            hypothesis_id=hypothesis_id,
+            lineage_id=lineage_id,
+            context_snapshot_hash=context_snapshot_hash,
+            packet_id=packet.packet_id,
+            candidate_fields=list(prompt_fields),
+            allowed_operators=sorted(self.compiler.catalog.operator_map.keys()),
+            grouping_fields=["subindustry", "industry", "sector"],
+            field_specifications=field_specs_data,
+            target_universe=str(sim_universe or "TOP3000"),
+            target_region=str(sim_region or "USA"),
+            market_delay=int(sim_delay or 1),
+            prior_experiments=list(prior_experiments or [])[:3],
+            reflection_directives=list(reflection_directives or []),
+            system_prompt=None,
+            user_prompt=user_prompt,
+            prompt_metadata=prompt_meta,
+            effective_temperature=effective_temperature,
+        )
+        task = AlphaGenerationTask()
+        response = task.execute_with_reprompt(
+            self.client,
+            gen_input,
+            compiler=self.compiler,
+            max_reprompt_attempts=2,
+        )
 
         # Legacy/duck-typed clients often expose missing fields as MagicMock attributes.
         # Enforce lineage only for explicit structured string identifiers.
@@ -1676,6 +1656,15 @@ class AlphaGenerator:
                 selected_exprs = []
 
         for index, expression in enumerate(selected_exprs):
+            # ADR-204: Protect against CONCENTRATED_WEIGHT via anti-concentration rank shielding
+            from brain_research.domain.ast.stabilizers import (
+                ensure_anti_concentration_bounds,
+            )
+            safe_expr = ensure_anti_concentration_bounds(expression)
+            val = self.compiler.validate(safe_expr)
+            if val.valid:
+                expression = val.normalized_expression
+
             entropy = uuid.uuid4().hex[:6]
             clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", packet.packet_id)[:24]
             cand_id = f"candidate-{clean_pkt}-{index + 1}-{entropy}"

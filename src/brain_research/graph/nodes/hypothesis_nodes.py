@@ -204,6 +204,21 @@ def _hypothesis_agent(
             )
             next_hyp_queued = None
 
+        # ADR-208: Invalidate stale hypothesis_queue when a fresh ResearchPacket arrives
+        queue_packet_id = (
+            getattr(next_hyp_queued, "packet_id", None)
+            if next_hyp_queued
+            else (queue_item.get("packet_id") if isinstance(queue_item, dict) else None)
+        )
+        if queue_packet_id and current_packet and queue_packet_id != current_packet.packet_id:
+            logger.info(
+                "Fresh ResearchPacket '%s' arrived; invalidating stale hypothesis_queue from packet '%s'.",
+                current_packet.packet_id,
+                queue_packet_id,
+            )
+            next_hyp_queued = None
+            current = current.model_copy(update={"hypothesis_queue": []})
+
         if next_hyp_queued is not None:
             if current_packet:
                 packet_claim_ids = (
@@ -959,6 +974,7 @@ def _hypothesis_agent(
                         target_region=prompt_target_reg,
                         active_theme=active_theme.value,
                         theme_guidance=str(theme_guidance.get("economic_rationale", "")),
+                        target_holding_horizon_days=getattr(current_packet, "holding_horizon_days", 20) or 20,
                         custom_system_prompt=system_prompt,
                         custom_user_prompt=user_prompt,
                         is_pivot=True,
@@ -1383,6 +1399,7 @@ def _hypothesis_agent(
                             target_region=prompt_target_reg,
                             active_theme=active_theme.value if hasattr(active_theme, "value") else str(active_theme),
                             theme_guidance=str(theme_guidance.get("economic_rationale", "") if isinstance(theme_guidance, dict) else theme_guidance),
+                            target_holding_horizon_days=getattr(current_packet, "holding_horizon_days", 20) or 20,
                             custom_system_prompt=system_prompt,
                             custom_user_prompt=user_prompt,
                             is_pivot=False,

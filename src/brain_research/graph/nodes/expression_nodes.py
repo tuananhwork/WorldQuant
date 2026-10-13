@@ -324,8 +324,13 @@ def _expression_agent(
                     if active_intent_map is not None
                     else 0
                 )
+                has_cartographer_fields = bool(
+                    current.selected_prompt_fields
+                    and len(current.selected_prompt_fields) >= 2
+                )
                 is_unsupported_intent_gate = bool(
-                    active_intent_map is not None
+                    not has_cartographer_fields
+                    and active_intent_map is not None
                     and (
                         (total_intents_count > 0 and supported_intents_count == 0)
                         or (
@@ -1700,6 +1705,22 @@ def _static_validate(state: GraphState) -> GraphState:
         output["candidate_batch"] = [c.model_dump(mode="json") for c in valid_batch]
         output["candidate_queue"] = [c.model_dump(mode="json") for c in valid_batch[1:]]
         output["next_candidate_queued"] = bool(valid_batch[1:])
+        return output
+
+    if current.candidate and current.candidate.expression in ("", "PENDING_GENERATION"):
+        output = _with_event(
+            current,
+            "static_validate",
+            "STATIC_VALIDATION_SKIPPED_PENDING",
+            candidate_id=current.candidate.candidate_id,
+        )
+        output["candidate"] = current.candidate.model_copy(
+            update={"status": CandidateStatus.BLOCKED}
+        ).model_dump(mode="json")
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["static_validation_failed"] = True
         return output
 
     validation = validate_candidate(current.candidate)

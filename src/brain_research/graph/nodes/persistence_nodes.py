@@ -176,6 +176,19 @@ def _route_after_expression(
         state.get("status")
         in {RunStatus.BLOCKED.value, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
         or current.candidate is None
+        or (
+            current.candidate
+            and (
+                current.candidate.expression in ("", "PENDING_GENERATION")
+                or current.candidate.status
+                in {
+                    CandidateStatus.BLOCKED,
+                    CandidateStatus.BLOCKED.value,
+                    CandidateStatus.REJECTED_EARLY,
+                    CandidateStatus.REJECTED_EARLY.value,
+                }
+            )
+        )
     ):
         return "persist_memory"
     return "static_validate"
@@ -349,6 +362,7 @@ def _route_after_research_decision(
     "static_validate",
     "hypothesis_agent",
     "research_agent",
+    "data_cartographer_agent",
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
@@ -438,6 +452,12 @@ def _route_after_research_decision(
     )
     if decision_reason == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER":
         return "optimize_agent"
+
+    if decision_value in ("REMAP_FIELDS", "remap_fields"):
+        return "data_cartographer_agent"
+
+    if decision_value in ("ORTHOGONAL_PIVOT", "orthogonal_pivot"):
+        return "expression_agent"
 
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
         if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):

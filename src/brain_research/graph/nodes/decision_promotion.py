@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections.abc import Callable
 from datetime import timedelta
@@ -45,6 +46,7 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     RunStatus,
     SimulationRequest,
+    SubmissionRecord,
     SubmissionRequest,
     SubmissionStatus,
     utc_now,
@@ -767,7 +769,10 @@ def _promotion_agent(
     return node
 
 
-def _submit_preflight_full(state: GraphState) -> GraphState:
+def _submit_preflight_full(
+    state: GraphState,
+    submission_store: SubmissionStore | None = None,
+) -> GraphState:
     current = GraphStateModel.from_state(state)
     if not current.policy.submit_contract_verified:
         output = _with_event(
@@ -779,6 +784,64 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
         output["status"] = RunStatus.BLOCKED.value
         return output
     if not current.policy.autonomous_submit_enabled:
+        # ADR-134 & ADR-204: Autonomous Harvester Mode (Policy-Deferred Submission)
+        # Persist the promoted alpha with status PENDING_APPROVAL into submission store
+        # so it is discoverable and submittable via CLI approve-submit.
+        if submission_store is not None and current.candidate:
+            alpha_id = (
+                current.simulation.alpha_id or current.simulation.external_id
+                if current.simulation
+                else None
+            )
+            op_key = _submission_operation_key(
+                current.run_id,
+                current.iteration_id,
+                current.candidate.candidate_id,
+            )
+            sim_metrics = dict(current.simulation.metrics if current.simulation else {})
+            sim_checks = list(
+                current.simulation.checks
+                if current.simulation and current.simulation.checks
+                else []
+            )
+            req_hash = hashlib.sha256(f"{op_key}:{alpha_id}".encode()).hexdigest()
+            sub_rec = SubmissionRecord(
+                operation_key=op_key,
+                candidate_id=current.candidate.candidate_id,
+                candidate_fingerprint=current.candidate.fingerprint,
+                request_hash=req_hash,
+                status=SubmissionStatus.PENDING,
+                alpha_id=alpha_id,
+                external_id=alpha_id,
+                stage="HARVESTED",
+                evidence_refs=list(
+                    current.simulation.evidence_refs
+                    if current.simulation
+                    else [current.candidate.candidate_id]
+                ),
+                sharpe=float(sim_metrics.get("sharpe", 0.0))
+                if "sharpe" in sim_metrics
+                else None,
+                fitness=float(sim_metrics.get("fitness", 0.0))
+                if "fitness" in sim_metrics
+                else None,
+                turnover=float(sim_metrics.get("turnover", 0.0))
+                if "turnover" in sim_metrics
+                else None,
+                returns=float(sim_metrics.get("returns", 0.0))
+                if "returns" in sim_metrics
+                else None,
+                expression=current.candidate.expression,
+                checks=sim_checks,
+                settings=dict(current.simulation_settings or {}),
+            )
+            try:
+                submission_store.create_pending(sub_rec)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to persist harvested alpha submission record: %s", exc
+                )
+
         output = _with_event(
             current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
         )
@@ -908,6 +971,16 @@ def _submit_preflight_full(state: GraphState) -> GraphState:
     output["submission_request"] = request.model_dump(mode="json")
     output["status"] = RunStatus.RUNNING.value
     return output
+
+
+def _make_submit_preflight_node(
+    submission_store: SubmissionStore | None = None,
+) -> Callable[[GraphState], GraphState]:
+    """ADR-204: Create submit_preflight node bound with submission_store to persist harvested alphas."""
+    def node(state: GraphState) -> GraphState:
+        return _submit_preflight_full(state, submission_store=submission_store)
+
+    return node
 
 
 def _browser_submit(

@@ -19,6 +19,7 @@ from brain_research.llm_contracts.cartography import (
     DataCartographyTask,
     DatasetBrowseTool,
     ExactSearchTool,
+    FieldSpecification,
     InspectSpecsTool,
 )
 from brain_research.llm_contracts.generation import (
@@ -53,6 +54,7 @@ from brain_research.llm_contracts.strategist import (
     SynthesisReflectionDecision,
 )
 from brain_research.llm_contracts.synthesis import (
+    CompactExperimentSignal,
     FindingReflectionInput,
     FindingReflectionTask,
     LLMResearchIdea,
@@ -73,12 +75,14 @@ __all__ = [
     "CandidateBatchDisposition",
     "CandidateDispositionType",
     "CartographyInput",
+    "CompactExperimentSignal",
     "ConceptSearchTool",
     "DataCartographyConceptMapping",
     "DataCartographyContract",
     "DataCartographyTask",
     "DatasetBrowseTool",
     "ExactSearchTool",
+    "FieldSpecification",
     "FindingReflectionInput",
     "FindingReflectionTask",
     "GeneratedAlphaBatch",

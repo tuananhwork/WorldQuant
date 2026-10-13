@@ -27,6 +27,7 @@ from brain_research.graph.nodes.decision_nodes import (
 )
 from brain_research.graph.nodes.decision_promotion import (
     _browser_submit,
+    _make_submit_preflight_node,
     _optimize_agent,
     _promotion_agent,
     _robustness_agent,
@@ -146,6 +147,7 @@ __all__ = [
     "_inject_memory_lessons_into_packet",
     "_load_catalog",
     "_load_policy",
+    "_make_submit_preflight_node",
     "_materialize_allocation_contract",
     "_metric_quality_issue",
     "_mutation_field_replacements",

@@ -150,9 +150,20 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                 metadata=metadata,
                 name=f"llm:{self.task_name}:finalize",
             )
-            if isinstance(res_fallback, self.output_schema):
-                return res_fallback
-            return self.output_schema.model_validate(res_fallback)
+            validated_res = (
+                res_fallback
+                if isinstance(res_fallback, self.output_schema)
+                else self.output_schema.model_validate(res_fallback)
+            )
+            if hasattr(validated_res, "final_selected_fields") and not getattr(
+                validated_res, "final_selected_fields"
+            ):
+                logger.warning(
+                    "%s: LLM returned empty final_selected_fields, invoking deterministic fallback",
+                    self.task_name,
+                )
+                return self.fallback_synthesis(payload, observations)
+            return validated_res
         except Exception as final_exc:
             logger.warning(
                 "%s: structured fallback completion failed (%s), invoking deterministic fallback",

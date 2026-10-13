@@ -105,6 +105,12 @@ class HypothesisFormulation(StrictContractModel):
         descs = data.get("target_field_descriptions")
         if descs and not data.get("target_data_descriptions"):
             data["target_data_descriptions"] = list(descs)
+        if "target_atomic_concepts" in data:
+            raw_c = data["target_atomic_concepts"]
+            if isinstance(raw_c, list):
+                data["target_atomic_concepts"] = [str(x).strip() for x in raw_c if str(x).strip()]
+        elif data.get("target_data_descriptions"):
+            data["target_atomic_concepts"] = list(data["target_data_descriptions"])
         if "target_intents" in data and isinstance(data["target_intents"], list):
             data["target_intents"] = data["target_intents"][:8]
         return data
@@ -113,9 +119,9 @@ class HypothesisFormulation(StrictContractModel):
     statement: str = Field(min_length=1, max_length=2048)
     rationale: str = Field(default="", max_length=2048)
     mechanism: str | None = Field(default=None, max_length=2048)
-    lineage_id: str | None = Field(default=None, min_length=1, max_length=128)
+    lineage_id: str | None = Field(default=None, max_length=128)
     context_snapshot_hash: str | None = Field(
-        default=None, min_length=64, max_length=64
+        default=None, max_length=64
     )
     target_proxies: list[str] = Field(default_factory=list, max_length=32)
     expected_direction: str = Field(default="positive", max_length=256)
@@ -128,6 +134,7 @@ class HypothesisFormulation(StrictContractModel):
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
     target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
     target_field_descriptions: list[str] = Field(default_factory=list, max_length=16)
+    target_atomic_concepts: list[str] = Field(default_factory=list, max_length=16)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -152,6 +159,7 @@ class HypothesisInput(StrictContractModel):
     historical_memory_context: str = ""
     available_catalog_categories: list[str] = Field(default_factory=list)
     catalog_anchors_context: str = ""
+    target_holding_horizon_days: int = 20
     is_pivot: bool = False
     falsified_hypothesis_details: dict[str, Any] | None = None
     diagnostic_feedback: str | None = None

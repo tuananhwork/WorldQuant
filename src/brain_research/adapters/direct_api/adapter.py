@@ -375,6 +375,19 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     )
                     continue
                 raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
+            if resp.status_code == 404 and path.startswith("/simulations/") and attempt < 3:
+                logger.warning(
+                    "Eventual consistency HTTP 404 on GET %s; retrying in 1.5s (attempt %d/%d)...",
+                    path,
+                    attempt + 1,
+                    max_retries,
+                )
+                self._sleep_with_deadline(
+                    1.5,
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
+                continue
             if resp.status_code not in {200, 201}:
                 raise BrowserContractError(
                     f"Unexpected status code {resp.status_code} on GET {path}: {resp.text}"

@@ -984,7 +984,35 @@ def _inner_research_decision_impl(
             output["parent_candidate"] = primary_promote_cand.model_dump(mode="json")
         return output
 
-    # 5.2 ABANDON
+    # 5.2 REMAP_FIELDS (ADR-206)
+    if chosen == StrategicDecisionType.REMAP_FIELDS:
+        quarantined = list(
+            getattr(reflection_decision, "quarantined_concept_fields", []) or []
+        )
+        if not quarantined and getattr(current, "diagnostic_culprits", None):
+            quarantined = list(current.diagnostic_culprits)
+        updated_quarantined = list(
+            dict.fromkeys([*(current.quarantined_fields or []), *quarantined])
+        )
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision="REMAP_FIELDS",
+            reason="STRATEGIST_CHOSE_REMAP_FIELDS",
+            economic_diagnosis=reflection_decision.economic_diagnosis,
+            quarantined_fields=updated_quarantined,
+        )
+        output["research_decision"] = "REMAP_FIELDS"
+        output["research_decision_reason"] = "STRATEGIST_CHOSE_REMAP_FIELDS"
+        output["quarantined_fields"] = updated_quarantined
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["status"] = _resolve_status_for_running(current)
+        return output
+
+    # 5.3 ABANDON
     if chosen == StrategicDecisionType.ABANDON:
         output = _with_event(
             current,
@@ -1676,8 +1704,57 @@ def _inner_research_decision_impl(
         )
         return output
 
+    refl_chosen = getattr(reflection_decision, "chosen_decision", None)
+    refl_chosen_val = (
+        refl_chosen.value
+        if hasattr(refl_chosen, "value")
+        else str(refl_chosen or "")
+    ).upper()
+    is_directional_pivot = refl_chosen_val in (
+        "ORTHOGONAL_PIVOT",
+        "REMAP_FIELDS",
+        "NEW_HYPOTHESIS",
+        "ABANDON",
+    )
+
+    # If strategist explicitly chose a directional pivot, do not resurrect failed candidates from stale queue (ADR-209)
+    if is_directional_pivot and not refined_candidates:
+        reason_str = f"STRATEGIST_CHOSE_{refl_chosen_val}"
+        decision_target = (
+            "REMAP_FIELDS"
+            if refl_chosen_val == "REMAP_FIELDS"
+            else (
+                "ORTHOGONAL_PIVOT"
+                if refl_chosen_val == "ORTHOGONAL_PIVOT"
+                else (
+                    ExperimentDecision.NEW_HYPOTHESIS.value
+                    if refl_chosen_val == "NEW_HYPOTHESIS"
+                    else ExperimentDecision.ABANDON.value
+                )
+            )
+        )
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=decision_target,
+            reason=reason_str,
+            economic_diagnosis=reflection_decision.economic_diagnosis,
+        )
+        output.update(
+            {
+                "research_decision": decision_target,
+                "research_decision_reason": reason_str,
+                "candidate_batch": [],
+                "candidate_queue": [],
+                "next_candidate_queued": False,
+                "status": _resolve_status_for_running(current),
+            }
+        )
+        return output
+
     # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
-    if not refined_candidates and current.candidate_queue:
+    if not is_directional_pivot and not refined_candidates and current.candidate_queue:
         compiler = ExpressionCompiler(current.catalog or default_catalog())
         valid_queue = [
             AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
@@ -1758,35 +1835,39 @@ def _inner_research_decision_impl(
                             else cast(dict[str, Any], c)
                             for c in rest_candidates
                         ],
-                        *[
-                            (
-                                c.model_dump(mode="json")
-                                if hasattr(c, "model_dump")
-                                else cast(dict[str, Any], c)
-                            )
-                            for c in current.candidate_queue
-                            if (
-                                c.candidate_id
-                                if hasattr(c, "candidate_id")
-                                else c.get("candidate_id")
-                            )
-                            not in {
-                                disp.candidate_id
-                                for disp in getattr(
-                                    reflection_decision, "batch_dispositions", []
+                        *(
+                            []
+                            if is_directional_pivot
+                            else [
+                                (
+                                    c.model_dump(mode="json")
+                                    if hasattr(c, "model_dump")
+                                    else cast(dict[str, Any], c)
                                 )
-                                if getattr(disp, "disposition", "") == "DISCARD"
-                            }
-                            and (
-                                current.current_hypothesis is None
-                                or (
-                                    c.hypothesis_id
-                                    if hasattr(c, "hypothesis_id")
-                                    else c.get("hypothesis_id")
+                                for c in current.candidate_queue
+                                if (
+                                    c.candidate_id
+                                    if hasattr(c, "candidate_id")
+                                    else c.get("candidate_id")
                                 )
-                                == current.current_hypothesis.hypothesis_id
-                            )
-                        ],
+                                not in {
+                                    disp.candidate_id
+                                    for disp in getattr(
+                                        reflection_decision, "batch_dispositions", []
+                                    )
+                                    if getattr(disp, "disposition", "") == "DISCARD"
+                                }
+                                and (
+                                    current.current_hypothesis is None
+                                    or (
+                                        c.hypothesis_id
+                                        if hasattr(c, "hypothesis_id")
+                                        else c.get("hypothesis_id")
+                                    )
+                                    == current.current_hypothesis.hypothesis_id
+                                )
+                            ]
+                        ),
                     ]
                 )(),
                 "simulation": None,

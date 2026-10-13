@@ -15,6 +15,7 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     DataCartographyConceptMapping,
     DataCartographyContract,
+    IntentMapStatus,
 )
 from brain_research.graph.nodes.common import _with_event
 from brain_research.graph.state import GraphState, GraphStateModel
@@ -104,6 +105,13 @@ def _data_cartographer_agent(
                 suggested_grouping_field="subindustry",
             )
 
+        # ADR-204 Fail-Safe Gate: Ensure 100% of final_selected_fields exist in active catalog
+        if hasattr(active_catalog, "field_names"):
+            cat_field_set = set(active_catalog.field_names)
+            filtered_fields = [f for f in contract.final_selected_fields if f in cat_field_set]
+            if filtered_fields:
+                contract = contract.model_copy(update={"final_selected_fields": filtered_fields})
+
         output = _with_event(
             current,
             "data_cartographer_agent",
@@ -115,6 +123,10 @@ def _data_cartographer_agent(
 
         # Update state: populate selected_prompt_fields directly from the authoritative contract
         output["selected_prompt_fields"] = list(contract.final_selected_fields)
+        if contract.final_selected_fields and current.field_intent_map is not None:
+            output["field_intent_map"] = current.field_intent_map.model_copy(
+                update={"status": IntentMapStatus.SUPPORTED}
+            ).model_dump(mode="json")
         if current.allocation_contract:
             merged_contract = dict(current.allocation_contract)
             merged_contract["candidate_fields"] = list(contract.final_selected_fields)

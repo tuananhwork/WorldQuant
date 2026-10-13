@@ -18,6 +18,7 @@ class StrategicDecisionType(str, Enum):
     EXPLORATION_JUMP = "EXPLORATION_JUMP"
     CONTINUE_HYPOTHESIS = "CONTINUE_HYPOTHESIS"
     NEW_HYPOTHESIS = "NEW_HYPOTHESIS"
+    REMAP_FIELDS = "REMAP_FIELDS"
     PROMOTE = "PROMOTE"
     ABANDON = "ABANDON"
 
@@ -83,6 +84,10 @@ class SynthesisReflectionDecision(StrictContractModel):
     batch_dispositions: list[CandidateBatchDisposition] = Field(
         default_factory=list,
         description="Autonomous disposition for each individual candidate in the evaluated batch",
+    )
+    quarantined_concept_fields: list[str] = Field(
+        default_factory=list,
+        description="Fields causing persistent bottlenecks (e.g. low sub-universe coverage) to be replaced by Cartographer",
     )
 
 

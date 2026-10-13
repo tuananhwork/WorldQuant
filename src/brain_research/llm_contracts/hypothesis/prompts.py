@@ -12,7 +12,7 @@ Rules:
 2. Formulate explicit, testable economic mechanisms (e.g. underreaction, liquidity friction, institutional flow constraints).
 3. Specify 2 to 4 quantifiable falsification criteria with clear thresholds (e.g. Sharpe < 1.25, Turnover > 0.70).
 4. Identify target catalog categories and natural language descriptors of the underlying economic measures.
-5. Provide expected direction (positive or negative) and holding horizon (10 to 60 trading days).
+5. Provide expected direction (positive or negative) and holding horizon (15 to 30 trading days for structural multi-factor signals to reflect economic diffusion and prevent micro-lookback turnover).
 Return only valid JSON matching ResearchHypothesisBatch or HypothesisFormulation."""
 
 
@@ -21,6 +21,7 @@ def build_hypothesis_user_prompt(payload: HypothesisInput) -> str:
         return payload.custom_user_prompt
     parts = [
         f"Target Universe: {payload.target_universe} ({payload.target_region})",
+        f"Target Holding Horizon: {payload.target_holding_horizon_days} trading days (calibrate multi-factor lookbacks to 15-30 days to avoid turnover churn)",
         payload.claims_context,
         payload.allocation_context,
         payload.policy_context,

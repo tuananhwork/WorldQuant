@@ -58,8 +58,27 @@ def get_vector_store_client(
     if path_str == ":memory:":
         client = QdrantClient(location=":memory:")
     else:
-        os.makedirs(path_str, exist_ok=True)
-        client = QdrantClient(path=path_str)
+        try:
+            os.makedirs(path_str, exist_ok=True)
+            client = QdrantClient(path=path_str)
+        except Exception as lock_exc:
+            logger.warning(
+                "QdrantClient path '%s' is locked or inaccessible (%s). Falling back to in-memory Qdrant instance.",
+                path_str,
+                lock_exc,
+            )
+            client = QdrantClient(location=":memory:")
+            try:
+                from brain_research.domain.alpha import default_catalog
+
+                ensure_catalog_indexed(
+                    catalog=default_catalog(),
+                    collection_name="wq_datafields",
+                    client=client,
+                    min_points=1,
+                )
+            except Exception as idx_exc:
+                logger.debug("In-memory catalog indexing on fallback skipped: %s", idx_exc)
     _CLIENT_CACHE[path_str] = client
     return client
 

@@ -5,6 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from brain_research.llm_contracts.base import BaseLLMTask, LLMClientProtocol
+from brain_research.llm_contracts.generation.prompts import (
+    GENERATION_SYSTEM_PROMPT,
+    build_generation_user_prompt,
+)
 from brain_research.llm_contracts.generation.schemas import (
     AlphaGenerationInput,
     GeneratedAlphaBatch,
@@ -21,10 +25,12 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
     default_max_tokens = 2048
 
     def build_system_prompt(self, payload: AlphaGenerationInput) -> str:
-        return payload.system_prompt
+        if payload.system_prompt:
+            return payload.system_prompt
+        return GENERATION_SYSTEM_PROMPT
 
     def build_user_prompt(self, payload: AlphaGenerationInput) -> str:
-        return payload.user_prompt
+        return build_generation_user_prompt(payload)
 
     def execute_with_reprompt(
         self,
@@ -35,7 +41,8 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
         max_reprompt_attempts: int = 2,
     ) -> GeneratedAlphaBatch:
         """Execute with reprompting loop when raw expressions fail AST validation."""
-        current_user_prompt = payload.user_prompt
+        system_prompt = self.build_system_prompt(payload)
+        current_user_prompt = self.build_user_prompt(payload)
         last_response: GeneratedAlphaBatch | None = None
 
         for attempt in range(max_reprompt_attempts):
@@ -45,7 +52,7 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
                 "reprompt_iteration": attempt,
             }
             res = client.complete_json(
-                system=payload.system_prompt,
+                system=system_prompt,
                 user=current_user_prompt,
                 response_model=GeneratedAlphaBatch,
                 temperature=temp,
@@ -71,7 +78,7 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
 
             # Prepare reprompt guidance
             current_user_prompt = (
-                f"{payload.user_prompt}\n\n"
+                f"{current_user_prompt}\n\n"
                 "CRITICAL REPROMPT: None of the previous alpha expressions passed WorldQuant BRAIN AST validation. "
                 "Ensure syntax is 100% valid FASTEXPR, positional arguments only, with correct lookback windows."
             )

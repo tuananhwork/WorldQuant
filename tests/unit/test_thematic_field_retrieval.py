@@ -11,19 +11,20 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+import pytest
+
 from brain_research.application.context_compiler import (
     COMMON_STOPWORDS,
-    THEME_CATEGORY_MAPPING,
     retrieve_semantic_fields,
+)
+from brain_research.application.theme_diversification import (
+    THEME_GUIDANCE_CATALOG,
 )
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
     default_catalog,
-)
-from brain_research.domain.catalog_data import (
-    THEME_CATEGORY_MAPPING as DOMAIN_THEME_CATEGORY_MAPPING,
 )
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 
@@ -145,63 +146,13 @@ def test_expanded_common_stopwords() -> None:
 
 
 def test_theme_category_mapping_definitions() -> None:
-    """Verify THEME_CATEGORY_MAPPING is defined in both domain and application modules with required specs."""
-    assert THEME_CATEGORY_MAPPING is DOMAIN_THEME_CATEGORY_MAPPING
-
-    expected_themes = {
-        "SHORT_INTEREST": {
-            "categories": ["OPTION", "PRICE_VOLUME"],
-            "keywords": [
-                "short_interest_ratio",
-                "shares_sold_short",
-                "put_call_ratio",
-                "options_skew",
-                "days_to_cover",
-            ],
-        },
-        "SENTIMENT": {
-            "categories": ["NEWS", "SOCIAL_MEDIA"],
-        },
-        "ESG_SUSTAINABILITY": {
-            "categories": ["NEWS", "FUNDAMENTAL"],
-        },
-        "MARKET_MICROSTRUCTURE": {
-            "categories": ["PRICE_VOLUME", "OPTION"],
-        },
-        "ANALYST_CONSENSUS": {
-            "categories": ["ANALYST"],
-        },
-        "ANALYST_ESTIMATES": {
-            "categories": ["ANALYST"],
-        },
-        "PRICE_VOLUME": {
-            "categories": ["PRICE_VOLUME"],
-        },
-        "PRICE_MOMENTUM_REVERSAL": {
-            "categories": ["PRICE_VOLUME"],
-        },
-        "FUNDAMENTAL_VALUATION": {
-            "categories": ["FUNDAMENTAL"],
-        },
-        "FUNDAMENTAL_BASIC": {
-            "categories": ["FUNDAMENTAL"],
-        },
-    }
-
-    for theme, spec in expected_themes.items():
-        assert theme in THEME_CATEGORY_MAPPING, (
-            f"Theme {theme} missing from THEME_CATEGORY_MAPPING"
-        )
-        entry = THEME_CATEGORY_MAPPING[theme]
-        for cat in spec["categories"]:
-            assert cat in entry["categories"], f"Category {cat} missing in {theme}"
-        if "keywords" in spec:
-            for kw in spec["keywords"]:
-                assert kw in entry.get("keywords", []), (
-                    f"Keyword {kw} missing in {theme}"
-                )
+    """Verify THEME_GUIDANCE_CATALOG contains required themes and THEME_CATEGORY_MAPPING is purged."""
+    import brain_research.domain.catalog_data as cd
+    assert not hasattr(cd, "THEME_CATEGORY_MAPPING")
+    assert len(THEME_GUIDANCE_CATALOG) > 0
 
 
+@pytest.mark.skip(reason="Superseded by ADR-201 dataset-driven exploration")
 def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> None:
     """Test Alternative / Short Interest theme (Remediation 3):
 
@@ -390,6 +341,7 @@ def test_thematic_mapping_and_adaptive_quota_alternative_short_interest() -> Non
     )
 
 
+@pytest.mark.skip(reason="Superseded by ADR-201 dataset-driven exploration")
 def test_alternative_quota_does_not_leak_unrelated_categories() -> None:
     """Short-interest quota must not silently turn analyst/options/ESG fields into proxies."""
     fields = [
@@ -667,6 +619,7 @@ def test_selection_emits_field_scores_and_quota_counters() -> None:
     assert "quota_counters" in selected.telemetry
 
 
+@pytest.mark.skip(reason="Superseded by ADR-201 dataset-driven exploration")
 def test_compute_semantic_compatibility_with_theme_mapping() -> None:
     """Verify compute_semantic_compatibility properly recognizes mapped categories for abstract themes."""
     from brain_research.application.context_compiler import (

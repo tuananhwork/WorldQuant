@@ -172,6 +172,14 @@ class AlphaOptimizerEngine:
                 if rr not in eval_reasons:
                     eval_reasons.append(rr)
 
+        # ADR-207: When candidate has high Sharpe but turnover > 20%, explicitly guide turnover compression
+        cur_sh = float(sim_metrics.get("sharpe", 0.0) or 0.0)
+        cur_to = float(sim_metrics.get("turnover", 0.0) or 0.0)
+        if cur_sh >= 1.25 and cur_to > 0.20:
+            compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: Expand time-series lookbacks (e.g. ts_delta 15-22) and apply ts_decay_linear to compress turnover below 20% to reach target Fitness >= 1.00."
+            if compression_hint not in eval_reasons:
+                eval_reasons.append(compression_hint)
+
         from brain_research.domain.models import (
             CandidateEvaluation,
             CandidateSimulation,
@@ -224,10 +232,16 @@ class AlphaOptimizerEngine:
             limit=limit_val,
         )
 
+        from brain_research.domain.ast.stabilizers import auto_prune_ast_depth
+
         unique_variants: list[str] = []
         seen = {val.normalized_expression, expression}
         for c in refined:
-            clean_var = self.compiler.validate(c.expression).normalized_expression
+            expr_to_validate = auto_prune_ast_depth(c.expression, max_depth=9)
+            val_res = self.compiler.validate(expr_to_validate)
+            if not val_res.valid:
+                continue
+            clean_var = val_res.normalized_expression
             if clean_var not in seen:
                 seen.add(clean_var)
                 unique_variants.append(clean_var)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
 
@@ -30,6 +30,20 @@ class SyntaxRepairResponse(StrictContractModel):
 
     expression: str = Field(min_length=1, max_length=2048)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _extract_from_candidate(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "expression" not in data and "refined_candidates" in data:
+                cands = data.get("refined_candidates") or []
+                if cands and isinstance(cands[0], dict) and "expression" in cands[0]:
+                    return {"expression": cands[0]["expression"]}
+        elif hasattr(data, "refined_candidates"):
+            cands = getattr(data, "refined_candidates", []) or []
+            if cands and hasattr(cands[0], "expression"):
+                return {"expression": getattr(cands[0], "expression", "")}
+        return data
+
 
 class RefinementInput(StrictContractModel):
     """Strict input contract for the Alpha Refinement Task."""
@@ -40,6 +54,9 @@ class RefinementInput(StrictContractModel):
     hypothesis_statement: str | None = None
     factor_theme: str | None = None
     directive: str = ""
+    forbidden_motifs: list[str] = Field(default_factory=list)
+    operator_signatures: dict[str, str] = Field(default_factory=dict)
+    field_cadences: dict[str, str] = Field(default_factory=dict)
     simulation_scorecard: dict[str, Any] = Field(default_factory=dict)
     simulation_settings: dict[str, Any] = Field(default_factory=dict)
     failed_checks_and_cues: list[Any] = Field(default_factory=list)

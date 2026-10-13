@@ -16,7 +16,7 @@ from brain_research.llm_contracts.strategist.schemas import (
 class StrategistDecisionTask(BaseLLMTask[StrategistInput, SynthesisReflectionDecision]):
     """Executable task for quantitative strategist reflection and batch disposition."""
 
-    task_name = "finding_synthesis_reflection"
+    task_name = "strategist_reflection_decision"
     input_schema = StrategistInput
     output_schema = SynthesisReflectionDecision
     default_temperature = 0.5

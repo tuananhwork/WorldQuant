@@ -8,7 +8,6 @@ from brain_research.application.theme_diversification import (
     InvestmentThemeEnum,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.catalog_data import THEME_CATEGORY_MAPPING
 from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
 
 
@@ -21,11 +20,10 @@ def test_short_interest_theme_guidance_no_borrow_fee():
     assert "loan_utilization" not in keywords
 
 
-def test_theme_category_mapping_no_borrow_fee():
-    """Verify catalog_data THEME_CATEGORY_MAPPING has no borrow_fee keywords."""
-    short_map = THEME_CATEGORY_MAPPING.get("SHORT_INTEREST", {})
-    keywords = short_map.get("keywords", [])
-    assert "borrow_fee" not in keywords
+def test_theme_category_mapping_purged_in_adr201():
+    """Verify catalog_data THEME_CATEGORY_MAPPING was purged per ADR-201."""
+    import brain_research.domain.catalog_data as cd
+    assert not hasattr(cd, "THEME_CATEGORY_MAPPING")
 
 
 def test_sanitize_fallback_hypothesis_statement_unique_titles():

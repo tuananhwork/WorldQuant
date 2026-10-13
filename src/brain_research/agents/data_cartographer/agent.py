@@ -20,6 +20,7 @@ from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.models import (
     DataCartographyConceptMapping,
     DataCartographyContract,
+    FieldSpecification,
 )
 from brain_research.llm_contracts.cartography import (
     CartographyInput,
@@ -87,8 +88,8 @@ class DataCartographerAgent:
                 hypothesis_statement=str(hypothesis.get("statement", "")),
                 anomaly_name=str(hypothesis.get("anomaly_name", hypothesis.get("title", ""))),
                 target_concepts=list(
-                    hypothesis.get("target_data_descriptions", [])
-                    or hypothesis.get("target_atomic_concepts", [])
+                    hypothesis.get("target_atomic_concepts", [])
+                    or hypothesis.get("target_data_descriptions", [])
                 ),
                 target_categories=list(hypothesis.get("target_categories", [])),
                 target_proxies=list(hypothesis.get("target_proxies", [])),
@@ -99,7 +100,8 @@ class DataCartographerAgent:
                 tools=list(self.tool_instances.values()),
                 fallback_synthesizer=lambda p, obs: self._synthesize_fallback_contract(hypothesis, set()),
             )
-            return task.execute(self.llm_client, cartography_input, max_turns=self.max_turns)
+            res_contract = task.execute(self.llm_client, cartography_input, max_turns=self.max_turns)
+            return self._sanitize_and_verify_contract(res_contract, hypothesis)
         initial_user_prompt = build_data_cartographer_user_prompt(
             hypothesis=hypothesis,
             allocation_contract=allocation_contract,
@@ -172,7 +174,7 @@ class DataCartographerAgent:
                             clean_json = content.strip().strip("`").removeprefix("json").strip()
                             contract = DataCartographyContract.model_validate_json(clean_json)
                             logger.info("DataCartographerAgent: autonomous exploration finalized contract with %d fields", len(contract.final_selected_fields))
-                            return contract
+                            return self._sanitize_and_verify_contract(contract, hypothesis, discovered_fields)
                         except Exception:
                             pass
 
@@ -186,7 +188,7 @@ class DataCartographerAgent:
                     )
                     parsed_obj = structured_resp.choices[0].message.parsed
                     if parsed_obj and isinstance(parsed_obj, DataCartographyContract) and parsed_obj.final_selected_fields:
-                        return cast(DataCartographyContract, parsed_obj)
+                        return self._sanitize_and_verify_contract(cast(DataCartographyContract, parsed_obj), hypothesis, discovered_fields)
             except Exception as loop_exc:
                 logger.warning("DataCartographerAgent [Turn %d]: error during tool turn (%s)", turn + 1, loop_exc)
                 break
@@ -222,13 +224,156 @@ class DataCartographerAgent:
                 contract = cast(DataCartographyContract, raw_contract)
                 if contract and contract.final_selected_fields:
                     logger.info("DataCartographerAgent: successfully formulated contract via complete_json with %d fields", len(contract.final_selected_fields))
-                    return contract
+                    return self._sanitize_and_verify_contract(contract, hypothesis, discovered_fields)
             except Exception as comp_exc:
                 logger.warning("DataCartographerAgent: complete_json failed (%s), using deterministic synthesis", comp_exc)
 
         # Fallback synthesis
         logger.info("DataCartographerAgent: synthesizing DataCartographyContract via deterministic fallback")
-        return self._synthesize_fallback_contract(hypothesis, discovered_fields)
+        return self._sanitize_and_verify_contract(
+            self._synthesize_fallback_contract(hypothesis, discovered_fields),
+            hypothesis,
+            discovered_fields,
+        )
+
+    def _sanitize_and_verify_contract(
+        self,
+        contract: DataCartographyContract,
+        hypothesis: dict[str, Any],
+        discovered_fields: set[str] | None = None,
+    ) -> DataCartographyContract:
+        """Filter out hallucinated fields that do not exist in the catalog (ADR-204)."""
+        catalog_fields = set(self.catalog.field_names) if self.catalog else set()
+        if not catalog_fields:
+            return contract
+
+        sanitized_mappings: list[DataCartographyConceptMapping] = []
+        all_valid_fields: list[str] = []
+
+        for mapping in contract.mapped_concepts:
+            valid_concept_fields = [f for f in mapping.selected_fields if f in catalog_fields]
+            if not valid_concept_fields:
+                recovered = self.tools.find_fields_by_semantic_concept(mapping.concept_name, top_k=2)
+                valid_concept_fields = [r["name"] for r in recovered if r.get("name") in catalog_fields]
+
+            sanitized_mappings.append(
+                DataCartographyConceptMapping(
+                    concept_name=mapping.concept_name,
+                    selected_fields=valid_concept_fields,
+                    rationale=mapping.rationale,
+                )
+            )
+            all_valid_fields.extend(valid_concept_fields)
+
+        valid_final_fields = [f for f in contract.final_selected_fields if f in catalog_fields]
+        for f in all_valid_fields:
+            if f not in valid_final_fields:
+                valid_final_fields.append(f)
+
+        if not valid_final_fields:
+            if contract.reasoning_summary:
+                import re
+
+                summary_tokens = set(
+                    re.findall(r"[a-zA-Z0-9_]{3,}", contract.reasoning_summary)
+                )
+                recovered_from_summary = [
+                    f for f in summary_tokens if f in catalog_fields
+                ]
+                if recovered_from_summary:
+                    valid_final_fields = recovered_from_summary
+
+        if not valid_final_fields:
+            return self._synthesize_fallback_contract(hypothesis, discovered_fields or set())
+
+        if not sanitized_mappings and valid_final_fields:
+            sanitized_mappings = [
+                DataCartographyConceptMapping(
+                    concept_name="Primary verified datafield mapping",
+                    selected_fields=valid_final_fields[:4],
+                    rationale="Extracted from cartography synthesis and catalog verification",
+                )
+            ]
+
+        grouping = contract.suggested_grouping_field
+        if grouping and grouping not in catalog_fields:
+            grouping = "subindustry"
+
+        deduped_final = list(dict.fromkeys(valid_final_fields))[:16]
+        return DataCartographyContract(
+            cartography_status=contract.cartography_status,
+            reasoning_summary=contract.reasoning_summary,
+            mapped_concepts=sanitized_mappings,
+            final_selected_fields=deduped_final,
+            field_specifications=self._infer_field_specifications(deduped_final),
+            suggested_grouping_field=grouping,
+        )
+
+    def _infer_field_specifications(
+        self, field_names: list[str]
+    ) -> dict[str, FieldSpecification]:
+        """Infer cadence, unit, and subuniverse suitability for catalog fields (ADR-206)."""
+        field_specs: dict[str, FieldSpecification] = {}
+        for f in field_names:
+            cat_field = (
+                next((item for item in self.catalog.fields if item.name == f), None)
+                if self.catalog
+                else None
+            )
+            f_lower = f.lower()
+            if (
+                f_lower.startswith("anl4_")
+                or "eps_mean" in f_lower
+                or "fiscal_year" in f_lower
+            ):
+                cadence = "ANNUAL"
+                unit = "DOLLAR_PER_SHARE"
+            elif any(
+                k in f_lower
+                for k in (
+                    "_quarterly",
+                    "sales",
+                    "assets",
+                    "cash_flow",
+                    "operating_cash",
+                    "net_income",
+                    "equity",
+                    "debt",
+                )
+            ):
+                cadence = "QUARTERLY"
+                unit = "CURRENCY"
+            elif any(k in f_lower for k in ("implied_volatility", "iv_", "skew")):
+                cadence = "DAILY"
+                unit = "VOLATILITY_POINT"
+            elif any(k in f_lower for k in ("adv", "volume", "shares", "turnover")):
+                cadence = "DAILY"
+                unit = "SHARE_COUNT"
+            elif any(
+                k in f_lower
+                for k in ("price", "close", "open", "high", "low", "vwap")
+            ):
+                cadence = "DAILY"
+                unit = "CURRENCY"
+            else:
+                cadence = "DAILY"
+                unit = str(getattr(cat_field, "unit", "UNKNOWN") or "UNKNOWN").upper()
+
+            if any(k in f_lower for k in ("implied_volatility", "iv_", "skew")):
+                suitability = "LARGE_CAP_ONLY"
+            elif getattr(cat_field, "coverage", 1.0) and getattr(cat_field, "coverage", 1.0) < 0.70:
+                suitability = "HIGH_LIQUIDITY_ONLY"
+            else:
+                suitability = "UNIVERSAL_TOP3000"
+
+            field_specs[f] = FieldSpecification(
+                name=f,
+                cadence=cadence,
+                unit=unit,
+                is_event=bool(getattr(cat_field, "is_event", False)),
+                subuniverse_suitability=suitability,
+            )
+        return field_specs
 
     def _synthesize_fallback_contract(
         self,
@@ -259,10 +404,21 @@ class DataCartographerAgent:
         if not deduped:
             deduped = ["volume", "adv20", "cap", "sharesout", "returns"]
 
+        final_selected = deduped[:16]
+        if not mapped_concepts:
+            mapped_concepts = [
+                DataCartographyConceptMapping(
+                    concept_name="Primary alpha exploration signal",
+                    selected_fields=final_selected[:4],
+                    rationale="Fallback mapping across catalog verified fields",
+                )
+            ]
+
         return DataCartographyContract(
             cartography_status="COMPLETED",
             reasoning_summary=f"Synthesized mapping covering {len(concepts)} economic concepts.",
             mapped_concepts=mapped_concepts,
-            final_selected_fields=deduped[:16],
+            final_selected_fields=final_selected,
+            field_specifications=self._infer_field_specifications(final_selected),
             suggested_grouping_field="subindustry",
         )

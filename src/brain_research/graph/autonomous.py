@@ -398,6 +398,9 @@ from brain_research.graph.nodes import (
     _load_catalog as _load_catalog,
 )
 from brain_research.graph.nodes import (
+    _make_submit_preflight_node as _make_submit_preflight_node,
+)
+from brain_research.graph.nodes import (
     _materialize_allocation_contract as _materialize_allocation_contract,
 )
 from brain_research.graph.nodes import (
@@ -787,7 +790,9 @@ def build_autonomous_workflow(
         "submit_preflight",
         cast(
             Any,
-            traced_graph_node("submit_preflight", "span")(_submit_preflight_full),
+            traced_graph_node("submit_preflight", "span")(
+                _make_submit_preflight_node(store)
+            ),
         ),
     )
     builder.add_node(
@@ -906,6 +911,7 @@ def build_autonomous_workflow(
             "static_validate": "static_validate",
             "hypothesis_agent": "hypothesis_agent",
             "research_agent": "research_agent",
+            "data_cartographer_agent": "data_cartographer_agent",
             "persist_memory": "persist_memory",
         },
     )

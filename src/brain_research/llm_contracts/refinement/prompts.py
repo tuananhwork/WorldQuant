@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from brain_research.llm_contracts.refinement.schemas import (
     RefinementInput,
@@ -20,6 +21,8 @@ Rules (ADR-203):
 5. TURNOVER COMPRESSION FOR FITNESS: To achieve target Fitness >= 1.00 when Sharpe >= 0.85, compress turnover into the 10% - 20% range by using longer smoothing windows ts_decay_linear(expr, 15 to 22) and stable lookbacks ts_mean(returns, 60 to 90).
 6. Every operand in arithmetic expressions must be dimensionally consistent (e.g. normalize with rank, zscore, or ratio).
 7. All operator arguments must be positional (never use '=' keyword arguments).
+8. PREVENT CONCENTRATED WEIGHT VIA MANDATORY GROUP NEUTRALIZATION (ADR-209): When combining factors via multiplication or non-linear interaction (e.g. multiply, signed_power), ALWAYS wrap the outermost expression with group_neutralize(..., subindustry) to eliminate industry factor clustering and keep maximum portfolio weight strictly below the platform limit of 0.10.
+9. PLATFORM TIMEOUT PREVENTION (ADR-208, ADR-209): NEVER wrap days_from_last_change directly around ts_backfill; use ts_delta on backfilled series or apply days_from_last_change directly to raw discrete series.
 Return only valid JSON matching AlphaRefinementResponse."""
 
 SYNTAX_REPAIR_SYSTEM_PROMPT = """You are a WorldQuant Brain FASTEXPR syntax repair specialist.
@@ -29,7 +32,7 @@ Return only valid SyntaxRepairResponse JSON."""
 
 
 def build_refinement_user_prompt(payload: RefinementInput) -> str:
-    user_payload = {
+    user_payload: dict[str, Any] = {
         "refinement_directive": payload.directive,
         "current_candidate": {
             "candidate_id": payload.candidate_id,
@@ -49,6 +52,13 @@ def build_refinement_user_prompt(payload: RefinementInput) -> str:
         },
         "differential_lineage_contrast": payload.differential_contrast or {},
     }
+    if payload.forbidden_motifs:
+        user_payload["forbidden_motifs"] = payload.forbidden_motifs
+    if payload.operator_signatures:
+        user_payload["available_catalog_context"]["operator_signatures"] = payload.operator_signatures
+    if payload.field_cadences:
+        user_payload["available_catalog_context"]["field_cadences"] = payload.field_cadences
+
     return json.dumps(user_payload, indent=2)
 
 

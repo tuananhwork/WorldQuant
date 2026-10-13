@@ -37,6 +37,7 @@ from brain_research.domain.transformations import (
     has_division_operator,
 )
 from brain_research.llm_contracts.synthesis import (
+    CompactExperimentSignal,
     FindingReflectionInput,
     FindingReflectionTask,
 )
@@ -1479,7 +1480,7 @@ class FindingSynthesizer:
                     user=user_prompt,
                     response_model=SynthesisReflection,
                     temperature=1.0,
-                    max_tokens=2048,
+                    max_tokens=512,
                     metadata=reflection_metadata,
                     name="llm:finding_synthesis_reflection",
                 )
@@ -1560,10 +1561,41 @@ class FindingSynthesizer:
                 hyp_stmt = getattr(hypothesis, "statement", None) or (
                     hypothesis.get("statement") if isinstance(hypothesis, dict) else str(hypothesis)
                 )
+                compact_signals: list[CompactExperimentSignal] = []
+                for exp in (experiments or []):
+                    if hasattr(exp, "experiment_id"):
+                        m = getattr(exp, "metrics", {}) or {}
+                        rej = getattr(exp, "rejection_reasons", []) or []
+                        compact_signals.append(
+                            CompactExperimentSignal(
+                                experiment_id=str(exp.experiment_id),
+                                expression=str(getattr(exp, "expression", ""))[:200],
+                                sharpe=float(m.get("sharpe", 0.0) or 0.0),
+                                fitness=float(m.get("fitness", 0.0) or 0.0),
+                                turnover=float(m.get("turnover", 0.0) or 0.0),
+                                failed_checks=[str(r)[:50] for r in rej[:3]],
+                                passed=bool(getattr(exp, "passed", False)),
+                            )
+                        )
+                    elif isinstance(exp, dict):
+                        m = exp.get("metrics", {}) or {}
+                        rej = exp.get("rejection_reasons", exp.get("failed_checks", [])) or []
+                        compact_signals.append(
+                            CompactExperimentSignal(
+                                experiment_id=str(exp.get("experiment_id", "")),
+                                expression=str(exp.get("expression", ""))[:200],
+                                sharpe=float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0),
+                                fitness=float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0),
+                                turnover=float(m.get("turnover", exp.get("turnover", 0.0)) or 0.0),
+                                failed_checks=[str(r)[:50] for r in rej[:3]],
+                                passed=bool(exp.get("passed", False)),
+                            )
+                        )
+
                 task = FindingReflectionTask()
                 finding_input = FindingReflectionInput(
                     hypothesis_statement=str(hyp_stmt or ""),
-                    experiments=experiments or [],
+                    experiments=compact_signals or [],
                     peak_metrics=peak_metrics or {},
                     failure_reasons=failure_reasons or [],
                 )
@@ -1571,7 +1603,7 @@ class FindingSynthesizer:
                     client,
                     finding_input,
                     temperature=1.0,
-                    max_tokens=2048,
+                    max_tokens=512,
                     metadata=reflection_metadata,
                 )
             elif hasattr(gen, "reflect") and callable(getattr(gen, "reflect", None)):

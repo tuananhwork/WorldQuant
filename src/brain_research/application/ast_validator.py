@@ -25,6 +25,7 @@ from brain_research.domain.unit_validation import (
 __all__ = [
     "StrictAstPreflightValidator",
     "check_add_accumulation",
+    "check_days_from_last_change_composition",
     "check_derivative_zscore_safety",
     "check_derivative_timeseries_safety",
     "check_group_operator_nesting",
@@ -856,6 +857,41 @@ def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | N
     return False, None
 
 
+def check_days_from_last_change_composition(
+    expression: str,
+) -> tuple[bool, str | None]:
+    """Reject expressions applying days_from_last_change directly on ts_backfill.
+
+    On WorldQuant Brain, scanning backward across a dense, backfilled matrix
+    causes heavy CPU computation and triggers 300s platform timeouts (ADR-208, ADR-209).
+    """
+    if not expression or "days_from_last_change" not in expression.lower():
+        return False, None
+    try:
+        ast = parse_fast_expr(expression)
+    except Exception:
+        return False, None
+
+    def _walk(node: ASTNode) -> tuple[bool, str | None]:
+        val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+        children = getattr(node, "children", None) or getattr(node, "args", []) or []
+        if val == "days_from_last_change" and children:
+            child = children[0]
+            c_val = str(getattr(child, "value", None) or getattr(child, "name", "")).lower().strip()
+            if c_val == "ts_backfill":
+                return True, (
+                    "INVALID_OPERATOR_COMPOSITION: days_from_last_change must not wrap ts_backfill; "
+                    "use ts_delta on backfilled series or apply days_from_last_change directly to raw discrete series."
+                )
+        for c in children:
+            has_err, err = _walk(c)
+            if has_err:
+                return True, err
+        return False, None
+
+    return _walk(ast)
+
+
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
     def __init__(self, catalog: BrainCatalog | None = None) -> None:
@@ -867,6 +903,10 @@ class StrictAstPreflightValidator:
         Returns:
             (is_valid, list_of_error_messages)
         """
+        has_days_backfill_err, days_backfill_msg = check_days_from_last_change_composition(expression)
+        if has_days_backfill_err and days_backfill_msg:
+            return False, [days_backfill_msg]
+
         if has_unconstrained_divide(expression):
             return False, [
                 "UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"

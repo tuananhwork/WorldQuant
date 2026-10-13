@@ -32,6 +32,10 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     has_unconstrained_divide,
 )
+from brain_research.llm_contracts.refinement import (
+    SyntaxRepairInput,
+    SyntaxRepairTask,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -448,8 +452,10 @@ class AlphaModeler:
             "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
             "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
             "4. Capital Efficiency & Fitness Mechanics: WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-            "Note that when Turnover < 12.5% (0.125), the turnover denominator is floored at 0.125, meaning low turnover below 12.5% is NEVER penalized. "
-            f"Focus on optimizing annualized returns and Sharpe to achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}. Do NOT artificially inflate turnover by shortening decay or injecting high-frequency derivative fields.\n"
+            "When Turnover is elevated (> 20%), the square root denominator severely dampens Fitness even when Sharpe is high (> 1.50). "
+            f"To achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}, evaluate whether high turnover stems from short lookback differentials "
+            "(e.g. ts_delta < 10 days), and expand time-series lookbacks (15–30 days) or apply temporal decay smoothing (ts_decay_linear) "
+            "to bring turnover into the optimal 10%–20% range while preserving economic signal conviction. When Turnover is already below 12.5%, the denominator is floored at 0.125.\n"
             "   - Anti-Frankenstein Expression Rule: Do NOT directly subtract or add low-frequency fundamental metrics (quarterly disclosures) with high-frequency sparse step-function derivatives. "
             "Each factor dimension must be independently smoothed and normalized using catalog operators before combination.\n"
             "   - Nonlinear Factor Interactions: Exploit cross-sectional disparities using catalog nonlinear operators "
@@ -541,11 +547,9 @@ class AlphaModeler:
             specific_bottleneck_directive = (
                 f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= {target_min_sh:.2f}) but misses Fitness ({is_fitness:.2f} < {target_min_fit:.2f}). "
                 "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-                f"With turnover ({is_turnover:.2%}) and margin ({margin_str}), note that turnover below 12.5% is floored at 0.125. "
-                "The candidate must actively optimize annualized returns and conviction rather than solely suppressing turnover. "
-                "Multi-tier guidance: for low-frequency fundamental signals, maintain sufficient trade margin and temporal persistence; "
-                "for medium-frequency momentum, balance signal responsiveness with turnover discipline; "
-                "for high-frequency price-volume signals, sharpen conviction filtering to prevent uncompensated execution drag."
+                f"With turnover ({is_turnover:.2%}) and margin ({margin_str}), when turnover is elevated (> 20%), the square-root denominator severely suppresses Fitness. "
+                "To elevate Fitness >= 1.00 while preserving Sharpe, expand time-series lookbacks (e.g. ts_delta 15 to 22 days) and integrate temporal decay smoothing (ts_decay_linear) "
+                "to compress turnover toward the optimal 10%–20% range. Do NOT multiply continuous group ranks together."
             )
         elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
@@ -790,12 +794,18 @@ class AlphaModeler:
         )
 
         try:
-            response = client.complete_json(
-                system=sys_prompt,
-                user=user_prompt,
-                response_model=AlphaRefinementResponse,
-                temperature=temperature,
-            )
+            import inspect
+
+            sig_params = inspect.signature(client.complete_json).parameters
+            call_kwargs: dict[str, Any] = {
+                "system": sys_prompt,
+                "user": user_prompt,
+                "response_model": AlphaRefinementResponse,
+                "temperature": temperature,
+            }
+            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()) or "name" in sig_params:
+                call_kwargs["name"] = "llm:AlphaRefinementResponse"
+            response = client.complete_json(**call_kwargs)
         except Exception as exc:
             if _is_timeout_error(exc):
                 raise
@@ -814,13 +824,19 @@ class AlphaModeler:
                 continue
 
             from brain_research.domain.ast.stabilizers import (
+                auto_align_heterogeneous_quantiles,
                 auto_flatten_nested_group_ranks,
                 auto_patch_safe_denominators,
+                auto_prune_ast_depth,
+                ensure_anti_concentration_bounds,
             )
 
-            # ADR-203: Auto-flatten nested group operators and auto-patch safe denominators
+            # ADR-203 & ADR-204: Auto-flatten, auto-align quantiles, auto-prune depth, safe denominators, anti-concentration
             raw_expr = auto_flatten_nested_group_ranks(raw_expr)
+            raw_expr = auto_align_heterogeneous_quantiles(raw_expr)
             raw_expr = auto_patch_safe_denominators(raw_expr)
+            raw_expr = ensure_anti_concentration_bounds(raw_expr)
+            raw_expr = auto_prune_ast_depth(raw_expr, max_depth=9)
 
             is_strict_valid, strict_errors = preflight_validator.validate_expression(
                 raw_expr
@@ -877,21 +893,17 @@ class AlphaModeler:
                         "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
 
-                hint_text = (
-                    ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
-                )
-                repair_user = (
-                    f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
-                    f"Compiler validation errors: {val.errors}\n"
-                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}"
-                    f"{hint_text}\n"
-                    "Please fix the syntax, lookback windows, or arity errors and return a valid JSON response."
-                )
                 try:
-                    repaired_resp = client.complete_json(
-                        system="You are a WorldQuant Brain FASTEXPR syntax repair specialist. Fix the syntax, arity, lookback window, or type errors in the provided expression using only allowed catalog operators. Return only a valid SyntaxRepairResponse JSON.",
-                        user=repair_user,
-                        response_model=SyntaxRepairResponse,
+                    repair_task = SyntaxRepairTask()
+                    repair_input = SyntaxRepairInput(
+                        broken_expression=raw_expr,
+                        syntax_error_message="; ".join(val.errors),
+                        repair_hints=hints or [],
+                        allowed_operators=sorted(compiler.catalog.operator_map.keys()),
+                    )
+                    repaired_resp = repair_task.execute(
+                        client,
+                        repair_input,
                         temperature=0.2,
                     )
                     if (
@@ -1301,12 +1313,18 @@ class AlphaModeler:
         user_prompt = json.dumps(user_payload, indent=2)
 
         try:
-            response = client.complete_json(
-                system=sys_prompt,
-                user=user_prompt,
-                response_model=AlphaRefinementResponse,
-                temperature=temperature,
-            )
+            import inspect
+
+            sig_params = inspect.signature(client.complete_json).parameters
+            call_kwargs: dict[str, Any] = {
+                "system": sys_prompt,
+                "user": user_prompt,
+                "response_model": AlphaRefinementResponse,
+                "temperature": temperature,
+            }
+            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()) or "name" in sig_params:
+                call_kwargs["name"] = "llm:AlphaRefinementResponse"
+            response = client.complete_json(**call_kwargs)
         except Exception as exc:
             if _is_timeout_error(exc):
                 raise
@@ -1325,13 +1343,19 @@ class AlphaModeler:
                 continue
 
             from brain_research.domain.ast.stabilizers import (
+                auto_align_heterogeneous_quantiles,
                 auto_flatten_nested_group_ranks,
                 auto_patch_safe_denominators,
+                auto_prune_ast_depth,
+                ensure_anti_concentration_bounds,
             )
 
-            # ADR-203: Auto-flatten nested group operators and auto-patch safe denominators
+            # ADR-203 & ADR-204: Auto-flatten, auto-align quantiles, auto-prune depth, safe denominators, anti-concentration
             raw_expr = auto_flatten_nested_group_ranks(raw_expr)
+            raw_expr = auto_align_heterogeneous_quantiles(raw_expr)
             raw_expr = auto_patch_safe_denominators(raw_expr)
+            raw_expr = ensure_anti_concentration_bounds(raw_expr)
+            raw_expr = auto_prune_ast_depth(raw_expr, max_depth=9)
 
             is_strict_valid, strict_errors = preflight_validator.validate_expression(
                 raw_expr
@@ -1388,21 +1412,17 @@ class AlphaModeler:
                         "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
 
-                hint_text = (
-                    ("\nDiagnostic syntax hints: " + " ".join(hints)) if hints else ""
-                )
-                repair_user = (
-                    f"The candidate expression '{raw_expr}' is invalid in FASTEXPR syntax.\n"
-                    f"Compiler validation errors: {val.errors}\n"
-                    f"Allowed catalog operators: {sorted(compiler.catalog.operator_map.keys())}"
-                    f"{hint_text}\n"
-                    "Please fix the syntax, lookback windows, or arity errors and return a valid JSON response."
-                )
                 try:
-                    repaired_resp = client.complete_json(
-                        system="You are a WorldQuant Brain FASTEXPR syntax repair specialist. Fix the syntax, arity, lookback window, or type errors in the provided expression using only allowed catalog operators. Return only a valid SyntaxRepairResponse JSON.",
-                        user=repair_user,
-                        response_model=SyntaxRepairResponse,
+                    repair_task = SyntaxRepairTask()
+                    repair_input = SyntaxRepairInput(
+                        broken_expression=raw_expr,
+                        syntax_error_message="; ".join(val.errors),
+                        repair_hints=hints or [],
+                        allowed_operators=sorted(compiler.catalog.operator_map.keys()),
+                    )
+                    repaired_resp = repair_task.execute(
+                        client,
+                        repair_input,
                         temperature=0.2,
                     )
                     if (

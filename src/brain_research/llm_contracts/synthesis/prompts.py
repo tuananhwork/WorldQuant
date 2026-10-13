@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from brain_research.llm_contracts.synthesis.schemas import (
     FindingReflectionInput,
@@ -14,7 +15,8 @@ Formulate a novel quantitative alpha research thesis focusing strictly on cross-
 Return only valid JSON matching LLMResearchIdea."""
 
 FINDING_REFLECTION_SYSTEM_PROMPT = """You are the Quantitative Memory Synthesizer for WorldQuant BRAIN Alpha Factory.
-Synthesize long-term findings, conclusions, and tags from evaluated experiments.
+Synthesize concise, actionable quantitative findings and technical directives from evaluated experiments.
+Be concise: limit conclusion and evidence to at most 2 dense technical sentences each.
 Return only valid JSON matching SynthesisReflection."""
 
 
@@ -34,22 +36,45 @@ def build_research_idea_user_prompt(payload: ResearchIdeaInput) -> str:
 
 
 def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str:
-    serialized_experiments = []
+    compact_exps: list[Any] = []
     for exp in payload.experiments[:5]:
-        if hasattr(exp, "model_dump"):
-            serialized_experiments.append(exp.model_dump(mode="json"))
+        if hasattr(exp, "experiment_id"):
+            compact_exps.append(
+                {
+                    "experiment_id": exp.experiment_id,
+                    "expression": str(getattr(exp, "expression", ""))[:200],
+                    "sharpe": round(float(getattr(exp, "sharpe", 0.0)), 2),
+                    "fitness": round(float(getattr(exp, "fitness", 0.0)), 2),
+                    "failed_checks": list(getattr(exp, "failed_checks", []))[:3],
+                }
+            )
         elif isinstance(exp, dict):
-            serialized_experiments.append(exp)
+            m = exp.get("metrics", {}) or {}
+            compact_exps.append(
+                {
+                    "experiment_id": str(exp.get("experiment_id", "")),
+                    "expression": str(exp.get("expression", ""))[:200],
+                    "sharpe": round(float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0), 2),
+                    "fitness": round(float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0), 2),
+                    "failed_checks": list(exp.get("rejection_reasons", exp.get("failed_checks", [])) or [])[:3],
+                }
+            )
         else:
-            serialized_experiments.append(str(exp))
+            compact_exps.append(str(exp)[:200])
 
-    user_payload = {
-        "hypothesis": payload.hypothesis_statement,
+    user_payload: dict[str, Any] = {
+        "hypothesis": payload.hypothesis_statement[:500],
+        "candidate_expression": payload.candidate_expression[:300] if payload.candidate_expression else None,
         "peak_metrics": payload.peak_metrics,
-        "failure_reasons": payload.failure_reasons,
-        "experiments_summary": serialized_experiments,
+        "failure_reasons": payload.failure_reasons[:5],
+        "experiments_summary": compact_exps,
     }
+    clean_user_payload = {k: v for k, v in user_payload.items() if v is not None}
+    rendered_json = json.dumps(clean_user_payload, indent=2, default=str)
+    if len(rendered_json) > 2500:
+        rendered_json = rendered_json[:2500] + "\n... [truncated]"
+
     return (
-        f"Synthesize empirical research reflection for:\n{json.dumps(user_payload, indent=2, default=str)}\n\n"
+        f"Synthesize empirical research reflection for:\n{rendered_json}\n\n"
         "Provide conclusion, confidence score, evidence summary, and categorical tags."
     )
