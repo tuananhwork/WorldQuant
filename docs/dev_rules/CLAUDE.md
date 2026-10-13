@@ -111,6 +111,16 @@ When auditing with **Trace ID** or **Observation ID**:
 - **Selective Filtering**: Filter `GENERATION` (prompts, tokens, costs) and `SPAN` / `AGENT` prefixes (`simulate_alpha:*`, `evaluate_alpha:*`, `optimizer:*`).
 - **Database Cross-Reference**: Correlate `run_id` and `trace_id` with relational tables in `data/brain-research.db`.
 
+## 11. Codebase Design & Architectural Constraints (Deep Modules & Seams)
+
+Adhere strictly to `docs/dev_rules/CODEBASE_DESIGN_RULES.md`:
+- **Deep Modules**: High leverage for callers, strict locality for maintainers. Never expose internal helpers when a single cohesive facade can protect invariants.
+- **No Parameter Sprawl**: Any service method receiving > 3 parameters must accept a single immutable `StrictContractModel` DTO (e.g., `GenerationRequest`, `RefinementInput`).
+- **The Deletion Test**: Domain application services (`StrategicDecisionService`, `AlphaGenerator`, `ExpressionStabilizer`) must remain 100% executable and testable independently of LangGraph.
+- **Thin Graph Nodes**: Keep graph nodes under 100 lines, wrapped with `@typed_node`. Prohibit business logic, AST mutations, or PnL heuristics inside node functions.
+- **Expression Invariants**: Guarantee mathematical expression safety via `ExpressionStabilizer.stabilize()` (max group depth <= 2, bounded denominators, anti-concentration).
+- **The Two-Adapter Rule**: Do not create speculative abstractions without at least two real adapters.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

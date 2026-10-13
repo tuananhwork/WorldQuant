@@ -129,6 +129,14 @@ All engineering activities must adhere strictly to canonical standards under `do
    - PRDs, plans, specs, reports, decisions written in Vietnamese under matching `docs/` directory.
    - Every architectural or operating decision must be recorded as `docs/decisions/<id>-<kebab-case-slug>.md` where `<id> = max(existing) + 1`, and indexed in `docs/decisions/README.md`.
 
+8. **Codebase Design & Architectural Constraints (`docs/dev_rules/CODEBASE_DESIGN_RULES.md`)**:
+   - *Deep Modules over Shallow Modules*: Small, typed interfaces hiding large implementations. High leverage for callers, strict locality for maintainers.
+   - *No Parameter Sprawl*: Methods with > 3 parameters must be packaged into an immutable `StrictContractModel` DTO (e.g. `GenerationRequest`, `RefinementInput`).
+   - *The Deletion Test*: Domain application services (`application/decision_service.py`, `application/generation/`, `domain/ast/`) must operate 100% independently of LangGraph.
+   - *Thin Graph Nodes*: Every node in `graph/nodes/` must be <= 100 lines, wrapped with `@typed_node`. No raw business logic or PnL heuristics inside node functions.
+   - *Expression Invariant Protection*: All FASTEXPR expressions must be stabilized via `ExpressionStabilizer.stabilize()` (max group depth <= 2, safe denominators, anti-concentration).
+   - *The Two-Adapter Rule*: Never introduce an abstraction seam unless at least 2 concrete adapters satisfy it.
+
 ## Architecture & Codebase Map
 
 - **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline (`autonomous.py`), workflow builder (`workflow.py`), state model (`state.py`), modular nodes under `graph/nodes/` (cartography, hypothesis, expression, decision, simulation, persistence).
