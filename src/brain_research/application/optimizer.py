@@ -124,129 +124,147 @@ class AlphaOptimizerEngine:
         if not val.valid:
             return []
 
-        active_modeler = modeler or self.modeler
-        if active_modeler is None or not hasattr(active_modeler, "refine_candidate_with_llm"):
-            logger.warning("[Optimizer] No AlphaModeler available for pure LLM optimization variant generation.")
-            return []
-
-        # Prepare Candidate object
-        if candidate is not None:
-            cand = candidate
-        else:
-            cand = self.compiler.compile(
-                candidate_id="cand-opt",
-                expression=val.normalized_expression,
-                hypothesis_id=getattr(hypothesis, "hypothesis_id", "hyp-opt") if hypothesis else "hyp-opt",
-                lineage=["opt"],
-            )
-
-        # Prepare simulation metrics & checks
-        sim_metrics: dict[str, Any] = {}
-        checks_list: list[dict[str, Any]] = []
-        if simulation is not None:
-            sim_metrics = dict(simulation.metrics or {})
-            if simulation.checks:
-                if isinstance(simulation.checks, list):
-                    checks_list = [dict(c) for c in simulation.checks if isinstance(c, dict)]
-                elif isinstance(simulation.checks, dict):
-                    checks_list = [
-                        {"name": str(k), "result": "FAIL" if "FAIL" in str(v).upper() else "PASS"}
-                        for k, v in simulation.checks.items()
-                    ]
-        else:
-            if observed_sharpe is not None:
-                sim_metrics["sharpe"] = observed_sharpe
-            if observed_turnover is not None:
-                sim_metrics["turnover"] = observed_turnover
-            for fc in (failing_checks or []):
-                checks_list.append({"name": str(fc), "result": "FAIL"})
-
-        # Prepare evaluation reasons & scorecard
-        eval_reasons: list[str] = []
-        if evaluation is not None:
-            eval_reasons = list(evaluation.rejection_reasons or [])
-            if evaluation.scorecard:
-                sim_metrics.update(evaluation.scorecard)
-        if rejection_reasons:
-            for rr in rejection_reasons:
-                if rr not in eval_reasons:
-                    eval_reasons.append(rr)
-
-        # ADR-207: When candidate has high Sharpe but turnover > 20%, explicitly guide turnover compression
-        cur_sh = float(sim_metrics.get("sharpe", 0.0) or 0.0)
-        cur_to = float(sim_metrics.get("turnover", 0.0) or 0.0)
-        if cur_sh >= 1.25 and cur_to > 0.20:
-            compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: Expand time-series lookbacks (e.g. ts_delta 15-22) and apply ts_decay_linear to compress turnover below 20% to reach target Fitness >= 1.00."
-            if compression_hint not in eval_reasons:
-                eval_reasons.append(compression_hint)
-
-        from brain_research.domain.models import (
-            CandidateEvaluation,
-            CandidateSimulation,
-            ExecutionMode,
-            ExternalOperationStatus,
-        )
-
-        float_metrics: dict[str, float] = {}
-        for k, v in sim_metrics.items():
-            if isinstance(v, (int, float)):
-                float_metrics[k] = float(v)
-            elif isinstance(v, str):
-                try:
-                    float_metrics[k] = float(v)
-                except ValueError:
-                    pass
-
-        sim_obj = CandidateSimulation(
-            operation_key="op-opt-diag",
-            candidate_id=cand.candidate_id,
-            status=ExternalOperationStatus.SUCCEEDED,
-            execution_mode=ExecutionMode.SIMULATED,
-            metrics=float_metrics,
-            checks=checks_list,
-        )
-        eval_obj = CandidateEvaluation(
-            candidate_id=cand.candidate_id,
-            policy_version=getattr(policy, "version", "default") if policy else "default",
-            passed=bool(evaluation.passed if evaluation else False),
-            scorecard=float_metrics,
-            rejection_reasons=eval_reasons,
-        )
-
         from brain_research.config import load_settings
+        from brain_research.domain.transformations import (
+            generate_near_miss_parameter_variants,
+        )
 
         app_settings = load_settings()
         limit_val: int = int(
             max_variants or getattr(app_settings, "optimizer_max_variants_per_step", 6) or 6
         )
 
-        refined = active_modeler.refine_candidate_with_llm(
-            candidate=cand,
-            simulation=sim_obj,
-            evaluation=eval_obj,
-            failed_checks=checks_list,
-            rejection_reasons=eval_reasons,
-            hypothesis=hypothesis,
-            packet=packet,
-            policy=policy,
-            limit=limit_val,
-        )
-
-        from brain_research.domain.ast.stabilizers import auto_prune_ast_depth
-
         unique_variants: list[str] = []
         seen = {val.normalized_expression, expression}
-        for c in refined:
-            expr_to_validate = auto_prune_ast_depth(c.expression, max_depth=9)
-            val_res = self.compiler.validate(expr_to_validate)
-            if not val_res.valid:
-                continue
-            clean_var = val_res.normalized_expression
-            if clean_var not in seen:
-                seen.add(clean_var)
-                unique_variants.append(clean_var)
-                if len(unique_variants) >= limit_val:
-                    break
+
+        # If we have an active LLM modeler, prioritize LLM structural refinement variants
+        active_modeler = modeler or self.modeler
+        if active_modeler is not None and hasattr(active_modeler, "refine_candidate_with_llm") and len(unique_variants) < limit_val:
+            # Prepare Candidate object
+            if candidate is not None:
+                cand = candidate
+            else:
+                cand = self.compiler.compile(
+                    candidate_id="cand-opt",
+                    expression=val.normalized_expression,
+                    hypothesis_id=getattr(hypothesis, "hypothesis_id", "hyp-opt") if hypothesis else "hyp-opt",
+                    lineage=["opt"],
+                )
+
+            # Prepare simulation metrics & checks
+            sim_metrics: dict[str, Any] = {}
+            checks_list: list[dict[str, Any]] = []
+            if simulation is not None:
+                sim_metrics = dict(simulation.metrics or {})
+                if simulation.checks:
+                    if isinstance(simulation.checks, list):
+                        checks_list = [dict(c) for c in simulation.checks if isinstance(c, dict)]
+                    elif isinstance(simulation.checks, dict):
+                        checks_list = [
+                            {"name": str(k), "result": "FAIL" if "FAIL" in str(v).upper() else "PASS"}
+                            for k, v in simulation.checks.items()
+                        ]
+            else:
+                if observed_sharpe is not None:
+                    sim_metrics["sharpe"] = observed_sharpe
+                if observed_turnover is not None:
+                    sim_metrics["turnover"] = observed_turnover
+                for fc in (failing_checks or []):
+                    checks_list.append({"name": str(fc), "result": "FAIL"})
+
+            # Prepare evaluation reasons & scorecard
+            eval_reasons: list[str] = []
+            if evaluation is not None:
+                eval_reasons = list(evaluation.rejection_reasons or [])
+                if evaluation.scorecard:
+                    sim_metrics.update(evaluation.scorecard)
+            if rejection_reasons:
+                for rr in rejection_reasons:
+                    if rr not in eval_reasons:
+                        eval_reasons.append(rr)
+
+            # ADR-207: When candidate has high Sharpe but turnover > 20%, explicitly guide turnover compression
+            cur_sh = float(sim_metrics.get("sharpe", 0.0) or 0.0)
+            cur_to = float(sim_metrics.get("turnover", 0.0) or 0.0)
+            if cur_sh >= 1.25 and cur_to > 0.20:
+                compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: Expand time-series lookbacks (e.g. ts_delta 15-22) and apply ts_decay_linear to compress turnover below 20% to reach target Fitness >= 1.00."
+                if compression_hint not in eval_reasons:
+                    eval_reasons.append(compression_hint)
+
+            from brain_research.domain.models import (
+                CandidateEvaluation,
+                CandidateSimulation,
+                ExecutionMode,
+                ExternalOperationStatus,
+            )
+
+            float_metrics: dict[str, float] = {}
+            for k, v in sim_metrics.items():
+                if isinstance(v, (int, float)):
+                    float_metrics[k] = float(v)
+                elif isinstance(v, str):
+                    try:
+                        float_metrics[k] = float(v)
+                    except ValueError:
+                        pass
+
+            sim_obj = CandidateSimulation(
+                operation_key="op-opt-diag",
+                candidate_id=cand.candidate_id,
+                status=ExternalOperationStatus.SUCCEEDED,
+                execution_mode=ExecutionMode.SIMULATED,
+                metrics=float_metrics,
+                checks=checks_list,
+            )
+            eval_obj = CandidateEvaluation(
+                candidate_id=cand.candidate_id,
+                policy_version=getattr(policy, "version", "default") if policy else "default",
+                passed=bool(evaluation.passed if evaluation else False),
+                scorecard=float_metrics,
+                rejection_reasons=eval_reasons,
+            )
+
+            remaining_slots = limit_val - len(unique_variants)
+            refined = active_modeler.refine_candidate_with_llm(
+                candidate=cand,
+                simulation=sim_obj,
+                evaluation=eval_obj,
+                failed_checks=checks_list,
+                rejection_reasons=eval_reasons,
+                hypothesis=hypothesis,
+                packet=packet,
+                policy=policy,
+                limit=remaining_slots,
+            )
+
+            for c in refined:
+                # [GUARD:PURE_LLM] Validate refined expression without mechanical AST depth pruning (ADR-212)
+                expr_to_validate = c.expression
+                val_res = self.compiler.validate(expr_to_validate)
+                if not val_res.valid:
+                    continue
+                clean_var = val_res.normalized_expression
+                if clean_var not in seen:
+                    seen.add(clean_var)
+                    unique_variants.append(clean_var)
+                    if len(unique_variants) >= limit_val:
+                        break
+
+        # ADR-216: Deterministic AST Parameter Grid Sweep (Zero Hallucination, 100% Valid AST)
+        # When modeler is omitted or produced zero variants, supplement with parameter sweep
+        if not unique_variants:
+            grid_variants = generate_near_miss_parameter_variants(
+                val.normalized_expression,
+                catalog=self.catalog,
+                decays=(4, 6, 8, 12, 18, 25),
+                groups=("subindustry", "industry"),
+            )
+            for gv in grid_variants:
+                if gv not in seen:
+                    seen.add(gv)
+                    unique_variants.append(gv)
+                    if len(unique_variants) >= limit_val:
+                        break
 
         return unique_variants
 
@@ -540,7 +558,8 @@ class AlphaOptimizerEngine:
                                     if deadline_reached():
                                         return None
                                     try:
-                                        return browser.simulate(r)
+                                        sim_res: SimulationResult | None = browser.simulate(r)
+                                        return sim_res
                                     except BrowserOperationTimeoutError as ex:
                                         logger.warning(
                                             f"[Optimizer] Simulation timed out for {r.candidate_id}: {ex}"
