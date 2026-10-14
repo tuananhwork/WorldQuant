@@ -17,67 +17,23 @@ Do đó, toàn bộ code từ nay về sau phải trở thành **"Agent-Navigabl
 
 ---
 
-## 2. Trụ Cột 1: Module-Level Flow Map (Sơ Đồ Luồng Đầu File)
+## 2. Trụ Cột 1: Sơ Đồ Luồng Module (Flow Map - Khi Cần Thiết)
 
-Mọi file graph node trong `src/brain_research/graph/nodes/` hoặc application service trong `src/brain_research/application/` **bắt buộc** phải mở đầu bằng docstring chứa một sơ đồ ASCII trực quan (Flow-First) mô tả:
-- Luồng dữ liệu vào (Input state/entity).
-- Các nhánh điều kiện rẽ nhánh chính (Decision branches).
-- Điểm đến tiếp theo (Target node / Next state).
-
-### Mẫu chuẩn (Canonical Template):
-```python
-"""
-Module Flow Map:
-  [Input State / Candidate]
-            │
-            ▼
-     [Preflight Guard] ───FAIL───► [Blocked State / Error Event]
-            │
-           PASS
-            ▼
-  [Deep Application Service]
-            │
-     ┌──────┴──────┐
-     ▼             ▼
-  [Outcome A]   [Outcome B]
-     │             │
-     ▼             ▼
-  (Next Node)   (Alternative)
-"""
-```
+Các module phức tạp mới hoặc application service trọng yếu có thể bao gồm sơ đồ luồng dữ liệu (Flow Map) trong docstring đầu file để định hướng.
+- **Lưu ý:** Khi thực hiện sửa lỗi (fix bug), tối ưu hoặc sửa đổi nhỏ trong file có sẵn, **KHÔNG bắt buộc** phải vẽ lại hay thêm mới sơ đồ ASCII nếu không thay đổi luồng kiến trúc. Tránh lãng phí output token và làm loãng ngữ cảnh của mô hình.
 
 ---
 
-## 3. Trụ Cột 2: Node Contract Header 5 Trường (Bắt Buộc Cho Mọi Graph Node)
+## 3. Trụ Cột 2: Node Contract Header (Chuẩn Hóa Giao Tiếp Node)
 
-Mọi hàm node trong `graph/nodes/` **bắt buộc** phải có docstring định dạng chuẩn 5 trường:
-
-```python
-@typed_node
-def node(current: GraphStateModel) -> dict[str, Any]:
-    """
-    [ROLE]: <Mô tả súc tích 1 câu về vai trò điều phối/kinh tế lượng của node>
-    [INPUTS]:
-      - current.<field_1>: <Kiểu dữ liệu & trạng thái kỳ vọng>
-      - current.<field_2>: <Mô tả dữ liệu cần thiết>
-    [DEEP DELEGATE]:
-      - <Đường dẫn đầy đủ tới Application Service thực hiện logic, ví dụ: brain_research.application.decision_service.StrategicDecisionService>
-    [INVARIANTS]:
-      - <Điều kiện bất biến 1: Không bao giờ vi phạm điều gì>
-      - <Điều kiện bất biến 2: Biểu thức phải qua cổng ExpressionStabilizer>
-    [EVENTS]:
-      - <Danh sách Audit Events node có thể phát sinh: EVENT_A, EVENT_B>
-    """
-    return service.execute(current)
-```
-
-### Các nguyên tắc cấm kỵ tại Node Header:
-- Cấm để docstring trống hoặc chỉ có 1 dòng sơ sài như `"""Node function."""`.
-- Cấm giấu các trường state mà node sử dụng; mọi trường đọc/ghi chính phải được liệt kê trong `[INPUTS]` và `[INVARIANTS]`.
+Các hàm node chính trong `graph/nodes/` nên khai báo rõ ràng vai trò và các trường state đọc/ghi trong docstring để dễ kiểm soát luồng dữ liệu:
+- Role và các trường state quan trọng cần truy cập.
+- Application Service phụ trách xử lý logic nghiệp vụ.
+- **Thực dụng:** Viết ngắn gọn, tập trung vào contract thật. Không copy-paste boilerplate rườm rà.
 
 ---
 
-## 4. Trụ Cột 3: Hệ Thống Thẻ Neo Kiểm Toán (Forensic Tagging Taxonomy)
+## 4. Trụ Cột 3: Hệ Thống Thẻ Neo Kiểm Toán (Forensic Tagging)
 
 Tuyệt đối **không** viết comment tự do, vô định hình như `# fix bug`, `# change here`, hay `# adr-196`.  
 Mọi dòng comment giải thích logic điều kiện, chốt chặn, hoặc nhánh rẽ bắt buộc phải mang một trong các **Forensic Tags** chuẩn dưới đây:
@@ -111,16 +67,15 @@ grep -rn "\[POLICY:FITNESS\]" src/brain_research/
 ## 5. Quy Chuẩn Khi Viết Code Mới, Sửa Lỗi (Fix) Hoặc Tái Cấu Trúc (Refactor)
 
 Bất kỳ AI Agent hoặc kỹ sư nào chạm vào file code:
-1. **Kiểm tra File Header:** Nếu file thiếu Sơ đồ Luồng (Flow Map), bắt buộc phải bổ sung ở đầu file.
-2. **Kiểm tra Node Docstring:** Nếu node thiếu `Node Contract Header 5 Trường`, bắt buộc phải bổ sung đầy đủ trước khi kết thúc turn.
-3. **Comment Phải Mang Tag:** Mọi logic rẽ nhánh phức tạp phải có Tag neo chuẩn (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`).
-4. **Không Thêm Dead Comment:** Xoá sạch code comment-out (`# some_old_code()`). Nếu muốn tham chiếu lịch sử, hãy dẫn link tới commit hoặc ADR cụ thể.
+1. **Ưu tiên logic đúng & Type-safe:** Đảm bảo type hints chính xác, không dùng các hàm/thuộc tính tưởng tượng (`get` trên BaseModel, truy cập field trên `None`).
+2. **Comment Phải Mang Tag:** Mọi logic rẽ nhánh phức tạp hoặc chốt chặn an toàn nên có Tag neo chuẩn (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`).
+3. **Không Thêm Dead Comment:** Xoá sạch code comment-out (`# some_old_code()`). Nếu muốn tham chiếu lịch sử, hãy dẫn link tới commit hoặc ADR cụ thể.
+4. **Tránh Boilerplate hình thức:** Không tự ý chèn sơ đồ ASCII dài dòng khi sửa bug cục bộ.
 
 ---
 
 ## 6. Checklist Tự Động Kiểm Duyệt (Self-Audit Checklist)
 
-- [ ] File node/module có Sơ đồ Luồng ASCII ở đầu file không?
-- [ ] Hàm node có đủ 5 trường: `[ROLE]`, `[INPUTS]`, `[DEEP DELEGATE]`, `[INVARIANTS]`, `[EVENTS]` không?
-- [ ] Các chốt chặn an toàn có được gắn thẻ chuẩn `[GUARD:...]` hoặc `[POLICY:...]` không?
+- [ ] Logic và type hints có vượt qua `mypy` và `ruff` không?
+- [ ] Các chốt chặn an toàn có được gắn thẻ chuẩn `[GUARD:...]` hoặc `[POLICY:...]` khi cần tra cứu không?
 - [ ] Code có comment rác, comment-out hoặc comment vô nghĩa không?

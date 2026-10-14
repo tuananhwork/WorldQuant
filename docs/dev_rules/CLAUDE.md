@@ -60,21 +60,15 @@ For multi-step tasks, state a brief plan:
 
 Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
 
-## 5. Docs-First, Delegated Implementation, and Evidence
+## 5. Tài liệu & Thực thi Thực dụng (Pragmatic Docs & Execution)
 
-For any change that is not a trivial single-file change with no contract, architectural, security, or operational impact:
-
-1. **Write the document first.** Create or update the appropriate Vietnamese document under `docs/` before changing implementation code (`docs/plans/`, `docs/specs/`, `docs/prds/`, or `docs/decisions/<id>-<kebab-case-slug>.md`). Document MUST state scope, assumptions, dependencies, acceptance criteria, risks, and rollback/stop conditions. Satisfy `docs/dev_rules/AI_DOCUMENT_RULES.md`.
-2. **Delegate implementation.** Create one or more focused subagents with explicit non-overlapping scope, contract, files, tests, and handoff evidence.
-3. **Audit before concluding.** Run an independent audit against document, diff, tests, security boundaries, and acceptance criteria.
-4. **Conclude with concrete evidence.** Cite observable evidence: exact file paths/lines, commands run, exit codes, test counts/results, lint/type-check outputs. No unsupported qualitative claims.
+- **Tài liệu hóa có chọn lọc:** Chỉ tạo PRD, Plan hoặc ADR mới cho các tính năng lớn hoặc thay đổi kiến trúc toàn cục.
+- **Sửa lỗi & Refactor cục bộ:** Tập trung giải quyết dứt điểm vấn đề qua chu trình TDD (Red-Green-Refactor) và kiểm thử kiểu dữ liệu (`mypy`, `ruff`). Không tạo thêm tài liệu trung gian khi sửa bug hay chỉnh sửa code hiện có.
+- **Báo cáo trung thực bằng chứng:** Sau khi hoàn tất sửa đổi, luôn kiểm tra bằng lệnh thực tế (`pytest`, `mypy`, `ruff`) và báo cáo output/exit code rõ ràng.
 
 ### Scripts Management
 - **Reusable CLI scripts**: Place inside `scripts/` and register in `scripts/index.md`.
 - **Ad-hoc / temporary scripts**: Place inside `.local/` and clean up immediately after the round.
-
-### Required handoff record
-Every non-trivial completion must report: document path, subagent scopes/results, audit disposition, and concrete command/output evidence bundle.
 
 ## 6. LLM Prompt Architecture (Pure English & Zero Bias)
 

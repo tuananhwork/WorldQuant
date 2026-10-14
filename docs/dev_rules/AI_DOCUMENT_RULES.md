@@ -41,8 +41,9 @@ phải ghi thêm phạm vi, contract hoặc acceptance criteria khi phù hợp.
 
 ## Quy tắc quản lý Quyết định Kiến trúc & Vận hành (docs/decisions/)
 
-Mọi quyết định kiến trúc, công nghệ hoặc thay đổi quy trình vận hành lớn của hệ thống
-**bắt buộc phải được tài liệu hóa** để các AI agent và developer kế thừa có đầy đủ ngữ cảnh:
+Chỉ những quyết định kiến trúc cốt lõi, thay đổi công nghệ hoặc thay đổi quy trình vận hành lớn của toàn hệ thống mới cần tạo Decision Record mới.
+- **TUYỆT ĐỐI KHÔNG** tạo ADR cho các lỗi phát sinh (bug fixes), tinh chỉnh prompt nhỏ, sửa type hints, hoặc thêm test cases cục bộ. Lịch sử commit Git và PR đã đủ để truy vết.
+- Khi có quyết định kiến trúc lớn thật sự:
 
 1. **Quy tắc đặt tên file bắt buộc (Mandatory File Naming Convention):**
    - Định dạng: `docs/decisions/<id>-<kebab-case-slug>.md`.
