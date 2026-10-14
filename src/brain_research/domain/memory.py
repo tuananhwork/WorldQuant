@@ -1593,7 +1593,7 @@ class ResearchMemory(StrictModel):
 
         decision = obj.decision
         if decision is None and isinstance(raw_experiment, dict):
-            decision = raw_experiment.get("decision")  # type: ignore[assignment]
+            decision = raw_experiment.get("decision")
         if decision is not None:
             dec_str = decision.value if hasattr(decision, "value") else str(decision)
             if dec_str in {"PROMOTE", "ROBUSTNESS_TEST", "PORTFOLIO_TEST"}:

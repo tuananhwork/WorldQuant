@@ -26,6 +26,7 @@ from brain_research.domain.alpha import (
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     SCREENING_SIMULATION_SETTINGS,
+    AlphaCandidate,
     CandidateStatus,
     ExecutionMode,
     ExternalOperation,
@@ -64,11 +65,13 @@ from brain_research.persistence.runtime import (
 def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
     """Re-check the semantic contract immediately before any simulation call using StrictAstPreflightValidator."""
     validator = StrictAstPreflightValidator(current.catalog or default_catalog())
-    candidates = (
+    candidates: list[AlphaCandidate] = (
         list(current.candidate_batch)
         if current.candidate_batch
-        else [current.candidate]
+        else ([current.candidate] if current.candidate is not None else [])
     )
+    if not candidates:
+        return ["no candidate available for simulation"]
     errors: list[str] = []
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     intent_map = _field_intent_map_for_state(current)
@@ -166,6 +169,16 @@ def _screening_simulate(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if current.candidate is None:
+            output = _with_event(
+                current,
+                "screening_simulate",
+                "SIMULATION_BLOCKED",
+                reason="MISSING_CANDIDATE",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        active_candidate = current.candidate
         configured_budget = (
             current.research_budget.max_total_experiments
             if current.research_budget
@@ -187,7 +200,7 @@ def _screening_simulate(
                 "SEMANTIC_VALIDATION_FAILED",
                 errors=semantic_errors,
             )
-            output["candidate"] = current.candidate.model_copy(
+            output["candidate"] = active_candidate.model_copy(
                 update={"status": CandidateStatus.REJECTED_PREFLIGHT}
             ).model_dump(mode="json")
             output["candidate_batch"] = []
@@ -220,16 +233,16 @@ def _screening_simulate(
                 ]
 
         clean_expr, clean_settings = sanitize_ast_root_wrappers(
-            current.candidate.expression, screening_settings
+            active_candidate.expression, screening_settings
         )
 
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
                 current.run_id,
                 f"{current.iteration_id}-screen",
-                current.candidate.candidate_id,
+                active_candidate.candidate_id,
             ),
-            candidate_id=current.candidate.candidate_id,
+            candidate_id=active_candidate.candidate_id,
             expression=clean_expr,
             settings=clean_settings,
         )
@@ -253,7 +266,7 @@ def _screening_simulate(
                 {
                     "screening_simulation": {
                         "operation_key": exc.operation_key,
-                        "candidate_id": current.candidate.candidate_id,
+                        "candidate_id": active_candidate.candidate_id,
                         "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                         "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
                         "error_code": "BROWSER_TIMEOUT",
@@ -340,11 +353,10 @@ def _screening_simulate(
         )
         curr_excluded = list(current.excluded_expressions or [])
         if (
-            current.candidate
-            and current.candidate.expression
-            and current.candidate.expression not in curr_excluded
+            active_candidate.expression
+            and active_candidate.expression not in curr_excluded
         ):
-            curr_excluded.append(current.candidate.expression)
+            curr_excluded.append(active_candidate.expression)
         output["excluded_expressions"] = curr_excluded[:50]
         if intent_map is not None:
             output["field_intent_map"] = intent_map.model_dump(mode="json")
@@ -410,12 +422,17 @@ def _browser_simulate(
                 "ALLOCATION_CONTRACT_BLOCKED",
                 reasons=allocation_mismatches,
             )
+            cand_dump = (
+                current.candidate.model_copy(
+                    update={"status": CandidateStatus.BLOCKED}
+                ).model_dump(mode="json")
+                if current.candidate
+                else None
+            )
             output.update(
                 {
                     "status": RunStatus.BLOCKED.value,
-                    "candidate": current.candidate.model_copy(
-                        update={"status": CandidateStatus.BLOCKED}
-                    ).model_dump(mode="json"),
+                    "candidate": cand_dump,
                     "candidate_batch": [],
                     "errors": bound_errors([*current.errors, *allocation_mismatches]),
                 }
@@ -430,9 +447,14 @@ def _browser_simulate(
                 "SEMANTIC_VALIDATION_FAILED",
                 errors=semantic_errors,
             )
-            output["candidate"] = current.candidate.model_copy(
-                update={"status": CandidateStatus.REJECTED_PREFLIGHT}
-            ).model_dump(mode="json")
+            cand_dump = (
+                current.candidate.model_copy(
+                    update={"status": CandidateStatus.REJECTED_PREFLIGHT}
+                ).model_dump(mode="json")
+                if current.candidate
+                else None
+            )
+            output["candidate"] = cand_dump
             output["candidate_batch"] = []
             output["simulation"] = cast(Any, None)
             output["simulation_batch"] = []
@@ -457,11 +479,20 @@ def _browser_simulate(
             )
             return output
 
-        candidates_to_simulate = (
+        candidates_to_simulate: list[AlphaCandidate] = (
             list(current.candidate_batch)
             if current.candidate_batch
-            else [current.candidate]
+            else ([current.candidate] if current.candidate is not None else [])
         )
+        if not candidates_to_simulate:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_BLOCKED",
+                reason="MISSING_CANDIDATE",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
         candidates_to_simulate = candidates_to_simulate[:remaining_budget]
         sim_settings = current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS)
         requests: list[SimulationRequest] = []
@@ -524,7 +555,11 @@ def _browser_simulate(
                         {
                             "simulation": {
                                 "operation_key": exc.operation_key,
-                                "candidate_id": current.candidate.candidate_id,
+                                "candidate_id": (
+                                    current.candidate.candidate_id
+                                    if current.candidate
+                                    else candidates_to_simulate[0].candidate_id
+                                ),
                                 "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                                 "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
                                 "error_code": "BROWSER_TIMEOUT",
@@ -558,7 +593,11 @@ def _browser_simulate(
                     {
                         "simulation": {
                             "operation_key": exc.operation_key,
-                            "candidate_id": current.candidate.candidate_id,
+                            "candidate_id": (
+                                current.candidate.candidate_id
+                                if current.candidate
+                                else candidates_to_simulate[0].candidate_id
+                            ),
                             "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                             "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
                             "error_code": "BROWSER_TIMEOUT",
@@ -698,7 +737,7 @@ def _browser_simulate(
         else:
             primary_sim = sim_results[0]
 
-        updated_cands = []
+        updated_cands: list[AlphaCandidate] = []
         for cand in candidates_to_simulate:
             sim_match = next(
                 (r for r in sim_results if r.candidate_id == cand.candidate_id), None
@@ -714,7 +753,7 @@ def _browser_simulate(
             else:
                 updated_cands.append(cand)
 
-        primary_cand = next(
+        primary_cand: AlphaCandidate = next(
             (c for c in updated_cands if c.candidate_id == primary_sim.candidate_id),
             updated_cands[0] if updated_cands else candidates_to_simulate[0],
         )

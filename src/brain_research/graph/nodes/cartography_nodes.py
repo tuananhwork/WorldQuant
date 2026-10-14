@@ -61,11 +61,13 @@ def _data_cartographer_agent(
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:
         if current.current_hypothesis is None:
-            return _with_event(
-                current,
-                "data_cartographer_agent",
-                "CARTOGRAPHY_SKIPPED",
-                reason="NO_CURRENT_HYPOTHESIS",
+            return dict(
+                _with_event(
+                    current,
+                    "data_cartographer_agent",
+                    "CARTOGRAPHY_SKIPPED",
+                    reason="NO_CURRENT_HYPOTHESIS",
+                )
             )
 
         active_catalog = current.catalog or default_catalog()
@@ -110,7 +112,7 @@ def _data_cartographer_agent(
                 reason="LLM_SCHEMA_OR_EXPLORATION_FAILED",
             )
             output["selected_prompt_fields"] = []
-            return output
+            return dict(output)
 
         # ADR-204 Fail-Safe Gate: Ensure 100% of final_selected_fields exist in active catalog
         if hasattr(active_catalog, "field_names"):
@@ -140,6 +142,6 @@ def _data_cartographer_agent(
             merged_contract["allocation_candidate_fields"] = list(contract.final_selected_fields)
             output["allocation_contract"] = merged_contract
 
-        return output
+        return dict(output)
 
     return node

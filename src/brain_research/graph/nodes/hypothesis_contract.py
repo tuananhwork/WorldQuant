@@ -336,7 +336,8 @@ def _materialize_allocation_contract(
         if hasattr(allocation, "model_dump")
         else dict(allocation or {})
     )
-    metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+    raw_meta = raw.get("metadata")
+    metadata: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
     raw_fields = list(metadata.get("candidate_fields", []) or [])
     if catalog and hasattr(catalog, "field_names"):
         cat_fields_set = set(catalog.field_names)
@@ -531,7 +532,7 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     unresolved_allocation_keys = normalized(
         contract.get("unresolved_allocation_fields", [])
     )
-    catalog_field_names = getattr(current.catalog, "field_names", set())
+    catalog_field_names: Any = getattr(current.catalog, "field_names", set())
     if callable(catalog_field_names):
         catalog_field_names = catalog_field_names()
     catalog_field_keys = normalized(catalog_field_names)

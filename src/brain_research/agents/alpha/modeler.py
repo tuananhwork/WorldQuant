@@ -58,7 +58,8 @@ def _compute_differential_lineage_contrast(
 
     for exp in prior_exps:
         if isinstance(exp, dict):
-            c_obj = exp.get("candidate") if isinstance(exp.get("candidate"), dict) else {}
+            c_raw = exp.get("candidate")
+            c_obj: dict[str, Any] = c_raw if isinstance(c_raw, dict) else {}
             cid = exp.get("candidate_id") or c_obj.get("candidate_id")
             expr = exp.get("expression") or c_obj.get("expression")
             sim_m = exp.get("metrics") or ((exp.get("simulation") or {}).get("metrics") if isinstance(exp.get("simulation"), dict) else {}) or {}
@@ -269,8 +270,10 @@ class AlphaModeler:
             if isinstance(candidate, AlphaCandidate)
             else str(candidate.get("expression", ""))
         )
-        target_min_fit = float(getattr(policy, "min_fitness", None) or getattr(settings, "evaluation_min_fitness", 1.0))
-        target_min_sh = float(getattr(policy, "min_sharpe", None) or getattr(settings, "evaluation_min_sharpe", 1.25))
+        raw_min_fit = getattr(policy, "min_fitness", None) or getattr(settings, "evaluation_min_fitness", 1.0) or 1.0
+        target_min_fit = float(raw_min_fit)
+        raw_min_sh = getattr(policy, "min_sharpe", None) or getattr(settings, "evaluation_min_sharpe", 1.25) or 1.25
+        target_min_sh = float(raw_min_sh)
         cand_hyp_id = (
             candidate.hypothesis_id
             if isinstance(candidate, AlphaCandidate)

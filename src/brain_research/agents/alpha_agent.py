@@ -374,6 +374,7 @@ class AlphaAgent:
         hypothesis: ResearchHypothesis | dict[str, Any] | None = None,
         packet: ResearchPacket | dict[str, Any] | None = None,
         policy: Any | None = None,
+        excluded_expressions: Sequence[str] | None = None,
         mode: str = "refine",
         limit: int = 4,
         temperature: float = 0.6,
@@ -396,6 +397,7 @@ class AlphaAgent:
             hypothesis=hypothesis,
             packet=packet,
             policy=policy,
+            excluded_expressions=excluded_expressions,
             mode=mode,
             limit=limit,
             temperature=temperature,
@@ -541,11 +543,29 @@ class AlphaAgent:
         *,
         max_offspring: int = 4,
     ) -> list[AlphaCandidate] | list[str]:
-        if not isinstance(parent1, AlphaCandidate) or not isinstance(parent2, AlphaCandidate):
-            return self.mutation_engine.crossover(str(parent1), str(parent2), max_offspring=max_offspring)
-
         if self.compiler is None:
             return []
+
+        p1 = (
+            parent1
+            if isinstance(parent1, AlphaCandidate)
+            else self.compiler.compile(
+                candidate_id="p1",
+                expression=str(parent1),
+            )
+        )
+        p2 = (
+            parent2
+            if isinstance(parent2, AlphaCandidate)
+            else self.compiler.compile(
+                candidate_id="p2",
+                expression=str(parent2),
+            )
+        )
+
+        if not isinstance(parent1, AlphaCandidate) or not isinstance(parent2, AlphaCandidate):
+            res = self.mutation_engine.crossover(p1, p2, max_offspring=max_offspring)
+            return [c.expression for c in res]
 
         genetic_engine = ASTGeneticEngine(self.compiler.catalog)
         offspring_exprs = genetic_engine.crossover(
@@ -594,15 +614,25 @@ class AlphaAgent:
         iterations: int = 25,
         random_seed: int = 0,
     ) -> AlphaCandidate | str | None:
-        if not isinstance(candidate, AlphaCandidate):
-            return self.mutation_engine.mutate_mcts(
-                str(candidate),
-                depth=depth,
-                iterations=iterations,
-                random_seed=random_seed,
-            )
         if self.compiler is None:
             return None
+
+        cand = (
+            candidate
+            if isinstance(candidate, AlphaCandidate)
+            else self.compiler.compile(
+                candidate_id="mcts-cand",
+                expression=str(candidate),
+            )
+        )
+
+        if not isinstance(candidate, AlphaCandidate):
+            res = self.mutation_engine.mutate_mcts(
+                cand,
+                depth=depth,
+                iterations=iterations,
+            )
+            return res.expression if res else None
         from brain_research.application.generation.mcts import MCTSMutationEngine
 
         mcts_engine = MCTSMutationEngine(self.compiler.catalog)

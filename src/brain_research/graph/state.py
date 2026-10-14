@@ -59,7 +59,7 @@ class GraphState(TypedDict, total=False):
     selection_audit: list[dict[str, Any]]
     trace_context: dict[str, str]
     started_at: str
-    candidate_id: str
+    candidate_id: str | None
     policy: dict[str, Any]
     policy_version: str
     source_manifest: list[str]
@@ -67,7 +67,7 @@ class GraphState(TypedDict, total=False):
     prompt_hash: str
     budget_usage: dict[str, float]
     simulation_count: int
-    candidate: dict[str, Any]
+    candidate: dict[str, Any] | None
     candidate_queue: list[dict[str, Any]]
     candidate_batch: list[dict[str, Any]]
     experiments: list[dict[str, Any]]
@@ -78,19 +78,19 @@ class GraphState(TypedDict, total=False):
     workflow_mode: str
     research_topic: str
     next_candidate_queued: bool
-    research_packet: dict[str, Any]
-    screening_simulation: dict[str, Any]
-    screening_evaluation: dict[str, Any]
+    research_packet: dict[str, Any] | None
+    screening_simulation: dict[str, Any] | None
+    screening_evaluation: dict[str, Any] | None
     enable_screening: bool
-    simulation: dict[str, Any]
+    simulation: dict[str, Any] | None
     simulation_batch: list[dict[str, Any]]
-    evaluation: dict[str, Any]
+    evaluation: dict[str, Any] | None
     batch_summary: list[dict[str, Any]]
     batch_count: int | None
     passing_count: int | None
-    submission_request: dict[str, Any]
-    submission: dict[str, Any]
-    last_external_operation: dict[str, Any]
+    submission_request: dict[str, Any] | None
+    submission: dict[str, Any] | None
+    last_external_operation: dict[str, Any] | None
     status: str
     graph_status: str
     simulation_status: str | None
@@ -99,24 +99,24 @@ class GraphState(TypedDict, total=False):
     current_node: str
     errors: list[str]
     audit_events: list[dict[str, Any]]
-    research_goal: dict[str, Any]
-    current_hypothesis: dict[str, Any]
+    research_goal: dict[str, Any] | None
+    current_hypothesis: dict[str, Any] | None
     hypotheses: list[dict[str, Any]]
-    current_experiment: dict[str, Any]
+    current_experiment: dict[str, Any] | None
     findings: list[dict[str, Any]]
     research_memory: dict[str, Any]
-    experiment_plan: dict[str, Any]
+    experiment_plan: dict[str, Any] | None
     research_decision: str | None
     research_decision_reason: str | None
-    research_allocation: dict[str, Any]
+    research_allocation: dict[str, Any] | None
     allocation_contract: dict[str, Any]
-    research_budget: dict[str, Any]
-    optimization_report: dict[str, Any]
-    robustness_report: dict[str, Any]
-    portfolio_assessment: dict[str, Any]
-    promotion_decision: dict[str, Any]
-    candidate_readiness: dict[str, Any]
-    diagnostic_report: dict[str, Any]
+    research_budget: dict[str, Any] | None
+    optimization_report: dict[str, Any] | None
+    robustness_report: dict[str, Any] | None
+    portfolio_assessment: dict[str, Any] | None
+    promotion_decision: dict[str, Any] | None
+    candidate_readiness: dict[str, Any] | None
+    diagnostic_report: dict[str, Any] | None
     reflection_feedback: str | None
     static_validation_failed: bool
     consecutive_duplicates: int
@@ -129,13 +129,13 @@ class GraphState(TypedDict, total=False):
     selected_prompt_fields: list[str]
     excluded_field_names: list[str]
     quarantined_fields: list[str]
-    failure_context: dict[str, Any]
+    failure_context: dict[str, Any] | None
     # Additive v2 contract state. Legacy checkpoints simply omit these keys.
-    hypothesis_card: dict[str, Any]
-    field_intent_map: dict[str, Any]
-    expression_coverage: dict[str, Any]
-    experiment_directive: dict[str, Any]
-    terminal_summary: dict[str, Any]
+    hypothesis_card: dict[str, Any] | None
+    field_intent_map: dict[str, Any] | None
+    expression_coverage: dict[str, Any] | None
+    experiment_directive: dict[str, Any] | None
+    terminal_summary: dict[str, Any] | None
     pipeline_v2_mode: str
     hypothesis_queue: NotRequired[list[dict[str, Any]]]
     parent_candidate: NotRequired[dict[str, Any] | None]
@@ -145,6 +145,7 @@ class GraphState(TypedDict, total=False):
     batch_overview: NotRequired[list[dict[str, Any]]]
     best_composite_score: NotRequired[float | None]
     self_correlation: NotRequired[float | None]
+    fallback_telemetry: NotRequired[dict[str, Any]]
 
 
 MAX_STATE_AUDIT_EVENTS: int = 40
@@ -348,7 +349,11 @@ def make_failure_context(
         for name in metrics.keys() & thresholds.keys()
     }
     return FailureContext(
-        candidate_id=state.candidate.candidate_id,
+        candidate_id=(
+            state.candidate.candidate_id
+            if state.candidate and state.candidate.candidate_id
+            else "unknown-candidate"
+        ),
         failure_code=failure_code,
         hypothesis_id=state.current_hypothesis.hypothesis_id
         if state.current_hypothesis
@@ -598,7 +603,7 @@ class GraphStateModel(StrictModel):
     @classmethod
     def from_state(cls, state: GraphState | GraphStateModel) -> "GraphStateModel":
         """Validate a graph checkpoint/input at a node boundary."""
-        if isinstance(state, cls):
+        if isinstance(state, GraphStateModel):
             return state
         return cls.model_validate(adapt_legacy_checkpoint(state))
 

@@ -180,9 +180,9 @@ class ASTGeneticEngine:
             if not replacement_candidates:
                 sub_clean = sub_str.strip()
                 if sub_clean.isdigit():
-                    val = int(sub_clean)
+                    int_val = int(sub_clean)
                     replacement_candidates.extend(
-                        str(w) for w in (5, 10, 15, 20, 30, 60) if w != val
+                        str(w) for w in (5, 10, 15, 20, 30, 60) if w != int_val
                     )
                 elif sub_clean.lower() in self.catalog.field_names:
                     replacement_candidates.extend(

@@ -134,10 +134,11 @@ def _expression_agent(
         rejection_diagnostics: list[dict[str, Any]] = []
         historical_exclusion_count = 0
         fallback_telemetry: dict[str, Any] = {}
-        if current.hypothesis_card is not None:
+        hyp_card = current.hypothesis_card
+        if hyp_card is not None:
             if current.excluded_field_names:
                 card_intents = list(
-                    dict.fromkeys(current.hypothesis_card.required_intents)
+                    dict.fromkeys(hyp_card.required_intents)
                 )
                 temp_mapper = FieldIntentMapper(
                     current.catalog or default_catalog(), mode=effective_mode.value
@@ -146,7 +147,7 @@ def _expression_agent(
                 for intent in card_intents:
                     raw_cands = temp_mapper._candidates(intent)
                     auth_cands = temp_mapper._authoritative_regular_candidates(
-                        current.hypothesis_card, raw_cands
+                        hyp_card, raw_cands
                     )
                     for f in auth_cands:
                         field_obj = f[0] if isinstance(f, tuple) and len(f) > 0 else f
@@ -169,7 +170,7 @@ def _expression_agent(
             active_intent_map = FieldIntentMapper(
                 current.catalog or default_catalog(), mode=effective_mode.value
             ).map(
-                current.hypothesis_card,
+                hyp_card,
                 excluded_field_names=current.excluded_field_names,
             )
             # [GUARD:CARTOGRAPHY_PRIMACY] Preserve SUPPORTED status when DataCartographerAgent
@@ -326,11 +327,12 @@ def _expression_agent(
                         v = compiler.validate(cand_obj.expression)
                         if not v.valid:
                             continue
-                        bound_candidate = (
+                        bound_candidate: AlphaCandidate | None = (
                             _bind_candidate_to_current_contract(current, cand_obj)
                             or cand_obj
                         )
-                        valid_queue.append(bound_candidate)
+                        if bound_candidate is not None:
+                            valid_queue.append(bound_candidate)
                     if valid_queue:
                         cand_obj = valid_queue[0]
                         remaining_queue = valid_queue[1:]
@@ -613,14 +615,23 @@ def _expression_agent(
                             }
                         )
                     else:
+                        map_status = (
+                            active_intent_map.status.value
+                            if active_intent_map
+                            else "UNSUPPORTED"
+                        )
+                        map_reasons = (
+                            list(active_intent_map.reasons)
+                            if active_intent_map
+                            else ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
+                        ) or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
                         unsupp_output = _with_event(
                             current,
                             "expression_agent",
                             "EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED",
                             gate="REQUIRED_INTENT_COVERAGE",
-                            field_gate_status=active_intent_map.status.value,
-                            reasons=list(active_intent_map.reasons)
-                            or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"],
+                            field_gate_status=map_status,
+                            reasons=map_reasons,
                         )
                         unsupp_output.update(
                             {
@@ -645,8 +656,10 @@ def _expression_agent(
                                 ),
                                 "candidate_batch": [],
                                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                                "field_intent_map": active_intent_map.model_dump(
-                                    mode="json"
+                                "field_intent_map": (
+                                    active_intent_map.model_dump(mode="json")
+                                    if active_intent_map
+                                    else None
                                 ),
                                 "hypothesis_queue": [],
                                 "excluded_field_names": [],
@@ -691,12 +704,12 @@ def _expression_agent(
                     ):
                         diag_culprits = [current.diagnostic_report.fault_culprit]
                     elif current.findings:
-                        for f in reversed(current.findings):
-                            if f.failure_patterns:
-                                diag_culprits = list(f.failure_patterns)
+                        for finding in reversed(current.findings):
+                            if finding.failure_patterns:
+                                diag_culprits = list(finding.failure_patterns)
                                 break
                     compiler = ExpressionCompiler(current.catalog or default_catalog())
-                    valid_queue: list[AlphaCandidate] = []
+                    valid_queue = []
                     for qc in current.candidate_queue:
                         cand_obj = (
                             AlphaCandidate.model_validate(qc)
@@ -1000,7 +1013,7 @@ def _expression_agent(
                     error_message=error_message[:2048],
                 )
                 if pop_res is not None:
-                    return pop_res
+                    return cast(GraphState, pop_res)
 
                 output = _with_event(
                     current,
@@ -1255,7 +1268,7 @@ def _expression_agent(
                 rejection_diagnostics=rejection_diagnostics,
             )
             if pop_res is not None:
-                return pop_res
+                return cast(GraphState, pop_res)
 
             # When candidate generation produces no valid candidates and queue is exhausted, cleanly mark candidate as BLOCKED
             output = _with_event(
@@ -1427,7 +1440,7 @@ def _expression_agent(
                         else [],
                     )
                     if pop_res is not None:
-                        return pop_res
+                        return cast(GraphState, pop_res)
 
                 blocked = _with_event(
                     current,
@@ -1505,7 +1518,7 @@ def _expression_agent(
                 reason="all generated candidates failed active contract rebinding",
             )
             if pop_res is not None:
-                return pop_res
+                return cast(GraphState, pop_res)
 
             blocked = _with_event(
                 current,
@@ -1703,7 +1716,7 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
                 output["simulation"] = cast(Any, None)
                 output["simulation_batch"] = []
                 output["evaluation"] = cast(Any, None)
-                return output
+                return dict(output)
             discarded_errors.extend(val.errors)
 
         # Queue exhausted without valid candidates
@@ -1727,11 +1740,14 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
         output["evaluation"] = cast(Any, None)
         output["next_candidate_queued"] = False
         output["static_validation_failed"] = True
-        return output
+        return dict(output)
 
-    has_active_batch = bool(current.candidate_batch) and any(
-        c.candidate_id == current.candidate.candidate_id
-        for c in current.candidate_batch
+    has_active_batch = bool(current.candidate_batch) and (
+        current.candidate is not None
+        and any(
+            c.candidate_id == current.candidate.candidate_id
+            for c in current.candidate_batch
+        )
     )
     if has_active_batch:
         valid_batch: list[AlphaCandidate] = []
@@ -1756,9 +1772,13 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
                 "STATIC_VALIDATION_FAILED",
                 errors=all_errors,
             )
-            output["candidate"] = current.candidate.model_copy(
-                update={"status": CandidateStatus.BLOCKED}
-            ).model_dump(mode="json")
+            output["candidate"] = (
+                current.candidate.model_copy(
+                    update={"status": CandidateStatus.BLOCKED}
+                ).model_dump(mode="json")
+                if current.candidate
+                else None
+            )
             output["candidate_batch"] = []
             output["candidate_queue"] = []
             output["errors"] = bound_errors([*current.errors, *all_errors])
@@ -1774,7 +1794,7 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
             if ref_dir not in refl_dirs:
                 refl_dirs.append(ref_dir)
             output["reflection_directives"] = refl_dirs
-            return output
+            return dict(output)
 
         output = _with_event(
             current,
@@ -1788,25 +1808,40 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
         output["candidate_batch"] = [c.model_dump(mode="json") for c in valid_batch]
         output["candidate_queue"] = [c.model_dump(mode="json") for c in valid_batch[1:]]
         output["next_candidate_queued"] = bool(valid_batch[1:])
-        return output
+        return dict(output)
 
-    if current.candidate and current.candidate.expression in ("", "PENDING_GENERATION"):
+    if current.candidate is None:
+        output = _with_event(
+            current,
+            "static_validate",
+            "STATIC_VALIDATION_FAILED",
+            reason="MISSING_CANDIDATE",
+        )
+        output["candidate"] = None
+        output["candidate_batch"] = []
+        output["candidate_queue"] = []
+        output["next_candidate_queued"] = False
+        output["static_validation_failed"] = True
+        return dict(output)
+
+    active_cand = current.candidate
+    if active_cand.expression in ("", "PENDING_GENERATION"):
         output = _with_event(
             current,
             "static_validate",
             "STATIC_VALIDATION_SKIPPED_PENDING",
-            candidate_id=current.candidate.candidate_id,
+            candidate_id=active_cand.candidate_id,
         )
-        output["candidate"] = current.candidate.model_copy(
+        output["candidate"] = active_cand.model_copy(
             update={"status": CandidateStatus.BLOCKED}
         ).model_dump(mode="json")
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
         output["static_validation_failed"] = True
-        return output
+        return dict(output)
 
-    validation = validate_candidate(current.candidate)
+    validation = validate_candidate(active_cand)
     if not validation.valid:
         if current.candidate_queue:
             next_cand_dict = current.candidate_queue[0]
@@ -1814,18 +1849,27 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
                 current,
                 "static_validate",
                 "STATIC_VALIDATION_FAILED_POPPED_NEXT",
-                invalid_candidate_id=current.candidate.candidate_id,
+                invalid_candidate_id=active_cand.candidate_id,
                 errors=validation.errors,
             )
-            output["candidate"] = next_cand_dict
+            output["candidate"] = (
+                next_cand_dict.model_dump(mode="json")
+                if hasattr(next_cand_dict, "model_dump")
+                else cast(dict[str, Any], next_cand_dict)
+            )
             output["candidate_id"] = (
                 next_cand_dict.get("candidate_id")
                 if isinstance(next_cand_dict, dict)
                 else getattr(next_cand_dict, "candidate_id", None)
             )
-            output["candidate_queue"] = current.candidate_queue[1:]
+            output["candidate_queue"] = [
+                c.model_dump(mode="json")
+                if hasattr(c, "model_dump")
+                else cast(dict[str, Any], c)
+                for c in current.candidate_queue[1:]
+            ]
             output["next_candidate_queued"] = True
-            return output
+            return dict(output)
 
         output = _with_event(
             current,
@@ -1833,7 +1877,7 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
             "STATIC_VALIDATION_FAILED",
             errors=validation.errors,
         )
-        output["candidate"] = current.candidate.model_copy(
+        output["candidate"] = active_cand.model_copy(
             update={"status": CandidateStatus.BLOCKED}
         ).model_dump(mode="json")
         output["errors"] = bound_errors([*current.errors, *validation.errors])
@@ -1849,8 +1893,8 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
         if ref_dir not in refl_dirs:
             refl_dirs.append(ref_dir)
         output["reflection_directives"] = refl_dirs
-        return output
-    candidate = current.candidate.model_copy(
+        return dict(output)
+    candidate = active_cand.model_copy(
         update={
             "expression": validation.normalized_expression,
             "status": CandidateStatus.STATIC_VALID,
@@ -1860,7 +1904,7 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
     output["candidate"] = candidate.model_dump(mode="json")
     output["candidate_batch"] = []
     output["next_candidate_queued"] = False
-    return output
+    return dict(output)
 
 
 def _dedupe(
@@ -2081,9 +2125,12 @@ def _dedupe(
         ) -> bool:
             return duplicate_in_batch or _is_duplicate(cand)
 
-        has_active_batch = bool(current.candidate_batch) and any(
-            c.candidate_id == current.candidate.candidate_id
-            for c in current.candidate_batch
+        has_active_batch = bool(current.candidate_batch) and (
+            current.candidate is not None
+            and any(
+                c.candidate_id == current.candidate.candidate_id
+                for c in current.candidate_batch
+            )
         )
         if has_active_batch:
             unique_batch: list[AlphaCandidate] = []
@@ -2106,7 +2153,8 @@ def _dedupe(
                     if cand.expression and cand.expression not in new_excluded:
                         new_excluded.append(cand.expression)
                 if (
-                    current.candidate.expression
+                    current.candidate
+                    and current.candidate.expression
                     and current.candidate.expression not in new_excluded
                 ):
                     new_excluded.append(current.candidate.expression)
@@ -2127,9 +2175,13 @@ def _dedupe(
                     "CANDIDATE_DUPLICATE",
                     fingerprints=duplicate_fps,
                 )
-                output["candidate"] = current.candidate.model_copy(
-                    update={"status": CandidateStatus.DUPLICATE}
-                ).model_dump(mode="json")
+                output["candidate"] = (
+                    current.candidate.model_copy(
+                        update={"status": CandidateStatus.DUPLICATE}
+                    ).model_dump(mode="json")
+                    if current.candidate
+                    else None
+                )
                 output["candidate_batch"] = []
                 output["candidate_queue"] = []
                 output["next_candidate_queued"] = False
@@ -2137,7 +2189,7 @@ def _dedupe(
                 output["excluded_expressions"] = new_excluded
                 output["dedup_consecutive_failures"] = new_failures
                 output["dynamic_temperature"] = dyn_temp
-                return output
+                return dict(output)
 
             seen.add((current.run_id, _get_effective_fingerprint(unique_batch[0])))
             if persist is not None:
@@ -2173,18 +2225,30 @@ def _dedupe(
             output["consecutive_duplicates"] = 0
             output["dedup_consecutive_failures"] = 0
             output["dynamic_temperature"] = 0.60
-            return output
+            return dict(output)
 
+        if current.candidate is None:
+            output = _with_event(
+                current,
+                "dedupe",
+                "DEDUPE_SKIPPED_NO_CANDIDATE",
+            )
+            output["candidate"] = None
+            output["candidate_batch"] = []
+            output["next_candidate_queued"] = False
+            return dict(output)
+
+        active_candidate = current.candidate
         temp_scale = [0.60, 0.75, 0.85, 0.95]
-        key = (current.run_id, _get_effective_fingerprint(current.candidate))
-        duplicate = _traced_duplicate_check(current.candidate)
+        key = (current.run_id, _get_effective_fingerprint(active_candidate))
+        duplicate = _traced_duplicate_check(active_candidate)
         if duplicate:
             new_excluded = list(current.excluded_expressions)
             if (
-                current.candidate.expression
-                and current.candidate.expression not in new_excluded
+                active_candidate.expression
+                and active_candidate.expression not in new_excluded
             ):
-                new_excluded.append(current.candidate.expression)
+                new_excluded.append(active_candidate.expression)
             new_excluded = bound_excluded_expressions(
                 new_excluded,
                 limit=50,
@@ -2200,9 +2264,9 @@ def _dedupe(
                 current,
                 "dedupe",
                 "CANDIDATE_DUPLICATE",
-                fingerprint=current.candidate.fingerprint,
+                fingerprint=active_candidate.fingerprint,
             )
-            output["candidate"] = current.candidate.model_copy(
+            output["candidate"] = active_candidate.model_copy(
                 update={"status": CandidateStatus.DUPLICATE}
             ).model_dump(mode="json")
             output["candidate_batch"] = []
@@ -2211,9 +2275,9 @@ def _dedupe(
             output["excluded_expressions"] = new_excluded
             output["dedup_consecutive_failures"] = new_failures
             output["dynamic_temperature"] = dyn_temp
-            return output
+            return dict(output)
         seen.add(key)
-        cand_valid = current.candidate.model_copy(
+        cand_valid = active_candidate.model_copy(
             update={"status": CandidateStatus.STATIC_VALID}
         )
         if persist is not None:
@@ -2227,7 +2291,7 @@ def _dedupe(
             current,
             "dedupe",
             "CANDIDATE_UNIQUE",
-            fingerprint=current.candidate.fingerprint,
+            fingerprint=active_candidate.fingerprint,
         )
         output["candidate"] = cand_valid.model_dump(mode="json")
         output["candidate_batch"] = []
@@ -2235,6 +2299,6 @@ def _dedupe(
         output["consecutive_duplicates"] = 0
         output["dedup_consecutive_failures"] = 0
         output["dynamic_temperature"] = 0.60
-        return output
+        return dict(output)
 
     return node

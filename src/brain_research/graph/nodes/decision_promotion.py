@@ -406,9 +406,12 @@ def _robustness_agent(
         effective_base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
         if current.simulation and current.simulation.settings:
             effective_base_settings.update(dict(current.simulation.settings))
-        elif current.candidate and getattr(current.candidate, "simulation_settings", None):
-            effective_base_settings.update(dict(current.candidate.simulation_settings))
+        elif current.candidate:
+            cand_settings = getattr(current.candidate, "simulation_settings", None)
+            if cand_settings:
+                effective_base_settings.update(dict(cand_settings))
 
+        active_candidate = current.candidate
         use_progressive = (
             getattr(service, "include_universe_test", False)
             or current.workflow_mode in ("multi_fidelity", "screening")
@@ -417,7 +420,7 @@ def _robustness_agent(
         )
         if use_progressive:
             report, rob_experiments = service.run_progressive_suite(
-                candidate=current.candidate,
+                candidate=active_candidate,
                 browser=browser,
                 base_sharpe=base_sharpe,
                 base_settings=effective_base_settings,
@@ -429,15 +432,15 @@ def _robustness_agent(
             )
         else:
             variants = service.generate_full_suite(
-                current.candidate,
+                active_candidate,
                 windows=(3, 5, 10, 20),
                 groups=("subindustry", "sector"),
             )
             if not variants:
                 variants = service.generate_decay_suite(
-                    current.candidate, windows=(3, 5, 10, 20)
+                    active_candidate, windows=(3, 5, 10, 20)
                 ) + service.generate_neutralization_suite(
-                    current.candidate, groups=("subindustry", "sector")
+                    active_candidate, groups=("subindustry", "sector")
                 )
             robustness_variants = variants[:remaining_simulations]
             experiments: list[CandidateExperiment] = []
@@ -472,7 +475,7 @@ def _robustness_agent(
                         "run_id": current.run_id,
                         "iteration_id": current.iteration_id,
                         "test_index": idx,
-                        "candidate_id": current.candidate.candidate_id,
+                        "candidate_id": active_candidate.candidate_id,
                         "variant_id": variant.candidate_id,
                     },
                 ) as rob_test_obs:
@@ -571,8 +574,8 @@ def _robustness_agent(
             )
             rob_experiments = experiments
             report = service.evaluate_results(
-                candidate_id=current.candidate.candidate_id,
-                base_expression=current.candidate.expression,
+                candidate_id=active_candidate.candidate_id,
+                base_expression=active_candidate.expression,
                 test_type=test_type,
                 experiments=experiments,
                 total_trials=max(len(trial_sharpes), len(experiments)),
@@ -692,6 +695,13 @@ def _promotion_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if current.candidate is None:
+            output = _with_event(
+                current, "promotion_agent", "PROMOTION_SKIPPED", reason="NO_CANDIDATE"
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        active_candidate = current.candidate
         existing_portfolio: list[str] = []
         if current.research_memory:
             mem = _research_memory_from_payload(current.research_memory)
@@ -729,13 +739,13 @@ def _promotion_agent(
             else 0.0
         )
         port_assessment = port_intel.assess_candidate(
-            candidate=current.candidate,
+            candidate=active_candidate,
             existing_portfolio=existing_portfolio,
             candidate_sharpe=candidate_sharpe,
         )
 
         promo_decision = promo_svc.certify_candidate(
-            candidate=current.candidate,
+            candidate=active_candidate,
             evaluation=current.evaluation,
             robustness=current.robustness_report,
             portfolio=port_assessment,
@@ -752,7 +762,7 @@ def _promotion_agent(
             rejection_reasons=promo_decision.rejection_reasons,
         )
         readiness = CandidateReadinessService.assess(
-            candidate=current.candidate,
+            candidate=active_candidate,
             simulation=current.simulation,
             evaluation=current.evaluation,
             promotion=promo_decision,
@@ -783,11 +793,18 @@ def _submit_preflight_full(
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
+    if current.candidate is None:
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="MISSING_CANDIDATE"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    active_candidate = current.candidate
     if not current.policy.autonomous_submit_enabled:
         # ADR-134 & ADR-204: Autonomous Harvester Mode (Policy-Deferred Submission)
         # Persist the promoted alpha with status PENDING_APPROVAL into submission store
         # so it is discoverable and submittable via CLI approve-submit.
-        if submission_store is not None and current.candidate:
+        if submission_store is not None:
             alpha_id = (
                 current.simulation.alpha_id or current.simulation.external_id
                 if current.simulation
@@ -796,7 +813,7 @@ def _submit_preflight_full(
             op_key = _submission_operation_key(
                 current.run_id,
                 current.iteration_id,
-                current.candidate.candidate_id,
+                active_candidate.candidate_id,
             )
             sim_metrics = dict(current.simulation.metrics if current.simulation else {})
             sim_checks = list(
@@ -807,8 +824,8 @@ def _submit_preflight_full(
             req_hash = hashlib.sha256(f"{op_key}:{alpha_id}".encode()).hexdigest()
             sub_rec = SubmissionRecord(
                 operation_key=op_key,
-                candidate_id=current.candidate.candidate_id,
-                candidate_fingerprint=current.candidate.fingerprint,
+                candidate_id=active_candidate.candidate_id,
+                candidate_fingerprint=active_candidate.fingerprint,
                 request_hash=req_hash,
                 status=SubmissionStatus.PENDING,
                 alpha_id=alpha_id,
@@ -817,7 +834,7 @@ def _submit_preflight_full(
                 evidence_refs=list(
                     current.simulation.evidence_refs
                     if current.simulation
-                    else [current.candidate.candidate_id]
+                    else [active_candidate.candidate_id]
                 ),
                 sharpe=float(sim_metrics.get("sharpe", 0.0))
                 if "sharpe" in sim_metrics
@@ -831,7 +848,7 @@ def _submit_preflight_full(
                 returns=float(sim_metrics.get("returns", 0.0))
                 if "returns" in sim_metrics
                 else None,
-                expression=current.candidate.expression,
+                expression=active_candidate.expression,
                 checks=sim_checks,
                 settings=dict(current.simulation_settings or {}),
             )
@@ -872,9 +889,7 @@ def _submit_preflight_full(
         and current.evaluation.passed
     ):
         readiness = CandidateReadinessDecision(
-            candidate_id=current.candidate.candidate_id
-            if current.candidate
-            else "unknown",
+            candidate_id=active_candidate.candidate_id,
             readiness=CandidateReadiness.ELIGIBLE_FOR_SUBMIT,
             promising_for_exploration=True,
             qualified_for_promotion=True,
@@ -888,7 +903,7 @@ def _submit_preflight_full(
         if readiness is None and current.research_memory:
             memory = _research_memory_from_payload(current.research_memory)
             is_corr, max_corr, corr_id = memory.is_known_correlated(
-                current.candidate.expression, threshold=0.70
+                active_candidate.expression, threshold=0.70
             )
             if is_corr:
                 output = _with_event(
@@ -933,7 +948,7 @@ def _submit_preflight_full(
     if current.research_memory:
         memory = _research_memory_from_payload(current.research_memory)
         is_corr, max_corr, corr_id = memory.is_known_correlated(
-            current.candidate.expression, threshold=0.70
+            active_candidate.expression, threshold=0.70
         )
         if is_corr:
             output = _with_event(
@@ -950,15 +965,15 @@ def _submit_preflight_full(
         operation_key=_submission_operation_key(
             current.run_id,
             current.iteration_id,
-            current.candidate.candidate_id,
+            active_candidate.candidate_id,
         ),
-        candidate_id=current.candidate.candidate_id,
-        candidate_fingerprint=current.candidate.fingerprint,
+        candidate_id=active_candidate.candidate_id,
+        candidate_fingerprint=active_candidate.fingerprint,
         policy_version=current.policy.version,
         evidence_refs=current.simulation.evidence_refs
-        or [current.candidate.candidate_id],
+        or [active_candidate.candidate_id],
         autonomous_submit_enabled=current.policy.autonomous_submit_enabled,
-        expression=current.candidate.expression,
+        expression=active_candidate.expression,
         settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
         alpha_id=current.simulation.alpha_id or current.simulation.external_id,
     )
@@ -991,6 +1006,16 @@ def _browser_submit(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if current.candidate is None:
+            output = _with_event(
+                current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="MISSING_CANDIDATE",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        active_candidate = current.candidate
         if current.submission_request is None:
             output = _with_event(
                 current,
@@ -1110,8 +1135,8 @@ def _browser_submit(
                 {
                     "submission": {
                         "operation_key": exc.operation_key,
-                        "candidate_id": current.candidate.candidate_id,
-                        "candidate_fingerprint": current.candidate.fingerprint,
+                        "candidate_id": active_candidate.candidate_id,
+                        "candidate_fingerprint": active_candidate.fingerprint,
                         "request_hash": request.candidate_fingerprint,
                         "status": SubmissionStatus.UNKNOWN_EXTERNAL_RESULT.value,
                     },
@@ -1190,42 +1215,49 @@ def _browser_submit(
             status=result.status.value,
         )
         submitted_cand = None
-        if result.status == SubmissionStatus.SUCCEEDED and current.candidate:
-            submitted_cand = current.candidate.model_copy(
+        if result.status == SubmissionStatus.SUCCEEDED:
+            submitted_cand = active_candidate.model_copy(
                 update={
                     "status": CandidateStatus.SUBMITTED,
-                    "alpha_id": result.external_id or current.candidate.alpha_id,
+                    "alpha_id": result.external_id or active_candidate.alpha_id,
                 }
             )
             # Instantly persist newly submitted alpha to known_os_daily_pnl cache (ADR-117)
-            sub_alpha_id = result.external_id or current.candidate.alpha_id
+            sub_alpha_id = result.external_id or active_candidate.alpha_id
             if sub_alpha_id and hasattr(browser, "fetch_alpha_daily_pnl"):
                 try:
                     pnl_series = browser.fetch_alpha_daily_pnl(sub_alpha_id)
                     if pnl_series:
+                        from sqlalchemy.orm import Session
+
                         from brain_research.config import load_settings
                         from brain_research.persistence.models import (
                             KnownOsDailyPnlRecord,
                         )
                         from brain_research.persistence.runtime import (
-                            create_session_factory,
+                            create_runtime_engine,
                         )
                         settings_cfg = load_settings()
                         metrics_map = (
                             current.simulation.metrics if current.simulation else {}
                         )
-                        session_factory = create_session_factory(
-                            settings_cfg.database_url
+                        sim_settings = dict(
+                            current.simulation_settings
+                            or (current.simulation.settings if current.simulation else {})
+                            or {}
                         )
-                        with session_factory() as db_sess:
+                        region_val = str(sim_settings.get("region", "USA"))
+                        univ_val = str(sim_settings.get("universe", "TOP3000"))
+                        engine = create_runtime_engine(settings_cfg)
+                        with Session(engine) as db_sess:
                             pnl_rec = KnownOsDailyPnlRecord(
                                 alpha_id=sub_alpha_id,
                                 name=f"alpha-{sub_alpha_id}",
                                 expression=request.expression
-                                or current.candidate.expression,
+                                or active_candidate.expression,
                                 date_submitted=utc_now(),
-                                region=settings_cfg.simulation_region,
-                                universe=settings_cfg.simulation_universe,
+                                region=region_val,
+                                universe=univ_val,
                                 sharpe=float(metrics_map.get("sharpe", 0.0) or 0.0),
                                 fitness=float(metrics_map.get("fitness", 0.0) or 0.0),
                                 turnover=float(metrics_map.get("turnover", 0.0) or 0.0),
@@ -1250,12 +1282,10 @@ def _browser_submit(
             {
                 "submission": result.model_dump(mode="json"),
                 "last_external_operation": operation.model_dump(mode="json"),
-                "candidate": submitted_cand.model_dump(mode="json")
-                if submitted_cand
-                else (
-                    current.candidate.model_dump(mode="json")
-                    if current.candidate
-                    else None
+                "candidate": (
+                    submitted_cand.model_dump(mode="json")
+                    if submitted_cand is not None
+                    else active_candidate.model_dump(mode="json")
                 ),
                 "status": (
                     RunStatus.UNKNOWN_EXTERNAL_RESULT.value

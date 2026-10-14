@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import uuid
@@ -131,6 +132,16 @@ def _screening_evaluate(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if current.candidate is None:
+            output = _with_event(
+                current,
+                "screening_evaluate",
+                "SCREENING_EVALUATION_FAILED",
+                reason="MISSING_CANDIDATE",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
+        active_candidate = current.candidate
         sim_data = state.get("screening_simulation")
         if not sim_data:
             output = _with_event(
@@ -145,7 +156,7 @@ def _screening_evaluate(
             if "NO_SCREENING_RESULT" not in directives:
                 directives.append("NO_SCREENING_RESULT")
             output["reflection_directives"] = directives
-            output["candidate"] = current.candidate.model_copy(
+            output["candidate"] = active_candidate.model_copy(
                 update={"status": CandidateStatus.REJECTED_EARLY}
             ).model_dump(mode="json")
             return output
@@ -165,13 +176,13 @@ def _screening_evaluate(
             if reason_str not in directives:
                 directives.append(reason_str)
             output["reflection_directives"] = directives
-            output["candidate"] = current.candidate.model_copy(
+            output["candidate"] = active_candidate.model_copy(
                 update={"status": CandidateStatus.REJECTED_EARLY}
             ).model_dump(mode="json")
             return output
 
         decision = evaluate_simulation(
-            candidate_id=current.candidate.candidate_id,
+            candidate_id=active_candidate.candidate_id,
             metrics=sim_res.metrics,
             metric_sets=sim_res.metric_sets,
             policy=policy,
@@ -190,7 +201,7 @@ def _screening_evaluate(
         output["screening_evaluation"] = decision.model_dump(mode="json")
 
         if not decision.passed:
-            rej_candidate = current.candidate.model_copy(
+            rej_candidate = active_candidate.model_copy(
                 update={"status": CandidateStatus.REJECTED_EARLY}
             )
             output["candidate"] = rej_candidate.model_dump(mode="json")
@@ -462,10 +473,10 @@ def _evaluate_impl(
             ]
         ] = []
         for sim_res in current.simulation_batch:
-            cand = cand_map.get(sim_res.candidate_id) or current.candidate
+            raw_cand = cand_map.get(sim_res.candidate_id) or current.candidate
             cand_id_str = (
-                cand.candidate_id
-                if cand
+                raw_cand.candidate_id
+                if raw_cand
                 else (
                     current.candidate.candidate_id
                     if current.candidate
@@ -473,9 +484,20 @@ def _evaluate_impl(
                 )
             )
             cand_expr_str = (
-                cand.expression
-                if cand
+                raw_cand.expression
+                if raw_cand
                 else (current.candidate.expression if current.candidate else "")
+            )
+            cand: AlphaCandidate = (
+                raw_cand
+                if raw_cand is not None
+                else AlphaCandidate(
+                    candidate_id=cand_id_str,
+                    expression=cand_expr_str or "UNKNOWN",
+                    fingerprint=hashlib.sha256(
+                        (cand_expr_str or cand_id_str).encode()
+                    ).hexdigest()[:16],
+                )
             )
 
             with LangfuseTracer.trace_span(
@@ -502,7 +524,7 @@ def _evaluate_impl(
                         current, failure_code
                     )
                     active_policy = current.evaluation_policy
-                    expr_str = cand.expression if cand else None
+                    expr_str = cand.expression
                     try:
                         diagnostics = build_simulation_diagnostics(
                             sim_res.checks,
@@ -527,15 +549,8 @@ def _evaluate_impl(
                         failure_context=fc,
                         diagnostic_feedback=diagnostics,
                     )
-                    evaluated_candidate = (
-                        cand.model_copy(
-                            update={"status": CandidateStatus.REJECTED_EARLY}
-                        )
-                        if cand
-                        else AlphaCandidate(
-                            candidate_id=sim_res.candidate_id,
-                            status=CandidateStatus.REJECTED_EARLY,
-                        )
+                    evaluated_candidate = cand.model_copy(
+                        update={"status": CandidateStatus.REJECTED_EARLY}
                     )
                     exp = CandidateExperiment(
                         candidate=evaluated_candidate,
@@ -1041,11 +1056,10 @@ def _evaluate_impl(
         ]
         # Clean candidate_queue: remove candidates already evaluated in this batch
         batch_evaluated_ids = {item[0].candidate_id for item in batch_evals}
-        cleaned_queue = [
-            q
+        cleaned_queue: list[dict[str, Any]] = [
+            q.model_dump(mode="json")
             for q in current.candidate_queue
-            if (q.candidate_id if hasattr(q, "candidate_id") else q.get("candidate_id"))
-            not in batch_evaluated_ids
+            if q.candidate_id not in batch_evaluated_ids
         ]
         output["candidate_queue"] = cleaned_queue
         # Preserve full candidate_batch and simulation_batch so LLM Strategist can inspect and evaluate all batch candidates
@@ -1064,6 +1078,13 @@ def _evaluate_impl(
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
+    if current.candidate is None:
+        output = _with_event(
+            current, "evaluate", "EVALUATION_BLOCKED", reason="MISSING_CANDIDATE"
+        )
+        output["status"] = RunStatus.BLOCKED.value
+        return output
+    active_candidate = current.candidate
     if current.simulation.status != ExternalOperationStatus.SUCCEEDED:
         failure_code = (
             current.simulation.error_code
@@ -1073,7 +1094,7 @@ def _evaluate_impl(
             current, failure_code
         )
         active_policy = current.evaluation_policy
-        expr_str = current.candidate.expression if current.candidate else None
+        expr_str = active_candidate.expression
         try:
             single_diagnostics = build_simulation_diagnostics(
                 current.simulation.checks,
@@ -1087,11 +1108,7 @@ def _evaluate_impl(
                 current.simulation.metrics,
                 expr_str,
             )
-        cand_id = (
-            current.candidate.candidate_id
-            if current.candidate
-            else current.simulation.candidate_id
-        )
+        cand_id = active_candidate.candidate_id
         pol_ver = (
             current.policy.version
             if (current.policy and current.policy.version)
@@ -1105,21 +1122,14 @@ def _evaluate_impl(
             failure_context=fc,
             diagnostic_feedback=single_diagnostics,
         )
-        single_feedback = build_evaluation_reflection_feedback(
-            current.candidate.expression if current.candidate else "",
+        single_feedback: str | None = build_evaluation_reflection_feedback(
+            active_candidate.expression,
             current.simulation.metrics if current.simulation else {},
             decision.rejection_reasons,
             policy=current.evaluation_policy,
         )
-        evaluated_candidate = (
-            current.candidate.model_copy(
-                update={"status": CandidateStatus.REJECTED_EARLY}
-            )
-            if current.candidate
-            else AlphaCandidate(
-                candidate_id=current.simulation.candidate_id,
-                status=CandidateStatus.REJECTED_EARLY,
-            )
+        evaluated_candidate = active_candidate.model_copy(
+            update={"status": CandidateStatus.REJECTED_EARLY}
         )
         hyp_id = (
             current.current_hypothesis.hypothesis_id
@@ -1181,12 +1191,12 @@ def _evaluate_impl(
         return output
     decision = (
         evaluation_agent.evaluate(
-            candidate_id=current.candidate.candidate_id,
+            candidate_id=active_candidate.candidate_id,
             simulation=current.simulation,
         )
         if evaluation_agent is not None
         else evaluate_simulation(
-            candidate_id=current.candidate.candidate_id,
+            candidate_id=active_candidate.candidate_id,
             metrics=current.simulation.metrics,
             metric_sets=current.simulation.metric_sets,
             policy=current.evaluation_policy,
@@ -1250,7 +1260,7 @@ def _evaluate_impl(
 
     single_feedback = (
         build_evaluation_reflection_feedback(
-            current.candidate.expression if current.candidate else "",
+            active_candidate.expression,
             current.simulation.metrics if current.simulation else {},
             decision.rejection_reasons,
             policy=current.evaluation_policy,
@@ -1263,14 +1273,14 @@ def _evaluate_impl(
         single_diagnostics = build_simulation_diagnostics(
             current.simulation.checks,
             current.simulation.metrics,
-            current.candidate.expression if current.candidate else None,
+            active_candidate.expression,
             policy=active_policy,
         )
     except TypeError:
         single_diagnostics = build_simulation_diagnostics(
             current.simulation.checks,
             current.simulation.metrics,
-            current.candidate.expression if current.candidate else None,
+            active_candidate.expression,
         )
     if single_diagnostics:
         decision = decision.model_copy(
@@ -1334,10 +1344,9 @@ def _evaluate_impl(
                 pnl=cand_pnl,
                 sharpe=cand_sharpe,
             )
-            and current.candidate
         ):
             q_culprits = extract_quarantine_culprits(
-                expression=current.candidate.expression,
+                expression=active_candidate.expression,
                 fault_culprit=(
                     getattr(decision.diagnostic_feedback, "fault_culprit", None)
                     if decision.diagnostic_feedback
@@ -1352,7 +1361,7 @@ def _evaluate_impl(
                 new_q = [c for c in q_culprits if c not in existing_q]
                 if new_q:
                     output["quarantined_fields"] = existing_q + new_q
-    evaluated_candidate = current.candidate.model_copy(
+    evaluated_candidate = active_candidate.model_copy(
         update={"status": CandidateStatus.EVALUATED}
     )
     output["candidate"] = evaluated_candidate.model_dump(mode="json")
@@ -1657,7 +1666,7 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
             set(catalog_field_names_lower.keys()) | unnormalized_accounting_fields
         )
 
-        offending_fields: list[str] = []
+        offending_fields = []
 
         # 1. From synthesizer.last_reflection.tags
         if synthesizer is not None and synthesizer.last_reflection is not None:
@@ -1762,7 +1771,9 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         )
         for e in current.experiments
     ]
-    output["candidate"] = current.candidate.model_dump(mode="json")
+    output["candidate"] = (
+        current.candidate.model_dump(mode="json") if current.candidate else None
+    )
     if current.evaluation is not None:
         output["evaluation"] = current.evaluation.model_dump(mode="json")
     output["current_experiment"] = updated_exp.model_dump(mode="json")
@@ -1797,7 +1808,7 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
             output["parent_candidate"] = (
                 parent_cand.model_dump(mode="json")
                 if hasattr(parent_cand, "model_dump")
-                else parent_cand
+                else cast(dict[str, Any], parent_cand)
             )
     return output
 

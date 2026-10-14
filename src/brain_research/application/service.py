@@ -45,6 +45,7 @@ from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
     ExperimentDecision,
+    HypothesisStatus,
     PolicySnapshot,
     ResearchFinding,
     ResearchHypothesis,
@@ -55,7 +56,7 @@ from brain_research.domain.models import (
     SubmissionStatus,
 )
 from brain_research.graph.autonomous import build_autonomous_workflow
-from brain_research.graph.state import GraphStateModel, initial_state
+from brain_research.graph.state import GraphState, GraphStateModel, initial_state
 from brain_research.graph.workflow import _with_event
 from brain_research.persistence.checkpoint import sqlite_checkpointer
 from brain_research.persistence.postgres_checkpoint import postgres_checkpointer
@@ -113,7 +114,7 @@ class AutonomousRunService:
             stale_threshold_seconds=threshold
         )
 
-    def _seed_historical_excluded_expressions(self, state: dict[str, Any]) -> None:
+    def _seed_historical_excluded_expressions(self, state: GraphState | dict[str, Any]) -> None:
         """Seed generation exclusions without weakening the downstream dedupe gate."""
         state["excluded_expressions"] = (
             self.repository.list_recent_candidate_expressions(
@@ -1210,12 +1211,13 @@ class AutonomousRunService:
         ):
             hypotheses_to_persist.append(state.current_hypothesis)
         persisted_hypothesis_ids = {hyp.hypothesis_id for hyp in hypotheses_to_persist}
+        rp = state.research_packet
         packet_hypothesis = (
-            state.research_packet.hypothesis_id
-            if state.research_packet is not None
+            rp.hypothesis_id
+            if rp is not None
             else None
         )
-        if packet_hypothesis:
+        if packet_hypothesis and rp is not None:
             for experiment in experiments:
                 if (
                     experiment.hypothesis_id == packet_hypothesis
@@ -1229,10 +1231,10 @@ class AutonomousRunService:
                                 if state.research_goal is not None
                                 else None
                             ),
-                            title=state.research_packet.hypothesis[:256],
-                            statement=state.research_packet.hypothesis,
-                            rationale=state.research_packet.mechanism or "",
-                            tags=list(state.research_packet.target_categories),
+                            title=rp.hypothesis[:256],
+                            statement=rp.hypothesis,
+                            rationale=rp.mechanism or "",
+                            tags=list(rp.target_categories),
                         )
                     )
                     persisted_hypothesis_ids.add(packet_hypothesis)
@@ -1249,7 +1251,7 @@ class AutonomousRunService:
                     statement=(
                         f"Historical experiment hypothesis lineage {experiment_hypothesis_id}."
                     ),
-                    status="EXPLORATION_ONLY",
+                    status=HypothesisStatus.EXPLORATION_ONLY,
                     tags=["lineage_placeholder"],
                 )
             )

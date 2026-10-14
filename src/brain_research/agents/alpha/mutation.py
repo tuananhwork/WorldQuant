@@ -363,7 +363,7 @@ class AlphaMutationEngine:
 
     def refine_candidate_with_llm(self, *args: Any, **kwargs: Any) -> list[Any]:
         if self._refine_candidate_with_llm is not None:
-            return self._refine_candidate_with_llm(*args, **kwargs)
+            return list(self._refine_candidate_with_llm(*args, **kwargs))
         return []
 
     def mutate_decorrelate(self, expression: str) -> list[str]:
@@ -547,7 +547,7 @@ class AlphaMutationEngine:
 
         if has_low_sharpe:
             try:
-                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.ast.parser import parse_fast_expr
                 from brain_research.domain.transformations import (
                     unwrap_outer_groups,
                 )
@@ -813,7 +813,7 @@ class AlphaMutationEngine:
         metrics: dict[str, float] | None = None,
         pnl: float | None = None,
         sharpe: float | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> list[AlphaCandidate]:
 
         current_depth = sum(
@@ -963,7 +963,7 @@ class AlphaMutationEngine:
             if item not in expanded_forbidden:
                 expanded_forbidden.append(item)
             try:
-                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.ast.parser import parse_fast_expr
                 from brain_research.domain.transformations import unwrap_outer_groups
 
                 item_ast = parse_fast_expr(item)
@@ -1184,7 +1184,7 @@ class AlphaMutationEngine:
             if not forbidden_list:
                 return False
             try:
-                from brain_research.application.context_compiler import parse_fast_expr
+                from brain_research.domain.ast.parser import parse_fast_expr
                 from brain_research.domain.transformations import (
                     is_complex_subtree,
                     unwrap_outer_groups,

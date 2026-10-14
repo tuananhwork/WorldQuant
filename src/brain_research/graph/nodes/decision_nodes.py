@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.planner import ExperimentPlanner
@@ -131,7 +131,7 @@ def _improve_or_queue(
     """Backward-compatible wrapper executing analysis and research decision."""
     state_after_analysis = _analyze(state)
     merged = {**state, **state_after_analysis}
-    return _research_decision(merged, alpha_agent=alpha_agent, planner=planner)
+    return _research_decision(cast(GraphState, merged), alpha_agent=alpha_agent, planner=planner)
 
 
 research_decision_node = _research_decision

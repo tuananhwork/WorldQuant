@@ -26,7 +26,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Callable, Literal, Sequence
 
 from brain_research.application.ast_validator import (
     compute_rank_topology,
@@ -263,7 +263,7 @@ class AlphaGenerator:
         | None = None,
         mutation_targets: list[str] | None = None,
         ast_distance_constraints: tuple[float, float] | None = None,
-        prior_experiments: list[CandidateExperiment] | None = None,
+        prior_experiments: Sequence[CandidateExperiment] | None = None,
         cartography: Any | None = None,
         known_correlations: list[dict[str, Any]] | list[Any] | Any | None = None,
         memory: Any | None = None,
@@ -279,9 +279,10 @@ class AlphaGenerator:
         failure_context: Any | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
+        actual_packet: ResearchPacket
         if isinstance(packet, GenerationRequest):
             req = packet
-            packet = req.packet
+            actual_packet = req.packet
             mode = req.mode
             parent_candidate = req.parent_candidate
             mutation_targets = req.mutation_targets
@@ -315,11 +316,16 @@ class AlphaGenerator:
                 "force_subspace": req.force_subspace,
                 **kwargs,
             }
+        else:
+            actual_packet = packet
 
         import brain_research.application.generation as _pkg
 
-        select_prompt_fields_fn = kwargs.get("select_prompt_fields_fn") or getattr(
+        raw_select = kwargs.get("select_prompt_fields_fn") or getattr(
             _pkg, "_select_prompt_fields", _select_prompt_fields
+        )
+        select_prompt_fields_fn: Callable[..., Any] = (
+            raw_select if callable(raw_select) else _select_prompt_fields
         )
         catalog_fallback_fn = getattr(
             _pkg, "_catalog_fallback_expressions", _catalog_fallback_expressions
@@ -329,14 +335,14 @@ class AlphaGenerator:
         )
 
         is_exploitation = mode == "exploitation"
-        evidence_section = compress_research_evidence(packet)
-        hypothesis_id = getattr(packet, "hypothesis_id", None)
-        lineage_id = getattr(packet, "lineage_id", None) or packet.packet_id
-        context_snapshot_hash = getattr(packet, "context_snapshot_hash", None)
+        evidence_section = compress_research_evidence(actual_packet)
+        hypothesis_id = getattr(actual_packet, "hypothesis_id", None)
+        lineage_id = getattr(actual_packet, "lineage_id", None) or actual_packet.packet_id
+        context_snapshot_hash = getattr(actual_packet, "context_snapshot_hash", None)
         if context_snapshot_hash is None:
             context_snapshot_hash = hashlib.sha256(
                 json.dumps(
-                    packet.model_dump(mode="json"),
+                    actual_packet.model_dump(mode="json"),
                     sort_keys=True,
                     separators=(",", ":"),
                 ).encode()
@@ -358,10 +364,10 @@ class AlphaGenerator:
             or "TOP3000"
         )
         sim_keywords = kwargs.get("target_keywords") or getattr(
-            packet, "target_field_keywords", None
+            actual_packet, "target_field_keywords", None
         )
         sim_categories = kwargs.get("target_categories") or getattr(
-            packet, "target_categories", None
+            actual_packet, "target_categories", None
         )
         allocation_contract = kwargs.get("allocation_contract") or {}
         if isinstance(allocation_contract, dict):
@@ -372,21 +378,21 @@ class AlphaGenerator:
             allocation_contract_data = {}
 
         target_h_days: int | None = None
-        if hasattr(packet, "horizon") and packet.horizon:
-            val = getattr(packet.horizon, "value", None)
+        if hasattr(actual_packet, "horizon") and actual_packet.horizon:
+            val = getattr(actual_packet.horizon, "value", None)
             if isinstance(val, int):
                 target_h_days = val
         if target_h_days is None:
-            target_h_days = getattr(packet, "target_horizon_days", None)
+            target_h_days = getattr(actual_packet, "target_horizon_days", None)
 
         short_horizon = is_short_horizon_context(
             topic=topic,
             target_horizon_days=target_h_days,
-            packet=packet,
+            packet=actual_packet,
         )
         # ADR-185: Determine if topic is strictly pure liquidity without fundamental/valuation dimensions
         topic_str = str(topic or "").lower()
-        cats_str = " ".join(str(c).lower() for c in getattr(packet, "target_categories", []) or [])
+        cats_str = " ".join(str(c).lower() for c in getattr(actual_packet, "target_categories", []) or [])
         combined_topic = f"{topic_str} {cats_str}"
         is_pure_liq = any(k in combined_topic for k in ("liquidity", "turnover", "order_flow")) and not any(
             k in combined_topic for k in ("fundamental", "value", "growth", "earnings", "profitability", "quality", "analyst")
@@ -491,8 +497,8 @@ class AlphaGenerator:
         )
 
         raw_custom = kwargs.get("selected_prompt_fields")
-        if raw_custom is None and hasattr(packet, "selected_prompt_fields"):
-            val = getattr(packet, "selected_prompt_fields", None)
+        if raw_custom is None and hasattr(actual_packet, "selected_prompt_fields"):
+            val = getattr(actual_packet, "selected_prompt_fields", None)
             if isinstance(val, (list, tuple, set)) and val:
                 raw_custom = val
         if isinstance(raw_custom, (list, tuple, set)) and raw_custom:
@@ -509,7 +515,7 @@ class AlphaGenerator:
         else:
             prompt_fields = select_prompt_fields_fn(
                 self.compiler.catalog,
-                packet,
+                actual_packet,
                 topic=topic,
                 max_fields=20,
                 region=str(sim_region) if sim_region else None,
@@ -520,9 +526,9 @@ class AlphaGenerator:
                 target_categories=sim_categories,
                 excluded_field_names=effective_excluded,
                 quarantined_fields=quarantined_fields,
-                expected_lineage_id=getattr(packet, "lineage_id", None),
+                expected_lineage_id=getattr(actual_packet, "lineage_id", None),
                 expected_context_snapshot_hash=getattr(
-                    packet, "context_snapshot_hash", None
+                    actual_packet, "context_snapshot_hash", None
                 ),
                 regular_inputs_only=True,
             )
@@ -750,9 +756,9 @@ class AlphaGenerator:
         # while being blind to the failures it is supposed to improve on.
         if prior_experiments:
             feedback_section = _build_prior_feedback(
-                prior_experiments=prior_experiments,
+                prior_experiments=list(prior_experiments),
                 policy=policy,
-                current_hypothesis=packet.hypothesis,
+                current_hypothesis=actual_packet.hypothesis,
                 target_fields=prompt_fields,
                 theme=category_inferred,
                 memory=memory,
@@ -959,7 +965,7 @@ class AlphaGenerator:
 
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
-            f"Research hypothesis: {packet.hypothesis}",
+            f"Research hypothesis: {actual_packet.hypothesis}",
             evidence_section,
             _format_prompt_fields(self.compiler.catalog, prompt_fields),
             _format_prompt_operators(
@@ -974,7 +980,10 @@ class AlphaGenerator:
         target_univ = str(kwargs.get("universe") or "TOP3000")
         target_del = str(kwargs.get("delay") or "1")
         target_reg = str(kwargs.get("region") or "USA")
-        sim_settings_dict = kwargs.get("simulation_settings") if isinstance(kwargs.get("simulation_settings"), dict) else {}
+        raw_sim_settings = kwargs.get("simulation_settings")
+        sim_settings_dict: dict[str, Any] = (
+            raw_sim_settings if isinstance(raw_sim_settings, dict) else {}
+        )
         decay_val = str(sim_settings_dict.get("decay") or "10")
         truncation_val = str(sim_settings_dict.get("truncation") or "0.08")
 
@@ -1110,7 +1119,7 @@ class AlphaGenerator:
 
         # ADR-205: Execute via typed AlphaGenerationTask with reprompting
         prompt_meta = {
-            "packet_id": packet.packet_id,
+            "packet_id": actual_packet.packet_id,
             "hypothesis_id": hypothesis_id,
             "lineage_id": lineage_id,
             "context_snapshot_hash": context_snapshot_hash,
@@ -1149,7 +1158,7 @@ class AlphaGenerator:
                 name: spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec
                 for name, spec in raw_field_specs.items()
             }
-        raw_packet_id = getattr(packet, "packet_id", None)
+        raw_packet_id = getattr(actual_packet, "packet_id", None)
         safe_packet_id = raw_packet_id if isinstance(raw_packet_id, str) else None
         safe_hyp_id = hypothesis_id if isinstance(hypothesis_id, str) else None
         safe_lin_id = lineage_id if isinstance(lineage_id, str) else None
@@ -1162,7 +1171,7 @@ class AlphaGenerator:
             else ([str(reflection_directives)] if reflection_directives else [])
         )
         gen_input = AlphaGenerationInput(
-            hypothesis_statement=str(packet.hypothesis or ""),
+            hypothesis_statement=str(actual_packet.hypothesis or ""),
             hypothesis_id=safe_hyp_id,
             lineage_id=safe_lin_id,
             context_snapshot_hash=safe_ctx_hash,
@@ -1513,7 +1522,7 @@ class AlphaGenerator:
                     canonical_card,
                     expression,
                     field_intent_map=intent_map,
-                    packet=packet,
+                    packet=actual_packet,
                     prior_experiments=prior_experiments,
                 )
                 if result.passed or (
@@ -1577,7 +1586,7 @@ class AlphaGenerator:
                             canonical_card,
                             expression,
                             field_intent_map=intent_map,
-                            packet=packet,
+                            packet=actual_packet,
                             prior_experiments=prior_experiments,
                         )
                         if fallback_result.passed:
@@ -1626,7 +1635,7 @@ class AlphaGenerator:
                         canonical_card,
                         expression,
                         field_intent_map=intent_map,
-                        packet=packet,
+                        packet=actual_packet,
                         prior_experiments=prior_experiments,
                     )
                     if fallback_result.passed:
@@ -1655,14 +1664,14 @@ class AlphaGenerator:
                 expression = val.normalized_expression
 
             entropy = uuid.uuid4().hex[:6]
-            clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", packet.packet_id)[:24]
+            clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", actual_packet.packet_id)[:24]
             cand_id = f"candidate-{clean_pkt}-{index + 1}-{entropy}"
             if len(cand_id) > 48:
                 cand_id = cand_id[:48]
             candidate = self.compiler.compile(
                 candidate_id=cand_id,
                 expression=expression,
-                lineage=[packet.packet_id, lineage_id, self.prompt_version],
+                lineage=[actual_packet.packet_id, lineage_id, self.prompt_version],
                 hypothesis_id=hypothesis_id,
             )
             seen.add(candidate.fingerprint)
@@ -1700,7 +1709,7 @@ class AlphaGenerator:
                         canonical_card,
                         expression,
                         field_intent_map=intent_map,
-                        packet=packet,
+                        packet=actual_packet,
                         prior_experiments=prior_experiments,
                     )
                     if fallback_result.passed:
@@ -1722,14 +1731,14 @@ class AlphaGenerator:
                 if len(candidates) >= self.max_candidates:
                     break
                 entropy = uuid.uuid4().hex[:6]
-                clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", packet.packet_id)[:20]
+                clean_pkt = re.sub(r"[^a-zA-Z0-9_-]", "", actual_packet.packet_id)[:20]
                 cand_id = f"candidate-{clean_pkt}-fb-{fb_idx + 1}-{entropy}"
                 if len(cand_id) > 48:
                     cand_id = cand_id[:48]
                 candidate = self.compiler.compile(
                     candidate_id=cand_id,
                     expression=expression,
-                    lineage=[packet.packet_id, self.prompt_version],
+                    lineage=[actual_packet.packet_id, self.prompt_version],
                 )
                 if candidate.fingerprint not in seen:
                     seen.add(candidate.fingerprint)
@@ -1772,7 +1781,7 @@ class AlphaGenerator:
                 card,
                 candidates[0].expression,
                 field_intent_map=kwargs.get("field_intent_map"),
-                packet=packet,
+                packet=actual_packet,
                 prior_experiments=prior_experiments,
             )
             expression_coverage = gate.coverage

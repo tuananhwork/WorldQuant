@@ -20,7 +20,9 @@ from brain_research.domain.alpha import BrainCatalog, CatalogOperator
 from brain_research.domain.models import ResearchClaim, ResearchPacket, StrictModel
 from brain_research.domain.transformations import (
     extract_expression_skeleton,
-    parse_fast_expr,
+)
+from brain_research.domain.transformations import (
+    parse_fast_expr as parse_fast_expr,
 )
 
 logger = logging.getLogger(__name__)

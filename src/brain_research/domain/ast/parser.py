@@ -290,11 +290,6 @@ def contains_operator_family(
         return any(op in clean_expr for op in target_set)
 
 
-_DEFAULT_COMPILER: ExpressionCompiler | None = None
-
-
-
-
 def _has_outer_matching_parens(expression: str) -> bool:
     """Check if the entire expression is enclosed in a single matching pair of parentheses."""
     trimmed = expression.strip()

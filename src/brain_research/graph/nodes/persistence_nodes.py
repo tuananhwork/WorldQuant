@@ -72,6 +72,7 @@ def _route_after_manager(
     "submit_preflight",
     "static_validate",
     "persist_memory",
+    "expression_agent",
 ]:
     current = GraphStateModel.from_state(state)
     has_concrete_candidate = (
@@ -751,9 +752,7 @@ def _persist_memory(
             else max(current.policy.limits.max_iterations * 4, 4)
         )
         if (
-            (isinstance(status, RunStatus) and status == RunStatus.RUNNING)
-            or status == RunStatus.RUNNING.value
-            or str(status) == "RUNNING"
+            status == RunStatus.RUNNING
         ) and (
             exps_count >= max_exps
             or _run_budget_expired(current)
@@ -983,11 +982,9 @@ def _persist_memory(
                     "submission_request": cast(Any, None),
                     "failure_context": (
                         current.failure_context.model_dump(mode="json")
-                        if hasattr(current.failure_context, "model_dump")
-                        else current.failure_context
-                    )
-                    if current.failure_context
-                    else None,
+                        if current.failure_context is not None
+                        else None
+                    ),
                     "reflection_directives": list(current.reflection_directives or []),
                     "diagnostic_culprits": list(current.diagnostic_culprits or []),
                 }

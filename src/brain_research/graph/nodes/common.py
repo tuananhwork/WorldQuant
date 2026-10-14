@@ -507,7 +507,7 @@ def _candidate_is_noop_for_current_request(
     candidate: AlphaCandidate,
 ) -> bool:
     """Reject variants that sanitize to the already executed request."""
-    if current.simulation is None:
+    if current.simulation is None or current.candidate is None:
         return False
     baseline_settings = (
         dict(current.simulation.settings)

@@ -1050,7 +1050,7 @@ def convert_subtractions_to_financial_ratios(
     cat = catalog or default_catalog()
     compiler = ExpressionCompiler(cat)
     try:
-        from brain_research.application.context_compiler import parse_fast_expr
+        from brain_research.domain.ast.parser import parse_fast_expr
 
         ast = parse_fast_expr(expr)
         core_ast = unwrap_outer_groups(ast)
@@ -1141,7 +1141,7 @@ def normalize_financial_ratio_expression(
     cat = catalog or default_catalog()
     compiler = ExpressionCompiler(cat)
     try:
-        from brain_research.application.context_compiler import parse_fast_expr
+        from brain_research.domain.ast.parser import parse_fast_expr
 
         ast = parse_fast_expr(expr)
         core_expr = unwrap_outer_groups(ast).to_expr()

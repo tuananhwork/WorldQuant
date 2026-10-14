@@ -1084,13 +1084,13 @@ def _validate_cached(
                     remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
                 )
             fields.append(token.value)
-            field_unit: str | None = field_meta[6] or (
+            resolved_field_unit: str | None = field_meta[6] or (
                 "Group"
                 if field_type in {"group", "classification"}
                 or token.value in GROUP_FIELDS_ALLOWLIST
                 else None
             )
-            return _Parsed(token.value, field_unit, is_event=is_event)
+            return _Parsed(token.value, resolved_field_unit, is_event=is_event)
 
         def parse_value(depth: int = 0, inside_ts: bool = False) -> _Parsed:
             nonlocal position

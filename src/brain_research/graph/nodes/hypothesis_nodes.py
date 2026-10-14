@@ -259,9 +259,9 @@ def _hypothesis_agent(
             )
             if not target_descs:
                 if getattr(hyp, "mechanism", None):
-                    target_descs = [hyp.mechanism[:256]]
+                    target_descs = [str(hyp.mechanism)[:256]]
                 elif getattr(hyp, "statement", None):
-                    target_descs = [hyp.statement[:256]]
+                    target_descs = [str(hyp.statement)[:256]]
             updated_packet = current_packet.model_copy(
                 update={
                     "hypothesis": hyp.statement[:8192],
@@ -439,11 +439,9 @@ def _hypothesis_agent(
                     "diagnostic_culprits": [],
                     "failure_context": (
                         current.failure_context.model_dump(mode="json")
-                        if hasattr(current.failure_context, "model_dump")
-                        else current.failure_context
-                    )
-                    if current.failure_context
-                    else None,
+                        if current.failure_context is not None
+                        else None
+                    ),
                     "excluded_field_names": [],
                 }
             )
@@ -838,9 +836,9 @@ def _hypothesis_agent(
             claims_context = ""
             if current_packet and current_packet.claims:
                 rendered_claims = []
-                for c in current_packet.claims[:5]:
-                    c_id = getattr(c, "claim_id", "") or getattr(c, "id", "") or "claim"
-                    c_text = getattr(c, "text", "") or getattr(c, "statement", "") or ""
+                for claim_item in current_packet.claims[:5]:
+                    c_id = getattr(claim_item, "claim_id", "") or getattr(claim_item, "id", "") or "claim"
+                    c_text = getattr(claim_item, "text", "") or getattr(claim_item, "statement", "") or ""
                     if c_text:
                         rendered_claims.append(f"- [{c_id}] {c_text}")
                 if rendered_claims:
@@ -849,8 +847,8 @@ def _hypothesis_agent(
                         + "\n".join(rendered_claims)
                         + "\n\n"
                     )
-            elif current_packet and current_packet.summary:
-                claims_context = f"RESEARCH SUMMARY: {current_packet.summary}\n\n"
+            elif current_packet and getattr(current_packet, "summary", None):
+                claims_context = f"RESEARCH SUMMARY: {getattr(current_packet, 'summary', '')}\n\n"
 
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
@@ -1019,11 +1017,11 @@ def _hypothesis_agent(
                     current.catalog,
                     raw_fallback_intents,
                 )
-                packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
+                claim_ids_set = {claim.claim_id for claim in current_packet.claims}
                 fallback_claim_ids = [
                     claim_id
                     for claim_id in current_packet.supporting_claim_ids
-                    if claim_id in packet_claim_ids
+                    if claim_id in claim_ids_set
                 ]
                 if not fallback_claim_ids:
                     if fallback_claim:
@@ -1142,9 +1140,9 @@ def _hypothesis_agent(
             )
             if not target_descs:
                 if getattr(hyp, "mechanism", None):
-                    target_descs = [hyp.mechanism[:256]]
+                    target_descs = [str(hyp.mechanism)[:256]]
                 elif getattr(hyp, "statement", None):
-                    target_descs = [hyp.statement[:256]]
+                    target_descs = [str(hyp.statement)[:256]]
             if (
                 (not getattr(hyp, "target_categories", None) and target_cats)
                 or (not getattr(hyp, "target_field_keywords", None) and target_kws)
@@ -1179,7 +1177,7 @@ def _hypothesis_agent(
                 and hasattr(client, "complete_json")
                 and current_packet.has_falsifiable_contract
             )
-            if can_call_llm:
+            if can_call_llm and client is not None:
                 packet = current_packet
                 anomaly_name = (
                     packet.hypothesis_payload.anomaly_name
@@ -1382,11 +1380,11 @@ def _hypothesis_agent(
                     raw_fallback_intents,
                 )
                 fallback_claim = _fallback_packet_claim(current_packet)
-                packet_claim_ids = {claim.claim_id for claim in current_packet.claims}
+                claim_ids_set = {claim.claim_id for claim in current_packet.claims}
                 fallback_claim_ids = [
                     claim_id
                     for claim_id in current_packet.supporting_claim_ids
-                    if claim_id in packet_claim_ids
+                    if claim_id in claim_ids_set
                 ] or [fallback_claim.claim_id]
                 target_cats = list(
                     getattr(current_packet, "target_categories", []) or []
@@ -1586,11 +1584,9 @@ def _hypothesis_agent(
             "diagnostic_culprits": [],
             "failure_context": (
                 current.failure_context.model_dump(mode="json")
-                if hasattr(current.failure_context, "model_dump")
-                else current.failure_context
-            )
-            if current.failure_context
-            else None,
+                if current.failure_context is not None
+                else None
+            ),
             "excluded_field_names": [],
         }
     )
@@ -1629,7 +1625,7 @@ def _handle_hypothesis_queue_fallback(
     blocked_status: HypothesisStatus = HypothesisStatus.CONTRACT_GATE_BLOCKED,
     event_type: str = "GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
     reason: str = "NO_VALID_GENERATION_CANDIDATE",
-    **extra_event_payload,
+    **extra_event_payload: Any,
 ) -> dict[str, Any] | None:
     if not current.hypothesis_queue:
         return None
@@ -1662,6 +1658,7 @@ def _handle_hypothesis_queue_fallback(
     updated_contract = _sync_allocation_contract_with_hypothesis(
         current.allocation_contract, popped_hyp, new_packet or current.research_packet
     )
+    eff_packet = new_packet or current.research_packet
     pop_event.update(
         {
             "current_hypothesis": popped_hyp.model_dump(mode="json"),
@@ -1670,11 +1667,11 @@ def _handle_hypothesis_queue_fallback(
             if new_intent_map
             else None,
             "allocation_contract": updated_contract,
-            "research_packet": (new_packet or current.research_packet).model_dump(
-                mode="json"
-            )
-            if (new_packet or current.research_packet)
-            else None,
+            "research_packet": (
+                eff_packet.model_dump(mode="json")
+                if eff_packet is not None
+                else None
+            ),
             "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
             "hypothesis_queue": remaining_queue,
             "excluded_field_names": [],
@@ -1687,4 +1684,4 @@ def _handle_hypothesis_queue_fallback(
             "candidate": None,
         }
     )
-    return pop_event
+    return dict(pop_event)

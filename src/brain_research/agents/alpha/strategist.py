@@ -313,7 +313,7 @@ class AlphaStrategist:
                 )
                 bc_m = (
                     bc_sim.metrics
-                    if hasattr(bc_sim, "metrics")
+                    if bc_sim is not None and hasattr(bc_sim, "metrics")
                     else (bc_sim.get("metrics") if isinstance(bc_sim, dict) else {})
                 ) or {}
                 batch_summary_list.append(

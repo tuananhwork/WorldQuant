@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from brain_research.llm_contracts.base import BaseLLMTask, LLMClientProtocol
 from brain_research.llm_contracts.generation.prompts import (
@@ -85,11 +85,11 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
 
             res = client.complete_json(**call_kwargs)
             if isinstance(res, GeneratedAlphaBatch):
-                batch: Any = res
+                batch = res
             elif isinstance(res, dict):
                 batch = GeneratedAlphaBatch.model_validate(res)
             elif hasattr(res, "expressions"):
-                batch = res
+                batch = cast(GeneratedAlphaBatch, res)
             else:
                 batch = GeneratedAlphaBatch.model_validate(res)
             last_response = batch

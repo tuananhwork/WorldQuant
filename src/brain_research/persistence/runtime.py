@@ -1288,13 +1288,13 @@ class DomainStateRepository:
             if theme_str:
                 theme_lower = theme_str.lower()
                 filtered_hyps = [
-                    (r, p)
-                    for r, p in hyp_rows
+                    row
+                    for row in hyp_rows
                     if (
-                        theme_lower in [str(t).lower() for t in (r.tags or [])]
-                        or theme_lower in r.statement.lower()
-                        or theme_lower in (r.title or "").lower()
-                        or not r.tags
+                        theme_lower in [str(t).lower() for t in (row[0].tags or [])]
+                        or theme_lower in row[0].statement.lower()
+                        or theme_lower in (row[0].title or "").lower()
+                        or not row[0].tags
                     )
                 ]
                 if filtered_hyps:

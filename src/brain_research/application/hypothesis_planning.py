@@ -440,11 +440,11 @@ def compact_historical_experiments(
             exp_id = exp.experiment_id
             exp_cat = getattr(exp, "category", None) or (getattr(exp_cand, "category", None) if exp_cand else None)
         elif isinstance(exp, dict):
-            exp_cand = exp.get("candidate")
-            if isinstance(exp_cand, dict):
-                cand_id = str(exp_cand.get("candidate_id") or exp.get("candidate_id", ""))
-                expr = str(exp_cand.get("expression") or exp.get("expression", ""))
-                cand_cat = exp_cand.get("category")
+            raw_cand = exp.get("candidate")
+            if isinstance(raw_cand, dict):
+                cand_id = str(raw_cand.get("candidate_id") or exp.get("candidate_id", ""))
+                expr = str(raw_cand.get("expression") or exp.get("expression", ""))
+                cand_cat = raw_cand.get("category")
             else:
                 cand_id = str(exp.get("candidate_id", ""))
                 expr = str(exp.get("expression", ""))

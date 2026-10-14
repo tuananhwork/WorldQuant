@@ -390,9 +390,10 @@ class ResearchPlanner:
         opp_cats = list(getattr(opportunity, "target_categories", None) or [])
         if not opp_cats and getattr(opportunity, "candidate_fields", None):
             # Extract categories from catalog metadata for the candidate fields
+            cat_obj = getattr(self, "catalog", None)
             field_cats = {
                 getattr(f, "category", "")
-                for f in getattr(self.catalog, "fields", [])
+                for f in getattr(cat_obj, "fields", [])
                 if getattr(f, "name", "") in opportunity.candidate_fields and getattr(f, "category", None)
             }
             opp_cats = [c for c in field_cats if c]
@@ -1638,8 +1639,9 @@ class ExperimentPlanner:
                 "region": "USA",
                 "decay": "4" if turnover < 0.10 or pnl > 200000.0 else "10",
             }
-        if hypothesis and getattr(hypothesis, "required_intents", None):
-            plan_params["required_intents"] = list(hypothesis.required_intents)
+        req_intents = getattr(hypothesis, "required_intents", None) if hypothesis else None
+        if req_intents:
+            plan_params["required_intents"] = list(req_intents)
 
         return ExperimentPlan(
             plan_id=plan_id,

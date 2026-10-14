@@ -379,6 +379,15 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 MAX_STATE_ERRORS,
             )
             return output
+        if current.candidate is None:
+            output = _with_event(
+                current,
+                "browser_simulate",
+                "SIMULATION_BLOCKED",
+                reason="MISSING_CANDIDATE",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
         intent_map = None
         if current.hypothesis_card is not None:
             mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
@@ -730,6 +739,15 @@ def _submit_preflight(state: GraphState) -> GraphState:
             "SUBMISSION_BLOCKED",
             reason=qual_reasons[0],
             reasons=qual_reasons,
+        )
+        result["status"] = RunStatus.BLOCKED.value
+        return result
+    if current.candidate is None:
+        result = _with_event(
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="MISSING_CANDIDATE",
         )
         result["status"] = RunStatus.BLOCKED.value
         return result

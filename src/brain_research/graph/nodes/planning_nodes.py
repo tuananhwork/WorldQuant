@@ -77,8 +77,10 @@ def _planner_agent(
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:
         if current.current_hypothesis is None:
-            return _with_event(
-                current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"
+            return dict(
+                _with_event(
+                    current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"
+                )
             )
 
         active_planner = planner or ExperimentPlanner(
@@ -236,7 +238,7 @@ def _planner_agent(
                     _intent_map_unsupported = True
 
         popped_hypothesis_update = {}
-        if _intent_map_unsupported:
+        if _intent_map_unsupported and current.current_hypothesis is not None:
             curr_hyp_id = current.current_hypothesis.hypothesis_id
             (
                 popped_hyp,
@@ -273,15 +275,16 @@ def _planner_agent(
                     }
                 )
                 intent_map = new_intent_map
+                effective_packet = new_packet or current.research_packet
                 popped_hypothesis_update = {
                     "current_hypothesis": popped_hyp.model_dump(mode="json"),
                     "hypothesis_card": new_card.model_dump(mode="json"),
                     "field_intent_map": new_intent_map.model_dump(mode="json"),
                     "research_packet": (
-                        new_packet or current.research_packet
-                    ).model_dump(mode="json")
-                    if (new_packet or current.research_packet)
-                    else None,
+                        effective_packet.model_dump(mode="json")
+                        if effective_packet is not None
+                        else None
+                    ),
                     "hypothesis_queue": [
                         h.model_dump(mode="json") if hasattr(h, "model_dump") else h
                         for h in remaining_queue
@@ -332,10 +335,17 @@ def _planner_agent(
             if latest_finding is not None
             else None
         )
+        if current.current_hypothesis is None:
+            return dict(
+                _with_event(
+                    current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"
+                )
+            )
+        active_hyp = current.current_hypothesis
         hyp_exps = [
             e
             for e in current.experiments
-            if e.hypothesis_id == current.current_hypothesis.hypothesis_id
+            if e.hypothesis_id == active_hyp.hypothesis_id
         ]
         cand_expr = current.candidate.expression if current.candidate else None
         if cand_expr in ("PENDING_GENERATION", "", None) or (
@@ -345,7 +355,7 @@ def _planner_agent(
         base_expr = cand_expr if hyp_exps else None
         try:
             plan = active_planner.plan_next_experiment(
-                hypothesis=current.current_hypothesis,
+                hypothesis=active_hyp,
                 prior_experiments=current.experiments,
                 findings=current.findings,
                 allocation_contract=current.allocation_contract,
@@ -384,13 +394,18 @@ def _planner_agent(
                 reason="NO_CATALOG_VALID_INTERVENTION",
                 detail=str(exc),
             )
-            output.update(
+            output_dict = dict(output)
+            output_dict.update(
                 {
                     "status": RunStatus.BLOCKED.value,
-                    "candidate": current.candidate.model_copy(
-                        update={"status": CandidateStatus.BLOCKED}
-                    ).model_dump(mode="json"),
-                    "candidate_id": current.candidate.candidate_id,
+                    "candidate": (
+                        current.candidate.model_copy(
+                            update={"status": CandidateStatus.BLOCKED}
+                        ).model_dump(mode="json")
+                        if current.candidate is not None
+                        else None
+                    ),
+                    "candidate_id": current.candidate.candidate_id if current.candidate is not None else None,
                     "errors": bound_errors(
                         [
                             *current.errors,
@@ -399,7 +414,7 @@ def _planner_agent(
                     ),
                 }
             )
-            return output
+            return output_dict
         if current.allocation_contract:
             plan = plan.model_copy(
                 update={
@@ -430,16 +445,17 @@ def _planner_agent(
                     }
                 }
             )
-        output["experiment_plan"] = plan.model_dump(mode="json")
+        out_dict = dict(output)
+        out_dict["experiment_plan"] = plan.model_dump(mode="json")
         if intent_map is not None:
-            output["field_intent_map"] = intent_map.model_dump(mode="json")
+            out_dict["field_intent_map"] = intent_map.model_dump(mode="json")
         if directive is not None:
-            output["experiment_directive"] = directive.model_dump(mode="json")
+            out_dict["experiment_directive"] = directive.model_dump(mode="json")
         if getattr(plan, "settings", None):
-            output["simulation_settings"] = plan.settings
-        output.update(pivoted_update)
-        output.update(popped_hypothesis_update)
-        return output
+            out_dict["simulation_settings"] = plan.settings
+        out_dict.update(pivoted_update)
+        out_dict.update(popped_hypothesis_update)
+        return out_dict
 
     return node
 
