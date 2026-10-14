@@ -145,11 +145,8 @@ def test_prompt_expression_neutrality() -> None:
     system_prompt = call_args.kwargs.get("system", "")
     user_prompt = call_args.kwargs.get("user", "")
 
-    # Check for Cross-Dataset Exploration guidance
-    assert "Cross-Dataset Exploration" in system_prompt
-    assert "OPTIONS" in system_prompt
-
     # Ensure no forced named archetypes
     assert "Archetype 1" not in system_prompt
     assert "Archetype 2" not in system_prompt
     assert "without requiring any named semantic archetype" in user_prompt
+

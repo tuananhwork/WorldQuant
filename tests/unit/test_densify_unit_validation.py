@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
 
 from brain_research.application.ast_validator import (
     validate_ast_expression,
     validate_densify_units,
 )
-from brain_research.application.generation import AlphaGenerator
-from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.config import Settings
 from brain_research.domain.alpha import (
     CatalogField,
     ExpressionCompiler,
@@ -150,34 +146,6 @@ def test_alternative_backfill_operators_pass_validation() -> None:
 
     val2 = compiler.validate("group_backfill(sales, subindustry, 5)")
     assert val2.valid is True
-
-
-def test_generation_prompt_guidance_contains_densify_and_backfill_rules() -> None:
-    """Task 3: Verify LLM system prompt in generation.py clarifies densify vs backfill."""
-    catalog = default_catalog()
-    client = OpenAICompatibleClient(Settings())
-    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
-    packet = _sample_packet(
-        "pkt-test-01", "Testing densify prompt guidance in AlphaGenerator"
-    )
-
-    captured_prompts: dict[str, str] = {}
-
-    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
-        captured_prompts["system"] = str(kwargs.get("system", ""))
-        captured_prompts["user"] = str(kwargs.get("user", ""))
-        model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Testing densify", expressions=["rank(close)"])
-
-    client.complete_json = mock_complete_json  # type: ignore[assignment]
-    generator.generate(packet)
-
-    system_prompt = captured_prompts.get("system", "")
-
-    assert "densify" in system_prompt
-    assert "Group units" in system_prompt or "group classification" in system_prompt
-    assert "ts_backfill" in system_prompt
-    assert "group_backfill" in system_prompt
 
 
 def test_ast_validator_module_interface() -> None:

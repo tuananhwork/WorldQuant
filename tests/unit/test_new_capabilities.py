@@ -2,7 +2,7 @@
 
 from brain_research.application.generation import _build_cartography_feedback
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.cartography import FactorCartography, FactorTheme
+from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     EvaluationDecision,
@@ -98,12 +98,12 @@ def test_cartography_feedback_formatting():
     cart = FactorCartography()
     for _ in range(20):
         cart.record_experiment(
-            FactorTheme.PRICE_MOMENTUM_REVERSAL,
+            "PRICE_MOMENTUM_REVERSAL",
             passed=False,
             rejection_reasons=["SELF_CORRELATION"],
         )
     cart.record_experiment(
-        FactorTheme.VOLUME_LIQUIDITY, passed=True, fields_used=["volume", "adv20"]
+        "VOLUME_LIQUIDITY", passed=True, fields_used=["volume", "adv20"]
     )
 
     feedback = _build_cartography_feedback(cart)

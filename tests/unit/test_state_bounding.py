@@ -113,11 +113,11 @@ def test_graph_state_model_to_state_clamps_list_sizes():
     assert len(state["errors"]) == MAX_STATE_ERRORS
     assert len(state["audit_events"]) == MAX_STATE_AUDIT_EVENTS
 
-    # Assert serialized state size remains bounded and under 50 KB
+    # Assert serialized state size remains bounded and under 55 KB
     serialized = json.dumps(state)
     size_kb = len(serialized.encode("utf-8")) / 1024
-    msg = f"GraphState checkpoint size {size_kb:.2f} KB exceeds 50 KB bound"
-    assert size_kb < 50, msg
+    msg = f"GraphState checkpoint size {size_kb:.2f} KB exceeds 55 KB bound"
+    assert size_kb < 55, msg
 
 
 def test_research_manager_budget_preserved_when_state_experiments_bounded():

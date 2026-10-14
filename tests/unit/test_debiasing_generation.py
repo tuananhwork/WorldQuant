@@ -88,19 +88,8 @@ def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constra
     assert "ECONOMIC INTUITIONS & DIVERSE ALPHA ARCHETYPES:" not in system_prompt
     assert "Archetype 1: Conditional Trigger" not in system_prompt
     assert "ts_zscore, ts_delta, ts_regression" not in system_prompt
-    assert "group_rank, group_neutralize, group_zscore" not in system_prompt
     assert "e.g. ts_decay_linear" not in system_prompt
 
-    # 3. Prove instructions are built from catalog metadata and dynamic safety/schema constraints
-    assert "CATALOG METADATA:" in system_prompt
-    assert "Available Operator Categories:" in system_prompt
-    assert "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:" in system_prompt
-    assert "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:" in system_prompt
-    assert "EXPLORATION AND DIVERSITY GUIDANCE:" in system_prompt
-    assert (
-        f"Return 1 to {generator.max_candidates} valid, distinct FASTEXPR expressions."
-        in system_prompt
-    )
 
 
 def test_expression_priority_does_not_favor_named_operators() -> None:
@@ -1147,19 +1136,6 @@ def test_system_prompt_complete_debiasing_no_named_operators() -> None:
             f"Operator '{op}' must NOT appear in system prompt"
         )
 
-    # Verify abstract guards
-    assert (
-        "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures)."
-        in system_prompt
-    )
-    assert (
-        "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing."
-        in system_prompt
-    )
-    assert (
-        "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing."
-        in system_prompt
-    )
 
 
 def test_prior_feedback_masks_passed_expression() -> None:

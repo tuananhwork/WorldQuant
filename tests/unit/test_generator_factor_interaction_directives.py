@@ -10,10 +10,10 @@ from brain_research.llm_contracts.generation.schemas import AlphaGenerationInput
 
 
 def test_generation_system_prompt_has_interaction_and_scale_rules() -> None:
-    """Verify system prompt contains rules against EPS subtraction mismatch, rank multiplication, and sparsity."""
-    assert "Factor Interaction & Scale Hygiene (ADR-206)" in GENERATION_SYSTEM_PROMPT
-    assert "Anti-Multiplication Trap" in GENERATION_SYSTEM_PROMPT
-    assert "Sub-Universe Sparsity Safeguard" in GENERATION_SYSTEM_PROMPT
+    """Verify system prompt contains debiased factor interaction, scale alignment, and sparsity awareness rules (ADR-212)."""
+    assert "Factor Interaction & Sparsity Awareness" in GENERATION_SYSTEM_PROMPT
+    assert "Scale & Horizon Alignment" in GENERATION_SYSTEM_PROMPT
+    assert "Sub-Universe Coverage" in GENERATION_SYSTEM_PROMPT
 
 
 def test_generation_user_prompt_serializes_field_specifications() -> None:

@@ -140,7 +140,7 @@ def test_finding_synthesizer_passes_temperature_and_max_tokens() -> None:
     assert finding is not None
     assert finding.conclusion == "Synthesized finding"
 
-    # Verify complete_json kwargs
+    # Verify complete_json kwargs (ADR-205 streamlined default_max_tokens to 512)
     call_kwargs = mock_gen.complete_json.call_args.kwargs
     assert call_kwargs.get("temperature") == 1.0
-    assert call_kwargs.get("max_tokens") == 2048
+    assert call_kwargs.get("max_tokens") == 512

@@ -130,7 +130,8 @@ def test_generate_optimization_variants_no_mechanical_wrapping():
     )
 
     variants = optimizer.generate_optimization_variants(base_expr)
-    assert variants == []
+    # ADR-216: Deterministic parameter grid sweep generates valid AST variants without mechanical string concatenation
+    assert all(ExpressionCompiler(default_catalog()).validate(v).valid for v in variants)
 
 
 def test_alpha_optimizer_improves_candidate():

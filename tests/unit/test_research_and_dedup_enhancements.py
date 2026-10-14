@@ -1,7 +1,7 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from brain_research.application.thematic_research import build_thematic_sources
+from brain_research.application.sources import build_research_sources
 from brain_research.config import Settings
 from brain_research.domain.models import AlphaCandidate, CandidateStatus
 from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
@@ -96,11 +96,11 @@ def test_sanitize_fallback_hypothesis_statement():
 
 def test_dynamic_thematic_sources_rotation():
     allowed_hosts = {"arxiv.org", "export.arxiv.org", "fred.stlouisfed.org"}
-    sources_idx0 = build_thematic_sources(
-        "ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=0
+    sources_idx0 = build_research_sources(
+        topic="ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=0
     )
-    sources_idx1 = build_thematic_sources(
-        "ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=1
+    sources_idx1 = build_research_sources(
+        topic="ANALYST_CONSENSUS", allowed_hosts=allowed_hosts, iteration_index=1
     )
 
     assert len(sources_idx0) > 0
@@ -110,12 +110,11 @@ def test_dynamic_thematic_sources_rotation():
 
 
 def test_thematic_sources_query_and_offset_rotation():
-    from brain_research.application.thematic_research import build_thematic_sources
-    from brain_research.domain.cartography import FactorTheme
+    from brain_research.application.sources import build_research_sources
 
-    sources_0 = build_thematic_sources(FactorTheme.ANALYST_SENTIMENT, iteration_index=0)
-    sources_1 = build_thematic_sources(FactorTheme.ANALYST_SENTIMENT, iteration_index=1)
-    sources_2 = build_thematic_sources(FactorTheme.ANALYST_SENTIMENT, iteration_index=2)
+    sources_0 = build_research_sources(topic="ANALYST_SENTIMENT", iteration_index=0)
+    sources_1 = build_research_sources(topic="ANALYST_SENTIMENT", iteration_index=1)
+    sources_2 = build_research_sources(topic="ANALYST_SENTIMENT", iteration_index=2)
 
     arxiv_0 = [s for s in sources_0 if "export.arxiv.org" in s][0]
     arxiv_1 = [s for s in sources_1 if "export.arxiv.org" in s][0]

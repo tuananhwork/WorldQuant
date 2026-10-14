@@ -189,4 +189,5 @@ def test_validate_ast_expression_facade_supports_catalog_with_events() -> None:
 def test_clear_cache_invalidates_validation_cache() -> None:
     """ExpressionCompiler.clear_cache clears both tokenize and validation caches."""
     ExpressionCompiler.clear_cache()
-    # Cache cleared without error
+    info = ExpressionCompiler._tokenize.cache_info()
+    assert info.currsize == 0

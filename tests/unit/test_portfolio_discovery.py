@@ -9,7 +9,7 @@ from __future__ import annotations
 from brain_research.application.planner import ExperimentPlanner
 from brain_research.application.promotion import PromotionService
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.cartography import FactorCartography, FactorTheme
+from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
@@ -164,7 +164,7 @@ def test_degenerate_constant_return_series() -> None:
 def test_portfolio_saturation_detection() -> None:
     """FactorCartography detects crowded themes and reflects saturation in PortfolioAssessment."""
     cartography = FactorCartography()
-    theme = FactorTheme.PRICE_MOMENTUM_REVERSAL
+    theme = "PRICE_MOMENTUM_REVERSAL"
 
     for i in range(20):
         cartography.record_promoted_alpha(
@@ -280,13 +280,13 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
     cartography = FactorCartography()
 
     cartography.record_promoted_alpha(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL, "rank(close)"
+        "PRICE_MOMENTUM_REVERSAL", "rank(close)"
     )
     cartography.record_promoted_alpha(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_rank(close, 5)"
+        "PRICE_MOMENTUM_REVERSAL", "ts_rank(close, 5)"
     )
     cartography.record_promoted_alpha(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_decay_linear(rank(close), 5)"
+        "PRICE_MOMENTUM_REVERSAL", "ts_decay_linear(rank(close), 5)"
     )
 
     hyp = ResearchHypothesis(

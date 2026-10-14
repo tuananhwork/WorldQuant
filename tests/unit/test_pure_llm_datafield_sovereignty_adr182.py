@@ -11,9 +11,6 @@ Verifies:
 
 from unittest.mock import MagicMock
 
-from brain_research.application.theme_diversification import (
-    THEME_GUIDANCE_CATALOG,
-)
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
 from brain_research.domain.models import (
@@ -22,7 +19,6 @@ from brain_research.domain.models import (
     Horizon,
     HorizonUnit,
     HypothesisStatus,
-    InvestmentThemeEnum,
     ResearchHypothesis,
 )
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
@@ -47,14 +43,6 @@ def _build_test_catalog() -> BrainCatalog:
             CatalogOperator(name="rank", category="Cross Sectional", min_args=1, max_args=1, signature="rank(x)")
         ],
     )
-
-
-def test_theme_guidance_contains_no_unsupported_13f_or_insider():
-    """Verify that no theme guidance contains '13f' or 'insider' keywords."""
-    for theme, guidance in THEME_GUIDANCE_CATALOG.items():
-        kws = [str(k).lower().strip() for k in guidance.get("target_keywords", [])]
-        assert "13f" not in kws, f"Theme {theme} contains forbidden '13f' keyword"
-        assert "insider" not in kws, f"Theme {theme} contains forbidden 'insider' keyword"
 
 
 def test_schema_driven_field_validation():
@@ -88,7 +76,7 @@ def test_align_hypothesis_preserves_llm_keywords_via_union():
 
     aligned = _align_hypothesis_to_allocation(
         hyp,
-        theme=InvestmentThemeEnum.SHORT_INTEREST,
+        theme="short_interest",
         catalog=cat,
         allocation={},
     )
@@ -103,11 +91,19 @@ def test_align_hypothesis_preserves_llm_keywords_via_union():
 def test_cartography_nodes_updates_both_candidate_and_allocation_candidate_fields():
     """DataCartographer node must update both candidate_fields and allocation_candidate_fields in allocation_contract."""
     catalog = _build_test_catalog()
+    from brain_research.domain.models import DataCartographyConceptMapping
+
     mock_agent = MagicMock()
     mock_agent.explore_and_map.return_value = DataCartographyContract(
         cartography_status="COMPLETED",
         reasoning_summary="Tested exploration",
-        mapped_concepts=[],
+        mapped_concepts=[
+            DataCartographyConceptMapping(
+                concept_name="volatility skew",
+                selected_fields=["volume", "implied_volatility_mean_skew_20"],
+                rationale="Direct catalog match",
+            )
+        ],
         final_selected_fields=["volume", "implied_volatility_mean_skew_20"],
         suggested_grouping_field="subindustry",
     )

@@ -16,7 +16,7 @@ from brain_research.application.generation import (
     _build_prior_feedback,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.cartography import FactorCartography, FactorTheme
+from brain_research.domain.cartography import FactorCartography
 
 # ============================================================================
 # 1. Cartography Theme Saturation Recalibration Tests (N >= 20, Fail Rate >= 0.85)
@@ -24,9 +24,9 @@ from brain_research.domain.cartography import FactorCartography, FactorTheme
 
 
 def test_theme_saturation_requires_minimum_20_samples() -> None:
-    """Standard factor themes must NOT be marked saturated when N < 20, even with 100% failure rate."""
+    """Standard factor categories must NOT be marked saturated when N < 20, even with 100% failure rate."""
     cartography = FactorCartography()
-    theme = FactorTheme.VOLUME_LIQUIDITY
+    theme = "VOLUME_LIQUIDITY"
 
     # Record 19 failed experiments (N = 19 < 20)
     for _ in range(19):
@@ -38,14 +38,14 @@ def test_theme_saturation_requires_minimum_20_samples() -> None:
     assert cartography.get_failure_rate(theme) == 1.0
     # Must NOT be saturated because N < 20
     assert cartography.is_theme_saturated(theme) is False
-    assert theme.value not in cartography.saturated_themes
+    assert theme not in cartography.saturated_themes
     assert cartography.get_theme_saturation_score(theme) < 0.60
 
 
 def test_theme_saturation_triggers_at_n20_with_high_fail_rate() -> None:
-    """Theme with N >= 20, fail_rate >= 0.85, and >= 30% ratio IS marked saturated."""
+    """Category with N >= 20, fail_rate >= 0.85, and >= 30% ratio IS marked saturated."""
     cartography = FactorCartography()
-    theme = FactorTheme.QUALITY_PROFITABILITY
+    theme = "QUALITY_PROFITABILITY"
 
     # Record 20 experiments: 18 failed (90%), 2 passed -> fail_rate = 0.90 >= 0.85
     for _ in range(18):
@@ -57,13 +57,13 @@ def test_theme_saturation_triggers_at_n20_with_high_fail_rate() -> None:
 
     assert cartography.get_experiment_count(theme) == 20
     assert cartography.get_failure_rate(theme) == 0.90
-    assert theme.value in cartography.saturated_themes
+    assert theme in cartography.saturated_themes
 
 
 def test_theme_saturation_not_triggered_with_low_fail_rate() -> None:
-    """Theme with N = 25 but low failure rate (e.g. 50%) is NOT saturated."""
+    """Category with N = 25 but low failure rate (e.g. 50%) is NOT saturated."""
     cartography = FactorCartography()
-    theme = FactorTheme.PRICE_MOMENTUM_REVERSAL
+    theme = "PRICE_MOMENTUM_REVERSAL"
 
     for _ in range(12):
         cartography.record_experiment(theme, passed=False)
@@ -72,14 +72,14 @@ def test_theme_saturation_not_triggered_with_low_fail_rate() -> None:
 
     assert cartography.get_experiment_count(theme) == 25
     assert cartography.get_failure_rate(theme) < 0.85
-    assert theme.value not in cartography.saturated_themes
+    assert theme not in cartography.saturated_themes
 
 
 def test_theme_saturation_ratio_condition() -> None:
-    """Theme saturation respects the >= 30% of total experiments or count >= 20 condition."""
+    """Category saturation respects the >= 30% of total experiments or count >= 20 condition."""
     cartography = FactorCartography()
-    t1 = FactorTheme.VOLUME_LIQUIDITY
-    t2 = FactorTheme.MACRO_CROSS_ASSET
+    t1 = "VOLUME_LIQUIDITY"
+    t2 = "MACRO_CROSS_ASSET"
 
     # t1: 20 failed experiments
     for _ in range(20):
@@ -89,8 +89,8 @@ def test_theme_saturation_ratio_condition() -> None:
     for _ in range(5):
         cartography.record_experiment(t2, passed=False)
 
-    assert t1.value in cartography.saturated_themes
-    assert t2.value not in cartography.saturated_themes  # N < 20
+    assert t1 in cartography.saturated_themes
+    assert t2 not in cartography.saturated_themes  # N < 20
 
 
 # ============================================================================

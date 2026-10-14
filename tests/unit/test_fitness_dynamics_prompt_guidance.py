@@ -7,10 +7,6 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.generation import (
-    AlphaGenerator,
-    GeneratedAlphaBatch,
-)
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -43,41 +39,6 @@ def _make_test_packet() -> ResearchPacket:
         created_at=datetime.now(timezone.utc),
         context_snapshot_hash=hashlib.sha256(b"fitness-test").hexdigest(),
     )
-
-
-def test_alpha_generator_system_prompt_contains_fitness_dynamics():
-    """Verify that AlphaGenerator system prompt explains Fitness dynamics mathematically
-
-    and guides lookback window selection without hardcoding sample formulas.
-    """
-    catalog = default_catalog()
-    mock_client = MagicMock()
-    mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Cashflow estimate revisions momentum",
-        expressions=[
-            "group_neutralize(ts_decay_linear(group_rank(ts_delta(operating_income, 20), subindustry), 15), subindustry)"
-        ],
-    )
-
-    generator = AlphaGenerator(catalog=catalog, client=mock_client)
-    packet = _make_test_packet()
-
-    generator.generate(packet=packet)
-
-    call_args = mock_client.complete_json.call_args
-    system_prompt = call_args.kwargs.get("system") or call_args[1].get("system", "")
-
-    # 1. Must contain mathematical intuition for Fitness dynamics
-    assert "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:" in system_prompt
-    assert "sqrt(" in system_prompt or "square root" in system_prompt.lower()
-    assert "Turnover" in system_prompt or "turnover" in system_prompt
-
-    # 2. Must guide lookback windows matching economic update frequency (10-30 days for accounting/forecasts)
-    assert "10-30 days" in system_prompt or "10 to 30 days" in system_prompt or "medium lookback" in system_prompt.lower()
-
-    # 3. Must NOT hardcode any sample formula (Zero Sample Alpha Rule)
-    assert "rank(close)" not in system_prompt
-    assert "ts_delta(close, 5)" not in system_prompt
 
 
 def test_alpha_refiner_system_prompt_contains_fitness_and_lookback_guidance():

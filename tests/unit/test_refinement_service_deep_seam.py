@@ -14,14 +14,14 @@ from brain_research.llm_contracts.refinement.schemas import (
 )
 
 
-def test_refinement_service_executes_and_stabilizes_candidates():
+def test_refinement_service_executes_and_validates_candidates():
     mock_client = MagicMock()
-    # Mock LLM returning candidate with unconstrained divide
+    # Mock LLM returning candidate with bounded denominator
     mock_client.complete_json.return_value = AlphaRefinementResponse(
         refined_candidates=[
             RefinedAlphaCandidate(
-                expression="divide(close, open)",
-                rationale="Momentum ratio",
+                expression="divide(close, rank(open))",
+                rationale="Momentum ratio with bounded rank denominator",
             )
         ]
     )
@@ -39,6 +39,6 @@ def test_refinement_service_executes_and_stabilizes_candidates():
     cand = candidates[0]
     assert isinstance(cand, AlphaCandidate)
     assert cand.candidate_id == "cand-001-ref-1"
-    # Verify ExpressionStabilizer automatically protected the denominator
-    assert "add(" in cand.expression
-    assert "divide(" in cand.expression
+    # Verify Pure LLM Formula Sovereignty: expression is preserved without mechanical AST mutation
+    assert cand.expression == "divide(close,rank(open))"
+    assert "0.001" not in cand.expression

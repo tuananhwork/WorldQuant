@@ -188,16 +188,6 @@ def test_positive_and_negative_bias_removed_from_system_prompt() -> None:
     assert not re.search(r"nest or repeat rank[^\n]*more than", sys_p, re.IGNORECASE)
     assert not re.search(r"maximum \d+ rank calls", sys_p, re.IGNORECASE)
 
-    # Duplicate sentence removal
-    dup_sentence = (
-        "Ensure signal persistence and turnover align with the economic horizon. "
-        "Rely on structural persistence, regime triggers, long-window statistics, "
-        "or simulation-level portfolio decay rather than forcing redundant time-series smoothing."
-    )
-    assert sys_p.count(dup_sentence) == 1, (
-        "The horizon persistence sentence must appear exactly once"
-    )
-
 
 def test_exploration_guidance_is_non_mandatory() -> None:
     """Exploration guidance must use GUIDANCE instead of MANDATE and not enforce alternative data."""

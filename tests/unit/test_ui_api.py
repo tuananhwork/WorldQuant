@@ -438,55 +438,6 @@ def test_audit_events_endpoint(tmp_path):
     assert empty_filtered["total_events"] == 0
 
 
-def test_tab_knowledge_ui_structure_and_handlers(tmp_path):
-    """Test Tab 4 DOM elements, search inputs, and JS handlers."""
-    settings = Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}")
-    client = TestClient(create_app(settings))
-
-    resp = client.get("/")
-    assert resp.status_code == 200
-    static_path = (
-        Path(__file__).parent.parent.parent
-        / "src"
-        / "brain_research"
-        / "ui"
-        / "index.html"
-    )
-    html = (
-        static_path.read_text(encoding="utf-8") if static_path.exists() else resp.text
-    )
-
-    # Tab 4 panel and containers
-    assert 'id="tab-knowledge"' in html
-    assert 'id="findings-table-body"' in html
-    assert 'id="catalog-items-grid"' in html
-
-    # Input elements and handlers
-    assert 'id="findings-search-input"' in html
-    assert 'onkeyup="filterFindings(this.value)"' in html
-    assert 'oninput="filterFindings(this.value)"' in html
-
-    assert 'id="catalog-search-input"' in html
-    assert 'onkeyup="filterCatalogItems(this.value)"' in html
-    assert 'oninput="filterCatalogItems(this.value)"' in html
-
-    # Buttons for view switching
-    assert 'id="cat-btn-operators"' in html
-    assert 'id="cat-btn-fields"' in html
-    assert "switchCatalogView('operators')" in html
-    assert "switchCatalogView('fields')" in html
-
-    # JS Controller functions
-    assert "function fetchFindingsData()" in html
-    assert "function renderFindingsTable(findings)" in html
-    assert "function filterFindings(query)" in html
-    assert "function fetchCatalogData()" in html
-    assert "function switchCatalogView(view)" in html
-    assert "function renderCatalogItems(customItems)" in html
-    assert "function filterCatalogItems(query)" in html
-    assert "escapeHTML" in html
-
-
 def test_tab_alpha_lab_ui_structure_and_handlers(tmp_path):
     """Test Tab 2 DOM elements, lineage endpoints, and JS handlers."""
     settings = Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}")
@@ -535,41 +486,6 @@ def test_tab_alpha_lab_ui_structure_and_handlers(tmp_path):
         )
 
     client = TestClient(create_app(settings))
-
-    # Check dashboard HTML structure
-    resp = client.get("/")
-    assert resp.status_code == 200
-    static_path = (
-        Path(__file__).parent.parent.parent
-        / "src"
-        / "brain_research"
-        / "ui"
-        / "index.html"
-    )
-    html = (
-        static_path.read_text(encoding="utf-8") if static_path.exists() else resp.text
-    )
-
-    assert 'id="tab-alpha-lab"' in html
-    assert 'id="lineage-candidate-select"' in html
-    assert 'id="candidate-lineage-container"' in html
-    assert 'id="lineage-timeline"' in html
-    assert 'id="expression-ast-highlighted"' in html
-    assert 'id="highlighted-expr-box"' in html
-    assert 'id="candidate-metrics-badges"' in html
-    assert 'id="diff-sharpe-delta"' in html
-    assert 'id="diff-fitness-delta"' in html
-    assert 'id="diff-turnover-delta"' in html
-    assert 'id="diff-strategy-note"' in html
-
-    assert "function loadCandidateLineage(" in html
-    assert "function renderLineageTimeline(" in html
-    assert "function renderExpressionSyntax(" in html
-    assert "function renderMutationDiff(" in html
-    assert "function copyHighlightedExpr(" in html
-
-    assert "window.loadCandidateLineage = loadCandidateLineage;" in html
-    assert "window.copyHighlightedExpr = copyHighlightedExpr;" in html
 
     # Check lineage API with candidate having None simulation metrics
     lineage_resp = client.get(f"/api/runs/{run_id}/lineage/cand-null-metrics")
@@ -669,44 +585,6 @@ def test_tab_history_ui_structure_and_api_endpoints(tmp_path):
     )
     assert invalid_resp.status_code == 422
 
-    # Validation failure (e.g. max_iterations out of bounds)
-    invalid_resp = client.post(
-        "/api/runs/start", json={"loop": True, "max_iterations": -1}
-    )
-    assert invalid_resp.status_code == 422
-
-    # 4. Check HTML structure for Tab 5 and JS functions
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    html = _get_static_ui_html(html_resp.text)
-
-    assert 'id="tab-history"' in html
-    assert 'id="runs-table-body"' in html
-    assert 'id="modal-new-run"' in html
-    assert 'id="runs-history-limit"' in html
-    assert 'id="runs-count-badge"' in html
-    assert 'id="input-run-id"' in html
-    assert 'id="input-max-iterations"' in html
-    assert 'id="input-source-uris"' in html
-    assert 'id="btn-submit-run"' in html
-
-    assert "function loadRunsHistory()" in html
-    assert "function inspectRun(" in html
-    assert "function openRunModal()" in html
-    assert "function closeRunModal()" in html
-    assert "function submitNewRun()" in html
-    assert "function copyAuditHash()" in html
-    assert "function copyJson(" in html
-    assert "function getRunStatusBadgeClass(" in html
-
-    assert "window.loadRunsHistory = loadRunsHistory;" in html
-    assert "window.inspectRun = inspectRun;" in html
-    assert "window.openRunModal = openRunModal;" in html
-    assert "window.closeRunModal = closeRunModal;" in html
-    assert "window.submitNewRun = submitNewRun;" in html
-    assert "window.copyAuditHash = copyAuditHash;" in html
-    assert "window.copyJson = copyJson;" in html
-
 
 def test_tab_analytics_ui_structure_and_portfolio_summary_robustness(tmp_path):
     """Test Tab 3 analytics structure, JS functions, and API robustness."""
@@ -785,32 +663,17 @@ def test_tab_analytics_ui_structure_and_portfolio_summary_robustness(tmp_path):
         data["correlation_matrix"]["matrix"]
     )
 
-    # 2. Check HTML structure for Tab 3 analytics elements & JS functions
-    html_resp = client.get("/")
-    assert html_resp.status_code == 200
-    html = _get_static_ui_html(html_resp.text)
+    # 2. Verify no nulls or NaNs in output metrics
+    assert isinstance(data["portfolio_sharpe"], (int, float))
+    assert isinstance(data["portfolio_fitness"], (int, float))
+    assert isinstance(data["portfolio_turnover"], (int, float))
 
-    assert 'id="tab-analytics"' in html
-    assert 'id="chart-pnl"' in html
-    assert 'id="chart-radar"' in html
-    assert 'id="chart-heatmap"' in html
+    for alpha in data["alphas"]:
+        assert isinstance(alpha["sharpe"], (int, float))
+        assert isinstance(alpha["fitness"], (int, float))
+        assert isinstance(alpha["turnover"], (int, float))
 
-    # Metric card IDs
-    assert 'id="metric-portfolio-sharpe"' in html
-    assert 'id="metric-portfolio-fitness"' in html
-    assert 'id="metric-annualized-return"' in html
-    assert 'id="metric-portfolio-turnover"' in html
-    assert 'id="metric-max-drawdown"' in html
-    assert 'id="metric-avg-margin"' in html
-
-    # Refresh button
-    assert 'onclick="refreshPortfolioData()"' in html
-
-    # JS functions
-    assert "function initCharts()" in html
-    assert "function resizeCharts()" in html
-    assert "async function fetchPortfolioData()" in html
-    assert "refreshPortfolioData" in html
-    assert "function rebuildChartsForTheme()" in html
-    assert "echarts.getInstanceByDom(" in html
-    assert "window.refreshPortfolioData = refreshPortfolioData;" in html
+    assert "correlation_matrix" in data
+    assert len(data["correlation_matrix"]["labels"]) == len(
+        data["correlation_matrix"]["matrix"]
+    )

@@ -120,7 +120,6 @@ def test_effective_independent_count_pca_trace() -> None:
     """N_eff evaluates to 1.0 for correlated expressions and ~3.0 for orthogonal."""
     from brain_research.domain.manager import (
         FactorCartography,
-        FactorTheme,
         compute_effective_independent_count,
     )
 
@@ -146,12 +145,12 @@ def test_effective_independent_count_pca_trace() -> None:
     cartography = FactorCartography()
     for expr in correlated_exprs:
         cartography.record_promoted_alpha(
-            FactorTheme.PRICE_MOMENTUM_REVERSAL, expression=expr
+            "PRICE_MOMENTUM_REVERSAL", expression=expr
         )
 
-    assert cartography.get_portfolio_count(FactorTheme.PRICE_MOMENTUM_REVERSAL) == 3
+    assert cartography.get_portfolio_count("PRICE_MOMENTUM_REVERSAL") == 3
     assert (
-        cartography.get_effective_portfolio_count(FactorTheme.PRICE_MOMENTUM_REVERSAL)
+        cartography.get_effective_portfolio_count("PRICE_MOMENTUM_REVERSAL")
         == 1.0
     )
 

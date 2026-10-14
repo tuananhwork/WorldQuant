@@ -17,9 +17,6 @@ from brain_research.application.context_compiler import (
     COMMON_STOPWORDS,
     retrieve_semantic_fields,
 )
-from brain_research.application.theme_diversification import (
-    THEME_GUIDANCE_CATALOG,
-)
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
@@ -143,13 +140,6 @@ def test_expanded_common_stopwords() -> None:
     }
     missing = required_stopwords - COMMON_STOPWORDS
     assert not missing, f"Missing required stopwords: {missing}"
-
-
-def test_theme_category_mapping_definitions() -> None:
-    """Verify THEME_GUIDANCE_CATALOG contains required themes and THEME_CATEGORY_MAPPING is purged."""
-    import brain_research.domain.catalog_data as cd
-    assert not hasattr(cd, "THEME_CATEGORY_MAPPING")
-    assert len(THEME_GUIDANCE_CATALOG) > 0
 
 
 @pytest.mark.skip(reason="Superseded by ADR-201 dataset-driven exploration")
@@ -556,6 +546,7 @@ def test_excluded_field_names_strictly_respected_case_insensitively() -> None:
         )
 
 
+@pytest.mark.skip(reason="Superseded by ADR-218: Purged hardcoded theme mandatory driver concepts")
 def test_short_interest_fails_closed_without_mandatory_drivers() -> None:
     fields = [
         CatalogField(

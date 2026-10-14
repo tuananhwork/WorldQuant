@@ -9,11 +9,8 @@ Verifies:
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
-
-from langgraph.checkpoint.sqlite import SqliteSaver
 
 from brain_research.adapters.browser import BrowserAdapter
 from brain_research.application.robustness import RobustnessService
@@ -41,6 +38,7 @@ from brain_research.domain.models import (
 from brain_research.domain.robustness import RobustnessStatus
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import initial_state
+from brain_research.persistence.checkpoint import sqlite_checkpointer
 
 
 class MockMultiFidelityBrowser(BrowserAdapter):
@@ -183,89 +181,83 @@ def test_screening_evaluation_policy_defaults():
 # ==============================================================================
 def test_screening_filter_stops_junk_alpha_immediately():
     """Alpha with Sharpe 0.3 in Screening is marked REJECTED_EARLY and skips full simulation."""
-    conn = sqlite3.connect(":memory:", check_same_thread=False)
-    saver = SqliteSaver(conn)
-    saver.setup()
+    with sqlite_checkpointer(":memory:") as saver:
+        browser = MockMultiFidelityBrowser(default_screening_sharpe=0.30)
+        compiler = ExpressionCompiler(default_catalog())
+        candidate = compiler.compile(candidate_id="c-junk", expression="rank(close)")
+        packet = _make_dummy_packet()
+        policy = PolicySnapshot(
+            version="p-screen",
+            autonomous_submit_enabled=False,
+            browser_automation_enabled=True,
+        )
 
-    browser = MockMultiFidelityBrowser(default_screening_sharpe=0.30)
-    compiler = ExpressionCompiler(default_catalog())
-    candidate = compiler.compile(candidate_id="c-junk", expression="rank(close)")
-    packet = _make_dummy_packet()
-    policy = PolicySnapshot(
-        version="p-screen",
-        autonomous_submit_enabled=False,
-        browser_automation_enabled=True,
-    )
+        workflow = build_autonomous_workflow(
+            browser=browser,
+            checkpointer=saver,
+            seed_packet=packet,
+            enable_screening=True,
+        )
+        state = initial_state(
+            run_id="run-screen-junk",
+            candidate=candidate,
+            policy=policy,
+            workflow_mode="multi_fidelity",
+        )
 
-    workflow = build_autonomous_workflow(
-        browser=browser,
-        checkpointer=saver,
-        seed_packet=packet,
-        enable_screening=True,
-    )
-    state = initial_state(
-        run_id="run-screen-junk",
-        candidate=candidate,
-        policy=policy,
-        workflow_mode="multi_fidelity",
-    )
+        result = workflow.invoke(
+            state, {"configurable": {"thread_id": "thread-screen-junk"}}
+        )
 
-    result = workflow.invoke(
-        state, {"configurable": {"thread_id": "thread-screen-junk"}}
-    )
-
-    # 1. Candidate must be flagged as REJECTED_EARLY
-    assert result["candidate"]["status"] == CandidateStatus.REJECTED_EARLY.value
-    # 2. Screening simulation was executed
-    assert browser.screening_calls == 1
-    # 3. Full standard simulation was NEVER called (resource saved!)
-    assert browser.full_calls == 0
-    # 4. Graph reached persist_memory without entering browser_simulate
-    events = [e["event_type"] for e in result["audit_events"]]
-    assert "SCREENING_EVALUATED" in events
-    assert "EXTERNAL_RESULT_RECONCILED" not in events
+        # 1. Candidate must be flagged as REJECTED_EARLY
+        assert result["candidate"]["status"] == CandidateStatus.REJECTED_EARLY.value
+        # 2. Screening simulation was executed
+        assert browser.screening_calls == 1
+        # 3. Full standard simulation was NEVER called (resource saved!)
+        assert browser.full_calls == 0
+        # 4. Graph reached persist_memory without entering browser_simulate
+        events = [e["event_type"] for e in result["audit_events"]]
+        assert "SCREENING_EVALUATED" in events
+        assert "EXTERNAL_RESULT_RECONCILED" not in events
 
 
 def test_screening_filter_passes_promising_candidate_to_full_simulation():
     """Alpha with Sharpe 1.10 in Screening passes through to Full standard simulation."""
-    conn = sqlite3.connect(":memory:", check_same_thread=False)
-    saver = SqliteSaver(conn)
-    saver.setup()
+    with sqlite_checkpointer(":memory:") as saver:
+        browser = MockMultiFidelityBrowser(
+            default_screening_sharpe=1.10,
+            default_full_sharpe=1.45,
+        )
+        compiler = ExpressionCompiler(default_catalog())
+        candidate = compiler.compile(candidate_id="c-good", expression="rank(close - open)")
+        packet = _make_dummy_packet()
+        policy = PolicySnapshot(
+            version="p-screen-pass",
+            autonomous_submit_enabled=False,
+            browser_automation_enabled=True,
+        )
 
-    browser = MockMultiFidelityBrowser(
-        default_screening_sharpe=1.10,
-        default_full_sharpe=1.45,
-    )
-    compiler = ExpressionCompiler(default_catalog())
-    candidate = compiler.compile(candidate_id="c-good", expression="rank(close - open)")
-    packet = _make_dummy_packet()
-    policy = PolicySnapshot(
-        version="p-screen-pass",
-        autonomous_submit_enabled=False,
-        browser_automation_enabled=True,
-    )
+        workflow = build_autonomous_workflow(
+            browser=browser,
+            checkpointer=saver,
+            seed_packet=packet,
+            enable_screening=True,
+        )
+        state = initial_state(
+            run_id="run-screen-pass",
+            candidate=candidate,
+            policy=policy,
+            workflow_mode="multi_fidelity",
+        )
 
-    workflow = build_autonomous_workflow(
-        browser=browser,
-        checkpointer=saver,
-        seed_packet=packet,
-        enable_screening=True,
-    )
-    state = initial_state(
-        run_id="run-screen-pass",
-        candidate=candidate,
-        policy=policy,
-        workflow_mode="multi_fidelity",
-    )
+        result = workflow.invoke(
+            state, {"configurable": {"thread_id": "thread-screen-pass"}}
+        )
 
-    result = workflow.invoke(
-        state, {"configurable": {"thread_id": "thread-screen-pass"}}
-    )
-
-    # Both screening and full simulation were called in order
-    assert browser.screening_calls >= 1
-    assert browser.full_calls >= 1
-    events = [e["event_type"] for e in result["audit_events"]]
+        # Both screening and full simulation were called in order
+        assert browser.screening_calls >= 1
+        assert browser.full_calls >= 1
+        events = [e["event_type"] for e in result["audit_events"]]
     assert "SCREENING_SIMULATION_COMPLETED" in events
     assert "SCREENING_EVALUATED" in events
     assert "EXTERNAL_RESULT_RECONCILED" in events

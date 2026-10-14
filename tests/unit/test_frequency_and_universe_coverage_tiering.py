@@ -24,7 +24,6 @@ from brain_research.application.context_compiler import (
     build_options_sparsity_safeguard_directive,
     is_field_incompatible_with_short_horizon,
     is_long_tenor_field,
-    is_quarterly_or_fundamental_field,
     is_short_horizon_context,
     retrieve_semantic_fields,
 )
@@ -147,125 +146,9 @@ def test_field_incompatibility_rules() -> None:
     assert is_long_tenor_field("call_breakeven_20") is False
     assert is_long_tenor_field("implied_volatility_mean_skew_30") is False
 
-    assert is_quarterly_or_fundamental_field("inventory_turnover") is True
-    assert is_quarterly_or_fundamental_field("cashflow_op") is True
-    assert is_quarterly_or_fundamental_field("sales") is True
-    assert is_quarterly_or_fundamental_field("working_capital") is True
-    assert is_quarterly_or_fundamental_field("volume") is False
-    assert is_quarterly_or_fundamental_field("adv20") is False
-
     assert is_field_incompatible_with_short_horizon("implied_volatility_mean_skew_1080") is True
-    assert is_field_incompatible_with_short_horizon("inventory_turnover") is True
     assert is_field_incompatible_with_short_horizon("adv20") is False
     assert is_field_incompatible_with_short_horizon("volume") is False
-
-
-def test_retrieve_semantic_fields_zero_quarterly_and_zero_long_tenors_for_liquidity_topic(
-    tiered_test_catalog: BrainCatalog,
-) -> None:
-    """When topic is VOLUME_LIQUIDITY (<= 15 days), assert 0% quarterly and 0% long tenor fields."""
-    packet = _make_packet(
-        packet_id="pkt-liq-1",
-        title="Intraday Volume Imbalance",
-        hypothesis="High turnover and volume shock revert over 5-day horizon",
-        horizon_days=5,
-    )
-
-    selected = retrieve_semantic_fields(
-        catalog=tiered_test_catalog,
-        packet=packet,
-        topic="VOLUME_LIQUIDITY",
-        target_categories=["PRICE_VOLUME", "OPTION", "FUNDAMENTAL"],
-        target_keywords=["turnover", "volume", "cashflow", "skew", "volatility"],
-        min_fields=3,
-        max_fields=15,
-    )
-
-    selected_names = [str(f) for f in selected]
-    # Assert 0% quarterly/fundamental fields
-    prohibited_fund = [
-        f for f in selected_names
-        if f in ("inventory_turnover", "cashflow_op", "sales", "working_capital", "totassets")
-    ]
-    assert len(prohibited_fund) == 0, f"Quarterly fundamental fields leaked into short horizon: {prohibited_fund}"
-
-    # Assert 0% long-tenor option fields
-    prohibited_options = [
-        f for f in selected_names
-        if f in ("implied_volatility_mean_skew_1080", "forward_price_1080", "call_breakeven_90", "call_breakeven_360")
-    ]
-    assert len(prohibited_options) == 0, f"Long-tenor options leaked into short horizon: {prohibited_options}"
-
-    # Assert valid short-horizon fields are present
-    assert any(f in selected_names for f in ("volume", "adv20", "close", "returns"))
-    assert "subindustry" in selected_names
-
-
-def test_generator_prevents_allocation_contract_leakage_for_short_horizon(
-    tiered_test_catalog: BrainCatalog,
-) -> None:
-    """Allocation contract candidate_fields containing quarterly or long tenor fields must be stripped."""
-    mock_client = MagicMock()
-    captured_prompts: dict[str, str] = {}
-
-    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
-        captured_prompts["user"] = str(kwargs.get("user", ""))
-        captured_prompts["system"] = str(kwargs.get("system", ""))
-        model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(
-            hypothesis="Liquidity reversal",
-            expressions=["group_neutralize(divide(volume, max(adv20, ts_mean(adv20, 20))), subindustry)"],
-        )
-
-    mock_client.complete_json = mock_complete_json
-    generator = AlphaGenerator(client=mock_client, catalog=tiered_test_catalog)
-
-    packet = _make_packet(
-        packet_id="pkt-leak-test",
-        title="Volume Liquidity Reversal",
-        hypothesis="Volume surge relative to adv20 predicts 5-day reversal",
-        horizon_days=5,
-    )
-
-    # Stale allocation contract attempting to inject 1080-day options and BCTC fields
-    toxic_allocation_contract = {
-        "selected_theme": "VOLUME_LIQUIDITY",
-        "target_categories": ["PRICE_VOLUME", "OPTION", "FUNDAMENTAL"],
-        "target_keywords": ["volume", "adv20", "skew_1080", "cashflow"],
-        "candidate_fields": [
-            "volume",
-            "adv20",
-            "implied_volatility_mean_skew_1080",
-            "forward_price_1080",
-            "inventory_turnover",
-            "cashflow_op",
-        ],
-    }
-
-    res = generator.generate(
-        packet,
-        topic="VOLUME_LIQUIDITY",
-        allocation_contract=toxic_allocation_contract,
-    )
-    assert len(res.candidates) > 0
-
-    user_prompt = captured_prompts.get("user", "")
-    system_prompt = captured_prompts.get("system", "")
-
-    # Assert 0% long tenor option fields in user prompt
-    assert "implied_volatility_mean_skew_1080" not in user_prompt
-    assert "forward_price_1080" not in user_prompt
-
-    # Assert 0% quarterly fundamental fields in user prompt
-    assert "inventory_turnover" not in user_prompt
-    assert "cashflow_op" not in user_prompt
-
-    # Assert clean fields exist
-    assert "volume" in user_prompt
-    assert "adv20" in user_prompt
-
-    # Assert units consistency directive is present
-    assert "UNITS" in system_prompt or "unit" in system_prompt.lower()
 
 
 def test_options_sparsity_safeguard_directive_included_when_options_present(

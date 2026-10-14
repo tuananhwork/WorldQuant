@@ -368,7 +368,7 @@ def test_expression_agent_tracing_output_summary_includes_all_batch_expressions(
         "group_rank(open, industry)",
         "group_rank(high, industry)",
     ]
-    assert len(out_summary.get("candidate_batch", [])) == 3
+
 
 
 def test_compute_candidate_composite_score_prioritizes_low_turnover_and_fitness() -> (

@@ -61,33 +61,11 @@ def test_cartographer_tools_always_provide_similarity_score_and_dataset_id() -> 
 
 def test_alpha_generator_prompt_includes_factor_interaction_guidance() -> None:
     """Verify AlphaGenerator system prompt includes factor interaction and ratio scaling directives."""
-    from datetime import datetime, timezone
+    from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PROMPT
 
-    from brain_research.application.generation import AlphaGenerator
-    from brain_research.application.llm import OpenAICompatibleClient
-    from brain_research.config import Settings
-    from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import ResearchClaim, ResearchPacket
+    assert "Factor Interaction & Sparsity Awareness" in GENERATION_SYSTEM_PROMPT
+    assert "Scale & Horizon Alignment" in GENERATION_SYSTEM_PROMPT
+    assert "Distribution Preservation" in GENERATION_SYSTEM_PROMPT
 
-    cat = default_catalog()
-    generator = AlphaGenerator(client=OpenAICompatibleClient(Settings()), catalog=cat)
-    packet = ResearchPacket(
-        packet_id="pkt-test-1",
-        hypothesis="Test hypothesis statement",
-        source_manifest=["https://arxiv.org/abs/2609.0001"],
-        claims=[
-            ResearchClaim(
-                claim_id="clm-1",
-                source_ids=["src-1"],
-                text="Stock returns mean revert over 10 days.",
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-        created_at=datetime.now(timezone.utc),
-    )
-    prompt = generator._build_system_prompt(packet, ["close", "volume"])
-    assert "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES" in prompt
-    assert "Uncertainty Normalization" in prompt
-    assert "Cross-Dimensional Modulation" in prompt
+
 

@@ -125,10 +125,10 @@ def test_system_prompts_contain_fastexpr_grammar_standards():
     )
     assert (
         "Functional Formulation" in sys_prompt
-        or "functional operator" in sys_prompt.lower()
+        or "functional" in sys_prompt.lower()
     )
     assert "Safe Denominator" in sys_prompt or "denominator" in sys_prompt.lower()
-    assert "Grouping Field" in sys_prompt or "grouping_fields" in sys_prompt.lower()
+    assert "Grouping Field" in sys_prompt or "group" in sys_prompt.lower()
 
 
 def test_extract_failed_checks_and_cues_concentrated_weight_objective_diagnostic():

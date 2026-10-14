@@ -26,7 +26,7 @@ from brain_research.domain.alpha import (
     CatalogField,
     default_catalog,
 )
-from brain_research.domain.manager import FactorCartography, FactorTheme
+from brain_research.domain.manager import FactorCartography
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     FieldIntentBinding,
@@ -255,7 +255,7 @@ def test_research_manager_preserves_fresh_packet_theme_on_empty_run_experiments(
     # Simulate historical failures in QUALITY_PROFITABILITY from old runs
     for _ in range(10):
         memory.cartography.record_experiment(
-            theme=FactorTheme.QUALITY_PROFITABILITY,
+            theme="QUALITY_PROFITABILITY",
             passed=False,
             rejection_reasons=["LOW_SHARPE"],
             fields_used=["operating_income", "assets"],

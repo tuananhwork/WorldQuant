@@ -9,18 +9,11 @@ Verifies:
 
 from unittest.mock import MagicMock
 
-from brain_research.application.manager import ResearchOpportunityEngine, ThemeSelector
+from brain_research.application.manager import ResearchOpportunityEngine
 from brain_research.application.research_synthesis import PureLLMResearchGenerator
-from brain_research.application.service import AutonomousRunService
 from brain_research.config import load_settings
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.cartography import FactorCartography, FactorTheme
-
-
-def test_theme_selector_default_cycle_excludes_macro_cross_asset():
-    """MACRO_CROSS_ASSET must not be part of DEFAULT_THEME_CYCLE."""
-    assert FactorTheme.MACRO_CROSS_ASSET not in ThemeSelector.DEFAULT_THEME_CYCLE
-    assert len(ThemeSelector.DEFAULT_THEME_CYCLE) == 6
+from brain_research.domain.cartography import FactorCartography
 
 
 def test_opportunity_engine_does_not_generate_macro_cross_asset_opportunities():
@@ -30,7 +23,7 @@ def test_opportunity_engine_does_not_generate_macro_cross_asset_opportunities():
 
     opps = engine.discover_and_rank(cartography=cartography, memory=None)
     themes = [opp.theme for opp in opps]
-    assert FactorTheme.MACRO_CROSS_ASSET not in themes
+    assert "MACRO_CROSS_ASSET" not in themes
 
 
 def test_pure_llm_research_generator_handles_none_theme_cleanly():
@@ -45,15 +38,3 @@ def test_pure_llm_research_generator_handles_none_theme_cleanly():
     # Prompt must be open and data-driven without rigid theme boxing
     assert "Target Factor Theme:" not in usr_prompt
     assert "Available Catalog Categories:" in sys_prompt
-
-
-def test_service_resolve_theme_cross_run_returns_none_for_pure_llm():
-    """In pure_llm mode without explicit CLI theme, service returns None instead of forcing rotation."""
-    settings = load_settings()
-    service = AutonomousRunService(settings=settings)
-
-    resolved = service._resolve_theme_cross_run(
-        theme=None,
-        iteration_id="iteration-1",
-    )
-    assert resolved is None

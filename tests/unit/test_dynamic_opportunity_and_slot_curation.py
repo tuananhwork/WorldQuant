@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 
 from brain_research.application.context_compiler import retrieve_semantic_fields
-from brain_research.application.generation import _format_prompt_fields
 from brain_research.application.manager import ResearchManager
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
@@ -68,35 +67,6 @@ def test_dynamic_opportunity_allocation_blends_packet_keywords():
     # Must also retain template categories/keywords (Model, beta)
     assert any("model" in str(c).lower() or "price" in str(c).lower() for c in categories)
 
-
-def test_prompt_fields_formatted_with_structural_slots():
-    """Verify that _format_prompt_fields categorizes fields into functional structural slots."""
-    catalog = default_catalog()
-    test_fields = [
-        "returns",
-        "volume",
-        "cap",
-        "unsystematic_risk_last_30_days",
-        "beta_last_30_days_spy",
-        "subindustry",
-    ]
-
-    formatted = _format_prompt_fields(catalog, test_fields)
-
-    assert "FUNCTIONAL STRUCTURAL SLOTS" in formatted
-    assert "Core Signal:" in formatted
-    assert "Scale Denominator:" in formatted
-    assert "Regime Risk Filter:" in formatted
-    assert "Grouping Classification:" in formatted
-
-    # Core signal slot should include price/volume return fields
-    assert "returns" in formatted
-    # Scale denominator slot should include cap
-    assert "cap" in formatted
-    # Regime risk filter should include unsystematic/beta risk fields
-    assert "unsystematic_risk_last_30_days" in formatted or "beta_last_30_days_spy" in formatted
-    # Grouping should include subindustry
-    assert "subindustry" in formatted
 
 
 def test_horizon_frequency_alignment_prefers_daily_fields_for_short_horizon():

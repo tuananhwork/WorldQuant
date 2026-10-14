@@ -11,7 +11,6 @@ from brain_research.application.planner import (
     ResearchPlanner,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import (
     HypothesisFormulation,
     ResearchClaim,
@@ -117,7 +116,7 @@ def test_planner_formulate_opportunity_target_data_descriptions():
     )
     opp = ResearchOpportunity(
         opportunity_id="opp1",
-        theme=FactorTheme.ANALYST_SENTIMENT,
+        theme="ANALYST_SENTIMENT",
         title="Analyst Drift Opportunity",
         economic_rationale="Broker revision momentum drives post-earnings drift",
     )

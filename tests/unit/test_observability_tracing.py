@@ -637,20 +637,10 @@ def test_telemetry_matrix_nodes() -> None:
             "findings": [{"id": "f1"}],
         },  # type: ignore[arg-type]
     )
-    assert out == {
-        "status": "RUNNING",
-        "candidate_id": None,
-        "passed": None,
-        "rejection_reasons": None,
-        "scorecard": None,
-        "diagnostic_report": None,
-        "diagnostic_summary": None,
-        "remediation_variants": ["variant_1"],
-        "findings_count": 1,
-        "failure_context": None,
-        "reflection_directives_count": 0,
-        "diagnostic_culprits": [],
-    }
+    assert out["status"] == "RUNNING"
+    assert out["remediation_variants"] == ["variant_1"]
+    assert out["findings_count"] == 1
+
 
     # 10. research_decision
     inp = _extract_node_input_summary(

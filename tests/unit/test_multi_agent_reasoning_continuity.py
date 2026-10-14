@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
+from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -255,53 +255,6 @@ def test_hypothesis_agent_defaults_to_top3000() -> None:
 
     assert "hypothesis_card" in output
     assert output["hypothesis_card"]["target_universe"] == "TOP3000"
-
-
-def test_generation_system_prompt_contains_scale_normalization_guidance() -> None:
-    """Test generation.py system prompt contains scale normalization guidance."""
-    expected_keyword_1 = "Scale Normalization"
-    expected_keyword_2 = (
-        "always normalize by a scale denominator like assets, equity, sales, or cap"
-    )
-
-    mock_client = MagicMock()
-    mock_client.current_model_name = "test-model"
-    generator = AlphaGenerator(client=mock_client, catalog=default_catalog())
-
-    claim = ResearchClaim(
-        claim_id="claim-prompt-1",
-        text="Operating income to enterprise value predicts cross-sectional alpha.",
-        source_ids=["src-1"],
-        as_of=utc_now(),
-        leakage_checked=True,
-    )
-    packet = ResearchPacket(
-        packet_id="pkt-prompt-1",
-        hypothesis="Operating income valuation alpha",
-        source_manifest=["src-1"],
-        claims=[claim],
-        created_at=utc_now(),
-    )
-
-    # 1. Verify in _build_system_prompt
-    sys_prompt_1 = generator._build_system_prompt(
-        packet, prompt_fields=["ebit", "assets"]
-    )
-    assert expected_keyword_1 in sys_prompt_1
-    assert expected_keyword_2 in sys_prompt_1
-
-    # 2. Verify in generate() system_prompt sent to complete_json
-    mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Operating income valuation alpha",
-        expressions=["rank(ebit / assets)"],
-    )
-    generator.generate(packet)
-    assert mock_client.complete_json.called
-    prompt_sent = mock_client.complete_json.call_args.kwargs.get(
-        "system"
-    ) or mock_client.complete_json.call_args.kwargs.get("system_prompt")
-    assert expected_keyword_1 in prompt_sent
-    assert expected_keyword_2 in prompt_sent
 
 
 def test_expression_agent_forwards_excluded_fields_and_negative_constraints() -> None:

@@ -245,17 +245,3 @@ def test_ast_validator_rejects_excessive_group_operator_nesting(test_catalog: Br
     is_valid_allowed, errors_allowed = validator.validate_expression(allowed_expr)
     assert is_valid_allowed, f"Expected 2-level group operator to pass, got: {errors_allowed}"
 
-
-def test_fitness_mechanics_prompt_directives_updated(test_catalog: BrainCatalog) -> None:
-    """Prompts in AlphaAgent must contain updated Fitness floor 0.125 and Anti-Frankenstein directives."""
-    agent = AlphaAgent(catalog=test_catalog)
-    cand = AlphaCandidate(candidate_id="cand-test", expression="divide(ebitda, debt)", fingerprint="fp-test")
-    hyp = ResearchHypothesis(hypothesis_id="hyp-1", statement="Test statement")
-
-    sys_p, _ = agent._build_refinement_prompt(candidate=cand, hypothesis=hyp)
-
-    # Must state that turnover < 12.5% is NOT penalized
-    assert "not penalized" in sys_p.lower() or "never penalized" in sys_p.lower()
-
-    # Must warn against Frankenstein Expressions (mixing fundamental with raw derivatives without smoothing)
-    assert "low-frequency" in sys_p.lower() or "fundamental" in sys_p.lower()

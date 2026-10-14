@@ -36,8 +36,8 @@ def test_auto_flatten_nested_group_ranks_reduces_depth_to_allowed() -> None:
 
 
 def test_refinement_system_prompt_includes_adr203_guardrails() -> None:
-    """Verify REFINEMENT_SYSTEM_PROMPT includes group nesting limit and turnover compression guidance."""
-    assert "CRITICAL GROUP NESTING LIMIT" in REFINEMENT_SYSTEM_PROMPT
-    assert "MAX DEPTH <= 2" in REFINEMENT_SYSTEM_PROMPT
-    assert "TURNOVER COMPRESSION FOR FITNESS" in REFINEMENT_SYSTEM_PROMPT
-    assert "QUARTERLY REPORTING CADENCE" in REFINEMENT_SYSTEM_PROMPT
+    """Verify REFINEMENT_SYSTEM_PROMPT includes debiased group nesting limit, cadence alignment, and turnover trade-off guidance (ADR-212)."""
+    assert "Group Operator Nesting Limit" in REFINEMENT_SYSTEM_PROMPT
+    assert "more than 2 levels deep" in REFINEMENT_SYSTEM_PROMPT
+    assert "Turnover & Fitness Trade-off" in REFINEMENT_SYSTEM_PROMPT
+    assert "Cadence Alignment" in REFINEMENT_SYSTEM_PROMPT

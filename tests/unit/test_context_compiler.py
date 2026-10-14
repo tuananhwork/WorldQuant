@@ -330,10 +330,6 @@ def test_alpha_generator_full_context_compiler_integration() -> None:
     assert "Skip to main content" not in user_prompt
     assert "Cookie policy" not in user_prompt
 
-    # 2. Objective hierarchy in system prompt
-    assert "OBJECTIVE HIERARCHY (Strict Priority Order):" in system_prompt
-    assert "1. HYPOTHESIS FIDELITY" in system_prompt
-
     # 3. Correlation deduplication: NOT in system prompt, present once in user prompt
     assert "Known High Self-Correlation Directives" not in system_prompt
     assert "Known High Self-Correlation Directives" in user_prompt

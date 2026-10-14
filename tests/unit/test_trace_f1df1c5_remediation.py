@@ -23,7 +23,6 @@ from brain_research.domain.models import (
     ExecutionMode,
     ExpectedDirection,
     HypothesisFormulation,
-    InvestmentThemeEnum,
     ResearchClaim,
     ResearchGoal,
     ResearchHypothesis,
@@ -122,7 +121,7 @@ def test_align_hypothesis_merges_llm_intents_with_theme_seeds() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         raw_hypothesis,
-        theme=InvestmentThemeEnum.INSTITUTIONAL_FLOW,
+        theme="institutional_flow",
         catalog=catalog,
         allocation=None,
     )

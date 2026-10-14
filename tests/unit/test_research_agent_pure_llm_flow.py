@@ -172,7 +172,7 @@ def test_resolve_packet_pure_llm_fails_closed_without_paper_fetching(
         return ["https://export.arxiv.org/abs/2101.00001"]
 
     monkeypatch.setattr(
-        "brain_research.application.thematic_research.build_thematic_sources",
+        "brain_research.application.sources.build_research_sources",
         mock_build_thematic,
         raising=False,
     )
@@ -214,7 +214,7 @@ def test_resolve_packet_pure_llm_exception_fails_closed(monkeypatch) -> None:
         return ["https://export.arxiv.org/abs/2101.00001"]
 
     monkeypatch.setattr(
-        "brain_research.application.thematic_research.build_thematic_sources",
+        "brain_research.application.sources.build_research_sources",
         mock_build_thematic,
         raising=False,
     )

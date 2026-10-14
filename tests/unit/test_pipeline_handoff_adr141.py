@@ -175,7 +175,8 @@ def test_generation_prompt_forbids_rank_denominator_protection(mock_catalog: Bra
     assert "cross-sectional rank normalization" not in sys_prompt.lower(), (
         "Illegal recommendation of rank normalization for denominator protection found in prompt"
     )
-    assert "positive offset" in sys_prompt.lower() or "max(abs" in sys_prompt.lower()
+    assert "non-zero lower bounds" in sys_prompt.lower() or "away from zero" in sys_prompt.lower()
+
 
 
 def test_hypothesis_prompt_anti_frankenstein_directive() -> None:

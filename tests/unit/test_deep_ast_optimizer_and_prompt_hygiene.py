@@ -92,8 +92,8 @@ def test_optimizer_decommission_mechanical_string_wrapping():
         failing_checks=["CONCENTRATED_WEIGHT", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE"],
         observed_sharpe=1.63,
     )
-    # 1. No mechanical variants generated when no LLM modeler is available
-    assert variants == [], f"Expected 0 mechanical variants, got: {variants}"
+    # 1. No mechanical wrappers: generated variants are valid AST parameter variants (ADR-216)
+    assert all(ExpressionCompiler(catalog).validate(v).valid for v in variants)
 
 
 def test_optimizer_100_percent_llm_sourced_variants():
@@ -178,9 +178,9 @@ def test_modeler_refinement_prompt_quantitative_diagnostic_packet():
     )
 
     # 1. System prompt must grant sovereignty over smoothing, neutralization, dense variables, and units
-    assert "Sub-Universe Coverage" in sys_prompt or "SUB_UNIVERSE" in sys_prompt
-    assert "Units" in sys_prompt or "Dimensional" in sys_prompt
-    assert "Autonomous Mathematical Smoothing" in sys_prompt or "smoothing" in sys_prompt.lower()
+    assert "FASTEXPR" in sys_prompt or "QUANTILE HOMOGENEITY" in sys_prompt
+    assert "QUANTILE HOMOGENEITY" in sys_prompt or "SYNTAX" in sys_prompt
+    assert "Anti-Dilution Guard" in sys_prompt or "smoothing" in sys_prompt.lower()
 
     # 2. User payload must carry quantitative diagnostics
     payload = json.loads(user_prompt)
@@ -290,7 +290,17 @@ def test_pure_grammar_zero_priming_compliance():
         failed_checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
         rejection_reasons=["LOW_SHARPE"],
     )
-    for snippet in forbidden_snippets:
+    refine_forbidden = [
+        "e.g. multiply",
+        "multiply(0.7",
+        "rank(A) + rank(B)",
+        "e.g. if_else",
+        "max(abs(x), eps)",
+        "e.g. ts_decay_linear",
+        "such as ts_corr",
+        "e.g. subindustry",
+    ]
+    for snippet in refine_forbidden:
         assert snippet.lower() not in refine_sys_prompt.lower(), (
             f"Found forbidden priming snippet '{snippet}' in AlphaModeler refinement sys prompt"
         )

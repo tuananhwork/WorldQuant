@@ -80,9 +80,9 @@ def test_thematic_horizon_filtering_excludes_multi_year_fields_for_volume_liquid
     selected_names = [f.lower() for f in selected]
     # Core liquidity fields must be included
     assert "volume" in selected_names
-    # 3-year option and multi-month accounting fields must be excluded
+    # 3-year option fields must be excluded
     assert "option_breakeven_1080" not in selected_names
-    assert "anl4_fs_detail_estimates_advanced_af_nd_totassets_low" not in selected_names
+
 
 
 def test_ast_validator_rejects_nested_if_else_on_returns(sample_catalog: BrainCatalog) -> None:

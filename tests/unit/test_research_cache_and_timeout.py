@@ -19,7 +19,6 @@ from brain_research.application.research import (
     SourcePolicyError,
 )
 from brain_research.config import Settings
-from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import EvidenceQuality
 from brain_research.domain.research import SourceArtifact, SourceSpec
 
@@ -58,9 +57,9 @@ def test_research_packet_preserves_theme() -> None:
     packet = builder.build(
         [artifact],
         hypothesis="Quality & Profitability Macro",
-        theme=FactorTheme.QUALITY_PROFITABILITY,
+        theme="QUALITY_PROFITABILITY",
     )
-    assert packet.theme == FactorTheme.QUALITY_PROFITABILITY.value
+    assert packet.theme == "QUALITY_PROFITABILITY"
 
 
 def test_research_agent_passes_theme_to_packet(tmp_path: Path) -> None:
@@ -86,9 +85,9 @@ def test_research_agent_passes_theme_to_packet(tmp_path: Path) -> None:
     packet = agent.build_packet(
         ["https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y"],
         hypothesis="Valuation Signal",
-        theme=FactorTheme.FUNDAMENTAL_VALUATION,
+        theme="FUNDAMENTAL_VALUATION",
     )
-    assert packet.theme == FactorTheme.FUNDAMENTAL_VALUATION.value
+    assert packet.theme == "FUNDAMENTAL_VALUATION"
 
 
 def test_source_timeout_default_is_short(monkeypatch: pytest.MonkeyPatch) -> None:

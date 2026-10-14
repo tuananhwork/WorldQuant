@@ -123,4 +123,7 @@ def test_alpha_agent_refinement_prompt_uses_dynamic_policy() -> None:
         failed_checks=failed_checks,
         generation_depth=2,
     )
-    assert "MULTI_TURN_ELITE_REFINEMENT" in user_prompt_lenient
+    assert (
+        "MULTI_TURN_ELITE_REFINEMENT" in user_prompt_lenient
+        or "meet or exceed policy requirements" in user_prompt_lenient
+    )

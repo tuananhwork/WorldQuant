@@ -11,7 +11,6 @@ from sqlalchemy import create_engine
 from brain_research.application.generation import _build_prior_feedback
 from brain_research.application.planner import ExperimentPlanner
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.memory import (
     ResearchMemory,
     build_memory_signature,
@@ -225,8 +224,8 @@ def test_theme_isolation_price_volume_vs_fundamental() -> None:
             f"Expected Price-Volume expression but got Fundamental: {item.expression}"
         )
         assert normalize_theme_str(item.theme) in {
-            FactorTheme.PRICE_MOMENTUM_REVERSAL.value,
-            FactorTheme.VOLUME_LIQUIDITY.value,
+            "PRICE_MOMENTUM_REVERSAL",
+            "VOLUME_LIQUIDITY",
         }
 
 

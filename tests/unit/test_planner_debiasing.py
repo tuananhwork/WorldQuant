@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from brain_research.application.planner import ExperimentPlanner
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.manager import FactorCartography, FactorTheme
+from brain_research.domain.manager import FactorCartography
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -105,7 +105,7 @@ def test_planner_portfolio_saturation_orthogonal_operators():
     cartography = FactorCartography()
 
     cartography.record_promoted_alpha(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL, "ts_rank(close, 5)"
+        "PRICE_MOMENTUM_REVERSAL", "ts_rank(close, 5)"
     )
 
     observed_ops: set[str] = set()

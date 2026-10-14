@@ -16,13 +16,12 @@ from brain_research.application.research import (
     SourceCollector,
     SourcePolicyError,
 )
-from brain_research.application.thematic_research import (
-    build_thematic_sources,
+from brain_research.application.sources import (
+    build_research_sources,
     extract_thematic_evidence,
     parse_sec_facts,
 )
 from brain_research.config import Settings
-from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import EvidenceQuality
 from brain_research.domain.research import SourceArtifact, SourceSpec
 
@@ -130,19 +129,13 @@ def test_evidence_quality_partial_cited_when_non_academic_source_dropped() -> No
 
 
 def test_no_hardcoded_sec_single_company_in_thematic_sources() -> None:
-    """AC-3: build_thematic_sources must NOT contain single-company hardcoded CIKs."""
-    for theme in FactorTheme:
-        sources = build_thematic_sources(theme)
+    """AC-3: build_research_sources must NOT contain single-company hardcoded CIKs."""
+    for topic in ("momentum", "valuation", "analyst", "volatility", "liquidity"):
+        sources = build_research_sources(topic=topic)
         for s in sources:
-            assert "CIK0000789019" not in s, (
-                f"Hardcoded Microsoft CIK found in theme {theme}"
-            )
-            assert "CIK0000320193" not in s, (
-                f"Hardcoded Apple CIK found in theme {theme}"
-            )
-            assert "data.sec.gov" not in s, (
-                f"data.sec.gov single-company concept found in theme {theme}"
-            )
+            assert "CIK0000789019" not in s
+            assert "CIK0000320193" not in s
+            assert "data.sec.gov" not in s
 
 
 def test_sec_parser_extracts_point_in_time_filed_date() -> None:

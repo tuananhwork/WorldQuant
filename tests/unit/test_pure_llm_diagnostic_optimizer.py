@@ -16,7 +16,7 @@ from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
     calculate_composite_fitness_score,
 )
-from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -153,9 +153,10 @@ def test_diagnostic_aware_variant_ordering_prioritizes_remediation() -> None:
     assert call_kwargs["failed_checks"] == [{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}]
     assert call_kwargs["rejection_reasons"] == ["CONCENTRATED_WEIGHT"]
 
-    # Case 2: Zero mechanical variants when no modeler is present
+    # Case 2: Zero mechanical wrappers when no modeler is present; parameter grid sweep is used instead (ADR-216)
     no_modeler_engine = AlphaOptimizerEngine(catalog=catalog, modeler=None)
-    assert no_modeler_engine.generate_optimization_variants(expr) == []
+    grid_vars = no_modeler_engine.generate_optimization_variants(expr)
+    assert all(ExpressionCompiler(catalog).validate(v).valid for v in grid_vars)
 
 
 def test_decay_coherence_gate_prevents_double_decay_lag() -> None:

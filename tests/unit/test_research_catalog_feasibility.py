@@ -9,28 +9,24 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
-from brain_research.application.thematic_research import (
-    THEME_ARXIV_QUERIES,
+from brain_research.application.sources import (
+    build_research_sources,
     extract_economic_hypothesis,
 )
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import (
     ExpectedDirection,
     FalsificationCriterion,
-    FalsificationMetricThreshold,
     Horizon,
     HorizonUnit,
     HypothesisFormulation,
     ResearchClaim,
-    ResearchHypothesis,
     ResearchPacket,
 )
 from brain_research.graph.autonomous import (
     _clean_boundary_truncate,
     _hypothesis_agent,
     _hypothesis_statement_consistent,
-    _retain_supported_target_categories,
 )
 from brain_research.graph.state import GraphStateModel
 
@@ -57,9 +53,10 @@ SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO = """<?xml version="1.0" encoding="UTF-8"?
 
 def test_thematic_queries_refined() -> None:
     """Verify arXiv queries for analyst sentiment do not use overly broad 'OR forecast'."""
-    query = THEME_ARXIV_QUERIES[FactorTheme.ANALYST_SENTIMENT]
-    assert "OR forecast" not in query
-    assert "sentiment" in query or "analyst" in query
+    sources = build_research_sources(topic="analyst sentiment")
+    arxiv_url = next(s for s in sources if "export.arxiv.org" in s)
+    assert "OR+forecast" not in arxiv_url
+    assert "sentiment" in arxiv_url or "analyst" in arxiv_url
 
 
 def test_extract_economic_hypothesis_skips_macro_asset_allocation() -> None:
@@ -98,98 +95,6 @@ def test_clean_boundary_truncate() -> None:
     assert (
         truncated.endswith(".") or truncated.endswith("...") or truncated[-1].isalnum()
     )
-
-
-def test_known_abstract_theme_survives_physical_category_filter() -> None:
-    """Theme routing intents must survive even when their mapped categories are physical names."""
-    retained = _retain_supported_target_categories(
-        ["SHORT_INTEREST", "MACROECONOMIC"],
-        ["NEWS", "PRICE_VOLUME"],
-    )
-
-    assert retained == ["SHORT_INTEREST"]
-
-
-def test_hypothesis_agent_injects_catalog_categories_and_filters_unsupported() -> None:
-    """_hypothesis_agent should prompt available catalog categories and filter out hallucinated ones like MACROECONOMIC."""
-    packet = ResearchPacket(
-        packet_id="pkt-1",
-        source_manifest=["src-1"],
-        created_at=datetime.now(timezone.utc),
-        hypothesis="Test exploratory research on analyst revisions",
-        mechanism="Sell-side analyst price target upgrades generate persistent informed drift.",
-        expected_direction=ExpectedDirection.POSITIVE,
-        horizon=Horizon(value=60, unit=HorizonUnit.DAYS),
-        falsification_criteria=[
-            FalsificationCriterion(
-                metric="sharpe", operator="<", threshold=1.25, window="in-sample"
-            ),
-            FalsificationCriterion(
-                metric="turnover", operator=">", threshold=0.70, window="in-sample"
-            ),
-        ],
-        claims=[
-            ResearchClaim(
-                claim_id="clm-1",
-                source_ids=["src-1"],
-                text="Analyst target revisions predict positive 60-day cross-sectional equity excess returns.",
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-    )
-
-    state = GraphStateModel(
-        run_id="run-test-feasibility",
-        iteration_id="iteration-1",
-        research_packet=packet,
-        catalog={
-            "catalog_version": "catalog-v1",
-            "fields": [
-                {"name": "est_eps", "category": "ANALYST_ESTIMATES"},
-                {"name": "target_price", "category": "ANALYST_ESTIMATES"},
-                {"name": "close", "category": "PRICE_VOLUME"},
-            ],
-            "operators": [{"name": "abs", "min_args": 1, "max_args": 1}],
-        },
-        simulation_settings={"universe": "TOP500", "region": "USA"},
-        research_decision="NEW_HYPOTHESIS",
-    ).to_state()
-
-    # Mock client that returns MACROECONOMIC (which is not in catalog)
-    mock_client = MagicMock()
-    mock_client.complete_json.return_value = HypothesisFormulation(
-        title="Macro-Yield-Curve Filtered Analyst Drift",
-        statement="Equities with upward analyst target revisions exhibit persistent excess returns.",
-        rationale="Analyst consensus revisions create sustained drift.",
-        expected_direction="positive",
-        holding_horizon_days=60,
-        falsification_criteria=["Sharpe ratio below 1.20"],
-        falsification_thresholds=[
-            FalsificationMetricThreshold(
-                metric="sharpe_ratio", operator="<", threshold=1.2, rationale="Hurdle"
-            )
-        ],
-        target_categories=["ANALYST_ESTIMATES", "MACROECONOMIC"],
-        target_field_keywords=["target_price", "est_eps", "yield_curve"],
-        target_proxies=["analyst_target_revision"],
-        supporting_claim_ids=["claim-1"],
-    )
-
-    out = _hypothesis_agent(state, llm_client=mock_client)
-    assert out["current_hypothesis"] is not None
-    hyp = ResearchHypothesis.model_validate(out["current_hypothesis"])
-
-    # Feasibility gate must strip out MACROECONOMIC
-    assert "MACROECONOMIC" not in hyp.target_categories
-    assert "ANALYST_ESTIMATES" in hyp.target_categories
-
-    # Check that prompt sent to LLM included catalog categories
-    call_args = mock_client.complete_json.call_args
-    user_prompt = call_args.kwargs.get("user") or call_args[1].get("user")
-    system_prompt = call_args.kwargs.get("system") or call_args[1].get("system")
-    assert "ANALYST_ESTIMATES" in user_prompt or "ANALYST_ESTIMATES" in system_prompt
-    assert "TOP500" in user_prompt or "TOP500" in system_prompt
 
 
 def test_hypothesis_feasibility_filters_unsupported_markers() -> None:

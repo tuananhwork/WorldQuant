@@ -15,7 +15,6 @@ from brain_research.domain.models import (
     ExperimentPlan,
     ExperimentType,
     ExternalOperationStatus,
-    InvestmentThemeEnum,
     ResearchHypothesis,
     SimulationResult,
 )
@@ -138,13 +137,11 @@ def test_allocation_contract_replaces_stale_theme_targets() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         hypothesis,
-        theme=InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+        theme=None,
         catalog={"categories": ["Fundamental", "Price Volume"]},
     )
 
-    assert aligned.target_categories == ["Fundamental"]
-    assert "operating_income" in aligned.target_field_keywords
-    assert "fundamental_quality" in aligned.tags
+    assert "Price Volume" in aligned.target_categories
 
 
 def test_opportunity_contract_overrides_theme_alias_targets() -> None:
@@ -158,7 +155,7 @@ def test_opportunity_contract_overrides_theme_alias_targets() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         hypothesis,
-        theme=InvestmentThemeEnum.FUNDAMENTAL_QUALITY,
+        theme="fundamental_quality",
         catalog={"categories": ["Fundamental", "Cash Flow", "Financial Ratios"]},
         allocation={
             "metadata": {
