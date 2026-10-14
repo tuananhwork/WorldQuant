@@ -6,15 +6,14 @@ import json
 from datetime import datetime, timezone
 
 from brain_research.application.research import ResearchPacketBuilder, _research_excerpt
-from brain_research.application.thematic_research import (
-    build_thematic_sources,
+from brain_research.application.sources import (
+    build_research_sources,
     extract_economic_hypothesis,
     extract_thematic_evidence,
     parse_arxiv_atom,
     parse_fred_csv,
     parse_sec_facts,
 )
-from brain_research.domain.cartography import FactorTheme
 from brain_research.domain.models import ExpectedDirection, HorizonUnit
 from brain_research.domain.research import EvidenceQuality, SourceArtifact
 
@@ -82,8 +81,8 @@ SAMPLE_SEC_JSON = json.dumps(
 
 def test_build_thematic_sources_momentum():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
-    sources = build_thematic_sources(
-        FactorTheme.PRICE_MOMENTUM_REVERSAL, allowed_hosts=hosts
+    sources = build_research_sources(
+        topic="momentum", allowed_hosts=hosts
     )
     assert len(sources) >= 1
     assert any("export.arxiv.org" in s and "momentum" in s for s in sources)
@@ -92,8 +91,8 @@ def test_build_thematic_sources_momentum():
 
 def test_build_thematic_sources_valuation():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
-    sources = build_thematic_sources(
-        FactorTheme.FUNDAMENTAL_VALUATION, allowed_hosts=hosts
+    sources = build_research_sources(
+        topic="valuation", allowed_hosts=hosts
     )
     assert any("export.arxiv.org" in s and "valuation" in s for s in sources)
     assert any("fred.stlouisfed.org" in s for s in sources)

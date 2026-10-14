@@ -21,7 +21,7 @@ from uuid import uuid4
 import httpx
 
 from brain_research.application.artifacts import FileArtifactStore
-from brain_research.application.thematic_research import (
+from brain_research.application.sources import (
     extract_economic_hypothesis,
     extract_thematic_evidence,
 )

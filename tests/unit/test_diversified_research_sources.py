@@ -1,28 +1,27 @@
 """Unit tests for diversified research sources and multi-provider parsing in thematic_research."""
 
-from brain_research.application.thematic_research import (
-    build_thematic_sources,
+from brain_research.application.sources import (
+    build_research_sources,
     extract_economic_hypothesis,
     extract_thematic_evidence,
     parse_rss_feed,
     parse_sec_atom,
 )
-from brain_research.domain.cartography import FactorTheme
 
 
 def test_build_thematic_sources_includes_diversified_providers():
-    """Verify build_thematic_sources returns diversified providers (SEC, NBER, Quantpedia, BoE, Fed, etc.)."""
-    sources_fundamental = build_thematic_sources(
-        FactorTheme.FUNDAMENTAL_VALUATION, iteration_index=0
+    """Verify build_research_sources returns diversified providers (SEC, NBER, Quantpedia, BoE, Fed, etc.)."""
+    sources_fundamental = build_research_sources(
+        topic="valuation", iteration_index=0
     )
     assert any("sec.gov" in s for s in sources_fundamental)
 
-    sources_macro = build_thematic_sources(
-        FactorTheme.MACRO_CROSS_ASSET, iteration_index=0
+    sources_macro = build_research_sources(
+        topic="macro", iteration_index=0
     )
     assert any("bankofengland.co.uk" in s for s in sources_macro)
 
-    sources_vol = build_thematic_sources(FactorTheme.VOLATILITY_RISK, iteration_index=1)
+    sources_vol = build_research_sources(topic="volatility", iteration_index=1)
     assert any("federalreserve.gov" in s for s in sources_vol)
 
 

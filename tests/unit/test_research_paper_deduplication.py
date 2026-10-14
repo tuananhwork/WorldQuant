@@ -1,6 +1,6 @@
 """Unit tests for research paper deduplication and rotation in extract_economic_hypothesis."""
 
-from brain_research.application.thematic_research import extract_economic_hypothesis
+from brain_research.application.sources import extract_economic_hypothesis
 
 SAMPLE_ARXIV_ATOM_FEED = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
