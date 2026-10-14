@@ -15,7 +15,6 @@ from brain_research.application.research import (
     SourceCollector,
 )
 from brain_research.config import Settings
-from brain_research.domain.manager import FactorTheme
 from brain_research.domain.models import EvidenceQuality, ResearchPacket
 from brain_research.domain.research import (
     HypothesisContract,
@@ -192,7 +191,7 @@ class ResearchAgent:
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
         selected_index: int | None = None,
-        theme: FactorTheme | str | None = None,
+        theme: str | None = None,
         rejection_reasons: Iterable[str] | None = None,
         objective: str | None = None,
         packet_id: str | None = None,
@@ -204,15 +203,6 @@ class ResearchAgent:
         """Collect the bounded source set and assemble a replayable packet."""
 
         self.load_seen_memory(seen_titles=seen_titles, seen_ids=seen_ids, load_db=False)
-        normalized_rejections = tuple(
-            str(reason) for reason in (rejection_reasons or ()) if str(reason).strip()
-        )
-        if len(normalized_rejections) >= 2 and theme is not None:
-            all_themes = list(FactorTheme)
-            curr_str = theme.value if isinstance(theme, FactorTheme) else str(theme)
-            alt_themes = [t for t in all_themes if t.value != curr_str]
-            theme = alt_themes[0] if alt_themes else FactorTheme.QUALITY_PROFITABILITY
-
         seen_set = {str(s).strip().lower() for s in (seen_ids or ()) if s}
         seen_set.update(self._seen_uris)
 
@@ -223,13 +213,13 @@ class ResearchAgent:
         ]
         if not effective_uris:
             try:
-                from brain_research.application.thematic_research import (
-                    build_thematic_sources,
+                from brain_research.application.sources import (
+                    build_research_sources,
                 )
 
                 start_offset = max(20, (self._retrigger_count * 20) % 200)
-                novel_uris = build_thematic_sources(
-                    theme=theme,
+                novel_uris = build_research_sources(
+                    topic=theme,
                     hypothesis=hypothesis,
                     start_index=start_offset,
                     max_results=3,
@@ -308,7 +298,7 @@ class ResearchAgent:
             f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{theme}".encode()
         ).hexdigest()[:8]
         fallback_text = (
-            f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}, theme={theme or 'DYNAMIC_MULTI_FACTOR'}]; "
+            f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}]; "
             f"NOT external research evidence. Hypothesis context: {hypothesis}. "
             f"Novelty seed: {seed_hash}."
         )
@@ -501,13 +491,13 @@ class ResearchAgent:
                 self._retrigger_count += 1
                 start_offset = (self._retrigger_count * 20) % 200
                 try:
-                    from brain_research.application.thematic_research import (
-                        build_thematic_sources,
+                    from brain_research.application.sources import (
+                        build_research_sources,
                     )
 
                     theme_arg = category or topic or None
-                    novel_uris = build_thematic_sources(
-                        theme=theme_arg,
+                    novel_uris = build_research_sources(
+                        topic=theme_arg,
                         hypothesis=topic or None,
                         start_index=start_offset,
                         max_results=3,

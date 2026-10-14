@@ -15,14 +15,12 @@ from pydantic import Field
 
 from brain_research.domain.cartography import (
     FactorCartography,
-    FactorTheme,
     compute_effective_independent_count,
 )
 from brain_research.domain.models import StrictModel, utc_now
 
 __all__ = [
     "FactorCartography",
-    "FactorTheme",
     "HypothesisScoreCard",
     "ResearchAction",
     "ResearchAllocation",
@@ -91,7 +89,8 @@ class ResearchOpportunity(StrictModel):
     """Quantified research direction opportunity scored by value & novelty."""
 
     opportunity_id: str = Field(default_factory=_default_opportunity_id)
-    theme: FactorTheme
+    category: str = "general"
+    theme: str = "general"
     title: str
     economic_rationale: str
     candidate_fields: list[str] = Field(default_factory=list)

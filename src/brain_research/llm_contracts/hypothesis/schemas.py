@@ -151,8 +151,8 @@ class HypothesisInput(StrictContractModel):
 
     target_universe: str
     target_region: str
-    active_theme: str
-    theme_guidance: str
+    active_theme: str = ""
+    theme_guidance: str = ""
     claims_context: str = ""
     allocation_context: str = ""
     policy_context: str = ""

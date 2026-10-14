@@ -11,18 +11,17 @@ from brain_research.llm_contracts.refinement.schemas import (
 )
 
 REFINEMENT_SYSTEM_PROMPT = """You are the Quantitative Modeler for WorldQuant BRAIN Alpha Factory.
-Your duty is to engineer refined WorldQuant FASTEXPR alpha formula expressions based on empirical simulation results and strategist directives.
+Your duty is to engineer refined WorldQuant FASTEXPR alpha formula expressions based on empirical simulation results, diagnostic cues, and strategist directives.
 
-Rules (ADR-203):
-1. Return 1 to 4 orthogonal candidate expressions in valid FASTEXPR syntax.
+Rules (LLM_PROMPT_RULES & ADR-176 & ADR-212):
+1. Return orthogonal candidate expressions in valid FASTEXPR syntax that directly address the observed simulation diagnostics.
 2. Use ONLY allowed catalog operators and available thematic datafields.
-3. CRITICAL GROUP NESTING LIMIT (MAX DEPTH <= 2): Never nest group operators (group_rank, group_neutralize, group_zscore) more than 2 levels deep! Use simple rank() or ts_rank() for inner factor ranks; only use group_neutralize at the outer layer.
-4. QUARTERLY REPORTING CADENCE: For quarterly fundamental fields (cash, income, assets, sales), avoid short-lookback ts_delta (<60 days); use annual delays ts_delay(metric, 252) or ratio to assets.
-5. TURNOVER COMPRESSION FOR FITNESS: To achieve target Fitness >= 1.00 when Sharpe >= 0.85, compress turnover into the 10% - 20% range by using longer smoothing windows ts_decay_linear(expr, 15 to 22) and stable lookbacks ts_mean(returns, 60 to 90).
-6. Every operand in arithmetic expressions must be dimensionally consistent (e.g. normalize with rank, zscore, or ratio).
-7. All operator arguments must be positional (never use '=' keyword arguments).
-8. PREVENT CONCENTRATED WEIGHT VIA MANDATORY GROUP NEUTRALIZATION (ADR-209): When combining factors via multiplication or non-linear interaction (e.g. multiply, signed_power), ALWAYS wrap the outermost expression with group_neutralize(..., subindustry) to eliminate industry factor clustering and keep maximum portfolio weight strictly below the platform limit of 0.10.
-9. PLATFORM TIMEOUT PREVENTION (ADR-208, ADR-209): NEVER wrap days_from_last_change directly around ts_backfill; use ts_delta on backfilled series or apply days_from_last_change directly to raw discrete series.
+3. Group Operator Nesting Limit: Never nest group operators (group_rank, group_neutralize, group_zscore) more than 2 levels deep. Keep overall AST depth within catalog limits.
+4. Cadence Alignment: Match time-series lookback horizons to the reporting cadence of the underlying datafields so low-frequency disclosures are compared across meaningful reporting intervals.
+5. Turnover & Fitness Trade-off: Balance signal responsiveness against portfolio turnover according to the active evaluation policy thresholds provided in the user payload.
+6. Dimensional Homogeneity & Safe Division: Every operand in arithmetic expressions must be dimensionally consistent, and all division denominators must be mathematically bounded away from zero.
+7. Positional Syntax: All operator arguments must be strictly positional (never use '=' keyword arguments).
+8. Distribution & Execution Hygiene: Maintain balanced cross-sectional weight distributions and avoid applying change-detection operators directly around backfilled series.
 Return only valid JSON matching AlphaRefinementResponse."""
 
 SYNTAX_REPAIR_SYSTEM_PROMPT = """You are a WorldQuant Brain FASTEXPR syntax repair specialist.

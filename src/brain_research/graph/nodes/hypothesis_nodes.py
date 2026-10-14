@@ -8,8 +8,6 @@ import re
 from typing import Any, cast
 
 from brain_research.application.context_compiler import (
-    discover_theme_catalog_anchors,
-    format_catalog_anchors_for_prompt,
     truncate_at_sentence_boundary,
 )
 from brain_research.application.hypothesis_planning import (
@@ -24,11 +22,7 @@ from brain_research.application.pipeline_contracts import (
     set_card_transferability,
     validate_card_parity,
 )
-from brain_research.application.theme_diversification import (
-    ThemeBanditEngine,
-)
 from brain_research.config import Settings
-from brain_research.domain.alpha import default_catalog
 from brain_research.domain.manager import (
     ResearchAction,
 )
@@ -39,7 +33,6 @@ from brain_research.domain.models import (
     ExperimentDecision,
     HypothesisFormulation,
     HypothesisStatus,
-    InvestmentThemeEnum,
     PipelineV2Mode,
     ResearchClaim,
     ResearchDecision,
@@ -269,10 +262,6 @@ def _hypothesis_agent(
                     target_descs = [hyp.mechanism[:256]]
                 elif getattr(hyp, "statement", None):
                     target_descs = [hyp.statement[:256]]
-            hyp_theme = getattr(hyp, "theme", None) or (
-                getattr(hyp, "tags", [None])[0] if getattr(hyp, "tags", None) else None
-            )
-
             updated_packet = current_packet.model_copy(
                 update={
                     "hypothesis": hyp.statement[:8192],
@@ -292,7 +281,6 @@ def _hypothesis_agent(
                     "supporting_claim_ids": list(hyp.supporting_claim_ids),
                     "target_intents": list(hyp.target_intents)[:8],
                     "card_hash": None,
-                    **({"theme": hyp_theme} if hyp_theme else {}),
                 }
             )
             if hyp.rationale or hyp.statement:
@@ -581,19 +569,10 @@ def _hypothesis_agent(
             )
         )
     )
-    contract_theme = (
-        allocation_contract.get("selected_theme")
-        if isinstance(allocation_contract, dict)
-        else None
-    )
     contract_objective = (
         allocation_contract.get("objective")
         if isinstance(allocation_contract, dict)
         else None
-    )
-    allocation_theme = sanitize_english_context(
-        contract_theme or getattr(allocation, "selected_theme", None),
-        fallback="UNSPECIFIED_THEME",
     )
     allocation_objective = sanitize_english_context(
         contract_objective or getattr(allocation, "objective", None),
@@ -607,18 +586,11 @@ def _hypothesis_agent(
         f"max_turnover={evaluation_policy.max_turnover}."
     )
     allocation_context = (
-        f"Research allocation theme: {allocation_theme}\n"
         f"Research allocation objective: {allocation_objective}\n"
         f"Required opportunity categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
         f"Required opportunity keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
     )
-    active_theme_str = ""
-    if allocation_theme and allocation_theme != "UNSPECIFIED_THEME":
-        active_theme_str = allocation_theme
-    elif contract_theme:
-        active_theme_str = str(contract_theme)
-    elif current.research_topic:
-        active_theme_str = str(current.research_topic)
+    topic_context_str = str(current.research_topic or allocation_objective or "")
 
     mem_domain: ResearchMemory | None = None
     if isinstance(current.research_memory, ResearchMemory):
@@ -647,7 +619,7 @@ def _hypothesis_agent(
             pass
 
     positive_seeds, falsified_mechanisms = mem_domain.get_topic_scaffolded_findings(
-        theme=active_theme_str,
+        theme=topic_context_str,
         min_promising_sharpe=1.20,
         deduplicate_by_hypothesis=True,
     )
@@ -680,12 +652,12 @@ def _hypothesis_agent(
     findings_detail = (
         ("\n\n".join(findings_sections) + "\n")
         if findings_sections
-        else "No prior findings recorded for this research theme yet.\n"
+        else "No prior findings recorded for this research direction yet.\n"
     )
 
     historical_memory_context = (
-        f"TOPIC-SCAFFOLDED RESEARCH MEMORY (Active Theme: '{active_theme_str or 'GENERAL'}'):\n"
-        f"- Theme-specific positive seeds: {len(positive_seeds)}, falsified mechanisms: {len(falsified_mechanisms)}\n"
+        "RESEARCH MEMORY PRIOR FINDINGS:\n"
+        f"- Positive seeds: {len(positive_seeds)}, falsified mechanisms: {len(falsified_mechanisms)}\n"
         f"{findings_detail}\n"
         "MANDATE: Exploit proven economic principles from positive seeds while avoiding repeating any falsified mechanisms.\n"
     )
@@ -714,70 +686,21 @@ def _hypothesis_agent(
             )
             client = None
 
-    # Prepare bandit from research memory if available
-    bandit_state: dict[str, Any] = {}
-    if memory_payload:
-        bandit_state = memory_payload.get("theme_bandit_state", {}) or {}
-
-    if bandit_state:
-        bandit = ThemeBanditEngine.from_dict(bandit_state)
-    else:
-        bandit = ThemeBanditEngine()
-
-    allocated_theme: InvestmentThemeEnum | None = None
-    allocated_theme_raw = allocation_contract.get("selected_theme") or (
-        allocation.selected_theme if allocation is not None else None
-    )
-    if allocated_theme_raw:
-        try:
-            allocated_theme = bandit.normalize_theme(allocated_theme_raw)
-        except ValueError:
-            logger.warning(
-                "Ignoring unrecognized research allocation theme: %s",
-                allocated_theme_raw,
-            )
-
+    allocation_categories = [
+        re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+        for category in (allocation_contract.get("target_categories", []) or [])
+        if str(category).strip()
+    ]
+    current_categories = [
+        re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+        for category in (getattr(current.current_hypothesis, "target_categories", []) or [])
+        if str(category).strip()
+    ]
     allocation_mismatch = bool(
-        allocated_theme
-        and current.current_hypothesis
-        and not (
-            {
-                re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-                for category in current.current_hypothesis.target_categories
-            }
-            & {
-                re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-                for category in _allocation_contract_targets(
-                    allocated_theme,
-                    current.catalog,
-                    allocation_contract,
-                )[0]
-            }
-        )
+        allocation_categories
+        and current_categories
+        and not (set(current_categories) & set(allocation_categories))
     )
-
-    recent_theme_tags: list[str] = []
-    for h in current.hypotheses:
-        for tag in getattr(h, "tags", []) or []:
-            try:
-                norm = bandit.normalize_theme(tag)
-                recent_theme_tags.append(norm.value)
-                break
-            except ValueError:
-                continue
-
-    # If current_hypothesis is present and not already in hypotheses, also scan its tags
-    if current.current_hypothesis and all(
-        h.hypothesis_id != current.current_hypothesis.hypothesis_id
-        for h in current.hypotheses
-    ):
-        for tag in getattr(current.current_hypothesis, "tags", []) or []:
-            try:
-                norm = bandit.normalize_theme(tag)
-                recent_theme_tags.append(norm.value)
-                break
-            except ValueError:
-                continue
 
     # If previous hypothesis was abandoned/rejected or new hypothesis requested
     is_pivot = (
@@ -802,11 +725,6 @@ def _hypothesis_agent(
     if is_pivot:
         next_hyp = None
         if client is not None and hasattr(client, "complete_json"):
-            active_theme = allocated_theme or bandit.select_next_theme(
-                recent_theme_tags
-            )
-            theme_guidance = bandit.get_theme_guidance(active_theme)
-
             # Prior falsified hypothesis details
             prev_hyp = current.current_hypothesis
             if prev_hyp is None and current.hypotheses:
@@ -934,36 +852,21 @@ def _hypothesis_agent(
             elif current_packet and current_packet.summary:
                 claims_context = f"RESEARCH SUMMARY: {current_packet.summary}\n\n"
 
-            pivot_anchors = discover_theme_catalog_anchors(
-                current.catalog or default_catalog(),
-                theme=active_theme.value,
-                universe=prompt_target_univ,
-                region=prompt_target_reg,
-                max_anchors=15,
-            )
-            pivot_anchors_context = format_catalog_anchors_for_prompt(pivot_anchors)
-            if pivot_anchors_context:
-                pivot_anchors_context = f"{pivot_anchors_context}\n\n"
-
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
                 f"{claims_context}"
                 f"{allocation_context}"
                 f"{policy_context}\n"
                 f"{historical_memory_context}"
-                f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n"
-                f"{pivot_anchors_context}"
+                f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n\n"
                 f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
                 f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
                 f"- Mechanism: {_clean_boundary_truncate(prev_mechanism, 400)}\n"
                 f"- Falsification Criteria: {prev_criteria_str}"
                 f"{diag_feedback_str}\n\n"
                 f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
-                f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism "
-                f"under the investment theme '{active_theme.value.upper()}' that resolves prior failure modes "
-                f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets).\n\n"
-                f"Recommended Exploration Theme: {active_theme.value.upper()}\n"
-                f"Theme Guidance: {theme_guidance['economic_rationale']}\n"
+                f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism that resolves prior failure modes "
+                f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets across the available platform categories).\n\n"
             )
             pivot_formulation: HypothesisFormulation | None = None
             try:
@@ -972,8 +875,6 @@ def _hypothesis_agent(
                     HypothesisInput(
                         target_universe=prompt_target_univ,
                         target_region=prompt_target_reg,
-                        active_theme=active_theme.value,
-                        theme_guidance=str(theme_guidance.get("economic_rationale", "")),
                         target_holding_horizon_days=getattr(current_packet, "holding_horizon_days", 20) or 20,
                         custom_system_prompt=system_prompt,
                         custom_user_prompt=user_prompt,
@@ -1016,7 +917,7 @@ def _hypothesis_agent(
                         norm_extra,
                         goal_id=goal.goal_id,
                         packet=current_packet,
-                        tags=[active_theme.value, "llm_formulated_hypothesis"],
+                        tags=["llm_formulated_hypothesis"],
                         policy=current.policy,
                         valid_categories=valid_catalog_categories,
                         allow_active=current_packet.sufficient_for_promotion,
@@ -1031,7 +932,6 @@ def _hypothesis_agent(
                     goal_id=goal.goal_id,
                     packet=current_packet,
                     tags=[
-                        active_theme.value,
                         "llm_formulated_hypothesis",
                         *(
                             ["llm_pivoted_hypothesis"]
@@ -1051,7 +951,6 @@ def _hypothesis_agent(
                     allow_active=current_packet.sufficient_for_promotion,
                 )
                 llm_formulation_succeeded = True
-                bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
 
@@ -1182,10 +1081,9 @@ def _hypothesis_agent(
                         "target_data_descriptions": hyp_descs,
                     }
                 )
-            if allocated_theme is not None:
+            if allocation_contract:
                 next_hyp = _align_hypothesis_to_allocation(
                     next_hyp,
-                    theme=allocated_theme,
                     catalog=current.catalog,
                     allocation=allocation_contract,
                 )
@@ -1221,10 +1119,9 @@ def _hypothesis_agent(
     else:
         if current.current_hypothesis is not None:
             hyp = current.current_hypothesis
-            if allocated_theme is not None:
+            if allocation_contract:
                 hyp = _align_hypothesis_to_allocation(
                     hyp,
-                    theme=allocated_theme,
                     catalog=current.catalog,
                     allocation=allocation_contract,
                 )
@@ -1277,19 +1174,6 @@ def _hypothesis_agent(
             current = current.model_copy(update={"research_packet": updated_packet})
         else:
             formulation: HypothesisFormulation | None = None
-            if allocated_theme is not None:
-                active_theme = allocated_theme
-                theme_guidance = bandit.get_theme_guidance(active_theme)
-            elif current_packet and current_packet.theme:
-                try:
-                    active_theme = bandit.normalize_theme(current_packet.theme)
-                except Exception:
-                    active_theme = bandit.select_next_theme(recent_theme_tags)
-                theme_guidance = bandit.get_theme_guidance(active_theme)
-            else:
-                active_theme = bandit.select_next_theme(recent_theme_tags)
-                theme_guidance = bandit.get_theme_guidance(active_theme)
-
             can_call_llm = (
                 client is not None
                 and hasattr(client, "complete_json")
@@ -1369,23 +1253,12 @@ def _hypothesis_agent(
                     "ATOMIC VARIABLE PRINCIPLE: In target_data_descriptions, each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions into a single compound description item. "
                     "Prefer a distinct and orthogonal mechanism to prior hypotheses."
                 )
-                theme_anchors = discover_theme_catalog_anchors(
-                    current.catalog or default_catalog(),
-                    theme=anomaly_name or getattr(current_packet, "topic", None) or active_theme.value,
-                    universe=prompt_target_univ,
-                    region=prompt_target_reg,
-                    max_anchors=15,
-                )
-                anchors_context = format_catalog_anchors_for_prompt(theme_anchors)
-                if anchors_context:
-                    anchors_context = f"{anchors_context}\n\n"
 
                 user_prompt = (
                     f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
                     f"{allocation_context}"
                     f"{historical_memory_context}"
-                    f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n"
-                    f"{anchors_context}"
+                    f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n\n"
                     f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
                     f"{policy_context}\n"
                     f"{prior_hyp_context}"
@@ -1397,8 +1270,6 @@ def _hypothesis_agent(
                         HypothesisInput(
                             target_universe=prompt_target_univ,
                             target_region=prompt_target_reg,
-                            active_theme=active_theme.value if hasattr(active_theme, "value") else str(active_theme),
-                            theme_guidance=str(theme_guidance.get("economic_rationale", "") if isinstance(theme_guidance, dict) else theme_guidance),
                             target_holding_horizon_days=getattr(current_packet, "holding_horizon_days", 20) or 20,
                             custom_system_prompt=system_prompt,
                             custom_user_prompt=user_prompt,
@@ -1424,7 +1295,6 @@ def _hypothesis_agent(
                                     goal_id=goal.goal_id,
                                     packet=current_packet,
                                     tags=[
-                                        active_theme.value,
                                         "llm_formulated_hypothesis",
                                     ],
                                     policy=current.policy,
@@ -1476,7 +1346,6 @@ def _hypothesis_agent(
                     goal_id=goal.goal_id,
                     packet=current_packet,
                     tags=[
-                        active_theme.value,
                         "llm_formulated_hypothesis",
                         "initial_hypothesis",
                     ],
@@ -1484,10 +1353,9 @@ def _hypothesis_agent(
                     valid_categories=valid_catalog_categories,
                     allow_active=current_packet.sufficient_for_promotion,
                 )
-                if allocated_theme is not None:
+                if allocation_contract:
                     hyp = _align_hypothesis_to_allocation(
                         hyp,
-                        theme=allocated_theme,
                         catalog=current.catalog,
                         allocation=allocation_contract,
                     )
@@ -1501,7 +1369,6 @@ def _hypothesis_agent(
                         }
                     )
                 llm_formulation_succeeded = True
-                bandit.record_result(active_theme, success=True, reward=0.5)
                 current_packet = updated_packet
                 current = current.model_copy(update={"research_packet": updated_packet})
             else:
@@ -1527,12 +1394,6 @@ def _hypothesis_agent(
                 target_kws = list(
                     getattr(current_packet, "target_field_keywords", []) or []
                 )
-                if not target_cats or not target_kws:
-                    guidance = bandit.get_theme_guidance(active_theme)
-                    if not target_cats:
-                        target_cats = list(guidance.get("target_categories", []) or [])
-                    if not target_kws:
-                        target_kws = list(guidance.get("target_keywords", []) or [])
                 if valid_catalog_categories:
                     target_cats = _retain_supported_target_categories(
                         target_cats, valid_catalog_categories
@@ -1562,19 +1423,17 @@ def _hypothesis_agent(
                     target_intents=fallback_intents,
                     lineage_id=hyp_id,
                     context_snapshot_hash=hypothesis_context_hash,
-                    tags=[active_theme.value, "initial_hypothesis"],
+                    tags=["initial_hypothesis"],
                 )
-                if allocated_theme is not None:
+                if allocation_contract:
                     hyp = _align_hypothesis_to_allocation(
                         hyp,
-                        theme=allocated_theme,
                         catalog=current.catalog,
                         allocation=allocation_contract,
                     )
                     target_cats = list(hyp.target_categories)
                     target_kws = list(hyp.target_field_keywords)
                     fallback_intents = list(hyp.target_intents)
-                bandit.record_result(active_theme, success=True, reward=0.5)
                 updated_packet = current_packet.model_copy(
                     update={
                         "target_categories": target_cats[:16],
@@ -1588,10 +1447,9 @@ def _hypothesis_agent(
 
     # Rebind once more at the branch boundary. This covers model-generated,
     # proposed, and fallback hypotheses alike, including NEW_HYPOTHESIS loops.
-    if allocation_contract and allocated_theme is not None:
+    if allocation_contract:
         hyp = _align_hypothesis_to_allocation(
             hyp,
-            theme=allocated_theme,
             catalog=current.catalog,
             allocation=allocation_contract,
         )
@@ -1634,7 +1492,6 @@ def _hypothesis_agent(
             ),
             "target_categories": list(hyp.target_categories)[:16],
             "target_field_keywords": list(hyp.target_field_keywords)[:32],
-            **({"theme": allocated_theme.value} if allocated_theme is not None else {}),
         }
     )
 
@@ -1683,7 +1540,6 @@ def _hypothesis_agent(
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
 
     res_mem = dict(memory_payload)
-    res_mem["theme_bandit_state"] = bandit.to_dict()
 
     output = _with_event(
         current,

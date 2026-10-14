@@ -23,6 +23,10 @@ from typing import Any
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.planner import ExperimentPlanner
+from brain_research.domain.alpha import (
+    _extract_failed_checks_and_cues,
+    normalize_failure_check_key,
+)
 from brain_research.graph.nodes.common import typed_node
 from brain_research.graph.nodes.decision_promotion import (
     _browser_submit,
@@ -135,6 +139,7 @@ research_decision_node = _research_decision
 __all__ = [
     "_browser_submit",
     "_decision_agent",
+    "_extract_failed_checks_and_cues",
     "_improve_or_queue",
     "_inner_research_decision_impl",
     "_optimize_agent",
@@ -146,5 +151,6 @@ __all__ = [
     "compute_adaptive_rollback_ceiling",
     "compute_motif_signature",
     "compute_refinement_depth",
+    "normalize_failure_check_key",
     "research_decision_node",
 ]

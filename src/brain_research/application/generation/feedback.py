@@ -63,18 +63,18 @@ def _build_cartography_feedback(
     lines: list[str] = []
     if cartography is not None:
         lines.append("Cartography & Diversity Directives:")
-        high_fail_themes = (
+        high_fail_categories = (
             list(getattr(cartography, "saturated_themes", []))
             if hasattr(cartography, "saturated_themes")
             else []
         )
-        if not high_fail_themes:
-            theme_counts = getattr(cartography, "theme_experiment_counts", {})
-            if isinstance(theme_counts, dict) and theme_counts:
-                total_exp = sum(theme_counts.values())
-                for theme, count in theme_counts.items():
+        if not high_fail_categories:
+            cat_counts = getattr(cartography, "theme_experiment_counts", {})
+            if isinstance(cat_counts, dict) and cat_counts:
+                total_exp = sum(cat_counts.values())
+                for cat_key, count in cat_counts.items():
                     fail_rate = (
-                        cartography.get_failure_rate(theme)
+                        cartography.get_failure_rate(cat_key)
                         if hasattr(cartography, "get_failure_rate")
                         else 0.0
                     )
@@ -84,11 +84,11 @@ def _build_cartography_feedback(
                         and (ratio >= 0.30 or count >= 20)
                         and fail_rate >= 0.85
                     ):
-                        high_fail_themes.append(str(theme))
-        if high_fail_themes:
+                        high_fail_categories.append(str(cat_key))
+        if high_fail_categories:
             lines.append(
-                f"- Saturated Themes (Observed high failure rate across >= 20 iterations): "
-                f"{', '.join(high_fail_themes)}. Consider testing orthogonal economic mechanisms rather than simple parameter tweaks."
+                f"- Saturated Categories (Observed high failure rate across >= 20 iterations): "
+                f"{', '.join(high_fail_categories)}. Consider testing orthogonal economic mechanisms rather than simple parameter tweaks."
             )
         explored_fields = getattr(cartography, "explored_field_tokens", [])
         if isinstance(explored_fields, list) and explored_fields:
@@ -346,8 +346,8 @@ def _format_compact_experiment_feedback(
     if fields_used:
         masked_target = f"(Prior signal using fields: [{', '.join(fields_used[:6])}])"
     else:
-        theme_desc = f"in theme {theme}" if theme else "in this theme"
-        masked_target = f"(Prior signal {theme_desc})"
+        topic_desc = f"in {theme}" if theme else ""
+        masked_target = f"(Prior signal {topic_desc})".strip()
 
     # Full-spectrum metrics telemetry formatting
     metrics_parts = [f"Sharpe: {sharpe:.2f}", f"Fitness: {fitness:.2f}"]

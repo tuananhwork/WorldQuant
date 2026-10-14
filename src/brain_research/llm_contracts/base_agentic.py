@@ -135,39 +135,92 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                 except Exception:
                     pass
 
-        # If loop exited without structured output, attempt structured completion fallback
-        try:
-            summary_obs = json.dumps(observations[:15])[:3000]
-            fallback_user = (
-                f"{user_prompt}\n\nTool Observations:\n{summary_obs}\n\n"
-                f"Formulate the authoritative final contract strictly matching {self.output_schema.__name__}."
-            )
-            res_fallback = client.complete_json(
-                system=system_prompt,
-                user=fallback_user,
-                response_model=self.output_schema,
-                temperature=0.1,
-                metadata=metadata,
-                name=f"llm:{self.task_name}:finalize",
-            )
-            validated_res = (
-                res_fallback
-                if isinstance(res_fallback, self.output_schema)
-                else self.output_schema.model_validate(res_fallback)
-            )
-            if hasattr(validated_res, "final_selected_fields") and not getattr(
-                validated_res, "final_selected_fields"
-            ):
-                logger.warning(
-                    "%s: LLM returned empty final_selected_fields, invoking deterministic fallback",
-                    self.task_name,
+        # If loop exited without structured output, execute structured completion with diagnostic reprompt
+        clean_lines: list[str] = []
+        seen_fnames: set[str] = set()
+        for obs in observations:
+            items = obs if isinstance(obs, list) else [obs]
+            for item in items:
+                if isinstance(item, dict) and "name" in item:
+                    fname = str(item["name"]).strip()
+                    if fname not in seen_fnames:
+                        seen_fnames.add(fname)
+                        cat = item.get("category", "")
+                        ds = item.get("dataset_id", "")
+                        desc = str(item.get("description", ""))[:120]
+                        clean_lines.append(
+                            f"- {fname} [category={cat}, dataset={ds}, description={desc}]"
+                        )
+                elif (
+                    isinstance(item, str)
+                    and item.strip()
+                    and item not in seen_fnames
+                ):
+                    seen_fnames.add(item.strip())
+                    clean_lines.append(f"- {item.strip()}")
+
+        summary_obs = (
+            "\n".join(clean_lines[:30])
+            if clean_lines
+            else "No fields discovered from tool calls."
+        )
+        base_fallback_user = (
+            f"{user_prompt}\n\nDISCOVERED CANDIDATE CATALOG FIELDS FROM TOOL CALLS:\n{summary_obs}\n\n"
+            f"Formulate the authoritative final contract strictly matching {self.output_schema.__name__}. "
+            "You MUST select verified catalog datafields for every required concept and populate final_selected_fields."
+        )
+
+        current_user_msg = base_fallback_user
+        last_error = ""
+        max_finalize_attempts = 2
+
+        for attempt in range(max_finalize_attempts):
+            try:
+                res_fallback = client.complete_json(
+                    system=system_prompt,
+                    user=current_user_msg,
+                    response_model=self.output_schema,
+                    temperature=0.1 + attempt * 0.1,
+                    metadata=metadata,
+                    name=f"llm:{self.task_name}:finalize",
                 )
-                return self.fallback_synthesis(payload, observations)
-            return validated_res
-        except Exception as final_exc:
+                validated_res = (
+                    res_fallback
+                    if isinstance(res_fallback, self.output_schema)
+                    else self.output_schema.model_validate(res_fallback)
+                )
+                return validated_res
+            except Exception as val_exc:
+                last_error = str(val_exc)
+                logger.warning(
+                    "%s [Finalize Attempt %d/%d]: Strict schema validation failed (%s), reprompting LLM",
+                    self.task_name,
+                    attempt + 1,
+                    max_finalize_attempts,
+                    val_exc,
+                )
+                current_user_msg = (
+                    f"{base_fallback_user}\n\n"
+                    f"CRITICAL SCHEMA REPROMPT: Your previous output violated the strict contract schema:\n"
+                    f"Validation error: {val_exc}\n"
+                    f"You MUST provide at least one catalog datafield in mapped_concepts and "
+                    f"include the non-empty deduplicated list in final_selected_fields. Return valid JSON only."
+                )
+
+        # [GUARD:FAIL_CLOSED] Fail-closed: Never patch or synthesize fake contracts in Python (ADR-212, ADR-213)
+        if hasattr(self, "fallback_synthesis") and callable(getattr(self, "fallback_synthesis")):
             logger.warning(
-                "%s: structured fallback completion failed (%s), invoking deterministic fallback",
+                "%s: All schema finalize attempts failed (%s). Invoking fallback_synthesis.",
                 self.task_name,
-                final_exc,
+                last_error,
             )
             return self.fallback_synthesis(payload, observations)
+
+        logger.error(
+            "%s: All schema finalize attempts failed (%s). Failing closed.",
+            self.task_name,
+            last_error,
+        )
+        raise RuntimeError(
+            f"{self.task_name} strict schema validation failed after {max_finalize_attempts} attempts: {last_error}"
+        )

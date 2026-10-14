@@ -9,23 +9,10 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import datetime
-from enum import StrEnum
 
 from pydantic import Field
 
 from brain_research.domain.models import StrictModel, utc_now
-
-
-class FactorTheme(StrEnum):
-    """High-level economic quantitative factor categories."""
-
-    PRICE_MOMENTUM_REVERSAL = "PRICE_MOMENTUM_REVERSAL"
-    VOLUME_LIQUIDITY = "VOLUME_LIQUIDITY"
-    FUNDAMENTAL_VALUATION = "FUNDAMENTAL_VALUATION"
-    QUALITY_PROFITABILITY = "QUALITY_PROFITABILITY"
-    ANALYST_SENTIMENT = "ANALYST_SENTIMENT"
-    VOLATILITY_RISK = "VOLATILITY_RISK"
-    MACRO_CROSS_ASSET = "MACRO_CROSS_ASSET"
 
 
 def compute_effective_independent_count(
@@ -91,12 +78,12 @@ class FactorCartography(StrictModel):
 
     def record_experiment(
         self,
-        theme: FactorTheme | str,
+        theme: str,
         passed: bool | None,
         rejection_reasons: list[str] | None = None,
         fields_used: list[str] | None = None,
     ) -> None:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        key = str(theme)
         if passed is True:
             self.theme_experiment_counts[key] = (
                 self.theme_experiment_counts.get(key, 0) + 1
@@ -132,23 +119,23 @@ class FactorCartography(StrictModel):
                     self.explored_field_tokens.append(f)
         self.updated_at = utc_now()
 
-    def get_failure_rate(self, theme: FactorTheme | str) -> float:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+    def get_failure_rate(self, theme: str) -> float:
+        key = str(theme)
         total = self.theme_experiment_counts.get(key, 0)
         if total == 0:
             return 0.0
         success = self.theme_success_counts.get(key, 0)
         return max(0.0, (total - success) / total)
 
-    def get_experiment_count(self, theme: FactorTheme | str) -> int:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+    def get_experiment_count(self, theme: str) -> int:
+        key = str(theme)
         return self.theme_experiment_counts.get(key, 0)
 
     def record_promoted_alpha(
-        self, theme: FactorTheme | str, expression: str | None = None
+        self, theme: str, expression: str | None = None
     ) -> None:
         """Record an alpha successfully promoted into the portfolio."""
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        key = str(theme)
         self.theme_portfolio_counts[key] = self.theme_portfolio_counts.get(key, 0) + 1
         if expression:
             exprs = self.theme_promoted_expressions.get(key, [])
@@ -157,18 +144,21 @@ class FactorCartography(StrictModel):
             self.theme_promoted_expressions[key] = exprs
         self.updated_at = utc_now()
 
-    def get_portfolio_count(self, theme: FactorTheme | str) -> int:
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+    def get_portfolio_count(self, theme: str) -> int:
+        key = str(theme)
         return self.theme_portfolio_counts.get(key, 0)
 
     def get_effective_portfolio_count(
         self,
-        theme: FactorTheme | str,
+        theme: str,
         returns_map: dict[str, Sequence[float]] | None = None,
     ) -> float:
         """Return Effective Independent Alphas count N_eff for a theme."""
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        key = str(theme)
         exprs = self.theme_promoted_expressions.get(key, [])
+        if not exprs:
+            return float(self.theme_portfolio_counts.get(key, 0))
+        return compute_effective_independent_count(exprs, returns_map=returns_map)
         if not exprs:
             return float(self.theme_portfolio_counts.get(key, 0))
         return compute_effective_independent_count(exprs, returns_map=returns_map)
@@ -213,36 +203,42 @@ class FactorCartography(StrictModel):
         return "general_alpha"
 
     @classmethod
-    def infer_theme(cls, expression: str) -> str:
-        """Infer primary FactorTheme string from expression."""
+    def infer_category(cls, expression: str) -> str:
+        """Infer primary category string from expression."""
         sub = cls.get_sub_theme(expression)
         if sub in {"valuation_ratios"}:
-            return FactorTheme.FUNDAMENTAL_VALUATION.value
+            return "FUNDAMENTAL_VALUATION"
         elif sub in {"quality_profitability"}:
-            return FactorTheme.QUALITY_PROFITABILITY.value
+            return "QUALITY_PROFITABILITY"
         elif sub in {"volume_liquidity"}:
-            return FactorTheme.VOLUME_LIQUIDITY.value
+            return "VOLUME_LIQUIDITY"
         elif sub in {"volatility_risk"}:
-            return FactorTheme.VOLATILITY_RISK.value
+            return "VOLATILITY_RISK"
         elif sub in {"analyst_sentiment"}:
-            return FactorTheme.ANALYST_SENTIMENT.value
-        return FactorTheme.PRICE_MOMENTUM_REVERSAL.value
+            return "ANALYST_SENTIMENT"
+        return "PRICE_MOMENTUM_REVERSAL"
+
+    @classmethod
+    def infer_theme(cls, expression: str) -> str:
+        """Infer primary category string from expression (compatibility alias)."""
+        return cls.infer_category(expression)
 
     def record_expression_exposure(
-        self, expression: str, theme: FactorTheme | str | None = None
+        self, expression: str, theme: str | None = None
     ) -> None:
         """Record portfolio exposure for an expression across primary, sub-theme, and archetype."""
-        key = (
-            theme.value
-            if isinstance(theme, FactorTheme)
-            else (str(theme) if theme else self.infer_theme(expression))
-        )
+        key = str(theme) if theme else self.infer_category(expression)
         arch = self.get_archetype(expression)
         sub = self.get_sub_theme(expression)
 
         self.sub_theme_coverage[sub] = self.sub_theme_coverage.get(sub, 0) + 1
         self.archetype_coverage[arch] = self.archetype_coverage.get(arch, 0) + 1
         self.record_promoted_alpha(key, expression=expression)
+
+    @property
+    def saturated_categories(self) -> list[str]:
+        """Return list of saturated factor categories based on sample size and failure rate (ADR-218)."""
+        return self.saturated_themes
 
     @property
     def saturated_themes(self) -> list[str]:
@@ -266,9 +262,9 @@ class FactorCartography(StrictModel):
                 saturated.append(theme_key)
         return sorted(saturated)
 
-    def get_theme_saturation_score(self, theme: FactorTheme | str) -> float:
+    def get_theme_saturation_score(self, theme: str) -> float:
         """Return theme saturation score in [0.0, 1.0] with N>=20 capacity."""
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        key = str(theme)
         count = self.get_portfolio_count(key)
         total_promoted = sum(self.theme_portfolio_counts.values())
 
@@ -284,10 +280,10 @@ class FactorCartography(StrictModel):
         return round(max(0.0, count / 20.0), 4)
 
     def is_theme_saturated(
-        self, theme: FactorTheme | str, saturation_threshold: float = 0.60
+        self, theme: str, saturation_threshold: float = 0.60
     ) -> bool:
         """Return True if theme has reached portfolio saturation."""
-        key = theme.value if isinstance(theme, FactorTheme) else str(theme)
+        key = str(theme)
         if self.get_portfolio_count(key) < 20 and self.get_experiment_count(key) < 20:
             return False
         return self.get_theme_saturation_score(theme) >= saturation_threshold

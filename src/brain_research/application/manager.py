@@ -14,7 +14,6 @@ from typing import Any
 
 from brain_research.domain.manager import (
     FactorCartography,
-    FactorTheme,
     HypothesisScoreCard,
     ResearchAction,
     ResearchAllocation,
@@ -65,7 +64,7 @@ class ResearchOpportunityEngine:
 
         Strategy:
         1. Load available datasets from datasets.json via DatasetReservoirSampler.
-        2. Score each dataset by Novelty Score + UCB1 exploration per FactorTheme.
+        2. Score each dataset by Novelty Score + UCB1 exploration per category.
         3. Generate ResearchOpportunity instances from dataset metadata (no templates).
         4. Return sorted by composite score (descending).
         """
@@ -122,26 +121,16 @@ class ResearchOpportunityEngine:
             return []
 
         # ADR-201: Discover opportunities directly from actual dataset categories.
-        # Eliminate static theme_category_map to unlock all 14 datasets and 4,367 datafields.
+        # ADR-215: Discover opportunities directly from actual dataset categories without FactorTheme
         dataset_categories = sorted(list({d.category for d in datasets}))
-        cat_to_theme = {
-            "pv": FactorTheme.VOLUME_LIQUIDITY,
-            "fundamental": FactorTheme.FUNDAMENTAL_VALUATION,
-            "analyst": FactorTheme.ANALYST_SENTIMENT,
-            "news": FactorTheme.ANALYST_SENTIMENT,
-            "socialmedia": FactorTheme.ANALYST_SENTIMENT,
-            "option": FactorTheme.VOLATILITY_RISK,
-            "macro": FactorTheme.MACRO_CROSS_ASSET,
-        }
 
         for cat in dataset_categories:
-            theme = cat_to_theme.get(cat, FactorTheme.FUNDAMENTAL_VALUATION)
-            exp_count = cartography.get_experiment_count(theme)
-            failure_rate = cartography.get_failure_rate(theme)
-            rejection_patterns = cartography.theme_failure_patterns.get(theme.value, [])
-            portfolio_count = cartography.get_effective_portfolio_count(theme)
+            exp_count = cartography.get_experiment_count(cat)
+            failure_rate = cartography.get_failure_rate(cat)
+            rejection_patterns = cartography.theme_failure_patterns.get(cat, [])
+            portfolio_count = cartography.get_effective_portfolio_count(cat)
 
-            # Select datasets for this theme based on category mapping
+            # Select datasets for this category
             theme_cats = [cat]
             theme_datasets = [d for d in datasets if d.category in theme_cats]
             if not theme_datasets:
@@ -240,7 +229,7 @@ class ResearchOpportunityEngine:
             if theme_datasets:
                 avg_alpha_count = sum(d.alpha_count for d in theme_datasets) / len(theme_datasets)
                 novelty_score = self._sampler.compute_novelty_score(
-                    theme.value, alpha_count=int(avg_alpha_count)
+                    cat, alpha_count=int(avg_alpha_count)
                 )
                 dataset_novelty_bonus = novelty_score * 0.10
 
@@ -287,24 +276,35 @@ class ResearchOpportunityEngine:
                 if aux_dataset:
                     economic_rationale += " | " + self._sampler.get_dataset_capabilities_brief(aux_dataset)
             else:
-                title = f"{theme.value} Research Opportunity"
-                economic_rationale = f"Cross-sectional factor research in {theme.value} domain."
+                title = f"{cat.upper()} Research Opportunity"
+                economic_rationale = f"Cross-sectional factor research in {cat} domain."
 
             # target_categories from actual dataset categories (not hardcoded)
             target_cats = list(dict.fromkeys(d.category for d in theme_datasets))
             # target_keywords: dataset IDs as allocation routing tokens
             target_dataset_ids = [d.dataset_id for d in theme_datasets[:3]]
 
-            opp_id = f"opp-{theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
+            opp_id = f"opp-{cat.lower()[:8]}-{uuid.uuid4().hex[:6]}"
             balanced_fields = (
                 enforce_non_price_field_quota(cand_fields, min_ratio=0.50)
                 if cand_fields
                 else cand_fields
             )
+            cat_to_canonical = {
+                "pv": "VOLUME_LIQUIDITY",
+                "fundamental": "FUNDAMENTAL_VALUATION",
+                "analyst": "ANALYST_SENTIMENT",
+                "news": "ANALYST_SENTIMENT",
+                "socialmedia": "ANALYST_SENTIMENT",
+                "option": "VOLATILITY_RISK",
+                "macro": "MACRO_CROSS_ASSET",
+            }
+            canonical_theme = cat_to_canonical.get(cat, cat.upper())
             opportunities.append(
                 ResearchOpportunity(
                     opportunity_id=opp_id,
-                    theme=theme,
+                    category=cat,
+                    theme=canonical_theme,
                     title=title[:512],
                     economic_rationale=economic_rationale[:2048],
                     candidate_fields=balanced_fields,
@@ -424,57 +424,6 @@ class ResearchManager:
 
         scorecards.sort(key=lambda s: s.score, reverse=True)
         return scorecards
-
-    def should_pivot_theme(
-        self,
-        theme_key: str,
-        experiments: list[Experiment],
-        hypotheses: list[ResearchHypothesis],
-    ) -> bool:
-        """Determine if a theme has stalled and should trigger an Adaptive Theme Pivot (Phương án B)."""
-        theme_upper = str(theme_key or "").strip().upper()
-        if not theme_upper:
-            return False
-
-        # 1. Structural failure check: count recent experiments with CONCENTRATED_WEIGHT or SUB_UNIVERSE
-        conc_failures = 0
-        recent_exps = list(reversed(experiments))[:10]
-        for exp in recent_exps:
-            reasons = [
-                str(r).upper() for r in (getattr(exp, "rejection_reasons", []) or [])
-            ]
-            if any("CONCENTRATED_WEIGHT" in r or "SUB_UNIVERSE" in r for r in reasons):
-                conc_failures += 1
-        if conc_failures >= 3:
-            return True
-
-        # 2. Hypothesis stagnation check: if 2+ hypotheses tried in this run without passing alphas
-        theme_hyps = [
-            h
-            for h in hypotheses
-            if str(getattr(h, "theme", "") or getattr(h, "title", "")).upper()
-            == theme_upper
-            or any(theme_upper in str(tag).upper() for tag in getattr(h, "tags", []))
-        ]
-        if len(theme_hyps) >= 2:
-            theme_hyp_ids = {h.hypothesis_id for h in theme_hyps}
-            has_passed_alpha = any(
-                getattr(e, "hypothesis_id", None) in theme_hyp_ids
-                and getattr(e, "decision", None) is not None
-                and getattr(e.decision, "passed", False)
-                for e in experiments
-            )
-            if not has_passed_alpha:
-                return True
-
-        # 3. High failure rate in cartography for this theme
-        if self.memory and getattr(self.memory, "cartography", None):
-            exp_count = self.memory.cartography.get_experiment_count(theme_upper)
-            fail_rate = self.memory.cartography.get_failure_rate(theme_upper)
-            if exp_count >= 4 and fail_rate >= 0.85:
-                return True
-
-        return False
 
     def allocate(
         self,
@@ -620,33 +569,6 @@ class ResearchManager:
                             estimated_cost=0.0,
                         )
 
-        # Check if active or preferred theme has stalled (Adaptive Theme Pivot)
-        current_theme_key = None
-        if preferred_theme:
-            current_theme_key = str(preferred_theme).strip().upper()
-        elif hypotheses:
-            latest_h = hypotheses[-1]
-            current_theme_key = str(
-                getattr(latest_h, "theme", "") or getattr(latest_h, "title", "")
-            ).upper()
-            if not current_theme_key and getattr(latest_h, "tags", []):
-                current_theme_key = str(latest_h.tags[0]).upper()
-
-        current_theme_normalized = {
-            "PRICE_VOLUME_REVERSION": "PRICE_MOMENTUM_REVERSAL",
-            "PRICE_MOMENTUM_REVERSAL": "PRICE_MOMENTUM_REVERSAL",
-            "FUNDAMENTAL_QUALITY": "QUALITY_PROFITABILITY",
-            "QUALITY_PROFITABILITY": "QUALITY_PROFITABILITY",
-            "SHORT_INTEREST": "VOLATILITY_RISK",
-            "VOLATILITY_RISK": "VOLATILITY_RISK",
-        }.get(current_theme_key or "", current_theme_key)
-
-        theme_stalled = False
-        if current_theme_normalized:
-            theme_stalled = self.should_pivot_theme(
-                current_theme_normalized, experiments, hypotheses
-            )
-
         # 3. Evaluate and rank existing hypotheses
         # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
         # prioritize exploring the new packet over continuing old existing hypotheses.
@@ -663,10 +585,9 @@ class ResearchManager:
         per_hyp_limit = goal.max_experiments_per_hypothesis
         scorecards = self.evaluate_hypotheses(hypotheses, experiments, per_hyp_limit)
 
-        # Filter actionable scorecards. If theme is stalled, do not continue in the stalled theme!
         actionable_cards = (
             [c for c in scorecards if not c.is_exhausted and not c.is_abandoned]
-            if (not is_fresh_packet_exploration and not theme_stalled)
+            if not is_fresh_packet_exploration
             else []
         )
 
@@ -690,95 +611,67 @@ class ResearchManager:
                     portfolio=latest_portfolio,
                     catalog=catalog,
                 )
-                target_theme_source = preferred_theme or (
-                    getattr(packet, "theme", None) if packet else None
-                )
-                if target_theme_source and (
-                    not theme_stalled
-                    or is_fresh_packet_exploration
-                ):
-                    preferred_key = str(target_theme_source).strip().upper()
+                target_pref = preferred_theme or (getattr(packet, "theme", None) if packet else None)
+                if target_pref:
+                    preferred_key = str(target_pref).strip().upper()
                     themed_opps = [
                         opportunity
                         for opportunity in ranked_opps
-                        if opportunity.theme.value == preferred_key
+                        if (getattr(opportunity, "category", "") or getattr(opportunity, "theme", "")).upper() == preferred_key
                     ]
                     if themed_opps:
                         ranked_opps = themed_opps
                     elif is_fresh_packet_exploration and packet is not None:
-                        try:
-                            packet_theme = FactorTheme(preferred_key)
-                        except ValueError:
-                            ranked_opps = []
-                        else:
-                            packet_title = (
-                                getattr(packet, "title", None)
-                                or getattr(packet, "hypothesis", None)
-                                or "Research packet allocation"
+                        packet_title = (
+                            getattr(packet, "title", None)
+                            or getattr(packet, "hypothesis", None)
+                            or "Research packet allocation"
+                        )
+                        pref_cat = target_pref
+                        ranked_opps = [
+                            ResearchOpportunity(
+                                category=str(pref_cat),
+                                theme=str(pref_cat),
+                                title=str(packet_title)[:512],
+                                economic_rationale=(
+                                    getattr(packet, "mechanism", None)
+                                    or getattr(packet, "hypothesis", None)
+                                    or "Packet-derived research hypothesis."
+                                ),
+                                target_categories=list(
+                                    getattr(packet, "target_categories", [])
+                                ),
+                                target_keywords=list(
+                                    getattr(packet, "target_field_keywords", [])
+                                ),
+                                expected_value=0.5,
+                                expected_information_gain=0.5,
+                                score=0.5,
                             )
-                            ranked_opps = [
-                                ResearchOpportunity(
-                                    theme=packet_theme,
-                                    title=str(packet_title)[:512],
-                                    economic_rationale=(
-                                        getattr(packet, "mechanism", None)
-                                        or getattr(packet, "hypothesis", None)
-                                        or "Packet-derived research hypothesis."
-                                    ),
-                                    target_categories=list(
-                                        getattr(packet, "target_categories", [])
-                                    ),
-                                    target_keywords=list(
-                                        getattr(packet, "target_field_keywords", [])
-                                    ),
-                                    expected_value=0.5,
-                                    expected_information_gain=0.5,
-                                    score=0.5,
-                                )
-                            ]
-                elif theme_stalled and current_theme_normalized:
-                    logger.info(
-                        "Adaptive Theme Pivot: Theme '%s' stalled with repeated structural failures. Rotating to fresh theme.",
-                        current_theme_normalized,
-                    )
-                    # Exclude the stalled theme from opportunities to ensure true diversification
-                    diversified_opps = [
-                        opportunity
-                        for opportunity in ranked_opps
-                        if opportunity.theme.value != current_theme_normalized
-                    ]
-                    if diversified_opps:
-                        ranked_opps = diversified_opps
+                        ]
                 elif not preferred_theme and hypotheses:
-                    # ADR-200: Theme Saturation Penalty - actively diversify across iterations
-                    recent_themes = {
-                        str(getattr(h, "theme", "") or "").strip().upper()
+                    # Category saturation penalty - actively diversify across recent categories
+                    recent_categories = {
+                        str(getattr(h, "target_categories", [""])[0] if getattr(h, "target_categories", None) else "").strip().upper()
                         for h in hypotheses[-2:]
-                        if getattr(h, "theme", None)
+                        if getattr(h, "target_categories", None)
                     }
-                    if recent_themes:
+                    if recent_categories:
                         unrepresented = [
-                            o for o in ranked_opps if o.theme.value not in recent_themes
+                            o for o in ranked_opps
+                            if str(getattr(o, "category", "")).upper() not in recent_categories
                         ]
                         if unrepresented:
                             ranked_opps = unrepresented
 
                 top_opp = ranked_opps[0] if ranked_opps else None
                 top_opp_id = top_opp.opportunity_id if top_opp else None
-                if top_opp:
-                    top_theme = top_opp.theme.value
-                else:
-                    recent_themes = {
-                        str(getattr(h, "theme", "") or "").strip().upper()
-                        for h in hypotheses[-2:]
-                        if getattr(h, "theme", None)
-                    }
-                    all_theme_vals = [
-                        t.value for t in FactorTheme if t.value not in recent_themes
-                    ] or [t.value for t in FactorTheme]
-                    idx_seed = len(hypotheses)
-                    top_theme = all_theme_vals[idx_seed % len(all_theme_vals)]
-                theme_title = top_opp.title if top_opp else "Factor Research"
+                top_category = (
+                    getattr(top_opp, "category", None)
+                    or (getattr(top_opp, "target_categories", [None])[0] if getattr(top_opp, "target_categories", None) else None)
+                    or "general"
+                )
+                theme_title = top_opp.title if top_opp else "Autonomous Discovery"
                 exp_val = top_opp.expected_value if top_opp else 0.75
                 info_gain = top_opp.expected_information_gain if top_opp else 0.90
                 score_val = top_opp.score if top_opp else 0.80
@@ -832,11 +725,11 @@ class ResearchManager:
                     allocation_id=alloc_id,
                     action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
                     selected_opportunity_id=top_opp_id,
-                    selected_theme=top_theme,
+                    selected_theme=target_pref or (top_category if top_category != "general" else None),
                     objective=f"Explore fresh research opportunity in {theme_title}",
                     rationale=(
-                        f"Discovered top-ranked opportunity {top_theme} (score: "
-                        f"{score_val:.2f}) from factor cartography."
+                        f"Selected opportunity '{theme_title}' (score: "
+                        f"{score_val:.2f}) from dynamic discovery."
                     ),
                     priority=7,
                     expected_value=exp_val,
@@ -985,93 +878,3 @@ def enforce_non_price_field_quota(
 
     return result
 
-
-class ThemeSelector:
-    """Selects the next research FactorTheme using Round-Robin or Multi-Armed Bandit (MAB)."""
-
-    def __init__(
-        self,
-        strategy: str = "round_robin",
-        themes: list[FactorTheme] | None = None,
-        exploration_constant: float = 1.414,
-    ) -> None:
-        self.strategy = strategy.lower()
-        self.themes = themes or list(FactorTheme)
-        self.exploration_constant = exploration_constant
-
-    def select_next_theme(
-        self,
-        cartography: FactorCartography | None = None,
-        iteration_index: int | str | None = None,
-    ) -> FactorTheme:
-        """Select next theme based on configured strategy."""
-        idx_num = 0
-        if iteration_index is not None:
-            if isinstance(iteration_index, int):
-                idx_num = iteration_index
-            elif isinstance(iteration_index, str):
-                if "-" in iteration_index and iteration_index.split("-")[-1].isdigit():
-                    idx_num = int(iteration_index.split("-")[-1])
-                elif iteration_index.isdigit():
-                    idx_num = int(iteration_index)
-                else:
-                    import hashlib
-
-                    idx_num = int(
-                        hashlib.md5(iteration_index.encode()).hexdigest()[:6], 16
-                    )
-
-        if not self.themes:
-            all_themes = [
-                FactorTheme.ANALYST_SENTIMENT,
-                FactorTheme.QUALITY_PROFITABILITY,
-                FactorTheme.VOLATILITY_RISK,
-                FactorTheme.FUNDAMENTAL_VALUATION,
-                FactorTheme.VOLUME_LIQUIDITY,
-                FactorTheme.PRICE_MOMENTUM_REVERSAL,
-            ]
-            idx = idx_num % len(all_themes)
-            return all_themes[idx]
-            if isinstance(iteration_index, int):
-                idx_num = iteration_index
-            elif isinstance(iteration_index, str):
-                if "-" in iteration_index and iteration_index.split("-")[-1].isdigit():
-                    idx_num = int(iteration_index.split("-")[-1])
-                elif iteration_index.isdigit():
-                    idx_num = int(iteration_index)
-                else:
-                    import hashlib
-
-                    idx_num = int(
-                        hashlib.md5(iteration_index.encode()).hexdigest()[:6], 16
-                    )
-
-        if self.strategy == "round_robin" or cartography is None:
-            idx = idx_num % len(self.themes)
-            return self.themes[idx]
-
-        # Multi-Armed Bandit (UCB1)
-        total_trials = sum(cartography.get_experiment_count(t) for t in self.themes)
-        unexplored = [
-            t for t in self.themes if cartography.get_experiment_count(t) == 0
-        ]
-        if unexplored:
-            idx = idx_num % len(unexplored)
-            return unexplored[idx]
-
-        best_theme = self.themes[0]
-        best_score = -float("inf")
-        log_total = math.log(max(1, total_trials))
-
-        for theme in self.themes:
-            n_t = max(1, cartography.get_experiment_count(theme))
-            success_rate = 1.0 - cartography.get_failure_rate(theme)
-            saturation = cartography.get_theme_saturation_score(theme)
-            avg_reward = max(0.0, success_rate - saturation)
-            exploration = self.exploration_constant * math.sqrt(log_total / n_t)
-            score = avg_reward + exploration
-            if score > best_score:
-                best_score = score
-                best_theme = theme
-
-        return best_theme

@@ -1705,7 +1705,7 @@ class DomainStateRepository:
             return themes
 
     def get_theme_exploration_counts(self) -> dict[str, int]:
-        """Return exploration frequency count per FactorTheme from past findings and runs."""
+        """Return exploration frequency count per category from past findings and runs."""
         counts: dict[str, int] = {}
         with Session(self.engine) as session:
             finding_themes = session.execute(

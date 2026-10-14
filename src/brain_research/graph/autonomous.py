@@ -107,12 +107,6 @@ from brain_research.application.portfolio import (
 from brain_research.application.promotion import PromotionService as PromotionService
 from brain_research.application.robustness import RobustnessService as RobustnessService
 from brain_research.application.submission import SubmissionService as SubmissionService
-from brain_research.application.theme_diversification import (
-    ThemeBanditEngine as ThemeBanditEngine,
-)
-from brain_research.application.theme_diversification import (
-    check_in_memory_decorrelation as check_in_memory_decorrelation,
-)
 from brain_research.application.tracing import (
     LangfuseTracer as LangfuseTracer,
 )
@@ -145,13 +139,13 @@ from brain_research.domain.catalog_data import (
 from brain_research.domain.catalog_data import (
     normalize_category_list as normalize_category_list,
 )
+from brain_research.domain.decorrelation import (
+    check_in_memory_decorrelation as check_in_memory_decorrelation,
+)
 from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy as ScreeningEvaluationPolicy,
 )
 from brain_research.domain.evaluation import evaluate_simulation as evaluate_simulation
-from brain_research.domain.manager import (
-    FactorTheme as FactorTheme,
-)
 from brain_research.domain.manager import (
     ResearchAction as ResearchAction,
 )
@@ -221,9 +215,6 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.models import (
     IntentMapStatus as IntentMapStatus,
-)
-from brain_research.domain.models import (
-    InvestmentThemeEnum as InvestmentThemeEnum,
 )
 from brain_research.domain.models import (
     MappingKind as MappingKind,

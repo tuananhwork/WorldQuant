@@ -31,10 +31,16 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--loop", action="store_true")
     run.add_argument("--max-iterations", type=int, default=None)
     run.add_argument(
-        "--theme",
-        dest="theme",
+        "--topic",
+        dest="topic",
         default=None,
-        help="factor theme to research (e.g. analyst_sentiment, volume_liquidity)",
+        help="optional research topic or hypothesis seed in free-form English (ADR-218)",
+    )
+    run.add_argument(
+        "--theme",
+        dest="topic",
+        default=None,
+        help="deprecated alias for --topic (ADR-218)",
     )
     run.set_defaults(handler=_run)
     lab = subparsers.add_parser(
@@ -512,7 +518,7 @@ def _run(args: argparse.Namespace) -> int:
                 source_uris=args.sources or None,
                 run_id=args.run_id,
                 max_iterations=args.max_iterations,
-                theme=getattr(args, "theme", None),
+                theme=getattr(args, "topic", None),
             )
             print(
                 json.dumps(
@@ -535,7 +541,7 @@ def _run(args: argparse.Namespace) -> int:
             result = service.run_once(
                 source_uris=args.sources or None,
                 run_id=args.run_id,
-                theme=getattr(args, "theme", None),
+                theme=getattr(args, "topic", None),
             )
             print(
                 json.dumps(

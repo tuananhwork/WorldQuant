@@ -25,7 +25,6 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.manager import ThemeSelector
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.planner import (
     ExperimentPlanner,
@@ -34,11 +33,11 @@ from brain_research.application.planner import (
 )
 from brain_research.application.promotion import PromotionService
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.application.thematic_research import build_thematic_sources
+from brain_research.application.sources import build_research_sources
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
-from brain_research.domain.cartography import FactorCartography, FactorTheme
+from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.ledger import LedgerEntry, LedgerEventType
 from brain_research.domain.memory import ContextualPattern, ResearchMemory
@@ -130,7 +129,7 @@ class AutonomousRunService:
         iteration_id: str = "iteration-1",
         simulation_settings: dict[str, str] | None = None,
         started_at: datetime | None = None,
-        theme: FactorTheme | str | None = None,
+        theme: str | None = None,
         validation_only: bool = False,
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         _sync_os_daily_pnl: bool = True,
@@ -208,7 +207,7 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None,
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
-        theme: FactorTheme | str | None = None,
+        theme: str | None = None,
         validation_only: bool = False,
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         _sync_os_daily_pnl: bool = True,
@@ -220,13 +219,7 @@ class AutonomousRunService:
             metadata={
                 "source_uri_count": len(source_uris or []),
                 "simulation_settings": simulation_settings or {},
-                "theme": (
-                    theme.value
-                    if isinstance(theme, FactorTheme)
-                    else str(theme)
-                    if theme is not None
-                    else None
-                ),
+                "theme": str(theme) if theme is not None else None,
             },
             settings=self.settings,
         ) as iter_obs:
@@ -297,7 +290,7 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None,
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
-        theme: FactorTheme | str | None = None,
+        theme: str | None = None,
         validation_only: bool = False,
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         _sync_os_daily_pnl: bool = True,
@@ -421,11 +414,7 @@ class AutonomousRunService:
                 except Exception:
                     historical_offset = 0
 
-        selected_theme = self._resolve_theme_cross_run(
-            theme=theme,
-            iteration_id=iteration_id,
-            cartography=cartography,
-        )
+        selected_theme = theme  # Free-form topic or None (ADR-218)
 
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
@@ -589,9 +578,7 @@ class AutonomousRunService:
                 with LangfuseTracer.trace_span(
                     "research:resolve_sources",
                     input_data={
-                        "theme": selected_theme.value
-                        if isinstance(selected_theme, FactorTheme)
-                        else (str(selected_theme) if selected_theme else None),
+                        "theme": str(selected_theme) if selected_theme else None,
                         "iteration_index": iter_num,
                         "provided_source_count": len(source_uris or []),
                     },
@@ -628,9 +615,7 @@ class AutonomousRunService:
                         "research:build_packet",
                         input_data={
                             "source_count": len(resolved_sources),
-                            "theme": selected_theme.value
-                            if isinstance(selected_theme, FactorTheme)
-                            else (str(selected_theme) if selected_theme else None),
+                            "theme": str(selected_theme) if selected_theme else None,
                         },
                         metadata={"run_id": run_id, "iteration_id": iteration_id},
                         trace_context=trace_context,
@@ -641,9 +626,7 @@ class AutonomousRunService:
                             seen_titles=seen_titles,
                             seen_ids=seen_ids,
                             selected_index=iter_num,
-                            objective=selected_theme.value
-                            if isinstance(selected_theme, FactorTheme)
-                            else (str(selected_theme) if selected_theme else None),
+                            objective=str(selected_theme) if selected_theme else None,
                             lineage_id=f"lineage-{run_id}",
                             call_id=f"research-{run_id}-{iteration_id}",
                             iteration_id=iteration_id,
@@ -715,11 +698,7 @@ class AutonomousRunService:
                     simulation_settings=runtime_simulation_settings,
                     pipeline_v2_mode=self.settings.wqb_alpha_pipeline_v2_mode,
                     adapter_mode=self.settings.wqb_adapter_mode,
-                    research_topic=(
-                        selected_theme.value
-                        if isinstance(selected_theme, FactorTheme)
-                        else (str(selected_theme) if selected_theme else None)
-                    ),
+                    research_topic=str(selected_theme) if selected_theme else None,
                 )
                 if prior_experiments:
                     state["experiments"] = [
@@ -907,7 +886,7 @@ class AutonomousRunService:
         source_uris: list[str] | None = None,
         run_id: str | None = None,
         max_iterations: int | None = None,
-        theme: FactorTheme | str | None = None,
+        theme: str | None = None,
     ) -> list[GraphStateModel]:
         """Run bounded iterations until policy, quota, or an external gate stops it."""
 
@@ -1061,76 +1040,17 @@ class AutonomousRunService:
             with sqlite_checkpointer(str(self._checkpoint_path())) as checkpointer:
                 yield checkpointer
 
-    def _resolve_theme_cross_run(
-        self,
-        theme: FactorTheme | str | None = None,
-        iteration_id: str | None = None,
-        cartography: FactorCartography | None = None,
-        strategy: str | None = None,
-    ) -> FactorTheme | str | None:
-        """Resolve FactorTheme across runs using historical database run count.
-
-        ADR-187: In pure LLM / data-driven research mode, if no explicit theme is requested,
-        returns None to allow the LLM to freely discover and formulate novel anomalies across datasets
-        without being constrained to a rigid 7-theme cycle.
-        """
-        if theme is not None:
-            return theme
-
-        # Pure data-driven exploration (ADR-187): do not force artificial theme rotation
-        if getattr(self.settings, "research_engine_mode", "pure_llm") == "pure_llm":
-            return None
-
-        iter_num = 0
-        if iteration_id:
-            if "-" in iteration_id and iteration_id.split("-")[-1].isdigit():
-                raw_idx = int(iteration_id.split("-")[-1])
-                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
-            elif iteration_id.isdigit():
-                raw_idx = int(iteration_id)
-                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
-            else:
-                import hashlib
-
-                iter_num = (
-                    int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
-                )
-
-        repo = getattr(self, "repository", None)
-        historical_offset = 0
-        if repo is not None:
-            if hasattr(repo, "count_completed_runs"):
-                try:
-                    historical_offset = int(repo.count_completed_runs())
-                except Exception:
-                    historical_offset = 0
-            elif hasattr(repo, "list_runs"):
-                try:
-                    historical_offset = len(repo.list_runs(limit=200))
-                except Exception:
-                    historical_offset = 0
-
-        theme_strategy = str(
-            strategy
-            or getattr(self.settings, "theme_selection_strategy", "round_robin")
-        )
-        theme_selector = ThemeSelector(strategy=theme_strategy)
-        return theme_selector.select_next_theme(
-            cartography=cartography,
-            iteration_index=historical_offset + iter_num,
-        )
-
     def _resolve_sources(
         self,
-        theme: FactorTheme | str | None = None,
+        topic: str | None = None,
         hypothesis: str | None = None,
         start_index: int | None = None,
         iteration_index: int | None = None,
         run_id: str | None = None,
         historical_runs_count: int = 0,
     ) -> list[str]:
-        thematic = build_thematic_sources(
-            theme,
+        sources = build_research_sources(
+            topic=topic,
             hypothesis=hypothesis,
             allowed_hosts=self.settings.research_allowed_hosts,
             start_index=start_index,
@@ -1138,12 +1058,12 @@ class AutonomousRunService:
             run_id=run_id,
             historical_runs_count=historical_runs_count,
         )
-        return thematic or _default_sources(self.settings.research_allowed_hosts)
+        return sources or _default_sources(self.settings.research_allowed_hosts)
 
     def _build_research_packet(
         self,
         uris: list[str],
-        theme: FactorTheme | str | None = None,
+        theme: str | None = None,
         hypothesis: str | None = None,
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
@@ -1153,11 +1073,7 @@ class AutonomousRunService:
         call_id: str | None = None,
         iteration_id: str | None = None,
     ) -> ResearchPacket:
-        theme_val = (
-            theme.value
-            if isinstance(theme, FactorTheme)
-            else (str(theme) if theme else None)
-        )
+        theme_val = str(theme) if theme else None
         initial_hyp = hypothesis or (
             f"Thematic alpha research on {theme_val}"
             if theme_val

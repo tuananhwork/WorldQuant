@@ -250,13 +250,7 @@ def _research_manager(
             findings=current.findings,
             latest_robustness=current.robustness_report,
             latest_portfolio=current.portfolio_assessment,
-            preferred_theme=(
-                current.research_topic
-                if current.research_topic
-                and current.research_topic not in ("market-neutral price signal", "autonomous-data-driven-exploration")
-                and current.research_decision not in {"NEW_HYPOTHESIS", ExperimentDecision.NEW_HYPOTHESIS}
-                else None
-            ),
+            preferred_theme=current.research_topic,
             packet=current.research_packet,
             catalog=current.catalog,
         )
@@ -283,7 +277,6 @@ def _research_manager(
             action=alloc.action.value,
             priority=alloc.priority,
             objective=alloc.objective,
-            selected_theme=alloc.selected_theme,
             hypothesis_id=alloc.selected_hypothesis_id,
             branch_id=alloc.selected_branch_id,
             allocation_contract=allocation_contract,
@@ -303,11 +296,6 @@ def _research_manager(
                 "research_memory": preserved_memory,
             }
         )
-        if (
-            alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-            and alloc.selected_theme
-        ):
-            output["research_topic"] = alloc.selected_theme
         if current.candidate:
             processed_statuses = {
                 "EVALUATED",

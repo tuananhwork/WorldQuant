@@ -16,7 +16,7 @@ from pydantic import Field
 from brain_research.application.exploration import select_cost_aware_candidates
 from brain_research.application.generation import _catalog_fallback_expressions
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
-from brain_research.domain.manager import FactorTheme, ResearchOpportunity
+from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import (
     ResearchMemory,
     extract_expression_fields,
@@ -370,7 +370,8 @@ class ResearchPlanner:
     ) -> ResearchHypothesis:
         """Formulate a structured ResearchHypothesis directly from an Opportunity."""
         statement = f"{opportunity.title}: {opportunity.economic_rationale}"
-        hyp_id = f"hyp-{opportunity.theme.value.lower()[:8]}-{uuid.uuid4().hex[:6]}"
+        opp_tag = str(getattr(opportunity, "category", "") or getattr(opportunity, "theme", "") or "general")
+        hyp_id = f"hyp-{opp_tag.lower()[:8]}-{uuid.uuid4().hex[:6]}"
         falsif = [
             FalsificationCriterion(
                 metric="sharpe",
@@ -419,7 +420,7 @@ class ResearchPlanner:
             conditioning=list(opportunity.candidate_fields[:64]),
             falsification_criteria=falsif,
             provenance_refs=[opportunity.opportunity_id],
-            tags=[opportunity.theme.value, "autonomous_opportunity"],
+            tags=[opp_tag, "autonomous_opportunity"],
             target_categories=opp_cats,
             target_field_keywords=opp_kws,
             target_data_descriptions=opp_descs,
@@ -696,11 +697,7 @@ class ExperimentPlanner:
                     if (cartography and hasattr(cartography, "infer_theme"))
                     else None
                 )
-                theme_str = (
-                    theme_inferred.value
-                    if isinstance(theme_inferred, FactorTheme)
-                    else (str(theme_inferred) if theme_inferred else "")
-                )
+                theme_str = str(theme_inferred) if theme_inferred else ""
                 relevant_feedback = self.memory.query_relevant_feedback(
                     current_hypothesis=hypothesis.statement,
                     target_fields=fields_in_expr,

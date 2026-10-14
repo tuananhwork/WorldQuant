@@ -9,16 +9,12 @@ from typing import Any
 from brain_research.application.hypothesis_planning import (
     sanitize_english_context,
 )
-from brain_research.application.theme_diversification import (
-    ThemeBanditEngine,
-)
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.catalog_data import (
     normalize_category_alias,
     normalize_category_list,
 )
 from brain_research.domain.models import (
-    InvestmentThemeEnum,
     PipelineV2Mode,
     ResearchHypothesis,
 )
@@ -200,13 +196,11 @@ def _retain_supported_target_categories(
 
 
 def _allocation_contract_targets(
-    theme: InvestmentThemeEnum,
-    catalog: BrainCatalog | dict[str, Any] | None,
+    theme: str | None = None,
+    catalog: BrainCatalog | dict[str, Any] | None = None,
     allocation: Any | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
-    """Resolve exact opportunity targets, falling back to theme guidance."""
-
-    guidance = ThemeBanditEngine().get_theme_guidance(theme)
+    """Resolve exact opportunity targets, falling back to dataset guidance."""
     valid_categories = _extract_available_catalog_categories(catalog)
     metadata = (
         allocation.get("metadata", {})
@@ -233,9 +227,7 @@ def _allocation_contract_targets(
         )
         if str(value).strip()
     ]
-    requested_categories = opportunity_categories or list(
-        guidance.get("target_categories", []) or []
-    )
+    requested_categories = opportunity_categories
 
     def normalize_category(value: object) -> str:
         return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
@@ -248,12 +240,8 @@ def _allocation_contract_targets(
         for category in requested_categories
         if normalize_category(category) in valid_by_key
     ]
-    if theme is InvestmentThemeEnum.ANALYST_CONSENSUS:
-        # Analyst Consensus is an AND contract over two abstract concepts.
-        # Catalogs use several physical category labels for those concepts;
-        # normalize the aliases for routing, while retaining the requested
-        # category when its physical representation is not present so the
-        # downstream field gate can report PARTIAL/UNSUPPORTED.
+    topic_lower = str(theme or "").lower()
+    if topic_lower in ("analyst_consensus", "analyst"):
         category_aliases = {
             "analyst": "analyst",
             "analyst_estimates": "analyst",
@@ -287,36 +275,24 @@ def _allocation_contract_targets(
             if matching_category not in categories:
                 categories.append(matching_category)
     if not categories:
-        # Preserve the allocation intent when the live catalog cannot resolve
-        # its abstract category. The active field gate must then fail closed;
-        # never substitute unrelated categories from catalog ordering.
-        categories = requested_categories
-    keywords = (
-        opportunity_keywords or list(guidance.get("target_keywords", []) or [])
-    )[:32]
-    intent_seeds = {
-        InvestmentThemeEnum.ANALYST_CONSENSUS: ["analyst_estimates"],
-        InvestmentThemeEnum.SHORT_INTEREST: ["liquidity"],
-        InvestmentThemeEnum.INSTITUTIONAL_FLOW: ["earnings"],
-        InvestmentThemeEnum.FOOTNOTES_CONSERVATISM: ["earnings", "profitability"],
-        InvestmentThemeEnum.MARKET_MICROSTRUCTURE: ["liquidity", "volatility"],
-        InvestmentThemeEnum.ESG_ALTERNATIVE: ["sentiment_score"],
-        InvestmentThemeEnum.FUNDAMENTAL_QUALITY: ["earnings", "profitability"],
-        InvestmentThemeEnum.PRICE_VOLUME_REVERSION: ["volume", "returns"],
+        categories = requested_categories or list(valid_categories[:4])
+    keywords = opportunity_keywords[:32]
+    intent_seeds: dict[str, list[str]] = {
+        "analyst": ["analyst_estimates"],
+        "analyst_consensus": ["analyst_estimates"],
+        "short_interest": ["liquidity"],
+        "institutional_flow": ["earnings"],
+        "footnotes_conservatism": ["earnings", "profitability"],
+        "market_microstructure": ["liquidity", "volatility"],
+        "esg_alternative": ["sentiment_score"],
+        "fundamental_quality": ["earnings", "profitability"],
+        "fundamental": ["earnings", "profitability"],
+        "price_volume_reversion": ["volume", "returns"],
+        "price_volume": ["volume", "returns"],
+        "pv": ["volume", "returns"],
     }
-    # Target keywords describe the opportunity search vocabulary; they are not
-    # automatically economic intents.  Resolving every keyword through the
-    # catalog lets a broad word such as ``momentum`` select an unrelated Model
-    # field (for example an analyst-revision proxy) even when the allocation
-    # contract is explicitly Price Volume / Technical.  Keep the required
-    # intent set anchored to the theme's explicit seeds and preserve keywords
-    # separately for retrieval and prompt alignment.
-    requested_intents = list(intent_seeds.get(theme, []))
-    if theme is InvestmentThemeEnum.ANALYST_CONSENSUS:
-        # Allocation categories are routing evidence, not field names.  Add
-        # only the abstract intent associated with a requested category; the
-        # active catalog resolver below decides whether a regular authoritative
-        # representation actually exists.
+    requested_intents = list(intent_seeds.get(topic_lower, []))
+    if topic_lower in ("analyst_consensus", "analyst"):
         category_intent_seeds = {
             "analyst": ("analyst_estimates",),
             "news": ("sentiment_score",),
@@ -381,7 +357,7 @@ def _materialize_allocation_contract(
         "allocation_id": raw.get("allocation_id"),
         "opportunity_id": raw.get("selected_opportunity_id")
         or metadata.get("opportunity_id"),
-        "selected_theme": raw.get("selected_theme") or metadata.get("theme"),
+        "selected_theme": None,
         "objective": raw.get("objective", ""),
         "target_categories": normalized_cats or raw_categories,
         "target_keywords": list(
@@ -539,31 +515,8 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     contract = current.allocation_contract
     if not contract:
         return []
-    raw_theme = contract.get("selected_theme") or contract.get("theme")
-    if not raw_theme:
-        # ADR-200 / ADR-201 / ADR-204: Under pure dataset-driven exploration, selected_theme is intentionally None.
-        is_dataset_driven = (
-            bool(contract.get("target_datasets"))
-            or bool(contract.get("dataset_capabilities_brief"))
-            or current.workflow_mode == "autonomous"
-            or getattr(current, "research_topic", "") == "autonomous-data-driven-exploration"
-            or bool(contract.get("allocation_id"))
-        )
-        if not is_dataset_driven:
-            return ["ALLOCATION_CONTRACT_THEME_MISSING"]
-        theme = None
-        expected_categories = list(contract.get("target_categories", []) or [])
-        expected_keywords = list(contract.get("target_keywords", []) or [])
-    else:
-        try:
-            theme = ThemeBanditEngine().normalize_theme(raw_theme)
-        except ValueError:
-            return ["ALLOCATION_CONTRACT_THEME_INVALID"]
-        expected_categories, expected_keywords, _ = _allocation_contract_targets(
-            theme,
-            current.catalog,
-            contract,
-        )
+    expected_categories = list(contract.get("target_categories", []) or [])
+    expected_keywords = list(contract.get("target_keywords", []) or [])
 
     def normalized(values: Any) -> set[str]:
         return {
@@ -698,7 +651,7 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
 def _align_hypothesis_to_allocation(
     hypothesis: ResearchHypothesis,
     *,
-    theme: InvestmentThemeEnum,
+    theme: str | None = None,
     catalog: BrainCatalog | dict[str, Any] | None,
     allocation: Any | None = None,
 ) -> ResearchHypothesis:
@@ -720,9 +673,7 @@ def _align_hypothesis_to_allocation(
     merged_intents = list(dict.fromkeys([*valid_llm_intents, *intents]))[:8]
     existing_cats = list(getattr(hypothesis, "target_categories", []) or [])
     existing_kws = list(getattr(hypothesis, "target_field_keywords", []) or [])
-    existing_tags = list(getattr(hypothesis, "tags", []) or [])
 
-    # Check if hypothesis has stale targets from a different theme or explicit contract metadata
     has_explicit_allocation_targets = (
         isinstance(allocation, dict)
         and bool(
@@ -730,24 +681,21 @@ def _align_hypothesis_to_allocation(
             or allocation.get("metadata", {}).get("target_keywords")
         )
     )
-    is_stale_theme_hypothesis = bool(
-        existing_tags and not any(t == theme.value or theme.value in t for t in existing_tags)
-    )
-
-    if has_explicit_allocation_targets or is_stale_theme_hypothesis:
+    if has_explicit_allocation_targets:
         final_categories = categories[:16]
         final_keywords = keywords
     else:
-        # ADR-182: Preserve LLM hypothesis keywords and categories via union for fresh hypotheses
+        # ADR-182/ADR-218: Preserve LLM hypothesis keywords and categories via union
         final_categories = list(dict.fromkeys([*existing_cats, *categories]))[:16]
         final_keywords = list(dict.fromkeys([*existing_kws, *keywords]))[:32]
+    new_tags = list(hypothesis.tags)
 
     return hypothesis.model_copy(
         update={
             "target_categories": final_categories or categories[:16],
             "target_field_keywords": final_keywords or keywords,
             "target_intents": merged_intents or intents,
-            "tags": list(dict.fromkeys([*hypothesis.tags, theme.value])),
+            "tags": new_tags,
         }
     )
 

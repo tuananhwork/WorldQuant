@@ -1,4 +1,20 @@
-"""Expression compilation, validation, and deduplication nodes."""
+"""Expression Node Module Flow Map:
+  [Hypothesis Card & Authoritative Cartography Fields]
+                           │
+                           ▼
+             [Queue Has Valid Candidates?] ───YES───► [Consume Queue Candidate]
+                           │
+                          NO
+                           ▼
+             AlphaGenerator.generate(GenerationRequest)
+                           │
+            ┌──────────────┴──────────────┐
+            ▼                             ▼
+   [Generated >= 1]               [0 Candidates / Error]
+            │                             │
+            ▼                             ▼
+  (browser_simulate)        [FAIL-CLOSED: Pop Next Hypothesis]
+"""
 
 from __future__ import annotations
 
@@ -83,6 +99,22 @@ def _expression_agent(
     generator: AlphaGenerator | None,
     alpha_agent: AlphaAgent | None = None,
 ) -> Callable[[GraphState], GraphState]:
+    """Factory creating the expression_agent LangGraph node (ADR-211, ADR-212).
+
+    [ROLE]: Điều phối sinh biểu thức FASTEXPR thuần LLM từ giả thuyết và trường dữ liệu Cartographer.
+    [INPUTS]:
+      - current.research_packet: ResearchPacket (Ngữ cảnh nghiên cứu)
+      - current.current_hypothesis: ResearchHypothesis (Giả thuyết hiện hành)
+      - current.selected_prompt_fields: list[str] (Trường dữ liệu từ DataCartographerAgent)
+      - current.candidate_queue: list[AlphaCandidate] (Hàng đợi ứng viên hiện có)
+    [DEEP DELEGATE]:
+      - brain_research.application.generation.generator.AlphaGenerator
+    [INVARIANTS]:
+      - [GUARD:PURE_LLM] Không bao giờ tự chế biểu thức fallback cơ học khi LLM trả về rỗng.
+      - [GUARD:CARTOGRAPHY_PRIMACY] Bảo toàn trạng thái SUPPORTED khi Cartographer đã chọn trường hợp lệ.
+    [EVENTS]:
+      - QUEUE_CANDIDATE_CONSUMED, EXPRESSION_GENERATED, GENERATION_BLOCKED, GENERATION_FAILED
+    """
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
         effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
@@ -140,6 +172,17 @@ def _expression_agent(
                 current.hypothesis_card,
                 excluded_field_names=current.excluded_field_names,
             )
+            # [GUARD:CARTOGRAPHY_PRIMACY] Preserve SUPPORTED status when DataCartographerAgent
+            # has already resolved authoritative catalog fields (ADR-182, ADR-212).
+            if (
+                selected_prompt_fields
+                and len(selected_prompt_fields) >= 2
+                and active_intent_map is not None
+                and active_intent_map.status != IntentMapStatus.SUPPORTED
+            ):
+                active_intent_map = active_intent_map.model_copy(
+                    update={"status": IntentMapStatus.SUPPORTED}
+                )
         if (
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
@@ -742,38 +785,75 @@ def _expression_agent(
                         )
                     else:
                         assert generator is not None
-                        gen_req = GenerationRequest(
-                            packet=packet_to_use,
-                            mode=mode,
-                            parent_candidate=parent_candidate,
-                            prior_experiments=current.experiments,
-                            cartography=cartography_obj,
-                            memory=memory_obj,
-                            excluded_expressions=bounded_excluded,
-                            temperature=dynamic_temp,
-                            region=target_reg,
-                            delay=target_del,
-                            universe=target_univ,
-                            target_keywords=target_kws,
-                            target_categories=target_cats,
-                            allocation_contract=current.allocation_contract,
-                            reflection_directives=refl_directives,
-                            diagnostic_culprits=diag_culprits,
-                            policy=active_evaluation_policy,
-                            simulation_settings=current.simulation_settings,
-                            canonical_hypothesis_card=current.hypothesis_card,
-                            field_intent_map=active_intent_map,
-                            pipeline_v2_mode=effective_mode.value,
-                            excluded_field_names=list(
-                                current.excluded_field_names or []
-                            ),
-                            quarantined_fields=list(current.quarantined_fields or []),
-                            negative_constraints=generation_constraints,
-                            failure_context=current.failure_context
-                            or state.get("failure_context"),
-                            selected_prompt_fields=selected_prompt_fields,
-                        )
-                        generated = generator.generate(gen_req)
+                        if isinstance(generator, AlphaGenerator):
+                            gen_req = GenerationRequest(
+                                packet=packet_to_use,
+                                mode=mode,
+                                parent_candidate=parent_candidate,
+                                prior_experiments=current.experiments,
+                                cartography=cartography_obj,
+                                memory=memory_obj,
+                                excluded_expressions=bounded_excluded,
+                                temperature=dynamic_temp,
+                                region=target_reg,
+                                delay=target_del,
+                                universe=target_univ,
+                                target_keywords=target_kws,
+                                target_categories=target_cats,
+                                allocation_contract=current.allocation_contract,
+                                reflection_directives=refl_directives,
+                                diagnostic_culprits=diag_culprits,
+                                policy=active_evaluation_policy,
+                                simulation_settings=current.simulation_settings,
+                                canonical_hypothesis_card=current.hypothesis_card,
+                                field_intent_map=active_intent_map,
+                                pipeline_v2_mode=effective_mode.value,
+                                excluded_field_names=list(
+                                    current.excluded_field_names or []
+                                ),
+                                quarantined_fields=list(
+                                    current.quarantined_fields or []
+                                ),
+                                negative_constraints=generation_constraints,
+                                failure_context=current.failure_context
+                                or state.get("failure_context"),
+                                selected_prompt_fields=selected_prompt_fields,
+                            )
+                            generated = generator.generate(gen_req)
+                        else:
+                            generated = generator.generate(
+                                packet_to_use,
+                                mode=mode,
+                                parent_candidate=parent_candidate,
+                                prior_experiments=current.experiments,
+                                cartography=cartography_obj,
+                                memory=memory_obj,
+                                excluded_expressions=bounded_excluded,
+                                temperature=dynamic_temp,
+                                region=target_reg,
+                                delay=target_del,
+                                universe=target_univ,
+                                target_keywords=target_kws,
+                                target_categories=target_cats,
+                                allocation_contract=current.allocation_contract,
+                                reflection_directives=refl_directives,
+                                diagnostic_culprits=diag_culprits,
+                                policy=active_evaluation_policy,
+                                simulation_settings=current.simulation_settings,
+                                canonical_hypothesis_card=current.hypothesis_card,
+                                field_intent_map=active_intent_map,
+                                pipeline_v2_mode=effective_mode.value,
+                                excluded_field_names=list(
+                                    current.excluded_field_names or []
+                                ),
+                                quarantined_fields=list(
+                                    current.quarantined_fields or []
+                                ),
+                                negative_constraints=generation_constraints,
+                                failure_context=current.failure_context
+                                or state.get("failure_context"),
+                                selected_prompt_fields=selected_prompt_fields,
+                            )
                 except TypeError:
                     try:
                         if alpha_agent is not None:

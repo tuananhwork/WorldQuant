@@ -11,7 +11,6 @@ from brain_research.application.tracing import (
     LangfuseTracer,
 )
 from brain_research.domain.manager import (
-    FactorTheme,
     ResearchAction,
 )
 from brain_research.domain.memory import ResearchMemory
@@ -505,52 +504,22 @@ def _should_refresh_packet_for_queue(current: GraphStateModel) -> bool:
     if current.research_packet is None:
         return True
     next_item = current.hypothesis_queue[0]
-    next_theme = ""
     next_cats: set[str] = set()
     if isinstance(next_item, dict):
-        next_theme = (
-            str(
-                next_item.get("theme")
-                or next_item.get("selected_theme")
-                or (next_item.get("tags", [None])[0] if next_item.get("tags") else "")
-                or ""
-            )
-            .strip()
-            .lower()
-        )
         next_cats = {
             str(c).strip().lower() for c in (next_item.get("target_categories") or [])
         }
     else:
-        next_theme = (
-            str(
-                getattr(next_item, "theme", None)
-                or getattr(next_item, "selected_theme", None)
-                or (
-                    getattr(next_item, "tags", [None])[0]
-                    if getattr(next_item, "tags", None)
-                    else ""
-                )
-                or ""
-            )
-            .strip()
-            .lower()
-        )
         next_cats = {
             str(c).strip().lower()
             for c in (getattr(next_item, "target_categories", []) or [])
         }
 
-    packet_theme = (
-        str(getattr(current.research_packet, "theme", "") or "").strip().lower()
-    )
     packet_cats = {
         str(c).strip().lower()
         for c in (getattr(current.research_packet, "target_categories", []) or [])
     }
 
-    if next_theme and packet_theme and next_theme != packet_theme:
-        return True
     if next_cats and packet_cats and not next_cats.intersection(packet_cats):
         return True
     return False
@@ -826,15 +795,9 @@ def _persist_memory(
             current.promotion_decision is not None
             and current.promotion_decision.promoted
         ):
-            theme_val = None
-            if current.current_hypothesis:
-                theme_val = getattr(current.current_hypothesis, "theme", None)
-            if not theme_val and current.research_allocation:
-                theme_val = current.research_allocation.metadata.get("theme")
             expr = current.candidate.expression if current.candidate else None
-            if not theme_val:
-                theme_val = memory.cartography.infer_theme(expr or "") if expr else FactorTheme.FUNDAMENTAL_VALUATION
-            memory.cartography.record_promoted_alpha(theme_val, expression=expr)
+            cat_val = memory.cartography.infer_category(expr or "") if expr else "general"
+            memory.cartography.record_promoted_alpha(str(cat_val), expression=expr)
 
         if (
             current.submission is not None

@@ -1,4 +1,20 @@
-"""Denominator stabilization, unconstrained division detection, and safe zero-division wrappers."""
+"""AST Invariant Validation & Stabilization Module Flow Map:
+  [Raw LLM FASTEXPR Expression]
+                │
+                ▼
+  ExpressionStabilizer.validate_and_diagnose() ──(Pure LLM Mode: NO Mutation)
+                │
+     ┌──────────┴──────────┐
+     ▼                     ▼
+  [VALID]             [DIAGNOSTICS]
+  • Syntax OK         • INVALID_SYNTAX
+  • Safe Denom        • OUT_OF_CONTEXT_FIELD
+  • Group Depth <= 2  • UNCONSTRAINED_DIVIDE
+  • AST Depth <= 8    • EXCESSIVE_GROUP_NESTING
+     │                     │
+     ▼                     ▼
+  (Simulate)        (LLM Reprompt Loop)
+"""
 
 from __future__ import annotations
 
@@ -764,6 +780,100 @@ class ExpressionStabilizer:
             depth=final_depth,
             is_valid=True,
         )
+
+    def validate_and_diagnose(
+        self,
+        expression: str,
+        *,
+        allowed_fields: set[str] | list[str] | tuple[str, ...] | None = None,
+        max_depth: int = 8,
+    ) -> StabilizationResult:
+        """Inspect expression invariants without mutating the LLM formula (ADR-176, ADR-212).
+
+        # [GUARD:PURE_LLM] Preserves 100% of LLM formula sovereignty (was_modified=False).
+        # [GUARD:DENOMINATOR] Detects unconstrained denominators for diagnostic reprompting.
+        # [GUARD:AST_DEPTH] Detects group operator nesting > 2 and AST depth > max_depth.
+        """
+        if not expression or not expression.strip():
+            return StabilizationResult(
+                expression=expression,
+                was_modified=False,
+                modifications=("EMPTY_EXPRESSION: Expression string is empty",),
+                depth=0,
+                is_valid=False,
+            )
+
+        clean = expression.strip()
+        diagnostics: list[str] = []
+
+        from brain_research.domain.alpha import ExpressionCompiler
+        from brain_research.domain.ast.parser import get_ast_depth
+
+        compiler = ExpressionCompiler(self.catalog)
+        validation = compiler.validate(clean)
+        if not validation.valid:
+            err_msg = "; ".join(str(e) for e in validation.errors[:3])
+            diagnostics.append(f"INVALID_SYNTAX: {err_msg}")
+            return StabilizationResult(
+                expression=clean,
+                was_modified=False,
+                modifications=tuple(diagnostics),
+                depth=0,
+                is_valid=False,
+            )
+
+        # Check allowed context fields if specified
+        if allowed_fields is not None:
+            allowed_lower = {str(f).lower() for f in allowed_fields} | KNOWN_GROUP_FIELDS
+            out_fields = sorted(
+                {
+                    str(f)
+                    for f in validation.referenced_fields
+                    if str(f).lower() not in allowed_lower
+                }
+            )
+            if out_fields:
+                diagnostics.append(
+                    f"OUT_OF_CONTEXT_FIELD: Referenced field(s) {', '.join(out_fields)} are outside the allowed catalog context"
+                )
+
+        # [GUARD:DENOMINATOR] Check for unconstrained division denominators
+        compact_clean = clean.replace(" ", "")
+        is_outer_rank_shielded = (
+            "group_rank(divide(" in compact_clean or "rank(divide(" in compact_clean
+        )
+        unconstrained = (
+            []
+            if is_outer_rank_shielded
+            else find_unconstrained_denominators(clean, self.catalog)
+        )
+        if unconstrained:
+            diagnostics.append(
+                f"UNCONSTRAINED_DIVIDE: Division denominator(s) {unconstrained} must be bounded away from zero or cross-sectionally normalized (e.g. rank, zscore, or positive floor)"
+            )
+
+        # [GUARD:AST_DEPTH] Check for excessive group operator nesting (> 2)
+        flattened = auto_flatten_nested_group_ranks(clean, max_depth=2)
+        if flattened != clean:
+            diagnostics.append(
+                "EXCESSIVE_GROUP_NESTING: Group operator nesting exceeds maximum depth of 2"
+            )
+
+        # [GUARD:AST_DEPTH] Check overall AST depth
+        depth = get_ast_depth(clean)
+        if depth > max_depth:
+            diagnostics.append(
+                f"EXCESSIVE_AST_DEPTH: AST depth {depth} exceeds maximum limit of {max_depth}"
+            )
+
+        return StabilizationResult(
+            expression=clean,
+            was_modified=False,
+            modifications=tuple(diagnostics),
+            depth=depth,
+            is_valid=len(diagnostics) == 0,
+        )
+
 
 
 

@@ -43,7 +43,6 @@ def build_strategist_user_prompt(payload: StrategistInput) -> str:
         "current_hypothesis": {
             "hypothesis_id": payload.hypothesis_id or "N/A",
             "statement": payload.hypothesis_statement or "N/A",
-            "theme": payload.factor_theme or "N/A",
         },
         "simulation_scorecard": payload.simulation_scorecard,
         "failed_checks_and_cues": payload.failed_checks_and_cues,

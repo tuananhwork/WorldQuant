@@ -23,9 +23,6 @@ from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
-from brain_research.application.theme_diversification import (
-    check_in_memory_decorrelation,
-)
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -34,6 +31,9 @@ from brain_research.domain.alpha import (
 from brain_research.domain.ast_evaluator import (
     extract_field_nodes,
     parse_ast,
+)
+from brain_research.domain.decorrelation import (
+    check_in_memory_decorrelation,
 )
 from brain_research.domain.evaluation import (
     evaluate_simulation,

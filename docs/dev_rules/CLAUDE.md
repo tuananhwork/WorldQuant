@@ -90,7 +90,7 @@ Adhere strictly to `docs/dev_rules/LLM_SCHEMA_RULES.md`:
 - **Dual Typed Contracts**: Every LLM task must define `InputT` and `OutputT` inheriting `StrictContractModel`. No raw `dict[str, Any]`.
 - **Domain Isolation**: `domain/models.py` contains core domain entities only. All LLM DTOs and prompt tasks live under `src/brain_research/llm_contracts/<task>/`.
 - **Pydantic-Driven Tools**: Define tools via `BaseTool[ArgsT, ReturnT]` with automatic argument validation. Never write raw JSON Schema dictionaries.
-- **Agentic ReAct Tasks**: Encapsulate tool loops in `BaseAgenticTask` with `max_turns` and deterministic fallback.
+- **Agentic ReAct & LLM Tasks (Fail-Closed)**: Encapsulate tool loops in `BaseAgenticTask` with `max_turns`; enforce strict fail-closed termination after retry/reprompt exhaustion (no rule-based formula or template fallback).
 - **Client Protocol**: Standardize on `LLMClientProtocol`. Prohibit `is_mock_obj` test inspection hacks in production code.
 
 ## 8. Definition of Successful Submitted Alpha (Live WQ Brain Standard)
@@ -118,8 +118,9 @@ Adhere strictly to `docs/dev_rules/CODEBASE_DESIGN_RULES.md`:
 - **No Parameter Sprawl**: Any service method receiving > 3 parameters must accept a single immutable `StrictContractModel` DTO (e.g., `GenerationRequest`, `RefinementInput`).
 - **The Deletion Test**: Domain application services (`StrategicDecisionService`, `AlphaGenerator`, `ExpressionStabilizer`) must remain 100% executable and testable independently of LangGraph.
 - **Thin Graph Nodes**: Keep graph nodes under 100 lines, wrapped with `@typed_node`. Prohibit business logic, AST mutations, or PnL heuristics inside node functions.
-- **Expression Invariants**: Guarantee mathematical expression safety via `ExpressionStabilizer.stabilize()` (max group depth <= 2, bounded denominators, anti-concentration).
+- **Pure LLM Sovereignty & Expression Diagnostics (ADR-212)**: Prohibit rule-based AST mutation on LLM formulas. Enforce mathematical invariants (`max group depth <= 2`, safe denominators, `AST depth <= 8`, field allowlist) via non-mutating `ExpressionStabilizer.validate_and_diagnose()` paired with `execute_with_reprompt`.
 - **The Two-Adapter Rule**: Do not create speculative abstractions without at least two real adapters.
+- **The Zero-Residue Purge Mandate**: When deprecating or purging an architectural concept (e.g. FactorTheme, mechanical optimizer), delete at the root. Prohibit compatibility shims, stubs for legacy tests, ghost parameters, or silent defensive fallbacks. Grep audit on `src/` must return 0 hits before completion.
 
 ## 12. Code Comment & Graph Code Rules (Agent-Navigable Codebase)
 
@@ -128,6 +129,15 @@ Adhere strictly to `docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md`:
 - **Module-Level Flow Map**: Every node and application service file must begin with an ASCII flow map docstring.
 - **5-Field Node Contract**: Every node function must have a docstring declaring `[ROLE]`, `[INPUTS]`, `[DEEP DELEGATE]`, `[INVARIANTS]`, and `[EVENTS]`.
 - **Forensic Tagging**: All inline comments for conditionals or boundaries must use standardized searchable tags (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`, `[INVARIANT:...]`, `[CIRCUIT_BREAKER]`). Prohibit dead code comments or vague notes.
+
+## 13. Testing Architecture & ADR Reconciliation Protocol (`docs/dev_rules/TESTING_RULES.md`)
+
+Adhere strictly to `docs/dev_rules/TESTING_RULES.md`:
+- **Black-Box over White-Box**: Test via public interfaces and immutable DTOs (`GenerationRequest`, `RefinementInput`, `StrategicDecisionService`, `ExpressionStabilizer.validate_and_diagnose`). Never test or mock private `_*` internals.
+- **Semantic Invariants over String Matching**: Test AST validity, JSON schemas, and mathematical bounds. Never assert on brittle prompt string lengths (`len < 10500`) or exact conversational wording.
+- **Atomic ADR Delivery & Purge Mandate**: When an ADR supersedes or purges a module/concept, the author MUST permanently delete (`git rm`) all test files dedicated to that dead concept. Prohibit "tombstone tests" (`assert not hasattr`).
+- **The Max-ADR Precedence Rule**: In test conflicts, $\max(\text{ADR ID})$ wins. Tests for older ADRs must yield to newer ADR decisions.
+- **Zero-Segfault Checkpoint Mandate**: All LangGraph checkpoint tests MUST use `sqlite_saver` (with `PickleCheckpointSerializer`) or in-memory state. Never use raw `SqliteSaver` on Python 3.14.
 
 ---
 

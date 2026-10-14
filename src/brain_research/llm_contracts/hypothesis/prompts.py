@@ -41,17 +41,20 @@ def build_hypothesis_user_prompt(payload: HypothesisInput) -> str:
         if payload.diagnostic_feedback:
             parts.append(f"Diagnostic Feedback: {payload.diagnostic_feedback}")
         parts.append(
-            f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
-            f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism "
-            f"under the investment theme '{payload.active_theme.upper()}' that resolves prior failure modes.\n\n"
-            f"Recommended Exploration Theme: {payload.active_theme.upper()}\n"
-            f"Theme Guidance: {payload.theme_guidance}"
+            "MANDATE: The prior hypothesis was rejected under empirical simulation. "
+            "Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism "
+            "that resolves prior failure modes.\n\n"
+            "Formulate 1 to 3 distinct hypotheses exploring novel market anomalies."
         )
     else:
+        topic_info = (
+            f"Focus Topic / Domain of Interest: {payload.active_theme}\n\n"
+            if payload.active_theme and payload.active_theme.upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", "")
+            else ""
+        )
         parts.append(
-            f"Active Research Theme: {payload.active_theme.upper()}\n"
-            f"Theme Guidance: {payload.theme_guidance}\n\n"
-            "Formulate 1 to 3 distinct hypotheses exploring this theme."
+            f"{topic_info}"
+            "Formulate 1 to 3 distinct, falsifiable hypotheses based on economic mechanisms or behavioral anomalies."
         )
 
     return "\n\n".join(p for p in parts if p.strip())

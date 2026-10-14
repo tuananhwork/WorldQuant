@@ -29,7 +29,6 @@ from typing import Any
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
-    DataCartographyConceptMapping,
     DataCartographyContract,
     IntentMapStatus,
 )
@@ -90,50 +89,28 @@ def _data_cartographer_agent(
         }
 
         # Execute autonomous exploration
-        contract: DataCartographyContract
+        contract: DataCartographyContract | None = None
         if active_agent is not None:
-            contract = active_agent.explore_and_map(
-                hypothesis=hyp_dict,
-                allocation_contract=alloc_dict,
-                runtime_environment=runtime_env,
-            )
-        else:
-            # Fallback when llm_client is missing
-            from brain_research.agents.data_cartographer.tools import (
-                DataCartographerTools,
-            )
-
-            tools = DataCartographerTools(active_catalog)
-            concepts = current.current_hypothesis.target_data_descriptions or []
-            mapped: list[DataCartographyConceptMapping] = []
-            selected = []
-            for c in concepts[:6]:
-                res = tools.find_fields_by_semantic_concept(c, top_k=2)
-                f_names = [r["name"] for r in res if "name" in r]
-                mapped.append(
-                    DataCartographyConceptMapping(
-                        concept_name=str(c)[:128],
-                        selected_fields=f_names,
-                        rationale=f"Direct catalog retrieval for {str(c)[:60]}",
-                    )
+            try:
+                contract = active_agent.explore_and_map(
+                    hypothesis=hyp_dict,
+                    allocation_contract=alloc_dict,
+                    runtime_environment=runtime_env,
                 )
-                selected.extend(f_names)
+            except Exception as agent_exc:
+                logger.warning("DataCartographerAgent exploration failed: %s", agent_exc)
+                contract = None
 
-            deduped = list(dict.fromkeys(selected)) or [
-                "volume",
-                "adv20",
-                "operating_cash_flow",
-                "enterprise_value",
-                "returns",
-                "subindustry",
-            ]
-            contract = DataCartographyContract(
-                cartography_status="COMPLETED",
-                reasoning_summary="Fallback direct mapping across hypothesis atomic concepts.",
-                mapped_concepts=mapped,
-                final_selected_fields=deduped[:16],
-                suggested_grouping_field="subindustry",
+        if contract is None or not contract.final_selected_fields:
+            # [GUARD:FAIL_CLOSED] Fail-closed: Record cartography failure event and continue cleanly (ADR-212)
+            output = _with_event(
+                current,
+                "data_cartographer_agent",
+                "DATA_CARTOGRAPHY_FAILED",
+                reason="LLM_SCHEMA_OR_EXPLORATION_FAILED",
             )
+            output["selected_prompt_fields"] = []
+            return output
 
         # ADR-204 Fail-Safe Gate: Ensure 100% of final_selected_fields exist in active catalog
         if hasattr(active_catalog, "field_names"):

@@ -27,7 +27,7 @@ class GeneratedAlphaBatch(StrictContractModel):
     hypothesis: str = Field(min_length=1, max_length=1024)
     expressions: list[str] = Field(default_factory=list, max_length=16)
     candidates: list[GeneratedCandidate] = Field(default_factory=list)
-    rationale: str | None = Field(default=None, max_length=2048)
+    rationale: str | list[str] | None = Field(default=None)
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
     context_snapshot_hash: str | None = Field(

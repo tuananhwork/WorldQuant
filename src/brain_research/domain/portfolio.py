@@ -21,7 +21,6 @@ from pydantic import Field
 
 from brain_research.domain.cartography import (
     FactorCartography,
-    FactorTheme,
 )
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -47,7 +46,6 @@ __all__ = [
     "CorrelationEngine",
     "CorrelationProvider",
     "FactorCartography",
-    "FactorTheme",
     "FactorVectorExtractor",
     "LocalCorrelationEngine",
     "LocalPortfolioNoveltyHook",

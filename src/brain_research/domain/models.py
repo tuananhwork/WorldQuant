@@ -1202,19 +1202,6 @@ class SafeDivisionLintResult(StrictModel):
     shielded_expression: str | None = None
 
 
-class InvestmentThemeEnum(StrEnum):
-    """Orthogonal investment research themes spanning 84 Datasets."""
-
-    ANALYST_CONSENSUS = "analyst_consensus"
-    SHORT_INTEREST = "short_interest"
-    INSTITUTIONAL_FLOW = "institutional_flow"
-    FOOTNOTES_CONSERVATISM = "footnotes_conservatism"
-    MARKET_MICROSTRUCTURE = "market_microstructure"
-    ESG_ALTERNATIVE = "esg_alternative"
-    FUNDAMENTAL_QUALITY = "fundamental_quality"
-    PRICE_VOLUME_REVERSION = "price_volume_reversion"
-
-
 class DecorrelationPreCheckResult(StrictModel):
     """In-memory decorrelation pre-check result against known submitted alphas."""
 

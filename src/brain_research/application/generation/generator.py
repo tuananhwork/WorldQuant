@@ -1,11 +1,28 @@
-"""Core Alpha candidate generator coordinating context assembly, prompt construction, and compiler validation."""
+"""Alpha Generation Service Module Flow Map:
+  [GenerationRequest / ResearchPacket + Cartography Fields]
+                              │
+                              ▼
+             [Compile System Prompt & User Prompt]
+             (100% Pure English, Zero Sample Alphas)
+                              │
+                              ▼
+         AlphaGenerationTask.execute_with_reprompt()
+         • ExpressionStabilizer.validate_and_diagnose()
+         • Self-correction reprompt loop (NO AST mutation)
+                              │
+               ┌──────────────┴──────────────┐
+               ▼                             ▼
+      [Valid Expressions]           [0 Valid Expressions]
+               │                             │
+               ▼                             ▼
+     (GenerationResult)         [FAIL-CLOSED: Empty Result]
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import logging
-import math
 import re
 import uuid
 from datetime import datetime, timezone
@@ -54,7 +71,6 @@ from brain_research.application.generation.models import (
 from brain_research.application.generation.taxonomy import (
     ABSTRACT_MATH_PRIMITIVES,
     EXPLORATION_DIVERSITY_GUIDANCE,
-    estimate_turnover_risk,
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_contracts import (
@@ -72,7 +88,6 @@ from brain_research.domain.models import (
     ExpressionCoverage,
     ResearchPacket,
 )
-from brain_research.domain.portfolio import ASTDistanceCalculator
 from brain_research.llm_contracts.generation import (
     AlphaGenerationInput,
     AlphaGenerationTask,
@@ -206,19 +221,12 @@ class AlphaGenerator:
         objective_hierarchy_section = build_objective_hierarchy()
         math_context_section = extract_academic_math_context(packet)
 
-        factor_interaction_section = (
-            "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES (ADR-202):\n"
-            "- Ratio Scaling / Uncertainty Normalization: Strongly prefer structuring signals as ratios where directional changes are scaled by uncertainty, dispersion, or volatility metrics (e.g. dividing time-series changes of estimates or disclosures by their forecast dispersion, implied volatility spread, or rolling standard deviation with safe positive offset in denominator).\n"
-            "- Cross-Dimensional Modulation: Combine multiple economic pillars via multiplicative interaction, conditional gating, or ratio scaling rather than naive unweighted linear addition (avoid unweighted add(rank_a, rank_b, rank_c)).\n\n"
-        )
-
         return (
             "You are a WorldQuant BRAIN quantitative alpha researcher generating "
             "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
             "(keys: 'hypothesis' and 'expressions').\n"
             "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
             "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
-            f"{factor_interaction_section}"
             f"{catalog_meta_section}\n\n"
             f"{math_context_section}\n\n"
             f"{objective_hierarchy_section}\n\n"
@@ -231,7 +239,7 @@ class AlphaGenerator:
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics or protective lower bounds with a positive offset (e.g. bounding raw normalizers with max(abs(denom), positive_constant)). Bare unconstrained denominators violate preflight execution rules.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics, cross-sectional normalization, or protective non-zero lower bounds. Bare unconstrained denominators violate preflight execution rules.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
             "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
             "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
@@ -710,13 +718,13 @@ class AlphaGenerator:
                 + intent_contract_instruction
                 + "\n".join(intent_contract_lines)
             )
-        theme_inferred = topic
+        category_inferred = topic
         if (
-            not theme_inferred
+            not category_inferred
             and cartography is not None
-            and hasattr(cartography, "infer_theme")
+            and hasattr(cartography, "infer_category")
         ):
-            theme_inferred = str(cartography.infer_theme(" ".join(prompt_fields)))
+            category_inferred = str(cartography.infer_category(" ".join(prompt_fields)))
 
         parent_telemetry_section = ""
         if is_exploitation:
@@ -746,7 +754,7 @@ class AlphaGenerator:
                 policy=policy,
                 current_hypothesis=packet.hypothesis,
                 target_fields=prompt_fields,
-                theme=theme_inferred,
+                theme=category_inferred,
                 memory=memory,
                 catalog_version=getattr(self.compiler.catalog, "catalog_version", None),
                 settings=getattr(self.compiler.catalog, "settings", None),
@@ -925,7 +933,7 @@ class AlphaGenerator:
             "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
             "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
             "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics or protective lower bounds with a positive offset (e.g. bounding raw normalizers with max(abs(denom), positive_constant)). Bare unconstrained denominators violate preflight execution rules.\n"
+            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics, cross-sectional normalization, or protective non-zero lower bounds. Bare unconstrained denominators violate preflight execution rules.\n"
             "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
             "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
             "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
@@ -1131,17 +1139,34 @@ class AlphaGenerator:
             },
         }
         field_specs_data = {}
-        if cartography is not None and hasattr(cartography, "field_specifications") and cartography.field_specifications:
+        raw_field_specs = (
+            getattr(cartography, "field_specifications", None)
+            if cartography is not None
+            else None
+        )
+        if isinstance(raw_field_specs, dict) and raw_field_specs:
             field_specs_data = {
                 name: spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec
-                for name, spec in cartography.field_specifications.items()
+                for name, spec in raw_field_specs.items()
             }
+        raw_packet_id = getattr(packet, "packet_id", None)
+        safe_packet_id = raw_packet_id if isinstance(raw_packet_id, str) else None
+        safe_hyp_id = hypothesis_id if isinstance(hypothesis_id, str) else None
+        safe_lin_id = lineage_id if isinstance(lineage_id, str) else None
+        safe_ctx_hash = (
+            context_snapshot_hash if isinstance(context_snapshot_hash, str) else None
+        )
+        safe_refl_directives = (
+            [str(d) for d in reflection_directives]
+            if isinstance(reflection_directives, (list, tuple, set))
+            else ([str(reflection_directives)] if reflection_directives else [])
+        )
         gen_input = AlphaGenerationInput(
             hypothesis_statement=str(packet.hypothesis or ""),
-            hypothesis_id=hypothesis_id,
-            lineage_id=lineage_id,
-            context_snapshot_hash=context_snapshot_hash,
-            packet_id=packet.packet_id,
+            hypothesis_id=safe_hyp_id,
+            lineage_id=safe_lin_id,
+            context_snapshot_hash=safe_ctx_hash,
+            packet_id=safe_packet_id,
             candidate_fields=list(prompt_fields),
             allowed_operators=sorted(self.compiler.catalog.operator_map.keys()),
             grouping_fields=["subindustry", "industry", "sector"],
@@ -1150,7 +1175,7 @@ class AlphaGenerator:
             target_region=str(sim_region or "USA"),
             market_delay=int(sim_delay or 1),
             prior_experiments=list(prior_experiments or [])[:3],
-            reflection_directives=list(reflection_directives or []),
+            reflection_directives=safe_refl_directives,
             system_prompt=None,
             user_prompt=user_prompt,
             prompt_metadata=prompt_meta,
@@ -1329,80 +1354,6 @@ class AlphaGenerator:
                 catalog_field_categories.setdefault(f.category, set()).add(
                     f.name.lower()
                 )
-
-        def _expression_priority(expr: str) -> int:
-            score = 0
-            low = expr.lower()
-            tokens = set(re.findall(r"\b[a-z_][a-z0-9_]*\b", low))
-
-            # 1. Catalog-derived operator family/category coverage & entropy
-            family_counts: dict[str, int] = {}
-            for fam, ops in catalog_op_families.items():
-                cnt = sum(1 for op in ops if op in tokens)
-                if cnt > 0:
-                    family_counts[fam] = cnt
-
-            # Operator Family Coverage bonus (+5 per distinct family represented)
-            family_coverage = len(family_counts)
-            score += family_coverage * 5
-
-            # Operator Family Entropy bonus (rewards balanced multi-family combinations)
-            total_ops = sum(family_counts.values())
-            if total_ops > 0 and family_coverage > 1:
-                entropy = 0.0
-                for cnt in family_counts.values():
-                    p = cnt / total_ops
-                    entropy -= p * math.log(p)
-                score += int(entropy * 10)
-
-            # 2. Generic AST Structural Novelty (no named-operator bonuses)
-            subtrees = ASTDistanceCalculator._extract_subtrees(expr)
-            distinct_subtrees = len(set(subtrees))
-            score += min(20, int(distinct_subtrees * 0.8))
-            if prior_experiments:
-                prior_exprs = [
-                    p.expression
-                    for p in prior_experiments
-                    if getattr(p, "expression", None)
-                ]
-                if prior_exprs:
-                    min_dist = min(
-                        ASTDistanceCalculator.compute_distance(expr, p_expr)
-                        for p_expr in prior_exprs[:10]
-                    )
-                    score += int(min_dist * 12)
-
-            # 3. Turnover / Smoothing hygiene (generic, no named operator bias)
-            turnover_risk = estimate_turnover_risk(expr)
-            has_smoothing = (
-                "smoothing_decay" in family_counts
-                or "time_series" in family_counts
-                or turnover_risk == "LOW"
-            )
-            if has_smoothing:
-                score += 10
-            elif turnover_risk == "HIGH":
-                score -= 3
-
-            # 4. Catalog-derived field category diversity
-            matched_field_cats = {
-                cat
-                for cat, f_set in catalog_field_categories.items()
-                if any(f in tokens for f in f_set)
-            }
-            score += len(matched_field_cats) * 5
-
-            # 5. Dynamic hygiene constraints
-            nesting_depth, parallel_count = compute_rank_topology(norm_expr)
-            if nesting_depth > 2:
-                score -= 20 * (nesting_depth - 2)
-            if parallel_count > 4:
-                score -= 10 * (parallel_count - 4)
-
-            if "subtract(close,open)" in norm_expr or "close-open" in norm_expr:
-                score -= 30
-
-            return -score
 
         valid_unique_exprs: list[str] = []
         seen_raw_fingerprints: set[str] = set()

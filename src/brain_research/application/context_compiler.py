@@ -924,15 +924,8 @@ class SemanticFieldSelection(list[str]):
         )
 
 
-# Concept aliases make catalog descriptions useful even when vendors use different names.
-MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {
-    "SHORT_INTEREST": (
-        "short_interest",
-        "borrow_utilization",
-        "days_to_cover",
-        "short_volume_concentration",
-    ),
-}
+# ADR-218: Purged hardcoded theme driver concepts in favor of dynamic concept mapping
+MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {}
 
 CORE_CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset(
     {
@@ -1420,153 +1413,12 @@ def discover_theme_catalog_anchors(
     to ground the hypothesis agent in concrete, available reality before it formulates
     hypotheses, eliminating unanchored wishful thinking and missing-data hallucinations.
     """
-    theme_upper = str(theme or "").upper().strip()
-    target_cats: set[str] = set()
-
-    if any(k in theme_upper for k in ("ANALYST", "ESTIMATE", "EARNINGS", "REVISION")):
-        target_cats.add("ANALYST")
-    if any(k in theme_upper for k in ("FUNDAMENTAL", "VALUATION", "PROFITABILITY", "QUALITY", "CAPITAL", "VALUE", "GROWTH", "ACCRUAL")):
-        target_cats.add("FUNDAMENTAL")
-    if any(k in theme_upper for k in ("OPTION", "VOLATILITY", "SKEW", "TAIL")):
-        target_cats.add("OPTION")
-    if any(k in theme_upper for k in ("VOLUME", "LIQUIDITY", "MICROSTRUCTURE", "PRICE", "MOMENTUM", "REVERSAL", "INTRADAY")):
-        target_cats.add("PRICE VOLUME")
-    if any(k in theme_upper for k in ("SENTIMENT", "NEWS", "SOCIAL", "MEDIA")):
-        target_cats.update(["NEWS", "SOCIAL MEDIA"])
-
-    if not target_cats:
-        target_cats = {"FUNDAMENTAL", "ANALYST", "PRICE VOLUME"}
-
-    scale_normalizer_names = {
-        "cap", "enterprise_value", "assets", "sales", "revenue", "equity",
-        "invested_capital", "common_shares_outstanding_total", "sharesout",
-    }
-    interaction_names = {
-        "volume", "adv20", "sharesout", "returns", "vwap", "open", "close",
-        "high", "low", "parkinson_volatility_10", "implied_volatility_call_20",
-    }
-    grouping_names = {"subindustry", "industry", "sector"}
-    non_signal_tokens = {
-        "cusip", "isin", "sedol", "currency", "country", "exchange", "market",
-        "ticker", "cik", "figi", "id",
-    }
-
-    catalog_fields = list(getattr(catalog, "fields", ()) or ())
-    anchors: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    # Priority 1: High-coverage signal fields in target categories
-    candidate_signals: list[tuple[Any, float]] = []
-    for f in catalog_fields:
-        fname = str(getattr(f, "name", str(f)) or "").lower()
-        fcat = str(getattr(f, "category", "") or "").upper()
-        cov = float(getattr(f, "coverage", 0) or 0)
-        is_evt = getattr(f, "is_event", False) is True
-        if is_evt or cov < min_coverage or fname in seen:
-            continue
-        if any(h in fname for h in ("_1080", "_720", "_360", "_270")):
-            continue
-        if fname.startswith("pv13_") or any(t == fname for t in non_signal_tokens):
-            continue
-        if fcat in target_cats and fname not in scale_normalizer_names and fname not in interaction_names and fname not in grouping_names:
-            candidate_signals.append((f, cov))
-
-    # Sort signals by coverage descending
-    candidate_signals.sort(key=lambda x: -x[1])
-    max_signal_count = max(4, max_anchors - 6)
-    for f, cov in candidate_signals[:max_signal_count]:
-        fname = str(getattr(f, "name", "")).lower()
-        if fname not in seen:
-            seen.add(fname)
-            anchors.append({
-                "name": getattr(f, "name", fname),
-                "category": getattr(f, "category", ""),
-                "description": getattr(f, "description", "") or fname,
-                "role": "signal",
-                "coverage": cov,
-            })
-
-    # Priority 2: Canonical Scale Normalizers
-    for sn in ("cap", "enterprise_value", "sales", "assets", "equity"):
-        field_obj = next(
-            (item for item in catalog_fields if str(getattr(item, "name", "")).lower() == sn),
-            None,
-        )
-        if field_obj and sn not in seen:
-            seen.add(sn)
-            anchors.append({
-                "name": getattr(field_obj, "name", sn),
-                "category": getattr(field_obj, "category", "Scale Normalizer"),
-                "description": getattr(field_obj, "description", "") or sn,
-                "role": "scale_normalizer",
-                "coverage": float(getattr(field_obj, "coverage", 1.0) or 1.0),
-            })
-
-    # Priority 3: Canonical Interaction & Volume
-    for iv in ("adv20", "volume", "sharesout", "returns"):
-        field_obj = next(
-            (item for item in catalog_fields if str(getattr(item, "name", "")).lower() == iv),
-            None,
-        )
-        if field_obj and iv not in seen:
-            seen.add(iv)
-            anchors.append({
-                "name": getattr(field_obj, "name", iv),
-                "category": getattr(field_obj, "category", "Price Volume"),
-                "description": getattr(field_obj, "description", "") or iv,
-                "role": "interaction",
-                "coverage": float(getattr(field_obj, "coverage", 1.0) or 1.0),
-            })
-
-    # Priority 4: Grouping
-    for grp in ("subindustry", "industry", "sector"):
-        field_obj = next(
-            (item for item in catalog_fields if str(getattr(item, "name", "")).lower() == grp),
-            None,
-        )
-        if field_obj and grp not in seen:
-            seen.add(grp)
-            anchors.append({
-                "name": getattr(field_obj, "name", grp),
-                "category": getattr(field_obj, "category", "Classification"),
-                "description": getattr(field_obj, "description", "") or grp,
-                "role": "grouping",
-                "coverage": float(getattr(field_obj, "coverage", 1.0) or 1.0),
-            })
-
-    return anchors
+    return []
 
 
-def format_catalog_anchors_for_prompt(anchors: Sequence[dict[str, Any]]) -> str:
-    """Format discovered catalog anchors into clear English context for hypothesis prompting."""
-    if not anchors:
-        return ""
-
-    signals = [a for a in anchors if a.get("role") == "signal"]
-    scalers = [a for a in anchors if a.get("role") == "scale_normalizer"]
-    interactions = [a for a in anchors if a.get("role") == "interaction"]
-    groupings = [a for a in anchors if a.get("role") == "grouping"]
-
-    lines = [
-        "VERIFIED CATALOG DATA ENTITIES (Ground your hypothesis strictly in these verified platform primitives; do not invent non-catalog data sources):"
-    ]
-    if signals:
-        lines.append("- Primary Signal Metrics:")
-        for s in signals[:8]:
-            lines.append(f"  * {s['name']}: {str(s.get('description', ''))[:80]}")
-    if scalers:
-        lines.append("- Scale Normalizers (USD Denominators):")
-        for sc in scalers[:4]:
-            lines.append(f"  * {sc['name']}: {str(sc.get('description', ''))[:80]}")
-    if interactions:
-        lines.append("- Liquidity & Trading Activity:")
-        for iv in interactions[:3]:
-            lines.append(f"  * {iv['name']}: {str(iv.get('description', ''))[:80]}")
-    if groupings:
-        lines.append("- Categorical Grouping (for industry neutralizations):")
-        lines.append(f"  * {', '.join(g['name'] for g in groupings)}")
-
-    return "\n".join(lines)
+def format_catalog_anchors_for_prompt(anchors: Sequence[dict[str, Any]] = ()) -> str:
+    """[DEPRECATED:ADR-218] Purged in favor of Pure LLM exploration and autonomous DataCartographer tools."""
+    return ""
 
 
 def _atomize_data_descriptions(descriptions: Sequence[str]) -> list[str]:

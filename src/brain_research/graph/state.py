@@ -513,7 +513,7 @@ class GraphStateModel(StrictModel):
         default_factory=lambda: EvaluationPolicy(version="evaluation-fixture")
     )
     workflow_mode: str = "fixture"
-    research_topic: str = "autonomous-data-driven-exploration"
+    research_topic: str = ""
     next_candidate_queued: bool = False
     research_packet: ResearchPacket | None = None
     screening_simulation: SimulationResult | None = None
@@ -660,7 +660,7 @@ def initial_state(
         simulation_settings=effective_simulation_settings,
         adapter_mode=adapter_mode,
         workflow_mode=workflow_mode,
-        research_topic=research_topic or "autonomous-data-driven-exploration",
+        research_topic=research_topic or "",
         pipeline_v2_mode=pipeline_mode_for_run(run_id, pipeline_v2_mode),
         parent_candidate=parent_candidate,
         quarantined_fields=list(quarantined_fields or []),

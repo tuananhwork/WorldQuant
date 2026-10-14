@@ -165,7 +165,11 @@ class PureLLMResearchGenerator:
             else "Available Catalog Categories: FUNDAMENTAL, ANALYST, PRICE, VOLUME, VOLATILITY, OPTIONS, MODEL"
         )
 
-        theme_context = f"Target Factor Theme: {theme}\n" if theme else ""
+        topic_context = (
+            f"Optional Topic / Domain: {theme}\n"
+            if theme and str(theme).upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", "")
+            else ""
+        )
         universe_context = (
             f"Target Universe: {getattr(goal, 'target_universe', 'TOP3000')}\n"
             f"Target Region: {getattr(goal, 'target_region', 'USA')}\n"
@@ -227,7 +231,11 @@ class PureLLMResearchGenerator:
         experiments_section = ""
         if experiments:
             compacted_exps = compact_historical_experiments(
-                experiments, top_k_sharpe=3, top_k_failures=2
+                experiments,
+                top_k_sharpe=3,
+                top_k_failures=2,
+                category=theme if theme and "AUTONOMOUS" not in str(theme).upper() else None,
+                enforce_factor_diversity=True,
             )
             if compacted_exps:
                 exp_lines = ["\nPRIOR PERFORMANCE SIGNALS (TOP PERFORMERS & FAILURES):"]
@@ -243,11 +251,15 @@ class PureLLMResearchGenerator:
                     exp_lines.append(
                         f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}"
                     )
+                exp_lines.append(
+                    "- ANTI-ANCHORING DIRECTIVE: Do NOT replicate the datafields or mechanisms of prior experiments. "
+                    "Formulate structurally orthogonal hypotheses exploring unexhausted catalog categories."
+                )
                 experiments_section = "\n".join(exp_lines)
 
         user_prompt = (
             f"Formulate a novel quantitative alpha research thesis.\n"
-            f"{theme_context}"
+            f"{topic_context}"
             f"{universe_context}"
             "Requirements:\n"
             "1. Scope: Focus strictly on cross-sectional single-stock equity anomalies verifiable using corporate disclosures, analyst consensus, price/volume dynamics, and equity option volatility.\n"

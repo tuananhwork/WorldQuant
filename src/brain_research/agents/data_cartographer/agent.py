@@ -100,8 +100,15 @@ class DataCartographerAgent:
                 tools=list(self.tool_instances.values()),
                 fallback_synthesizer=lambda p, obs: self._synthesize_fallback_contract(hypothesis, set()),
             )
-            res_contract = task.execute(self.llm_client, cartography_input, max_turns=self.max_turns)
-            return self._sanitize_and_verify_contract(res_contract, hypothesis)
+            try:
+                res_contract = task.execute(self.llm_client, cartography_input, max_turns=self.max_turns)
+                return self._sanitize_and_verify_contract(res_contract, hypothesis)
+            except Exception as task_exc:
+                logger.warning("DataCartographyTask execution failed (%s), invoking fallback synthesis", task_exc)
+                return self._sanitize_and_verify_contract(
+                    self._synthesize_fallback_contract(hypothesis, set()),
+                    hypothesis,
+                )
         initial_user_prompt = build_data_cartographer_user_prompt(
             hypothesis=hypothesis,
             allocation_contract=allocation_contract,
@@ -381,14 +388,21 @@ class DataCartographerAgent:
         discovered_fields: set[str],
     ) -> DataCartographyContract:
         """Formulate a valid DataCartographyContract using discovered fields or atomic queries."""
-        concepts = hypothesis.get("target_data_descriptions", []) or hypothesis.get("target_atomic_concepts", [])
+        concepts = (
+            hypothesis.get("target_data_descriptions", [])
+            or hypothesis.get("target_atomic_concepts", [])
+            or hypothesis.get("target_field_keywords", [])
+            or hypothesis.get("target_intents", [])
+            or ([hypothesis.get("title")] if hypothesis.get("title") else [])
+            or [hypothesis.get("statement", "primary_factor")]
+        )
         mapped_concepts: list[DataCartographyConceptMapping] = []
         final_fields = list(discovered_fields)
 
         if not final_fields:
             # Query tools directly for each concept
             for c in concepts[:6]:
-                res = self.tools.find_fields_by_semantic_concept(c, top_k=2)
+                res = self.tools.find_fields_by_semantic_concept(str(c), top_k=2)
                 c_fields = [r["name"] for r in res if "name" in r]
                 mapped_concepts.append(
                     DataCartographyConceptMapping(
@@ -402,7 +416,13 @@ class DataCartographerAgent:
         # Deduplicate while preserving order
         deduped = list(dict.fromkeys(final_fields))
         if not deduped:
-            deduped = ["volume", "adv20", "cap", "sharesout", "returns"]
+            # [GUARD:FULL_CATALOG] Sample diverse high-coverage fields from catalog rather than hardcoded 5 fields (ADR-213)
+            high_cov = [
+                f.name
+                for f in self.catalog.fields
+                if getattr(f, "coverage", 0.0) and getattr(f, "coverage", 0.0) >= 0.90
+            ]
+            deduped = high_cov[:8] if high_cov else ["volume", "adv20", "cap", "sharesout", "returns"]
 
         final_selected = deduped[:16]
         if not mapped_concepts:

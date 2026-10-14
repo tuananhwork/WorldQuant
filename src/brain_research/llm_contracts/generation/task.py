@@ -41,46 +41,94 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
         max_reprompt_attempts: int = 2,
     ) -> GeneratedAlphaBatch:
         """Execute with reprompting loop when raw expressions fail AST validation."""
+        import inspect
+
         system_prompt = self.build_system_prompt(payload)
         current_user_prompt = self.build_user_prompt(payload)
-        last_response: GeneratedAlphaBatch | None = None
+        last_response: Any = None
 
         for attempt in range(max_reprompt_attempts):
-            temp = min(1.2, payload.effective_temperature + attempt * 0.15)
+            temp = (
+                payload.effective_temperature
+                if attempt == 0
+                else min(1.2, payload.effective_temperature + attempt * 0.15)
+            )
             meta = {
                 **payload.prompt_metadata,
                 "reprompt_iteration": attempt,
             }
-            res = client.complete_json(
-                system=system_prompt,
-                user=current_user_prompt,
-                response_model=GeneratedAlphaBatch,
-                temperature=temp,
-                max_tokens=self.default_max_tokens,
-                metadata=meta,
-                name="llm:GeneratedAlphaBatch",
-            )
-            batch = (
-                res
-                if isinstance(res, GeneratedAlphaBatch)
-                else GeneratedAlphaBatch.model_validate(res)
-            )
+            call_kwargs: dict[str, Any] = {
+                "system": system_prompt,
+                "user": current_user_prompt,
+                "response_model": GeneratedAlphaBatch,
+                "temperature": temp,
+            }
+            try:
+                params = inspect.signature(client.complete_json).parameters
+                accepts_kwargs = any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+                )
+                if accepts_kwargs or "max_tokens" in params:
+                    call_kwargs["max_tokens"] = self.default_max_tokens
+                if accepts_kwargs or "metadata" in params:
+                    call_kwargs["metadata"] = meta
+                if accepts_kwargs or "name" in params:
+                    call_kwargs["name"] = "llm:GeneratedAlphaBatch"
+            except Exception:
+                call_kwargs.update(
+                    {
+                        "max_tokens": self.default_max_tokens,
+                        "metadata": meta,
+                        "name": "llm:GeneratedAlphaBatch",
+                    }
+                )
+
+            res = client.complete_json(**call_kwargs)
+            if isinstance(res, GeneratedAlphaBatch):
+                batch: Any = res
+            elif isinstance(res, dict):
+                batch = GeneratedAlphaBatch.model_validate(res)
+            elif hasattr(res, "expressions"):
+                batch = res
+            else:
+                batch = GeneratedAlphaBatch.model_validate(res)
             last_response = batch
 
             if not compiler or not hasattr(compiler, "validate"):
                 return batch
 
-            valid_count = sum(
-                1 for e in batch.expressions if compiler.validate(str(e)).valid
-            )
+            from brain_research.domain.ast.stabilizers import ExpressionStabilizer
+
+            catalog = getattr(compiler, "catalog", None)
+            stabilizer = ExpressionStabilizer(catalog)
+
+            valid_count = 0
+            batch_diagnostics: list[str] = []
+            for e in getattr(batch, "expressions", []) or []:
+                expr_str = str(e)
+                if not compiler.validate(expr_str).valid:
+                    batch_diagnostics.append("INVALID_SYNTAX")
+                    continue
+                # [GUARD:PURE_LLM] Inspect invariants without mutating the LLM expression
+                diag_res = stabilizer.validate_and_diagnose(expr_str)
+                if diag_res.is_valid:
+                    valid_count += 1
+                else:
+                    reasons = "; ".join(diag_res.modifications)
+                    batch_diagnostics.append(reasons)
+
             if valid_count > 0:
                 return batch
 
-            # Prepare reprompt guidance
+            diag_summary = "\n".join(f"- {d}" for d in batch_diagnostics[:6])
+            # Prepare reprompt guidance with concrete diagnostic feedback
             current_user_prompt = (
                 f"{current_user_prompt}\n\n"
-                "CRITICAL REPROMPT: None of the previous alpha expressions passed WorldQuant BRAIN AST validation. "
-                "Ensure syntax is 100% valid FASTEXPR, positional arguments only, with correct lookback windows."
+                "CRITICAL REPROMPT: None of the previous alpha expressions passed WorldQuant BRAIN preflight invariant validation.\n"
+                f"Observed expression diagnostics:\n{diag_summary}\n"
+                "Self-correct the mathematical formulations: ensure 100% valid FASTEXPR positional syntax, "
+                "use only allowed catalog fields, bound all division denominators away from zero, "
+                "and keep group operator nesting depth <= 2."
             )
 
         return last_response or GeneratedAlphaBatch(

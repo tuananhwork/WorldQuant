@@ -63,22 +63,34 @@ def get_vector_store_client(
             client = QdrantClient(path=path_str)
         except Exception as lock_exc:
             logger.warning(
-                "QdrantClient path '%s' is locked or inaccessible (%s). Falling back to in-memory Qdrant instance.",
+                "QdrantClient path '%s' is locked or inaccessible (%s). Falling back to read-only snapshot or in-memory instance.",
                 path_str,
                 lock_exc,
             )
-            client = QdrantClient(location=":memory:")
-            try:
-                from brain_research.domain.alpha import default_catalog
+            # [GUARD:FULL_CATALOG] Copy storage snapshot to temp directory for instant lock-free access to 4,367 fields (ADR-213)
+            sqlite_file = os.path.join(path_str, "collection", "wq_datafields", "storage.sqlite")
+            meta_file = os.path.join(path_str, "meta.json")
+            if os.path.exists(sqlite_file) and os.path.exists(meta_file):
+                import shutil
+                import tempfile
+                ro_path = os.path.join(tempfile.gettempdir(), f"qdrant_ro_{os.getpid()}")
+                os.makedirs(os.path.join(ro_path, "collection", "wq_datafields"), exist_ok=True)
+                shutil.copy2(sqlite_file, os.path.join(ro_path, "collection", "wq_datafields", "storage.sqlite"))
+                shutil.copy2(meta_file, os.path.join(ro_path, "meta.json"))
+                client = QdrantClient(path=ro_path)
+            else:
+                client = QdrantClient(location=":memory:")
+                try:
+                    from brain_research.domain.alpha import resolve_active_catalog
 
-                ensure_catalog_indexed(
-                    catalog=default_catalog(),
-                    collection_name="wq_datafields",
-                    client=client,
-                    min_points=1,
-                )
-            except Exception as idx_exc:
-                logger.debug("In-memory catalog indexing on fallback skipped: %s", idx_exc)
+                    ensure_catalog_indexed(
+                        catalog=resolve_active_catalog(),
+                        collection_name="wq_datafields",
+                        client=client,
+                        min_points=1,
+                    )
+                except Exception as idx_exc:
+                    logger.debug("In-memory catalog indexing on fallback skipped: %s", idx_exc)
     _CLIENT_CACHE[path_str] = client
     return client
 

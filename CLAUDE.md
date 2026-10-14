@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **Python & Packaging**: Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
 - **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph DAG (22 nodes), FastAPI control plane, and dual SQLite/PostgreSQL persistence.
-- **Frontend Dashboard**: Web UI built with Vite, React, TypeScript, and Tailwind CSS under `ui/`, served production-ready from `src/brain_research/ui_dist/`.
+- **Frontend Dashboard**: [DEPRECATED] Web UI under `ui/` is deprecated. Development is 100% focused on the core alpha research platform under `src/brain_research/`.
 - **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `worker`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `report`, `export-report`, `status`, `queue`, `approve-policy`, `approve-submit`, `check-submit`, `probe`, `catalog`, `prune-checkpoints`, `prune-orphaned-experiments`).
 - **Safety Gates**: Real WorldQuant Submit is strictly policy-gated (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false` by default, requiring explicit verification and quota).
 - **ECC Tooling**: `.claude/` contains the vendored Everything Claude Code (ECC) agent/skill/plugin surface (`v2.2.0`). It is excluded from linting in `pyproject.toml` (`extend-exclude = [".claude"]`). Do not modify vendored ECC files.
@@ -134,8 +134,9 @@ All engineering activities must adhere strictly to canonical standards under `do
    - *No Parameter Sprawl*: Methods with > 3 parameters must be packaged into an immutable `StrictContractModel` DTO (e.g. `GenerationRequest`, `RefinementInput`).
    - *The Deletion Test*: Domain application services (`application/decision_service.py`, `application/generation/`, `domain/ast/`) must operate 100% independently of LangGraph.
    - *Thin Graph Nodes*: Every node in `graph/nodes/` must be <= 100 lines, wrapped with `@typed_node`. No raw business logic or PnL heuristics inside node functions.
-   - *Expression Invariant Protection*: All FASTEXPR expressions must be stabilized via `ExpressionStabilizer.stabilize()` (max group depth <= 2, safe denominators, anti-concentration).
+   - *Pure LLM Sovereignty & Fail-Closed (ADR-212)*: Never mutate LLM-generated ASTs with rule-based Python (`auto_patch_*`, `auto_prune_*`) or fallback to template expressions (`_catalog_fallback_expressions`) when LLM fails after retries. Validate statically via `ExpressionStabilizer.validate_and_diagnose()` (max group depth <= 2, safe denominators, AST depth <= 8) and feed diagnostics into `execute_with_reprompt`.
    - *The Two-Adapter Rule*: Never introduce an abstraction seam unless at least 2 concrete adapters satisfy it.
+   - *The Zero-Residue Purge Mandate*: When an ADR orders deprecation or purging, delete at the root. Prohibit compatibility shims, legacy test stubs, ghost parameters, or silent defensive fallbacks. Enforce zero-hit grep audit on `src/`.
 
 9. **Code Comment & Graph Code Rules (`docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md`)**:
    - *Mandatory across all edits*: Any implementation, bug fix, or refactoring touching code (`src/brain_research/`) MUST adhere strictly to these rules.
@@ -143,11 +144,18 @@ All engineering activities must adhere strictly to canonical standards under `do
    - *5-Field Node Contract*: Every graph node must declare `[ROLE]`, `[INPUTS]`, `[DEEP DELEGATE]`, `[INVARIANTS]`, and `[EVENTS]`.
    - *Forensic Tagging*: Replace vague inline comments with standardized searchable anchors (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`, `[INVARIANT:...]`, `[CIRCUIT_BREAKER]`). No dead code or vague commentary.
 
+10. **Testing Architecture & ADR Reconciliation (`docs/dev_rules/TESTING_RULES.md`)**:
+    - *Black-Box over White-Box*: Test through public interfaces and immutable DTOs (`GenerationRequest`, `StrategicDecisionService`, `ExpressionStabilizer.validate_and_diagnose`). Never test or mock internal private `_*` functions.
+    - *Semantic Invariants*: Test AST structure, JSON schemas, and mathematical invariants. Prohibit brittle prompt string matching (`len < 10500`) or conversational assertions.
+    - *Atomic ADR Purge*: When an ADR supersedes or purges a module/concept, permanently delete (`git rm`) all test files dedicated to that dead concept. Prohibit tombstone tests (`assert not hasattr`).
+    - *The Max-ADR Precedence Rule*: In test conflicts, $\max(\text{ADR ID})$ wins.
+    - *Zero-Segfault Mandate*: LangGraph checkpoint tests must use `sqlite_saver` (with `PickleCheckpointSerializer`) or in-memory state. Never instantiate raw `SqliteSaver` on Python 3.14.
+
 ## Architecture & Codebase Map
 
 - **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline (`autonomous.py`), workflow builder (`workflow.py`), state model (`state.py`), modular nodes under `graph/nodes/` (cartography, hypothesis, expression, decision, simulation, persistence).
 - **Specialized Agents (`src/brain_research/agents/`)**:
-  - `research_agent.py`: Ingests allowlisted external sources and produces cited research packets.
+  - `research_agent.py`: Pure LLM quantitative ideation producing structured market anomalies and research packets (fail-closed on LLM failure).
   - `data_cartographer/`: Explores and maps catalog datafields to hypothesis concepts via autonomous tools.
   - `alpha/`: Modeler (FASTEXPR compilation, AST repair, mutation) and Strategist (reflection and disposition decisions).
   - `browser_agent.py`: Simulation polling, gated submission, post-action state verification.

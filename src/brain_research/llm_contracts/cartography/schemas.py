@@ -12,9 +12,11 @@ from brain_research.llm_contracts.base import StrictContractModel
 class DataCartographyConceptMapping(StrictContractModel):
     """Mapping of a single economic concept to catalog datafields."""
 
-    concept_name: str = Field(description="Name or description of the economic concept")
+    concept_name: str = Field(..., description="Name or description of the economic concept")
     selected_fields: list[str] = Field(
-        default_factory=list,
+        ...,
+        min_length=1,
+        max_length=8,
         description="Catalog datafields selected to represent this economic concept",
     )
     rationale: str = Field(
@@ -45,13 +47,13 @@ class DataCartographyContract(StrictContractModel):
         description="Synthesis explaining how the selected fields fulfill hypothesis requirements",
     )
     mapped_concepts: list[DataCartographyConceptMapping] = Field(
-        default_factory=list,
+        ...,
         min_length=1,
         max_length=16,
         description="Detailed concept-by-concept datafield mapping",
     )
     final_selected_fields: list[str] = Field(
-        default_factory=list,
+        ...,
         min_length=1,
         max_length=16,
         description="Deduplicated list of authoritative datafields to be exposed to Alpha Modeler",
