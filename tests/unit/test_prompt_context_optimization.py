@@ -65,15 +65,9 @@ def test_analysis_does_not_mark_root_expression_as_denominator():
 
 
 def test_manager_opportunity_engine_uses_valid_dataset_categories():
-    # AC-4 (updated for Phase 1 refactor): discover_and_rank() must produce opportunities
-    # with valid WQ Brain dataset categories only.
-    # DYNAMIC_THEME_TEMPLATES has been removed (Phase 1 refactor).
+    # AC-4: discover_and_rank() must produce opportunities with valid WQ Brain dataset categories only.
     from brain_research.domain.cartography import FactorCartography
     from brain_research.domain.memory import ResearchMemory
-
-    assert not hasattr(ResearchOpportunityEngine, "DYNAMIC_THEME_TEMPLATES"), (
-        "DYNAMIC_THEME_TEMPLATES must be removed (Phase 1 refactor)."
-    )
 
     # Valid dataset categories from datasets.json
     allowed_categories = {

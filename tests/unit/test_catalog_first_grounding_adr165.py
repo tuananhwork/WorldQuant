@@ -1,8 +1,6 @@
 from unittest.mock import MagicMock
 
 from brain_research.application.context_compiler import (
-    discover_theme_catalog_anchors,
-    format_catalog_anchors_for_prompt,
     retrieve_fields_by_vector_descriptions,
 )
 from brain_research.application.generation.formatting import (
@@ -14,29 +12,6 @@ from brain_research.application.generation.formatting import (
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.application.generation.models import GeneratedAlphaBatch
 from brain_research.domain.alpha import default_catalog
-
-
-def test_discover_theme_catalog_anchors():
-    """Verify discover_theme_catalog_anchors returns verified anchors for various themes."""
-    cat = default_catalog()
-
-    # Fundamental theme
-    fund_anchors = discover_theme_catalog_anchors(cat, "FUNDAMENTAL_VALUATION", max_anchors=15)
-    assert len(fund_anchors) >= 6
-    roles = {a["role"] for a in fund_anchors}
-    assert "scale_normalizer" in roles
-    assert "interaction" in roles
-    assert "grouping" in roles
-
-    # Analyst theme
-    analyst_anchors = discover_theme_catalog_anchors(cat, "ANALYST_REVISION", max_anchors=15)
-    assert len(analyst_anchors) >= 6
-
-    # Formatting
-    formatted = format_catalog_anchors_for_prompt(fund_anchors)
-    assert "VERIFIED CATALOG DATA ENTITIES" in formatted
-    assert "Scale Normalizers" in formatted
-    assert "Categorical Grouping" in formatted
 
 
 def test_retrieve_fields_by_vector_descriptions_top_k_5_resilience(monkeypatch):

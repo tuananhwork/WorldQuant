@@ -170,9 +170,6 @@ def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
 def test_opportunity_engine_covers_all_dataset_categories() -> None:
     """discover_and_rank() must return opportunities based on catalog/dataset categories."""
     engine = ResearchOpportunityEngine()
-    assert not hasattr(engine, "get_dynamic_theme_template"), (
-        "get_dynamic_theme_template() must be removed. Opportunities are dataset-driven."
-    )
     cartography = FactorCartography()
     memory = ResearchMemory()
     opps = engine.discover_and_rank(cartography=cartography, memory=memory)

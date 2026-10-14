@@ -924,9 +924,6 @@ class SemanticFieldSelection(list[str]):
         )
 
 
-# ADR-218: Purged hardcoded theme driver concepts in favor of dynamic concept mapping
-MANDATORY_DRIVER_CONCEPTS: dict[str, tuple[str, ...]] = {}
-
 CORE_CANONICAL_FUNDAMENTAL_FIELDS: frozenset[str] = frozenset(
     {
         "sales",
@@ -1394,31 +1391,6 @@ def _universe_covers(field_universe: object, target_universe: object) -> bool:
         and target_match
         and int(field_match.group(1)) >= int(target_match.group(1))
     )
-
-
-def discover_theme_catalog_anchors(
-    catalog: BrainCatalog | Any,
-    theme: str | None = None,
-    *,
-    universe: str | None = "TOP3000",
-    region: str | None = "USA",
-    delay: int | None = 1,
-    min_coverage: float = 0.65,
-    max_anchors: int = 15,
-) -> list[dict[str, Any]]:
-    """Discover 10 to 15 verified catalog field anchors matching the research theme.
-
-    Catalog-First Grounding (ADR-165):
-    Provides verified, high-coverage data primitives from the Brain Catalog
-    to ground the hypothesis agent in concrete, available reality before it formulates
-    hypotheses, eliminating unanchored wishful thinking and missing-data hallucinations.
-    """
-    return []
-
-
-def format_catalog_anchors_for_prompt(anchors: Sequence[dict[str, Any]] = ()) -> str:
-    """[DEPRECATED:ADR-218] Purged in favor of Pure LLM exploration and autonomous DataCartographer tools."""
-    return ""
 
 
 def _atomize_data_descriptions(descriptions: Sequence[str]) -> list[str]:
@@ -3035,50 +3007,9 @@ def retrieve_semantic_fields(
         "price_volume": sum(is_price_volume(name) for name in result),
         "target_category": sum(is_target_category(name) for name in result),
     }
-    mandatory_status: dict[str, bool] = {}
-    rejected_alternatives: list[str] = []
-    for theme, concepts in MANDATORY_DRIVER_CONCEPTS.items():
-        if theme not in {
-            re.sub(r"[^A-Z0-9]+", "_", c).strip("_").upper()
-            for c in raw_requested_categories
-        }:
-            continue
-        concept_hits = {
-            concept: any(
-                _field_matches_concept(
-                    name,
-                    str(getattr(metadata.get(name), "description", "") or ""),
-                    str(getattr(metadata.get(name), "category", "") or ""),
-                    concept,
-                )
-                for name in result
-            )
-            for concept in concepts
-        }
-        mandatory_status[theme] = all(concept_hits.values())
-        if not mandatory_status[theme]:
-            rejected_alternatives.extend(
-                [
-                    name
-                    for name in result
-                    if not any(
-                        _field_matches_concept(
-                            name,
-                            str(getattr(metadata.get(name), "description", "") or ""),
-                            str(getattr(metadata.get(name), "category", "") or ""),
-                            concept,
-                        )
-                        for concept in concepts
-                    )
-                ]
-            )
-    telemetry["mandatory_status"] = mandatory_status
-    telemetry["rejected_alternatives"] = sorted(set(rejected_alternatives))
-    telemetry["catalog_supported"] = bool(
-        telemetry.get("is_supported", False) and all(mandatory_status.values())
-    )
-    if mandatory_status and not telemetry["catalog_supported"]:
-        telemetry["is_supported"] = False
+    telemetry["mandatory_status"] = {}
+    telemetry["rejected_alternatives"] = []
+    telemetry["catalog_supported"] = bool(telemetry.get("is_supported", False))
     return SemanticFieldSelection(result, telemetry=telemetry)
 
 

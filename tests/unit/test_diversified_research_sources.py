@@ -1,4 +1,4 @@
-"""Unit tests for diversified research sources and multi-provider parsing in thematic_research."""
+"""Unit tests for diversified research sources and multi-provider parsing in application/sources."""
 
 from brain_research.application.sources import (
     build_research_sources,

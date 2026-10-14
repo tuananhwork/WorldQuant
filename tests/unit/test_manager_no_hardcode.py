@@ -13,35 +13,6 @@ from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.memory import ResearchMemory
 
 
-def test_dynamic_theme_templates_does_not_exist():
-    """DYNAMIC_THEME_TEMPLATES should be completely removed from ResearchOpportunityEngine."""
-    assert not hasattr(ResearchOpportunityEngine, "DYNAMIC_THEME_TEMPLATES"), (
-        "DYNAMIC_THEME_TEMPLATES is still present on ResearchOpportunityEngine. "
-        "This hardcoded dict of 21 static templates must be removed."
-    )
-
-
-def test_theme_templates_does_not_exist():
-    """THEME_TEMPLATES (derived from DYNAMIC_THEME_TEMPLATES) should also be removed."""
-    assert not hasattr(ResearchOpportunityEngine, "THEME_TEMPLATES"), (
-        "THEME_TEMPLATES is still present. Remove both template dicts."
-    )
-
-
-def test_get_dynamic_theme_template_does_not_exist():
-    """get_dynamic_theme_template() method should be removed."""
-    assert not hasattr(ResearchOpportunityEngine, "get_dynamic_theme_template"), (
-        "get_dynamic_theme_template() is still present. Remove it."
-    )
-
-
-def test_derive_theme_candidate_fields_does_not_exist():
-    """_derive_theme_candidate_fields() regex method should be removed."""
-    assert not hasattr(ResearchOpportunityEngine, "_derive_theme_candidate_fields"), (
-        "_derive_theme_candidate_fields() is still present. Remove the regex matching method."
-    )
-
-
 def test_discover_and_rank_returns_opportunities_without_templates():
     """discover_and_rank() returns ResearchOpportunity list without template dependency.
 

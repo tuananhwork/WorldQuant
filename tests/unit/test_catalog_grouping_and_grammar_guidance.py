@@ -148,13 +148,8 @@ def test_extract_failed_checks_and_cues_concentrated_weight_objective_diagnostic
 
 
 def test_opportunity_engine_no_exchange_keywords_in_opportunities():
-    # AC-5 (updated for Phase 1 refactor): discover_and_rank must not produce 'exchange'
-    # as a target keyword. The old DYNAMIC_THEME_TEMPLATES has been replaced with
-    # dataset-driven opportunity generation.
+    # AC-5: discover_and_rank must not produce 'exchange' as a target keyword.
     engine = ResearchOpportunityEngine()
-    assert not hasattr(engine, "DYNAMIC_THEME_TEMPLATES"), (
-        "DYNAMIC_THEME_TEMPLATES must be removed (Phase 1 refactor)."
-    )
     from brain_research.domain.cartography import FactorCartography
     from brain_research.domain.memory import ResearchMemory
     cartography = FactorCartography()

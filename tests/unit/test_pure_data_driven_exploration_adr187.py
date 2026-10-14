@@ -1,10 +1,8 @@
 """Unit tests for ADR-187: Eliminate Rigid FactorTheme Rotation & Enforce Pure Data-Driven Exploration.
 
 Verifies:
-1. When theme is None, service._resolve_theme_cross_run does not force a round-robin FactorTheme.
-2. manager.py DEFAULT_THEME_CYCLE excludes MACRO_CROSS_ASSET.
-3. Opportunity generation in ResearchOpportunityEngine does not generate MACRO_CROSS_ASSET opportunities.
-4. PureLLMResearchGenerator accepts theme=None cleanly and builds a prompt without a rigid Target Factor Theme constraint.
+1. Opportunity generation in ResearchOpportunityEngine does not generate MACRO_CROSS_ASSET opportunities.
+2. PureLLMResearchGenerator accepts theme=None cleanly and builds a prompt without a rigid Target Factor Theme constraint.
 """
 
 from unittest.mock import MagicMock

@@ -217,12 +217,12 @@ def test_cartography_saturation_threshold_raised() -> None:
     # Case 1: count=19, fail_rate=0.95 -> must NOT warn
     carto_low = MockCartography({"MOMENTUM": 19}, {"MOMENTUM": 0.95})
     fb_low = _build_cartography_feedback(carto_low)
-    assert "Saturated Themes" not in fb_low
+    assert "Saturated Categories" not in fb_low
 
     # Case 2: count=20, fail_rate=0.85 -> MUST warn
     carto_high = MockCartography({"MOMENTUM": 20}, {"MOMENTUM": 0.85})
     fb_high = _build_cartography_feedback(carto_high)
-    assert "Saturated Themes" in fb_high
+    assert "Saturated Categories" in fb_high
     assert "MOMENTUM" in fb_high
 
 
