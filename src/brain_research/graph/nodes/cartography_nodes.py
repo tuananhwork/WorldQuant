@@ -121,6 +121,15 @@ def _data_cartographer_agent(
             if filtered_fields:
                 contract = contract.model_copy(update={"final_selected_fields": filtered_fields})
 
+        # [GUARD:QUARANTINE] Purge quarantined fields from cartographer output
+        quarantined = {str(f).strip().lower() for f in (current.quarantined_fields or [])}
+        if quarantined and contract.final_selected_fields:
+            sanitized_fields = [
+                f for f in contract.final_selected_fields if str(f).strip().lower() not in quarantined
+            ]
+            if sanitized_fields:
+                contract = contract.model_copy(update={"final_selected_fields": sanitized_fields})
+
         output = _with_event(
             current,
             "data_cartographer_agent",

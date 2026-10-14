@@ -501,11 +501,19 @@ class AlphaGenerator:
             val = getattr(actual_packet, "selected_prompt_fields", None)
             if isinstance(val, (list, tuple, set)) and val:
                 raw_custom = val
+        filtered_custom: list[str] | None = None
         if isinstance(raw_custom, (list, tuple, set)) and raw_custom:
+            # [GUARD:QUARANTINE] Purge effective exclusions including quarantined fields
+            effective_lower = {str(f).strip().lower() for f in effective_excluded}
+            filtered_custom = [
+                str(f) for f in raw_custom if str(f).strip().lower() not in effective_lower
+            ]
+
+        if filtered_custom:
             # Sovereign DataCartographer Primacy (ADR-182):
-            # Directly consume verified fields from DataCartographyContract without passive re-querying.
+            # Directly consume verified fields from DataCartographyContract after purging exclusions.
             prompt_fields = CompatibleFieldList(
-                list(raw_custom)[:20],
+                filtered_custom[:20],
                 compatibility={
                     "catalog_supported": True,
                     "is_supported": True,

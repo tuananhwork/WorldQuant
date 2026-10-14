@@ -253,6 +253,7 @@ def _research_manager(
             preferred_theme=current.research_topic,
             packet=current.research_packet,
             catalog=current.catalog,
+            research_decision=current.research_decision,
         )
         # If allocating a fresh hypothesis exploration or transitioning to a new packet,
         # re-materialize allocation_contract to prevent stale candidate fields from leaking.

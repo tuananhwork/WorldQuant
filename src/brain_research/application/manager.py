@@ -437,6 +437,7 @@ class ResearchManager:
         preferred_theme: str | None = None,
         packet: ResearchPacket | None = None,
         catalog: Any | None = None,
+        research_decision: str | Any | None = None,
     ) -> ResearchAllocation:
         """Determine next strategic allocation with deterministic hard gates."""
         alloc_id = f"alloc-{uuid.uuid4().hex[:8]}"
@@ -572,8 +573,13 @@ class ResearchManager:
         # 3. Evaluate and rank existing hypotheses
         # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
         # prioritize exploring the new packet over continuing old existing hypotheses.
-        is_fresh_packet_exploration = False
-        if packet is not None and getattr(packet, "packet_id", None):
+        # [POLICY:HYPOTHESIS_LIFECYCLE] When Strategist requests NEW_HYPOTHESIS, do not continue old hypotheses
+        is_new_hypothesis_decision = (
+            str(getattr(research_decision, "value", research_decision) or "").upper()
+            == "NEW_HYPOTHESIS"
+        )
+        is_fresh_packet_exploration = is_new_hypothesis_decision
+        if not is_fresh_packet_exploration and packet is not None and getattr(packet, "packet_id", None):
             known_packet_ids = {
                 getattr(h, "packet_id", None)
                 for h in hypotheses

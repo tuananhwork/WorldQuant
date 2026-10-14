@@ -1622,10 +1622,38 @@ class ExpressionFeasibilityGate:
                 for token in re.split(r"[^a-z0-9]+", f.lower())
                 if len(token) > 2
             }
-            overlap = target_kws.intersection(used_kw_tokens)
-            if not overlap and not any(
+            # [INVARIANT:SEMANTIC_ALIGNMENT] Tokenize target keywords to match atomic concept stems
+            semantic_stopwords = {
+                "score",
+                "ratio",
+                "rate",
+                "index",
+                "total",
+                "mean",
+                "value",
+                "level",
+                "days",
+                "rank",
+                "diff",
+                "delta",
+            }
+            target_kw_tokens = {
+                token
+                for kw in target_kws
+                for token in re.split(r"[^a-z0-9]+", str(kw).lower())
+                if len(token) > 2
+                and token not in standard_market_fields
+                and token not in semantic_stopwords
+            }
+            overlap = target_kws.intersection(used_kw_tokens) or target_kw_tokens.intersection(used_kw_tokens)
+            has_token_substring = any(
+                any(token in f.lower() for token in target_kw_tokens)
+                for f in alignment_fields
+            )
+            has_kw_substring = any(
                 any(kw in f.lower() for kw in target_kws) for f in alignment_fields
-            ):
+            )
+            if not overlap and not has_token_substring and not has_kw_substring:
                 reasons.append(
                     "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis"
                 )

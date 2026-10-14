@@ -837,16 +837,8 @@ class ExpressionStabilizer:
                     f"OUT_OF_CONTEXT_FIELD: Referenced field(s) {', '.join(out_fields)} are outside the allowed catalog context"
                 )
 
-        # [GUARD:DENOMINATOR] Check for unconstrained division denominators
-        compact_clean = clean.replace(" ", "")
-        is_outer_rank_shielded = (
-            "group_rank(divide(" in compact_clean or "rank(divide(" in compact_clean
-        )
-        unconstrained = (
-            []
-            if is_outer_rank_shielded
-            else find_unconstrained_denominators(clean, self.catalog)
-        )
+        # [GUARD:DENOMINATOR] Strict preflight check: all divide operations must have bounded denominators
+        unconstrained = find_unconstrained_denominators(clean, self.catalog)
         if unconstrained:
             diagnostics.append(
                 f"UNCONSTRAINED_DIVIDE: Division denominator(s) {unconstrained} must be bounded away from zero or cross-sectionally normalized (e.g. rank, zscore, or positive floor)"
