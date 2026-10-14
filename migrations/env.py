@@ -3,12 +3,27 @@
 from __future__ import annotations
 
 from logging.config import fileConfig
+from typing import Any
 
+import sqlalchemy as sa
 from alembic import context
+from alembic.ddl.impl import DefaultImpl
 from sqlalchemy import engine_from_config, pool
 
 from brain_research.config import load_settings
 from brain_research.persistence.models import Base
+
+# Allow Alembic version_num to hold revision IDs > 32 characters (PostgreSQL default is VARCHAR(32))
+_orig_version_table_impl = DefaultImpl.version_table_impl
+
+
+def _custom_version_table_impl(self: Any, *args: Any, **kwargs: Any) -> sa.Table:
+    vt = _orig_version_table_impl(self, *args, **kwargs)
+    vt.c.version_num.type = sa.String(128)
+    return vt
+
+
+DefaultImpl.version_table_impl = _custom_version_table_impl
 
 config = context.config
 settings = load_settings()
@@ -34,6 +49,15 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        # If alembic_version was already created with VARCHAR(32), alter column to VARCHAR(128) on PostgreSQL
+        try:
+            if connection.dialect.name == "postgresql":
+                connection.execute(
+                    sa.text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
+                )
+                connection.commit()
+        except Exception:
+            pass
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()

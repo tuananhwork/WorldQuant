@@ -38,7 +38,6 @@ def build_refinement_user_prompt(payload: RefinementInput) -> str:
             "expression": payload.expression,
             "hypothesis_id": payload.hypothesis_id or "N/A",
             "hypothesis_statement": payload.hypothesis_statement or "N/A",
-            "factor_theme": payload.factor_theme or "N/A",
         },
         "simulation_settings": payload.simulation_settings,
         "simulation_scorecard": payload.simulation_scorecard,
