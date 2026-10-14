@@ -405,11 +405,13 @@ def compact_historical_experiments(
     *,
     top_k_sharpe: int = 5,
     top_k_failures: int = 3,
+    category: str | None = None,
+    enforce_factor_diversity: bool = False,
 ) -> list[dict[str, Any]]:
     """Prune historical experiments to top K Sharpe performers + top N distinct failure summaries.
 
-    Prevents context explosion in multi-iteration LLM prompts while retaining crucial
-    performance peaks and diagnostic lessons.
+    ADR-216: Scopes by category/dataset and enforces factor diversity to prevent
+    historical top performers from anchoring and monopolizing subsequent hypothesis spaces.
     """
     if not experiments:
         return []
@@ -418,7 +420,10 @@ def compact_historical_experiments(
     failures: list[dict[str, Any]] = []
     seen_failure_signatures: set[str] = set()
 
+    normalized_cat = category.strip().lower() if category else None
+
     for exp in experiments:
+        exp_cat = None
         if isinstance(exp, CandidateExperiment):
             exp_cand = exp.candidate
             exp_sim = exp.simulation
@@ -433,24 +438,30 @@ def compact_historical_experiments(
             )
             passed = exp_eval.passed if exp_eval else False
             exp_id = exp.experiment_id
+            exp_cat = getattr(exp, "category", None) or (getattr(exp_cand, "category", None) if exp_cand else None)
         elif isinstance(exp, dict):
-            exp_cand = exp.get("candidate", {})
-            cand_id = (
-                exp_cand.get("candidate_id")
-                if isinstance(exp_cand, dict)
-                else str(exp.get("candidate_id", ""))
-            )
-            expr = (
-                exp_cand.get("expression", "")
-                if isinstance(exp_cand, dict)
-                else str(exp.get("expression", ""))
-            )
+            exp_cand = exp.get("candidate")
+            if isinstance(exp_cand, dict):
+                cand_id = str(exp_cand.get("candidate_id") or exp.get("candidate_id", ""))
+                expr = str(exp_cand.get("expression") or exp.get("expression", ""))
+                cand_cat = exp_cand.get("category")
+            else:
+                cand_id = str(exp.get("candidate_id", ""))
+                expr = str(exp.get("expression", ""))
+                cand_cat = None
             metrics = exp.get("metrics", {}) or {}
             reasons = exp.get("rejection_reasons", []) or []
             passed = bool(exp.get("passed", False))
             exp_id = str(exp.get("experiment_id", ""))
+            exp_cat = exp.get("category") or cand_cat
         else:
             continue
+
+        # ADR-216: Category scope filtering
+        if normalized_cat is not None:
+            cand_cat_str = str(exp_cat or "").strip().lower()
+            if cand_cat_str and normalized_cat not in cand_cat_str:
+                continue
 
         try:
             sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
@@ -464,6 +475,7 @@ def compact_historical_experiments(
             "metrics": metrics,
             "rejection_reasons": reasons,
             "passed": passed,
+            "category": str(exp_cat or ""),
         }
 
         if passed or sharpe > 0.0:
@@ -476,7 +488,35 @@ def compact_historical_experiments(
 
     # Sort successes descending by Sharpe
     successes.sort(key=lambda item: item[0], reverse=True)
-    top_successes = [item[1] for item in successes[:top_k_sharpe]]
+
+    # ADR-216: Factor diversity enforcement
+    top_successes: list[dict[str, Any]] = []
+    seen_factor_signatures: set[str] = set()
+
+    for sh, rec in successes:
+        if len(top_successes) >= top_k_sharpe:
+            break
+        if enforce_factor_diversity:
+            # Extract primary field signature from expression
+            expr_str = rec.get("expression", "")
+            tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
+            # Find non-operator tokens as factor signature
+            field_tokens = sorted({
+                t.lower() for t in tokens
+                if t.lower() not in {
+                    "group_neutralize", "ts_decay_linear", "signed_power", "group_rank",
+                    "rank", "zscore", "ts_zscore", "ts_delta", "ts_mean", "ts_backfill",
+                    "multiply", "divide", "subtract", "add", "max", "min", "abs",
+                    "subindustry", "industry", "sector", "market"
+                }
+            })
+            primary_sig = field_tokens[0] if field_tokens else "generic"
+            if primary_sig in seen_factor_signatures:
+                continue
+            seen_factor_signatures.add(primary_sig)
+
+        top_successes.append(rec)
+
     top_failures = failures[:top_k_failures]
 
     # Combine ensuring no duplicate experiment_id

@@ -1,0 +1,154 @@
+"""Mathematical Fitness Diagnostics Domain Module (ADR-216).
+
+Flow Map:
+  [Simulation Metrics: Sharpe, Fitness, Turnover, Returns]
+                            │
+                            ▼
+      compute_fitness_mathematical_diagnostic()
+                            │
+      ┌─────────────────────┼─────────────────────┐
+      ▼                     ▼                     ▼
+[RETURN_DEFICIT]     [TURNOVER_CHURN]         [HEALTHY]
+(TO <= 18%, R < R_req)  (TO > 25%, TO > TO_max)  (Fit >= 1.0, Sh >= 1.25)
+      │                     │                     │
+      ▼                     ▼                     ▼
+[Exact R_req Target]  [Exact TO_max Limit]   [Signal Valid]
+[Cấm Tăng Decay]      [Yêu Cầu Nén TO]
+                            │
+                            ▼
+              MathematicalDiagnosticContext
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+from brain_research.domain.models import StrictModel
+
+
+class FitnessBottleneckType(StrEnum):
+    """Categorization of quantitative bottleneck preventing Fitness >= target."""
+
+    RETURN_DEFICIT = "RETURN_DEFICIT"
+    TURNOVER_CHURN = "TURNOVER_CHURN"
+    DUAL_DEFICIT = "DUAL_DEFICIT"
+    BALANCED_NEAR_PASS = "BALANCED_NEAR_PASS"
+    HEALTHY = "HEALTHY"
+
+
+class MathematicalDiagnosticContext(StrictModel):
+    """Immutable DTO containing exact mathematical diagnostics for Fitness tradeoffs."""
+
+    bottleneck: FitnessBottleneckType
+    sharpe: float
+    fitness: float
+    turnover: float
+    returns: float
+    target_fitness: float = 1.0
+    target_sharpe: float = 1.25
+    required_returns: float
+    return_deficit: float
+    max_tolerable_turnover: float
+    turnover_excess: float
+    directive_title: str
+    mathematical_directive: str
+
+
+def compute_fitness_mathematical_diagnostic(
+    sharpe: float,
+    fitness: float,
+    turnover: float,
+    returns: float,
+    *,
+    target_fitness: float = 1.0,
+    target_sharpe: float = 1.25,
+) -> MathematicalDiagnosticContext:
+    """Compute analytical target requirements for WorldQuant Brain Fitness mechanics (ADR-216).
+
+    WorldQuant Brain defines:
+        Fitness = Sharpe * sqrt(|Returns| / max(Turnover, 0.125))
+
+    Solving for required Annualized Return:
+        R_req = (Target_Fitness^2 * max(Turnover, 0.125)) / max(Sharpe, 0.01)^2
+
+    Solving for maximum tolerable Turnover:
+        TO_max = (Sharpe^2 * max(|Returns|, 0.001)) / Target_Fitness^2
+    """
+    safe_sharpe = max(float(sharpe), 0.01)
+    safe_to = max(float(turnover), 0.001)
+    effective_to = max(safe_to, 0.125)
+    safe_ret = max(float(returns), 0.0)
+
+    # 1. Exact analytical calculations
+    req_returns = (target_fitness**2 * effective_to) / (safe_sharpe**2)
+    ret_deficit = max(req_returns - safe_ret, 0.0)
+
+    max_to = (safe_sharpe**2 * max(safe_ret, 0.001)) / (target_fitness**2)
+    to_excess = max(safe_to - max_to, 0.0)
+
+    # 2. Bottleneck classification
+    is_healthy = fitness >= target_fitness and sharpe >= target_sharpe
+    if is_healthy:
+        b_type = FitnessBottleneckType.HEALTHY
+        title = "QUALIFIED_FITNESS_AND_SHARPE"
+        directive = (
+            f"SIGNAL OPERATING WITHIN TARGET PARAMETERS: Observed Sharpe ({sharpe:.2f}) and "
+            f"Fitness ({fitness:.2f}) meet or exceed policy requirements. Maintain core factor structure."
+        )
+    elif safe_to <= 0.18:
+        # Turnover is already controlled/optimal. Increasing decay will only destroy returns!
+        b_type = FitnessBottleneckType.RETURN_DEFICIT
+        title = "RETURN_DEFICIT_TURNOVER_ALREADY_OPTIMAL"
+        directive = (
+            f"QUANTITATIVE DIAGNOSTIC (RETURN DEFICIT): Observed Turnover ({safe_to*100:.1f}%) is already "
+            f"within the optimal range (<= 18%). DO NOT increase decay smoothing or lengthen lookbacks, "
+            f"as further smoothing will depress returns and destroy Sharpe ratio! "
+            f"Observed Annualized Return ({safe_ret*100:.1f}%) is below the required {req_returns*100:.1f}% "
+            f"needed to achieve Target Fitness >= {target_fitness:.2f} at current Sharpe ({sharpe:.2f}). "
+            f"You MUST amplify predictive return spread across deciles using tail-conviction transformations "
+            f"(e.g. non-linear continuous power scaling `signed_power(..., 1.25 - 1.45)` or liquidity conditioning) "
+            f"to boost Annualized Returns from {safe_ret*100:.1f}% to >= {req_returns*100:.1f}%."
+        )
+    elif safe_to > 0.20 and to_excess > 0:
+        if safe_ret < 0.04:
+            b_type = FitnessBottleneckType.DUAL_DEFICIT
+            title = "DUAL_RETURN_AND_TURNOVER_DEFICIT"
+            directive = (
+                f"QUANTITATIVE DIAGNOSTIC (DUAL DEFICIT): Both Annualized Return ({safe_ret*100:.1f}%) "
+                f"and Turnover ({safe_to*100:.1f}% vs maximum {max_to*100:.1f}%) are sub-optimal. "
+                f"Prioritize signal purity and filter out noisy low-conviction transactions."
+            )
+        else:
+            b_type = FitnessBottleneckType.TURNOVER_CHURN
+            title = "EXCESS_TURNOVER_CHURN"
+            directive = (
+                f"QUANTITATIVE DIAGNOSTIC (TURNOVER CHURN): Observed Annualized Return ({safe_ret*100:.1f}%) is healthy, "
+                f"but Turnover ({safe_to*100:.1f}%) excessively dampens Fitness via the square root denominator. "
+                f"To achieve Target Fitness >= {target_fitness:.2f}, you MUST compress turnover below {max_to*100:.1f}% "
+                f"by extending lookback differentials (e.g. ts_delta from 5 to 15-25 days) or introducing "
+                f"temporal decay smoothing (`ts_decay_linear`)."
+            )
+    else:
+        b_type = FitnessBottleneckType.BALANCED_NEAR_PASS
+        title = "NEAR_PASS_FINE_TUNING"
+        directive = (
+            f"QUANTITATIVE DIAGNOSTIC (NEAR PASS): Observed Sharpe ({sharpe:.2f}) and Fitness ({fitness:.2f}) "
+            f"are within near-pass tolerances. A slight return enhancement (+{(req_returns-safe_ret)*100:.1f}%) "
+            f"or minor turnover compression will satisfy criteria."
+        )
+
+    return MathematicalDiagnosticContext(
+        bottleneck=b_type,
+        sharpe=sharpe,
+        fitness=fitness,
+        turnover=turnover,
+        returns=returns,
+        target_fitness=target_fitness,
+        target_sharpe=target_sharpe,
+        required_returns=round(req_returns, 4),
+        return_deficit=round(ret_deficit, 4),
+        max_tolerable_turnover=round(max_to, 4),
+        turnover_excess=round(to_excess, 4),
+        directive_title=title,
+        mathematical_directive=directive,
+    )

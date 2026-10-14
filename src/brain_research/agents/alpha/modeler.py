@@ -156,9 +156,11 @@ class RefinementService:
         output_candidates: list[AlphaCandidate] = []
         for idx, refined in enumerate(response.refined_candidates):
             raw_expr = refined.expression.strip()
-            # Stabilize AST expression using deep facade
-            stab_res = self.stabilizer.stabilize(raw_expr)
-            final_expr = stab_res.expression
+            # [GUARD:PURE_LLM] Inspect expression invariants without mechanical AST mutation (ADR-176, ADR-212)
+            diag_res = self.stabilizer.validate_and_diagnose(raw_expr)
+            if not diag_res.is_valid:
+                continue
+            final_expr = diag_res.expression
 
             # Validate with compiler
             val = self.compiler.validate(final_expr)
@@ -250,6 +252,10 @@ class AlphaModeler:
         quarantined_fields: Sequence[str] | None = None,
     ) -> tuple[str, str]:
         from brain_research.config import load_settings
+        from brain_research.domain.diagnostics import (
+            FitnessBottleneckType,
+            compute_fitness_mathematical_diagnostic,
+        )
 
         settings = getattr(self, "settings", None) or load_settings()
 
@@ -275,28 +281,6 @@ class AlphaModeler:
             if hypothesis
             else (hypothesis.get("statement") if isinstance(hypothesis, dict) else None)
         )
-        hyp_theme = None
-        if hypothesis:
-            if isinstance(hypothesis, dict):
-                hyp_theme = (
-                    hypothesis.get("theme")
-                    or hypothesis.get("anomaly_name")
-                    or (
-                        hypothesis.get("target_categories", [None])[0]
-                        if hypothesis.get("target_categories")
-                        else None
-                    )
-                )
-            else:
-                hyp_theme = (
-                    getattr(hypothesis, "anomaly_name", None)
-                    or (
-                        getattr(hypothesis, "target_categories", [None])[0]
-                        if getattr(hypothesis, "target_categories", None)
-                        else None
-                    )
-                    or getattr(hypothesis, "theme", None)
-                )
 
         sim_metrics = (
             (
@@ -498,52 +482,38 @@ class AlphaModeler:
             + [chk.get("name", "") for chk in failed_checks_raw]
         )
 
+        math_diag = compute_fitness_mathematical_diagnostic(
+            sharpe=is_sharpe,
+            fitness=is_fitness,
+            turnover=is_turnover,
+            returns=is_returns,
+            target_fitness=target_min_fit,
+            target_sharpe=target_min_sh,
+        )
+
         generation_info: dict[str, Any] | None = None
-        specific_bottleneck_directive: str | None = None
+        specific_bottleneck_directive: str | None = math_diag.mathematical_directive
 
         sys_prompt = (
             "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
             "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions, "
             "maximizing predictive power, Sharpe ratio, and capital efficiency.\n\n"
-            "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-            "1. Signal-to-Noise Maximization: Analyze the quantitative scorecard and failed checks. Restructure the inner mathematical "
-            "operators and fields to amplify true economic signal and eliminate noise.\n"
-            "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial fixed templates or excessive nested rank/scale layers. "
-            "The changes must address the core economic mechanism directly.\n"
-            "3. Nonlinear Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional interactions "
-            "across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
-            "4. Capital Efficiency & Fitness Mechanics: WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-            "When Turnover is elevated (> 20%), the square root denominator severely dampens Fitness even when Sharpe is high (> 1.50). "
-            f"To achieve Fitness >= {target_min_fit:.2f} and Sharpe >= {target_min_sh:.2f}, evaluate whether high turnover stems from short lookback differentials "
-            "(e.g. ts_delta < 10 days), and expand time-series lookbacks (15–30 days) or apply temporal decay smoothing (ts_decay_linear) "
-            "to bring turnover into the optimal 10%–20% range while preserving economic signal conviction. When Turnover is already below 12.5%, the denominator is floored at 0.125.\n"
-            "   - Anti-Frankenstein Expression Rule: Do NOT directly subtract or add low-frequency fundamental metrics (quarterly disclosures) with high-frequency sparse step-function derivatives. "
-            "Each factor dimension must be independently smoothed and normalized using catalog operators before combination.\n"
-            "   - Nonlinear Factor Interactions: Exploit cross-sectional disparities using catalog nonlinear operators "
-            "and orthogonal interactions with trading volume/liquidity shocks rather than sparse derivative metrics.\n"
-            "   - Price-Volume & High-Frequency Turnover Mechanics: For short-term price-volume signals where alpha horizons are tight (1-5 days), indiscriminately extending temporal decay lookbacks risks decaying signal predictive power and depressing annualized returns faster than turnover compresses. "
-            "To effectively reduce turnover without eroding Sharpe and Returns, concentrate conviction onto extreme distributional tails (e.g. non-linear continuous power transformations or selective rank thresholds) to eliminate noisy micro-churn in low-conviction regimes while maintaining high exposure during acute dislocation events.\n"
-            "5. Sub-Universe Coverage & Dense Variable Substitution: When LOW_SUB_UNIVERSE_SHARPE is flagged, it indicates that underlying fields "
-            "(such as long-dated options or sparse survey metrics) lack data across small-cap or illiquid stocks in TOP3000. Restructure the expression to replace "
-            "sparse fields with dense catalog fields (e.g. trading volume, price momentum, historical volatility) or safeguard sparse signals using liquidity conditioning.\n"
-            "6. Dimensional Homogeneity & Units Protection: When UNITS warning is flagged, ensure all additive, subtractive, or comparative operands share "
-            "identical dimensional scale. Never compare dollar volume directly with share count, or add raw unscaled constants to dimensional variables. "
-            "Normalize dimensional variables via cross-sectional rank, zscore, or dimensionless ratios before combination.\n"
-            "7. Autonomous Mathematical Smoothing & Neutralization: You have full authority to naturally integrate temporal smoothing (e.g., ts_decay_linear) "
-            "and cross-sectional group neutralization (e.g., group_neutralize) directly within the AST tree. Balance turnover and industry neutrality organically without relying on external mechanical wrappers.\n"
-            "8. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity, correct operand types, "
-            "and positive time-series lookbacks. All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators "
-            "produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
-            "   - Functional Formulation: Prefer explicit functional prefix operators matching catalog signatures "
-            "over ambiguous parenthesized infix arithmetic to guarantee valid AST compilation.\n"
-            "   - Grouping Field Arity: Group operators strictly require a valid categorical grouping field identifier from the provided allowed grouping fields list as their classification parameter. "
-            "Never pass continuous transformation expressions as the group classification parameter.\n"
-            "9. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension. "
-            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
-            "10. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-            "11. Diversity & Pure Formulations: Provide 4 to 6 distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
-            "12. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+            "STRICT POSITIONAL-ONLY & PREFIX SYNTAX RULES (MANDATORY):\n"
+            "1. POSITIONAL ARGUMENTS ONLY: NEVER use '=' keyword arguments (e.g. NEVER group=subindustry; use group_rank(x, subindustry)).\n"
+            "2. STRICT FUNCTIONAL PREFIX OPERATORS: NEVER use infix arithmetic (+, -, *, /). Always use explicit functional prefix operators: "
+            "add(a, b), subtract(a, b), multiply(a, b), divide(a, b).\n"
+            "3. MAX GROUP OPERATOR DEPTH <= 2: Do NOT nest group operators (group_rank, group_neutralize, group_zscore) more than 2 layers deep.\n"
+            "4. QUANTILE HOMOGENEITY: Never subtract a bounded cross-sectional rank [0, 1] from an unbounded z-score without scaling.\n"
+            "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division "
+            "using non-zero lower bounds: divide(num, max(abs(denom), 0.01)). Bare unconstrained denominators crash simulations.\n\n"
+            "CORE QUANTITATIVE PRINCIPLES:\n"
+            "1. Signal-to-Noise Maximization: Address the root quantitative bottleneck identified in the mathematical diagnostic directive.\n"
+            "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial redundant templates or excessive nested rank layers.\n"
+            "3. Nonlinear Factor Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or power transformations.\n"
+            f"4. Analytical Fitness Tradeoff: {math_diag.directive_title}. "
+            f"Required Annualized Return: {math_diag.required_returns*100:.1f}%, Max Tolerable Turnover: {math_diag.max_tolerable_turnover*100:.1f}%.\n"
+            "5. Diversity: Provide 4 to 6 distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR JSON syntax.\n"
+            "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
         )
 
         has_sub_universe_failure = any(
@@ -565,6 +535,12 @@ class AlphaModeler:
                 "The underlying economic driver has strong predictive power with inverted polarity. "
                 "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
             )
+        elif math_diag.bottleneck == FitnessBottleneckType.RETURN_DEFICIT:
+            directive_str = "RETURN_DEFICIT_AMPLIFY_CONVICTION_NO_DECAY"
+            specific_bottleneck_directive = math_diag.mathematical_directive
+        elif math_diag.bottleneck == FitnessBottleneckType.TURNOVER_CHURN:
+            directive_str = "EXCESS_TURNOVER_COMPRESSION_SMOOTHING"
+            specific_bottleneck_directive = math_diag.mathematical_directive
         elif (
             is_sharpe is not None
             and is_sharpe >= min_sh_thresh
@@ -572,46 +548,9 @@ class AlphaModeler:
             and settings.near_miss_fitness_min
             <= is_fitness
             <= settings.near_miss_fitness_max
-            and is_turnover is not None
-            and (
-                is_turnover > settings.churn_turnover_extreme
-                or (
-                    is_turnover > settings.churn_turnover_tier3_threshold
-                    and (
-                        is_sharpe < settings.churn_tier3_min_sharpe
-                        or (
-                            is_margin is not None
-                            and is_margin < settings.margin_tier3_min
-                        )
-                    )
-                )
-                or (
-                    settings.churn_turnover_tier2_threshold
-                    < is_turnover
-                    <= settings.churn_turnover_tier3_threshold
-                    and is_margin is not None
-                    and is_margin < settings.margin_tier2_min
-                )
-                or (
-                    settings.churn_turnover_tier1_threshold
-                    < is_turnover
-                    <= settings.churn_turnover_tier2_threshold
-                    and is_margin is not None
-                    and is_margin < settings.margin_tier_floor
-                )
-            )
         ):
-            directive_str = "NEAR_MISS_FITNESS_DECAY_CALIBRATION"
-            margin_str = (
-                f"{is_margin * 10000:.1f} bps" if is_margin is not None else "N/A"
-            )
-            specific_bottleneck_directive = (
-                f"HIGH_SHARPE_FITNESS_BOTTLENECK: Alpha has excellent Sharpe ({is_sharpe:.2f} >= {target_min_sh:.2f}) but misses Fitness ({is_fitness:.2f} < {target_min_fit:.2f}). "
-                "WorldQuant Brain calculates Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-                f"With turnover ({is_turnover:.2%}) and margin ({margin_str}), when turnover is elevated (> 20%), the square-root denominator severely suppresses Fitness. "
-                "To elevate Fitness >= 1.00 while preserving Sharpe, expand time-series lookbacks (e.g. ts_delta 15 to 22 days) and integrate temporal decay smoothing (ts_decay_linear) "
-                "to compress turnover toward the optimal 10%–20% range. Do NOT multiply continuous group ranks together."
-            )
+            directive_str = "NEAR_MISS_MATHEMATICAL_CALIBRATION"
+            specific_bottleneck_directive = math_diag.mathematical_directive
         elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
             sys_prompt = (
@@ -700,7 +639,6 @@ class AlphaModeler:
                     getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"
                 ),
                 "hypothesis_statement": hyp_statement or "N/A",
-                "factor_theme": hyp_theme or "N/A",
             },
             "simulation_settings": sim_settings,
             "simulation_scorecard": {
@@ -719,6 +657,7 @@ class AlphaModeler:
             },
             "failed_checks_and_cues": formatted_failed_checks,
             "negative_memory_prior_variants": formatted_prior_variants,
+            "mathematical_fitness_diagnostic": math_diag.model_dump(),
             "available_catalog_context": {
                 "allowed_operators": allowed_operators,
                 "thematic_fields": [
@@ -884,21 +823,8 @@ class AlphaModeler:
             if not raw_expr:
                 continue
 
-            from brain_research.domain.ast.stabilizers import (
-                auto_align_heterogeneous_quantiles,
-                auto_flatten_nested_group_ranks,
-                auto_patch_safe_denominators,
-                auto_prune_ast_depth,
-                ensure_anti_concentration_bounds,
-            )
-
-            # ADR-203 & ADR-204: Auto-flatten, auto-align quantiles, auto-prune depth, safe denominators, anti-concentration
-            raw_expr = auto_flatten_nested_group_ranks(raw_expr)
-            raw_expr = auto_align_heterogeneous_quantiles(raw_expr)
-            raw_expr = auto_patch_safe_denominators(raw_expr)
-            raw_expr = ensure_anti_concentration_bounds(raw_expr)
-            raw_expr = auto_prune_ast_depth(raw_expr, max_depth=9)
-
+            # [GUARD:PURE_LLM] Preserve 100% LLM formula sovereignty (ADR-176, ADR-212).
+            # Do NOT mechanically mutate AST; validate and use SyntaxRepairTask if needed.
             is_strict_valid, strict_errors = preflight_validator.validate_expression(
                 raw_expr
             )
@@ -1001,15 +927,7 @@ class AlphaModeler:
                         raise
                     break
 
-            # ADR-196: Deterministic Safe Denominator Auto-Patch Fallback
-            if not val.valid and has_unconstrained_divide(raw_expr):
-                auto_patched = auto_patch_safe_denominators(raw_expr)
-                if auto_patched != raw_expr:
-                    val_patched = compiler.validate(auto_patched)
-                    if val_patched.valid:
-                        raw_expr = auto_patched
-                        val = val_patched
-
+            # [GUARD:FAIL_CLOSED] Do not mechanically patch denominators if LLM repair failed (ADR-212)
             if not val.valid:
                 continue
 
@@ -1403,21 +1321,8 @@ class AlphaModeler:
             if not raw_expr:
                 continue
 
-            from brain_research.domain.ast.stabilizers import (
-                auto_align_heterogeneous_quantiles,
-                auto_flatten_nested_group_ranks,
-                auto_patch_safe_denominators,
-                auto_prune_ast_depth,
-                ensure_anti_concentration_bounds,
-            )
-
-            # ADR-203 & ADR-204: Auto-flatten, auto-align quantiles, auto-prune depth, safe denominators, anti-concentration
-            raw_expr = auto_flatten_nested_group_ranks(raw_expr)
-            raw_expr = auto_align_heterogeneous_quantiles(raw_expr)
-            raw_expr = auto_patch_safe_denominators(raw_expr)
-            raw_expr = ensure_anti_concentration_bounds(raw_expr)
-            raw_expr = auto_prune_ast_depth(raw_expr, max_depth=9)
-
+            # [GUARD:PURE_LLM] Preserve 100% LLM formula sovereignty (ADR-176, ADR-212).
+            # Do NOT mechanically mutate AST; validate and use SyntaxRepairTask if needed.
             is_strict_valid, strict_errors = preflight_validator.validate_expression(
                 raw_expr
             )
@@ -1520,15 +1425,7 @@ class AlphaModeler:
                         raise
                     break
 
-            # ADR-196: Deterministic Safe Denominator Auto-Patch Fallback
-            if not val.valid and has_unconstrained_divide(raw_expr):
-                auto_patched = auto_patch_safe_denominators(raw_expr)
-                if auto_patched != raw_expr:
-                    val_patched = compiler.validate(auto_patched)
-                    if val_patched.valid:
-                        raw_expr = auto_patched
-                        val = val_patched
-
+            # [GUARD:FAIL_CLOSED] Do not mechanically patch denominators if LLM repair failed (ADR-212)
             if not val.valid:
                 continue
 
