@@ -51,13 +51,16 @@ def run_migrations_online() -> None:
     with connectable.connect() as connection:
         # If alembic_version was already created with VARCHAR(32), alter column to VARCHAR(128) on PostgreSQL
         try:
-            if connection.dialect.name == "postgresql":
+            if connection.dialect.name == "postgresql" and connection.dialect.has_table(connection, "alembic_version"):
                 connection.execute(
                     sa.text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)")
                 )
                 connection.commit()
         except Exception:
-            pass
+            try:
+                connection.rollback()
+            except Exception:
+                pass
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()

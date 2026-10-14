@@ -240,23 +240,81 @@ def _allocation_contract_targets(
         for category in requested_categories
         if normalize_category(category) in valid_by_key
     ]
+    topic_lower = str(theme or "").lower()
+    if topic_lower in ("analyst_consensus", "analyst"):
+        category_aliases = {
+            "analyst": "analyst",
+            "analyst_estimates": "analyst",
+            "analyst_consensus": "analyst",
+            "news": "news",
+            "news_sentiment": "news",
+            "sentiment": "news",
+            "social_media": "news",
+        }
+        categories = []
+        for requested_category in requested_categories:
+            raw_category = str(requested_category).strip()
+            category_key = normalize_category(raw_category)
+            abstract_category = category_aliases.get(category_key)
+            if abstract_category is None:
+                if (
+                    category_key in valid_by_key
+                    and valid_by_key[category_key] not in categories
+                ):
+                    categories.append(valid_by_key[category_key])
+                continue
+            matching_category = next(
+                (
+                    valid_category
+                    for valid_category in valid_categories
+                    if category_aliases.get(normalize_category(valid_category))
+                    == abstract_category
+                ),
+                raw_category,
+            )
+            if matching_category not in categories:
+                categories.append(matching_category)
     if not categories:
         categories = requested_categories or list(valid_categories[:4])
     keywords = opportunity_keywords[:32]
-
-    # ADR-218: Derive intents directly from allocation metadata or catalog, eliminating hardcoded theme seed maps
-    explicit_intents = [
-        str(i).strip() for i in (metadata.get("target_intents", []) or [])
-        if str(i).strip()
-    ]
-    if explicit_intents:
-        intents = explicit_intents[:8]
+    intent_seeds: dict[str, list[str]] = {
+        "analyst": ["analyst_estimates"],
+        "analyst_consensus": ["analyst_estimates"],
+        "short_interest": ["liquidity"],
+        "institutional_flow": ["earnings"],
+        "footnotes_conservatism": ["earnings", "profitability"],
+        "market_microstructure": ["liquidity", "volatility"],
+        "esg_alternative": ["sentiment_score"],
+        "fundamental_quality": ["earnings", "profitability"],
+        "fundamental": ["earnings", "profitability"],
+        "price_volume_reversion": ["volume", "returns"],
+        "price_volume": ["volume", "returns"],
+        "pv": ["volume", "returns"],
+    }
+    requested_intents = list(intent_seeds.get(topic_lower, []))
+    if topic_lower in ("analyst_consensus", "analyst"):
+        category_intent_seeds = {
+            "analyst": ("analyst_estimates",),
+            "news": ("sentiment_score",),
+        }
+        for category in requested_categories:
+            category_key = normalize_category(category)
+            abstract_category = category_aliases.get(category_key)
+            if abstract_category == "analyst":
+                requested_intents.extend(category_intent_seeds["analyst"])
+            elif abstract_category == "news":
+                requested_intents.extend(category_intent_seeds["news"])
+        # Keep the abstract AND contract intact. FieldIntentMapper is the
+        # authoritative gate for missing/unsupported representations; calling
+        # _catalog_backed_intents here would silently drop News or inject the
+        # unrelated global fallback set.
+        intents = list(dict.fromkeys(requested_intents))[:8]
     else:
         from brain_research.graph.nodes.hypothesis_formulation import (
             _catalog_backed_intents,
         )
 
-        intents = _catalog_backed_intents(catalog, keywords)[:8]
+        intents = _catalog_backed_intents(catalog, requested_intents)[:8]
     return categories, keywords, intents
 
 
