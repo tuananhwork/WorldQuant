@@ -84,3 +84,35 @@ def test_provider_failure_does_not_create_successful_cartography() -> None:
         DataCartographerAgent(client, default_catalog()).explore_and_map(
             {"statement": "Activity", "target_data_descriptions": ["trading activity"]}
         )
+
+
+def test_simulation_identity_does_not_equate_signal_decay_with_portfolio_decay() -> None:
+    from brain_research.domain.transformations import canonical_simulation_request_identity
+
+    settings = {"decay": 10, "neutralization": "SUBINDUSTRY"}
+    assert canonical_simulation_request_identity("rank(close)", settings) != canonical_simulation_request_identity(
+        "ts_decay_linear(rank(close), 10)", settings
+    )
+
+
+def test_generation_renders_typed_field_metadata_even_with_custom_user_prompt() -> None:
+    from brain_research.llm_contracts.generation.schemas import AlphaGenerationInput
+    from brain_research.llm_contracts.generation.task import AlphaGenerationTask
+
+    payload = AlphaGenerationInput(hypothesis_statement="Activity", user_prompt="Research context",
+                                  field_specifications={"volume": {"cadence": "UNKNOWN", "unit": "SHARE_COUNT"}})
+    client = MagicMock()
+    client.complete_json.return_value = GeneratedAlphaBatch(hypothesis="Activity", expressions=["rank(volume)"])
+    AlphaGenerationTask().execute_with_reprompt(client, payload)
+    assert "SHARE_COUNT" in client.complete_json.call_args.kwargs["user"]
+
+
+def test_agentic_turn_preserves_task_metadata() -> None:
+    from brain_research.llm_contracts.cartography.task import DataCartographyTask
+    from brain_research.llm_contracts.cartography.schemas import CartographyInput
+    from brain_research.llm_contracts.base import StepResult
+
+    client = MagicMock()
+    client.chat_turn.return_value = StepResult(content=contract().model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop")
+    DataCartographyTask([]).execute(client, CartographyInput(hypothesis_statement="Activity"), metadata={"hypothesis_id": "h"})
+    assert client.chat_turn.call_args.kwargs["metadata"]["hypothesis_id"] == "h"
