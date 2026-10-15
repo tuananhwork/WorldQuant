@@ -354,6 +354,18 @@ class Settings(BaseSettings):
     def empty_password_as_none(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():
             return None
+        # Defense-in-depth: If shell environment truncated password at '#' (comment delimiter),
+        # recover full password directly from .env file
+        if isinstance(value, str) and len(value.strip()) <= 6:
+            try:
+                from dotenv import dotenv_values
+
+                env_vals = dotenv_values(".env")
+                env_pass = env_vals.get("WQB_PASSWORD")
+                if env_pass and len(env_pass) > len(value):
+                    return env_pass
+            except Exception:
+                pass
         return value
 
     @field_validator("wqb_adapter_mode")

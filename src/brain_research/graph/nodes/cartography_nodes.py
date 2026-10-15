@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import Any
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
-from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.models import (
     DataCartographyContract,
     IntentMapStatus,
@@ -70,7 +70,7 @@ def _data_cartographer_agent(
                 )
             )
 
-        active_catalog = current.catalog or default_catalog()
+        active_catalog = resolve_active_catalog(current.catalog)
 
         # Build agent instance if not provided
         active_agent = agent

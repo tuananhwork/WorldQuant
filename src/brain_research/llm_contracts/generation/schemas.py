@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
 
@@ -33,6 +33,36 @@ class GeneratedAlphaBatch(StrictContractModel):
     context_snapshot_hash: str | None = Field(
         default=None, max_length=64
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def sync_expressions_and_candidates(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "candidates" in data and isinstance(data["candidates"], list) and data["candidates"]:
+                if not data.get("expressions"):
+                    data["expressions"] = [
+                        c.get("expression") if isinstance(c, dict) else getattr(c, "expression", "")
+                        for c in data["candidates"]
+                        if (isinstance(c, dict) and c.get("expression")) or getattr(c, "expression", None)
+                    ]
+            elif "expressions" in data and isinstance(data["expressions"], list) and data["expressions"]:
+                if not data.get("candidates"):
+                    data["candidates"] = [
+                        {"expression": str(e).strip()}
+                        for e in data["expressions"]
+                        if str(e).strip()
+                    ]
+        return data
+
+    @classmethod
+    def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        """Drop redundant expressions array from LLM schema to save ~40% output tokens."""
+        schema = super().model_json_schema(*args, **kwargs)
+        if "properties" in schema and "expressions" in schema["properties"]:
+            schema["properties"].pop("expressions", None)
+        if "required" in schema and isinstance(schema["required"], list) and "expressions" in schema["required"]:
+            schema["required"].remove("expressions")
+        return schema
 
 
 class AlphaGenerationInput(StrictContractModel):

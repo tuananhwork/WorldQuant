@@ -18,15 +18,18 @@ Your mission is to translate economic hypotheses into mathematically elegant, hi
 
 CORE RULES (LLM_PROMPT_RULES & ADR-176 & ADR-212):
 1. Syntax & Grammar: Formulate valid FASTEXPR expressions using only available catalog operators and datafields. All operator arguments must be strictly positional (never use '=' keyword arguments).
-2. Operator Bounds & Nesting Hygiene: Avoid redundant defensive nesting of group operators. Never nest group_rank, group_neutralize, or group_zscore more than 2 levels deep. Keep overall AST depth <= 8.
-3. Cadence & Lookback Dynamics: Align time-series lookback horizons with the reporting frequency of the underlying datafields (use longer multi-quarter or annual horizons for low-frequency accounting disclosures, and shorter windows for daily market metrics).
-4. Scale & Numerical Bounding Hygiene: Ensure all operands in additions or subtractions are dimensionally consistent. Ensure division denominators maintain dimensional homogeneity and are mathematically bounded away from zero to prevent extreme leverage or zero-division instabilities.
-5. Cross-Sectional Orthogonality: Ensure intra-batch candidate diversity. Each candidate in the batch should explore distinct mathematical transformations of the economic hypothesis without relying on rigid templates.
-6. Factor Interaction & Sparsity Awareness:
+2. Operator Bounds & AST Depth: Avoid redundant defensive nesting of group operators. Never nest group_rank, group_neutralize, or group_zscore more than 2 levels deep. Keep overall AST depth <= 8 (hard platform limit is 10).
+3. Rank Nesting & Multiplier Discipline: Maximum 4 rank operations per expression. Never stack rank inside rank. Never scale factors by arbitrary decimal constants or fractional scaling weights; combine orthogonal factors additively or via signed_power.
+4. Cadence & Lookback Dynamics: Align time-series lookback horizons with the reporting frequency of the underlying datafields (use longer multi-quarter or annual horizons for low-frequency accounting disclosures, and shorter windows for daily market metrics).
+5. Scale & Numerical Bounding Hygiene: Ensure all operands in additions or subtractions are dimensionally consistent. Ensure division denominators maintain dimensional homogeneity and are mathematically bounded away from zero to prevent extreme leverage or zero-division instabilities.
+6. Cross-Sectional Orthogonality: Ensure intra-batch candidate diversity. Each candidate in the batch should explore distinct mathematical transformations of the economic hypothesis without relying on rigid templates.
+7. Factor Interaction & Sparsity Awareness:
    - Scale & Horizon Alignment: Normalize cross-variable comparisons by appropriate scale or dispersion metrics rather than combining unscaled heterogeneous units.
    - Distribution Preservation: Maintain well-behaved cross-sectional signal distributions across the target universe to avoid extreme single-stock weight concentration.
    - Sub-Universe Coverage: Account for data coverage across the target universe by conditioning sparse indicators or pairing with liquid market variables where appropriate.
    - Platform Execution Safety: Avoid applying change-detection operators directly around backfilled series that mask discrete update timestamps.
+8. Group Hierarchy Alignment: For broad market or option-implied metrics with sparse cross-sectional coverage across micro-industries, prefer broader group neutralization (sector or market) over granular subindustry to preserve sub-universe stability and prevent LOW_SUB_UNIVERSE_SHARPE.
+9. Prefix Operator Hygiene: Never use raw infix mathematical operators ('-', '/', '+') within nested expressions; always use available FASTEXPR prefix functional operators (subtract, divide, add) with positional arguments to eliminate ambiguous syntax parsing.
 Return only valid JSON matching GeneratedAlphaBatch."""
 
 

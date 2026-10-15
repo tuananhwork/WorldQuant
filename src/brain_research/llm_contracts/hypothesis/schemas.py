@@ -77,6 +77,7 @@ class HypothesisFormulation(StrictContractModel):
             "target_proxies",
             "target_categories",
             "target_field_keywords",
+            "target_concepts",
             "target_data_descriptions",
             "target_field_descriptions",
             "supporting_claim_ids",
@@ -102,6 +103,34 @@ class HypothesisFormulation(StrictContractModel):
                     data[list_field] = [
                         str(item).strip() for item in raw_val if str(item).strip()
                     ]
+        # Consolidate target_concepts with legacy concept lists
+        raw_concepts = data.get("target_concepts")
+        if isinstance(raw_concepts, list) and raw_concepts:
+            clean_concepts = [str(x).strip() for x in raw_concepts if str(x).strip()]
+            data["target_concepts"] = clean_concepts
+            if not data.get("target_data_descriptions"):
+                data["target_data_descriptions"] = list(clean_concepts)
+            if not data.get("target_atomic_concepts"):
+                data["target_atomic_concepts"] = list(clean_concepts)
+            if not data.get("target_field_descriptions"):
+                data["target_field_descriptions"] = list(clean_concepts)
+        else:
+            legacy_concepts = (
+                data.get("target_data_descriptions")
+                or data.get("target_atomic_concepts")
+                or data.get("target_field_descriptions")
+                or []
+            )
+            if isinstance(legacy_concepts, list) and legacy_concepts:
+                clean_legacy = [str(x).strip() for x in legacy_concepts if str(x).strip()]
+                data["target_concepts"] = list(clean_legacy)
+                if not data.get("target_data_descriptions"):
+                    data["target_data_descriptions"] = list(clean_legacy)
+                if not data.get("target_atomic_concepts"):
+                    data["target_atomic_concepts"] = list(clean_legacy)
+                if not data.get("target_field_descriptions"):
+                    data["target_field_descriptions"] = list(clean_legacy)
+
         descs = data.get("target_field_descriptions")
         if descs and not data.get("target_data_descriptions"):
             data["target_data_descriptions"] = list(descs)
@@ -132,6 +161,7 @@ class HypothesisFormulation(StrictContractModel):
     )
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
+    target_concepts: list[str] = Field(default_factory=list, max_length=16)
     target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
     target_field_descriptions: list[str] = Field(default_factory=list, max_length=16)
     target_atomic_concepts: list[str] = Field(default_factory=list, max_length=16)
@@ -153,6 +183,8 @@ class HypothesisInput(StrictContractModel):
     target_region: str
     active_theme: str = ""
     theme_guidance: str = ""
+    category: str = ""
+    category_guidance: str = ""
     claims_context: str = ""
     allocation_context: str = ""
     policy_context: str = ""
@@ -165,3 +197,29 @@ class HypothesisInput(StrictContractModel):
     diagnostic_feedback: str | None = None
     custom_system_prompt: str | None = None
     custom_user_prompt: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_category_and_theme(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cat = data.get("category") or data.get("target_category")
+            theme = data.get("active_theme") or data.get("selected_theme") or data.get("theme")
+            if cat and not theme:
+                data["active_theme"] = str(cat)
+                data["category"] = str(cat)
+            elif theme and not cat:
+                data["category"] = str(theme)
+                data["active_theme"] = str(theme)
+            elif cat and theme:
+                data["category"] = str(cat)
+                data["active_theme"] = str(theme)
+
+            cat_guide = data.get("category_guidance")
+            theme_guide = data.get("theme_guidance")
+            if cat_guide and not theme_guide:
+                data["theme_guidance"] = str(cat_guide)
+                data["category_guidance"] = str(cat_guide)
+            elif theme_guide and not cat_guide:
+                data["category_guidance"] = str(theme_guide)
+                data["theme_guidance"] = str(theme_guide)
+        return data

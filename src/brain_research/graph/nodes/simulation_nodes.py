@@ -138,16 +138,24 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                         "sector",
                     }
                 )
-                if not has_invalid_fields and gate.blocking_gate in {
-                    "REQUIRED_INTENT_COVERAGE",
-                    "FIELD_COVERAGE",
-                    None,
-                }:
+                has_excluded_fields = any(
+                    f in current.excluded_field_names for f in used_f
+                )
+                if (
+                    not has_invalid_fields
+                    and not has_excluded_fields
+                    and gate.blocking_gate in {
+                        "REQUIRED_INTENT_COVERAGE",
+                        "FIELD_COVERAGE",
+                        None,
+                    }
+                ):
                     # ADR-162: Admit candidate if it is a mutation/refinement OR if it has valid AST
                     # and covered at least one intent (or did not miss all intents)
                     if (
                         is_mutation_variant
                         or any(str(r).startswith("PARTIAL_INTENT_COVERED:") for r in gate.reasons)
+                        or any(str(r).startswith("REQUIRED_INTENT_COVERAGE_RELAXED") for r in gate.reasons)
                         or "EXPRESSION_MISSING_ALL_INTENTS" not in gate.reasons
                     ):
                         gate_admitted = True

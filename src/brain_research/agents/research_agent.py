@@ -343,23 +343,23 @@ class ResearchAgent:
         """Synthesize orthogonal research packet via PureLLMResearchGenerator and SemanticResearchDeduplicator."""
         if self.research_generator is None:
             return None
-        theme_str = str(
-            getattr(theme, "value", None)
-            or theme
-            or topic
-            or "General Quantitative Factor"
-        )
+        raw_topic = topic or getattr(theme, "value", None) or theme or ""
+        topic_str = str(raw_topic).strip()
+        if topic_str.upper() in ("GENERAL QUANTITATIVE FACTOR", "NONE"):
+            topic_str = ""
         from brain_research.domain.memory import ResearchMemory
 
-        mem_obj = (
-            memory
-            if isinstance(memory, ResearchMemory)
-            else (
-                getattr(self, "memory", None)
-                if isinstance(getattr(self, "memory", None), ResearchMemory)
-                else None
-            )
-        )
+        mem_obj: ResearchMemory | None = None
+        if isinstance(memory, ResearchMemory):
+            mem_obj = memory
+        elif isinstance(memory, dict) and memory:
+            from brain_research.graph.nodes.common import _research_memory_from_payload
+
+            mem_obj = _research_memory_from_payload(memory)
+        else:
+            self_mem = getattr(self, "memory", None)
+            if isinstance(self_mem, ResearchMemory):
+                mem_obj = self_mem
         dedup = self.research_deduplicator
         if dedup is None:
             from brain_research.application.research_synthesis import (
@@ -381,7 +381,8 @@ class ResearchAgent:
         effective_exps = getattr(mem_obj, "experiments", None) if mem_obj else None
         idea, _ = dedup.generate_orthogonal_idea(
             generator=self.research_generator,
-            theme=theme_str,
+            topic=topic_str or None,
+            theme=topic_str or None,
             goal=goal,
             memory=mem_obj or memory,
             experiments=effective_exps,
@@ -392,7 +393,7 @@ class ResearchAgent:
             lineage_id=lineage_id,
             call_id=call_id,
             iteration_id=iteration_id,
-            theme=theme_str,
+            theme=topic_str or idea.factor_category,
         )
 
     def resolve_packet(

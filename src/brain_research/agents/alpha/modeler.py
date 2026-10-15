@@ -508,7 +508,7 @@ class AlphaModeler:
             "3. MAX GROUP OPERATOR DEPTH <= 2: Do NOT nest group operators (group_rank, group_neutralize, group_zscore) more than 2 layers deep.\n"
             "4. QUANTILE HOMOGENEITY: Never subtract a bounded cross-sectional rank [0, 1] from an unbounded z-score without scaling.\n"
             "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division "
-            "using non-zero lower bounds: divide(num, max(abs(denom), 0.01)). Bare unconstrained denominators crash simulations.\n\n"
+            "using non-zero lower bounds or dimensionally consistent bounding. Bare unconstrained denominators crash simulations.\n\n"
             "CORE QUANTITATIVE PRINCIPLES:\n"
             "1. Signal-to-Noise Maximization: Address the root quantitative bottleneck identified in the mathematical diagnostic directive.\n"
             "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial redundant templates or excessive nested rank layers.\n"

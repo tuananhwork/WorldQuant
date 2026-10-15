@@ -230,6 +230,7 @@ ALLOWED_ROOT_METADATA_KEYS: set[str] = {
     "research_loop_enabled",
     "wqb_adapter_mode",
     "source_uris",
+    "category",
     "theme",
     "selected_theme",
     "total_simulations",
@@ -1413,9 +1414,11 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 if isinstance(result, dict)
                 else None
             ) or []
+            cat_val = contract.get("category") or contract.get("selected_theme")
             output.update(
                 {
-                    "selected_theme": contract.get("selected_theme"),
+                    "category": cat_val,
+                    "selected_theme": cat_val,
                     "opportunity_id": contract.get("opportunity_id"),
                     "target_categories": contract.get("target_categories") or [],
                     "selected_prompt_fields": fields if isinstance(fields, list) else [],
@@ -1425,6 +1428,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
         elif name == "research_manager":
             alloc = _safe_dict(result, "research_allocation")
             budget = _safe_dict(result, "research_budget")
+            cat_val = alloc.get("category") or alloc.get("selected_theme")
             output.update(
                 {
                     "allocation_id": alloc.get("allocation_id"),
@@ -1432,7 +1436,8 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                     "selected_hypothesis_id": alloc.get("selected_hypothesis_id"),
                     "selected_branch_id": alloc.get("selected_branch_id"),
                     "selected_opportunity_id": alloc.get("selected_opportunity_id"),
-                    "selected_theme": alloc.get("selected_theme"),
+                    "category": cat_val,
+                    "selected_theme": cat_val,
                     "objective": alloc.get("objective"),
                     "expected_information_gain": alloc.get("expected_information_gain"),
                     "estimated_cost": alloc.get("estimated_cost"),

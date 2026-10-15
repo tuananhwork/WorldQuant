@@ -241,7 +241,7 @@ class AlphaOptimizerEngine:
                 # [GUARD:PURE_LLM] Validate refined expression without mechanical AST depth pruning (ADR-212)
                 expr_to_validate = c.expression
                 val_res = self.compiler.validate(expr_to_validate)
-                if not val_res.valid:
+                if not val_res.valid or val_res.operator_depth > 9:
                     continue
                 clean_var = val_res.normalized_expression
                 if clean_var not in seen:
@@ -260,9 +260,13 @@ class AlphaOptimizerEngine:
                 groups=("subindustry", "industry"),
             )
             for gv in grid_variants:
-                if gv not in seen:
-                    seen.add(gv)
-                    unique_variants.append(gv)
+                val_gv = self.compiler.validate(gv)
+                if not val_gv.valid or val_gv.operator_depth > 9:
+                    continue
+                clean_gv = val_gv.normalized_expression
+                if clean_gv not in seen:
+                    seen.add(clean_gv)
+                    unique_variants.append(clean_gv)
                     if len(unique_variants) >= limit_val:
                         break
 

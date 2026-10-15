@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
 
@@ -78,3 +78,13 @@ class CartographyInput(StrictContractModel):
     target_proxies: list[str] = Field(default_factory=list)
     allocation_contract: dict[str, Any] = Field(default_factory=dict)
     saturation_feedback: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def purge_legacy_theme(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            alloc = data.get("allocation_contract")
+            if isinstance(alloc, dict) and "selected_theme" in alloc:
+                clean_alloc = {k: v for k, v in alloc.items() if k != "selected_theme"}
+                data["allocation_contract"] = clean_alloc
+        return data

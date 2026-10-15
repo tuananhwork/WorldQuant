@@ -11,7 +11,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_research.domain.cartography import (
     FactorCartography,
@@ -107,6 +107,18 @@ class ResearchOpportunity(StrictModel):
     satiation_penalty: float = Field(default=0.0, ge=0.0, le=1.0)
     score: float = Field(default=0.0, ge=0.0, le=1.0)
     status: str = "OPEN"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_category_and_theme(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cat = data.get("category")
+            th = data.get("theme")
+            if cat and (not th or th == "general"):
+                data["theme"] = cat
+            elif th and (not cat or cat == "general"):
+                data["category"] = th
+        return data
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -131,6 +143,7 @@ class ResearchAllocation(StrictModel):
     selected_hypothesis_id: str | None = None
     selected_branch_id: str | None = None
     selected_opportunity_id: str | None = None
+    category: str | None = None
     selected_theme: str | None = None
     candidate_id: str | None = None
     objective: str = Field(default="Research objective", min_length=1, max_length=8_192)
@@ -141,6 +154,18 @@ class ResearchAllocation(StrictModel):
     estimated_cost: float = Field(default=1.0, ge=0.0)
     metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_category_and_theme(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            cat = data.get("category")
+            theme = data.get("selected_theme")
+            if not cat and theme:
+                data["category"] = theme
+            elif not theme and cat:
+                data["selected_theme"] = cat
+        return data
 
 
 class HypothesisScoreCard(StrictModel):

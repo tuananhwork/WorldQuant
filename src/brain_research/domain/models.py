@@ -1308,6 +1308,7 @@ class ResearchHypothesis(StrictModel):
     provenance_refs: list[str] = Field(default_factory=list, max_length=128)
     target_categories: list[str] = Field(default_factory=list)
     target_field_keywords: list[str] = Field(default_factory=list)
+    target_concepts: list[str] = Field(default_factory=list)
     target_data_descriptions: list[str] = Field(default_factory=list)
     target_field_descriptions: list[str] = Field(default_factory=list)
     target_atomic_concepts: list[str] = Field(default_factory=list)
@@ -1318,6 +1319,7 @@ class ResearchHypothesis(StrictModel):
     anomaly_name: str | None = Field(default=None, max_length=512)
     source_citation: str | None = Field(default=None, max_length=512)
     theme: str | None = None
+    category: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -1325,13 +1327,41 @@ class ResearchHypothesis(StrictModel):
     @classmethod
     def _sync_descriptions(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            # Sync category and theme (ADR-218)
+            cat = data.get("category")
+            thm = data.get("theme")
+            if cat and not thm:
+                data["theme"] = cat
+            elif thm and not cat:
+                data["category"] = thm
+
+            # Sync target_concepts with legacy description lists
+            raw_c = data.get("target_concepts")
+            if isinstance(raw_c, list) and raw_c:
+                clean_c = [str(x).strip() for x in raw_c if str(x).strip()]
+                data["target_concepts"] = clean_c
+                if not data.get("target_data_descriptions"):
+                    data["target_data_descriptions"] = list(clean_c)
+                if not data.get("target_atomic_concepts"):
+                    data["target_atomic_concepts"] = list(clean_c)
+            else:
+                legacy = (
+                    data.get("target_data_descriptions")
+                    or data.get("target_atomic_concepts")
+                    or data.get("target_field_descriptions")
+                    or []
+                )
+                if isinstance(legacy, list) and legacy:
+                    clean_legacy = [str(x).strip() for x in legacy if str(x).strip()]
+                    data["target_concepts"] = list(clean_legacy)
+
             descs = data.get("target_field_descriptions")
             if descs and not data.get("target_data_descriptions"):
                 data["target_data_descriptions"] = list(descs)
             if "target_atomic_concepts" in data:
-                raw_c = data["target_atomic_concepts"]
-                if isinstance(raw_c, list):
-                    data["target_atomic_concepts"] = [str(x).strip() for x in raw_c if str(x).strip()]
+                raw_atomic = data["target_atomic_concepts"]
+                if isinstance(raw_atomic, list):
+                    data["target_atomic_concepts"] = [str(x).strip() for x in raw_atomic if str(x).strip()]
             elif data.get("target_data_descriptions"):
                 data["target_atomic_concepts"] = list(data["target_data_descriptions"])
         return data

@@ -354,11 +354,19 @@ def _materialize_allocation_contract(
     target_datasets = list(metadata.get("target_datasets", []) or [])
     dataset_capabilities_brief = str(metadata.get("dataset_capabilities_brief", "") or "")
 
+    category_val = (
+        raw.get("category")
+        or raw.get("selected_theme")
+        or (normalized_cats[0] if normalized_cats else None)
+        or (raw_categories[0] if raw_categories else None)
+    )
+
     contract: dict[str, Any] = {
         "allocation_id": raw.get("allocation_id"),
         "opportunity_id": raw.get("selected_opportunity_id")
         or metadata.get("opportunity_id"),
-        "selected_theme": None,
+        "category": category_val,
+        "selected_theme": category_val,
         "objective": raw.get("objective", ""),
         "target_categories": normalized_cats or raw_categories,
         "target_keywords": list(
@@ -382,6 +390,7 @@ def _sync_allocation_contract_with_hypothesis(
     allocation_contract: dict[str, Any] | None,
     hypothesis: Any | None = None,
     packet: Any | None = None,
+    catalog: Any | None = None,
 ) -> dict[str, Any]:
     """Update allocation contract categories and keywords when switching to a new hypothesis."""
     contract = dict(allocation_contract or {})
@@ -469,8 +478,13 @@ def _sync_allocation_contract_with_hypothesis(
         contract["target_categories"] = target_cats
     if target_kws:
         contract["target_keywords"] = target_kws
-        contract["candidate_fields"] = target_kws
-        contract["allocation_candidate_fields"] = target_kws
+        if catalog and hasattr(catalog, "field_names"):
+            cat_fields_set = {str(f).lower() for f in catalog.field_names}
+            verified_candidates = [k for k in target_kws if str(k).lower() in cat_fields_set]
+        else:
+            verified_candidates = target_kws
+        contract["candidate_fields"] = verified_candidates
+        contract["allocation_candidate_fields"] = verified_candidates
     if target_descs:
         contract["target_data_descriptions"] = target_descs
 

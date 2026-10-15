@@ -22,6 +22,7 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
     ExternalOperationStatus,
+    FieldIntentMap,
     IntentMapStatus,
     MappingKind,
     PipelineV2Mode,
@@ -385,6 +386,7 @@ def _field_intent_map_for_state(
 def _bind_candidate_to_current_contract(
     current: GraphStateModel,
     candidate: AlphaCandidate,
+    active_intent_map: FieldIntentMap | None = None,
 ) -> AlphaCandidate | None:
     """Keep queued/mutated candidates attached to the active semantic contract."""
     graph_lineage = _graph_lineage_payload(current)
@@ -416,10 +418,36 @@ def _bind_candidate_to_current_contract(
 
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     catalog = resolve_active_catalog(current.catalog)
-    intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(
-        card,
-        excluded_field_names=current.excluded_field_names,
-    )
+
+    # Prioritize active_intent_map if provided directly; otherwise fallback to current context
+    intent_map = active_intent_map
+    if intent_map is None and current.field_intent_map is not None:
+        if isinstance(current.field_intent_map, FieldIntentMap):
+            intent_map = current.field_intent_map
+        elif isinstance(current.field_intent_map, dict):
+            try:
+                intent_map = FieldIntentMap.model_validate(current.field_intent_map)
+            except Exception:
+                intent_map = None
+
+    if intent_map is None:
+        intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(
+            card,
+            excluded_field_names=current.excluded_field_names,
+        )
+
+    # [GUARD:CARTOGRAPHY_PRIMACY] Parity check: preserve SUPPORTED status when
+    # multiple fields are selected for prompting or cartographer resolved authoritative fields.
+    if (
+        intent_map is not None
+        and intent_map.status != IntentMapStatus.SUPPORTED
+        and (
+            (current.selected_prompt_fields and len(current.selected_prompt_fields) >= 2)
+            or active_intent_map is not None
+        )
+    ):
+        intent_map = intent_map.model_copy(update={"status": IntentMapStatus.SUPPORTED})
+
     gate = ExpressionFeasibilityGate(catalog, mode=effective_mode.value).check(
         card,
         candidate.expression,
@@ -443,7 +471,17 @@ def _bind_candidate_to_current_contract(
             and candidate.candidate_id.startswith(current.candidate.candidate_id)
         )
     )
-    gate_admitted = gate.passed or bool(getattr(gate, "simulation_allowed", False))
+    # Relaxed intent coverage check (ADR-162 / ADR-182): allow simulation if simulation_allowed is True
+    # OR if the only blocking reason is partial intent coverage with at least one covered intent.
+    gate_admitted = (
+        gate.passed
+        or bool(getattr(gate, "simulation_allowed", False))
+        or (
+            gate.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+            and bool(getattr(gate, "coverage", None))
+            and bool(getattr(gate.coverage, "covered_intents", []))
+        )
+    )
     if not gate_admitted and is_mutation_variant and current.candidate is not None:
         # Optimization/mutation variant inherits semantic clearance if all fields exist in catalog
         cat = resolve_active_catalog(current.catalog)

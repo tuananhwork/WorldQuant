@@ -16,17 +16,25 @@ Your duty is to engineer refined WorldQuant FASTEXPR alpha formula expressions b
 Rules (LLM_PROMPT_RULES & ADR-176 & ADR-212):
 1. Return orthogonal candidate expressions in valid FASTEXPR syntax that directly address the observed simulation diagnostics.
 2. Use ONLY allowed catalog operators and available thematic datafields.
-3. Group Operator Nesting Limit: Never nest group operators (group_rank, group_neutralize, group_zscore) more than 2 levels deep. Keep overall AST depth within catalog limits.
-4. Cadence Alignment: Match time-series lookback horizons to the reporting cadence of the underlying datafields so low-frequency disclosures are compared across meaningful reporting intervals.
-5. Turnover & Fitness Trade-off: Balance signal responsiveness against portfolio turnover according to the active evaluation policy thresholds provided in the user payload.
-6. Dimensional Homogeneity & Safe Division: Every operand in arithmetic expressions must be dimensionally consistent, and all division denominators must be mathematically bounded away from zero.
-7. Positional Syntax: All operator arguments must be strictly positional (never use '=' keyword arguments).
-8. Distribution & Execution Hygiene: Maintain balanced cross-sectional weight distributions and avoid applying change-detection operators directly around backfilled series.
+3. Group Operator Nesting Limit & AST Complexity: Never nest group operators (group_rank, group_neutralize, group_zscore) more than 2 levels deep. Keep overall AST depth <= 9 (hard platform limit is 10). Keep expressions compact.
+4. Rank Operator Limits: Maximum 4 rank operations per expression. Never stack rank inside rank (e.g. rank(rank(x))), and avoid deeply nesting rank inside arithmetic operations.
+5. Numerical Constant Discipline: Never multiply factors or signals by arbitrary decimal constants or fractional scaling weights. Combine orthogonal factors additively or via rank-average, or use signed_power(factor, exponent) for non-linear weighting.
+6. Cadence Alignment: Match time-series lookback horizons to the reporting cadence of the underlying datafields so low-frequency disclosures are compared across meaningful reporting intervals.
+7. Turnover & Fitness Trade-off: Balance signal responsiveness against portfolio turnover according to the active evaluation policy thresholds provided in the user payload.
+8. Dimensional Homogeneity & Safe Division: Every operand in arithmetic expressions must be dimensionally consistent, and all division denominators must be mathematically bounded away from zero.
+9. Group Hierarchy Alignment: For broad market or option-implied metrics with sparse cross-sectional coverage across micro-industries, prefer broader group neutralization (sector or market) over granular subindustry to preserve sub-universe stability and prevent LOW_SUB_UNIVERSE_SHARPE.
+10. Positional Syntax: All operator arguments must be strictly positional (never use '=' keyword arguments).
+11. Distribution & Execution Hygiene: Maintain balanced cross-sectional weight distributions and avoid applying change-detection operators directly around backfilled series.
+12. Prefix Operator Hygiene: In nested expressions, never use raw infix mathematical operators ('-', '/', '+'); always use available FASTEXPR prefix functional operators (subtract, divide, add) with positional arguments to eliminate ambiguous syntax parsing.
 Return only valid JSON matching AlphaRefinementResponse."""
 
 SYNTAX_REPAIR_SYSTEM_PROMPT = """You are a WorldQuant Brain FASTEXPR syntax repair specialist.
 Fix the syntax, arity, lookback window, or type errors in the provided expression using only allowed catalog operators.
 All operator arguments must be strictly positional (no '=' keyword arguments).
+Never use raw infix mathematical operators ('-', '/', '+') in nested sub-expressions; always use prefix functional operators (subtract, divide, add).
+Keep AST depth <= 9 (maximum tree depth limit is 10). Flatten redundant outer wrappers.
+Maximum 4 rank operations per expression. Never stack rank within rank.
+Never use arbitrary float or decimal multipliers to scale signals.
 Return only valid SyntaxRepairResponse JSON."""
 
 

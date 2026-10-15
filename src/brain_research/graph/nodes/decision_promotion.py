@@ -38,6 +38,7 @@ from brain_research.domain.decorrelation import (
 from brain_research.domain.evaluation import (
     evaluate_simulation,
 )
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CandidateExperiment,
@@ -864,6 +865,41 @@ def _submit_preflight_full(
         )
         # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
         output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+
+        # Record harvested candidate into research memory so subsequent iterations retain it
+        mem_payload = current.research_memory
+        if isinstance(mem_payload, ResearchMemory):
+            mem_dict = mem_payload.model_dump(mode="json")
+        elif isinstance(mem_payload, dict):
+            mem_dict = dict(mem_payload)
+        else:
+            mem_dict = {}
+
+        if active_candidate is not None:
+            submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
+            if active_candidate.expression not in submitted_alphas:
+                submitted_alphas.append(active_candidate.expression)
+            mem_dict["submitted_alpha_exprs"] = submitted_alphas
+
+            promising_alphas = list(mem_dict.get("promising_alphas") or [])
+            if active_candidate.expression not in promising_alphas:
+                promising_alphas.append(active_candidate.expression)
+            mem_dict["promising_alphas"] = promising_alphas
+
+            sh_val = float((current.simulation.metrics if current.simulation else {}).get("sharpe", 0.0) or 0.0)
+            fit_val = float((current.simulation.metrics if current.simulation else {}).get("fitness", 0.0) or 0.0)
+            findings_list = list(mem_dict.get("findings") or [])
+            findings_list.append(
+                {
+                    "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
+                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None) or "hyp-harvested",
+                    "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
+                    "failure_patterns": [],
+                }
+            )
+            mem_dict["findings"] = findings_list
+
+        output["research_memory"] = mem_dict
         return output
     if (
         current.research_packet is not None

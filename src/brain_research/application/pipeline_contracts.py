@@ -1710,6 +1710,18 @@ class ExpressionFeasibilityGate:
             and binding.mapping_kind is not MappingKind.UNSUPPORTED
             and bool(binding.selected_fields)
         ]
+        unsupported_required_intents = [
+            binding.intent
+            for binding in intent_map.bindings
+            if binding.intent in intent_map.required_intents
+            and binding.mapping_kind is MappingKind.UNSUPPORTED
+        ]
+        total_required_count = len(intent_map.required_intents)
+        unsupported_majority = (
+            total_required_count >= 2
+            and len(supported_required_intents) >= 1
+            and len(unsupported_required_intents) > len(supported_required_intents)
+        )
         intents_to_check = (
             supported_required_intents
             if supported_required_intents
@@ -1721,16 +1733,30 @@ class ExpressionFeasibilityGate:
             if value not in covered_intents
         ]
         if missing_intents:
-            blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
-            if not covered_intents:
-                reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
-            else:
+            if unsupported_majority and not unsupported_fields:
                 reasons.append(
-                    "EXPRESSION_MISSING_INTENTS:" + ",".join(missing_intents)
+                    f"REQUIRED_INTENT_COVERAGE_RELAXED_UNSUPPORTED_MAJORITY:"
+                    f"{len(unsupported_required_intents)}/{total_required_count}_unsupported"
                 )
-                reasons.extend(
-                    [f"PARTIAL_INTENT_COVERED:{value}" for value in covered_intents]
-                )
+                if covered_intents:
+                    reasons.extend(
+                        [f"PARTIAL_INTENT_COVERED:{value}" for value in covered_intents]
+                    )
+                else:
+                    reasons.append(
+                        "EXPRESSION_MISSING_INTENTS:" + ",".join(missing_intents)
+                    )
+            else:
+                blocking_gate = blocking_gate or "REQUIRED_INTENT_COVERAGE"
+                if not covered_intents:
+                    reasons.append("EXPRESSION_MISSING_ALL_INTENTS")
+                else:
+                    reasons.append(
+                        "EXPRESSION_MISSING_INTENTS:" + ",".join(missing_intents)
+                    )
+                    reasons.extend(
+                        [f"PARTIAL_INTENT_COVERED:{value}" for value in covered_intents]
+                    )
         if has_unconstrained_divide(expression):
             blocking_gate = blocking_gate or "UNCONSTRAINED_DIVIDE"
             reasons.append(

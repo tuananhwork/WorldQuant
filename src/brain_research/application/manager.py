@@ -727,11 +727,13 @@ class ResearchManager:
                             top_opp = top_opp.model_copy(update=opp_updates)
                             opp_metadata.update(opp_updates)
 
+                selected_cat = target_pref or (top_category if top_category != "general" else None)
                 return ResearchAllocation(
                     allocation_id=alloc_id,
                     action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
                     selected_opportunity_id=top_opp_id,
-                    selected_theme=target_pref or (top_category if top_category != "general" else None),
+                    category=selected_cat,
+                    selected_theme=selected_cat,
                     objective=f"Explore fresh research opportunity in {theme_title}",
                     rationale=(
                         f"Selected opportunity '{theme_title}' (score: "

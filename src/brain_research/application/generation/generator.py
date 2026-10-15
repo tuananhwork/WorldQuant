@@ -704,11 +704,13 @@ class AlphaGenerator:
             ):
                 continue
             resolved, _ = _resolve_catalog_fields(self.compiler.catalog, selected or [])
+            prompt_field_set = {str(f).lower() for f in prompt_fields}
             resolved_regular = [
                 name
                 for name in resolved
                 if _is_regular_catalog_field(name)
                 and (not allowed_context_fields or name in allowed_context_fields)
+                and (not prompt_fields or str(name).lower() in prompt_field_set)
             ]
             if intent and resolved_regular:
                 intent_contract_lines.append(

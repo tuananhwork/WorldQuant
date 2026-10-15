@@ -127,8 +127,8 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
                 "CRITICAL REPROMPT: None of the previous alpha expressions passed WorldQuant BRAIN preflight invariant validation.\n"
                 f"Observed expression diagnostics:\n{diag_summary}\n"
                 "Self-correct the mathematical formulations: ensure 100% valid FASTEXPR positional syntax, "
-                "use only allowed catalog fields, bound all division denominators away from zero, "
-                "and keep group operator nesting depth <= 2."
+                "use only allowed catalog fields, use prefix functional operators (subtract, divide, add) instead of raw infix operators ('-', '/', '+'), "
+                "bound all division denominators away from zero, and keep group operator nesting depth <= 2."
             )
 
         return last_response or GeneratedAlphaBatch(

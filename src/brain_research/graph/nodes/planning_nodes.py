@@ -29,7 +29,7 @@ from brain_research.application.planner import (
     ExperimentPlanner,
 )
 from brain_research.domain.alpha import (
-    default_catalog,
+    resolve_active_catalog,
 )
 from brain_research.domain.models import (
     CandidateStatus,
@@ -84,7 +84,7 @@ def _planner_agent(
             )
 
         active_planner = planner or ExperimentPlanner(
-            catalog=current.catalog or default_catalog()
+            catalog=resolve_active_catalog(current.catalog)
         )
         effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
 
@@ -96,11 +96,11 @@ def _planner_agent(
         pivoted_update: dict[str, Any] = {}
         if current.hypothesis_card is not None:
             feasible, reason = check_hypothesis_catalog_feasibility(
-                current.hypothesis_card, current.catalog or default_catalog()
+                current.hypothesis_card, resolve_active_catalog(current.catalog)
             )
             if not feasible:
                 pivoted = pivot_hypothesis_to_catalog_domain(
-                    current.hypothesis_card, current.catalog or default_catalog()
+                    current.hypothesis_card, resolve_active_catalog(current.catalog)
                 )
                 if hasattr(pivoted, "model_dump"):
                     pivoted = CanonicalHypothesisCard.model_validate(
@@ -133,6 +133,7 @@ def _planner_agent(
                     current.allocation_contract,
                     updated_hyp,
                     updated_packet or current.research_packet,
+                    catalog=current.catalog,
                 )
                 current = current.model_copy(
                     update={
@@ -161,7 +162,7 @@ def _planner_agent(
                 else str(effective_mode)
             )
             intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(), mode=mode_str
+                resolve_active_catalog(current.catalog), mode=mode_str
             ).map(
                 current.hypothesis_card,
                 excluded_field_names=current.excluded_field_names,
@@ -181,7 +182,7 @@ def _planner_agent(
                 else str(effective_mode)
             )
             intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(), mode=mode_str
+                resolve_active_catalog(current.catalog), mode=mode_str
             ).map(
                 cand_card,
                 excluded_field_names=current.excluded_field_names,
@@ -262,6 +263,7 @@ def _planner_agent(
                     current.allocation_contract,
                     popped_hyp,
                     new_packet or current.research_packet,
+                    catalog=current.catalog,
                 )
                 current = current.model_copy(
                     update={
@@ -609,7 +611,7 @@ def _pop_next_supported_hypothesis(
             )
             cand_card = set_card_transferability(cand_card, source_gate_res)
         cand_intent_map = FieldIntentMapper(
-            current.catalog or default_catalog(), mode=effective_mode.value
+            resolve_active_catalog(current.catalog), mode=effective_mode.value
         ).map(
             cand_card,
             excluded_field_names=[],

@@ -465,8 +465,39 @@ def compact_historical_experiments(
 
         try:
             sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
-        except ValueError, TypeError:
+        except (ValueError, TypeError):
             sharpe = 0.0
+
+        expr_str = expr
+        tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
+        field_tokens = sorted({
+            t.lower()
+            for t in tokens
+            if t.lower()
+            not in {
+                "group_neutralize",
+                "ts_decay_linear",
+                "signed_power",
+                "group_rank",
+                "rank",
+                "zscore",
+                "ts_zscore",
+                "ts_delta",
+                "ts_mean",
+                "ts_backfill",
+                "multiply",
+                "divide",
+                "subtract",
+                "add",
+                "max",
+                "min",
+                "abs",
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+            }
+        })
 
         record: dict[str, Any] = {
             "experiment_id": exp_id,
@@ -476,6 +507,7 @@ def compact_historical_experiments(
             "rejection_reasons": reasons,
             "passed": passed,
             "category": str(exp_cat or ""),
+            "fields": field_tokens,
         }
 
         if passed or sharpe > 0.0:
@@ -497,20 +529,8 @@ def compact_historical_experiments(
         if len(top_successes) >= top_k_sharpe:
             break
         if enforce_factor_diversity:
-            # Extract primary field signature from expression
-            expr_str = rec.get("expression", "")
-            tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
-            # Find non-operator tokens as factor signature
-            field_tokens = sorted({
-                t.lower() for t in tokens
-                if t.lower() not in {
-                    "group_neutralize", "ts_decay_linear", "signed_power", "group_rank",
-                    "rank", "zscore", "ts_zscore", "ts_delta", "ts_mean", "ts_backfill",
-                    "multiply", "divide", "subtract", "add", "max", "min", "abs",
-                    "subindustry", "industry", "sector", "market"
-                }
-            })
-            primary_sig = field_tokens[0] if field_tokens else "generic"
+            rec_fields = rec.get("fields") or []
+            primary_sig = rec_fields[0] if rec_fields else "generic"
             if primary_sig in seen_factor_signatures:
                 continue
             seen_factor_signatures.add(primary_sig)

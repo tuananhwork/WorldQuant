@@ -142,12 +142,18 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
             items = obs if isinstance(obs, list) else [obs]
             for item in items:
                 if isinstance(item, dict) and "name" in item:
+                    # Ignore invalid / non-existent fields reported by tools
+                    if item.get("is_valid_catalog_field") is False or "error" in item:
+                        continue
                     fname = str(item["name"]).strip()
+                    cat = str(item.get("category", "") or "").strip()
+                    ds = str(item.get("dataset_id", "") or "").strip()
+                    desc = str(item.get("description", "") or "").strip()[:120]
+                    # Also skip if it has no category, no dataset, and no description (hallucinated or placeholder item)
+                    if not cat and not ds and not desc:
+                        continue
                     if fname not in seen_fnames:
                         seen_fnames.add(fname)
-                        cat = item.get("category", "")
-                        ds = item.get("dataset_id", "")
-                        desc = str(item.get("description", ""))[:120]
                         clean_lines.append(
                             f"- {fname} [category={cat}, dataset={ds}, description={desc}]"
                         )

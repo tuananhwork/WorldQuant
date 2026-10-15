@@ -40,7 +40,7 @@ from brain_research.application.pipeline_contracts import (
 )
 from brain_research.domain.alpha import (
     ExpressionCompiler,
-    default_catalog,
+    resolve_active_catalog,
 )
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -141,7 +141,7 @@ def _expression_agent(
                     dict.fromkeys(hyp_card.required_intents)
                 )
                 temp_mapper = FieldIntentMapper(
-                    current.catalog or default_catalog(), mode=effective_mode.value
+                    resolve_active_catalog(current.catalog), mode=effective_mode.value
                 )
                 req_fields_set = set()
                 for intent in card_intents:
@@ -168,7 +168,7 @@ def _expression_agent(
                     )
                     excluded_field_names = cleaned_excluded
             active_intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(), mode=effective_mode.value
+                resolve_active_catalog(current.catalog), mode=effective_mode.value
             ).map(
                 hyp_card,
                 excluded_field_names=current.excluded_field_names,
@@ -309,7 +309,7 @@ def _expression_agent(
                         == ExperimentType.INITIAL_ALPHA
                     )
                 ):
-                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
                     valid_queue: list[AlphaCandidate] = []
                     for qc in current.candidate_queue:
                         cand_obj = (
@@ -328,7 +328,9 @@ def _expression_agent(
                         if not v.valid:
                             continue
                         bound_candidate: AlphaCandidate | None = (
-                            _bind_candidate_to_current_contract(current, cand_obj)
+                            _bind_candidate_to_current_contract(
+                                current, cand_obj, active_intent_map=active_intent_map
+                            )
                             or cand_obj
                         )
                         if bound_candidate is not None:
@@ -525,7 +527,7 @@ def _expression_agent(
                             target_delay=current.simulation_settings.get("delay", "1"),
                         )
                         cand_intent_map = FieldIntentMapper(
-                            current.catalog or default_catalog(),
+                            resolve_active_catalog(current.catalog),
                             mode=effective_mode.value,
                         ).map(
                             cand_card,
@@ -577,7 +579,10 @@ def _expression_agent(
                         current.research_packet = new_packet
                         current.hypotheses = updated_hyps_list
                         updated_contract = _sync_allocation_contract_with_hypothesis(
-                            current.allocation_contract, popped_hyp, new_packet
+                            current.allocation_contract,
+                            popped_hyp,
+                            new_packet,
+                            catalog=current.catalog,
                         )
                         current.allocation_contract = updated_contract
                         current.hypothesis_queue = unsupp_remaining_queue
@@ -708,7 +713,7 @@ def _expression_agent(
                             if finding.failure_patterns:
                                 diag_culprits = list(finding.failure_patterns)
                                 break
-                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
                     valid_queue = []
                     for qc in current.candidate_queue:
                         cand_obj = (
@@ -727,7 +732,7 @@ def _expression_agent(
                         if not v.valid:
                             continue
                         bound_candidate = _bind_candidate_to_current_contract(
-                            current, cand_obj
+                            current, cand_obj, active_intent_map=active_intent_map
                         )
                         if bound_candidate is not None:
                             valid_queue.append(bound_candidate)
@@ -1206,7 +1211,7 @@ def _expression_agent(
                 elif (
                     candidate.hypothesis_id != current.current_hypothesis.hypothesis_id
                 ):
-                    compiler = ExpressionCompiler(current.catalog or default_catalog())
+                    compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
                     if (
                         current.experiment_plan is not None
                         and current.experiment_plan.proposed_expression
@@ -1352,7 +1357,7 @@ def _expression_agent(
         )
         if current.hypothesis_card is not None and candidates:
             gate = ExpressionFeasibilityGate(
-                current.catalog or default_catalog(), mode=effective_mode.value
+                resolve_active_catalog(current.catalog), mode=effective_mode.value
             )
             passed_idx: int | None = None
             passed_coverage_result = None
@@ -1493,13 +1498,13 @@ def _expression_agent(
         # Otherwise a later queue-consumption step can dispatch an otherwise
         # valid expression without the active card hash or semantic signature.
         rebound_candidates: list[AlphaCandidate] = []
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
+        compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
         for generated_candidate in candidates:
             validation = compiler.validate(generated_candidate.expression)
             if not validation.valid:
                 continue
             bound_candidate = _bind_candidate_to_current_contract(
-                current, generated_candidate
+                current, generated_candidate, active_intent_map=active_intent_map
             )
             if bound_candidate is not None:
                 rebound_candidates.append(bound_candidate)
@@ -1646,7 +1651,7 @@ def _expression_agent(
 
 @typed_node
 def _static_validate(current: GraphStateModel) -> dict[str, Any]:
-    catalog = current.catalog or default_catalog()
+    catalog = resolve_active_catalog(current.catalog)
     compiler = ExpressionCompiler(catalog)
     preflight_validator = StrictAstPreflightValidator(catalog)
 
@@ -2001,7 +2006,7 @@ def _dedupe(
             signature = cand.semantic_signature or semantic_signature(
                 cand.expression,
                 card=current.hypothesis_card,
-                catalog=current.catalog or default_catalog(),
+                catalog=resolve_active_catalog(current.catalog),
                 settings=current.simulation_settings,
             )
             for experiment in current.experiments:
@@ -2010,7 +2015,7 @@ def _dedupe(
                     prior_signature = semantic_signature(
                         experiment.expression,
                         card=current.hypothesis_card,
-                        catalog=current.catalog or default_catalog(),
+                        catalog=resolve_active_catalog(current.catalog),
                         settings=current.simulation_settings,
                     )
                 if signature == prior_signature:

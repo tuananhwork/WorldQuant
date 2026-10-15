@@ -34,6 +34,7 @@ from brain_research.domain.models import (
     CandidateStatus,
     ExperimentDecision,
     ExperimentType,
+    ResearchHypothesis,
     RunStatus,
     StrategicDecisionType,
     StrategicDirective,
@@ -1398,6 +1399,35 @@ def _inner_research_decision_impl(
         output["status"] = _resolve_status_for_running(current)
         return output
 
+    # Resolve active hypothesis aligned with target_cand (ADR-156 & Semantic Provenance)
+    active_hypothesis = current.current_hypothesis
+    target_hyp_id = getattr(target_cand, "hypothesis_id", None) if target_cand else None
+    if target_hyp_id and (
+        active_hypothesis is None
+        or getattr(active_hypothesis, "hypothesis_id", None) != target_hyp_id
+    ):
+        found_hyp = None
+        raw_hyps = getattr(current.research_memory, "hypotheses", None)
+        if raw_hyps is None and isinstance(current.research_memory, dict):
+            raw_hyps = current.research_memory.get("hypotheses", [])
+        for h in (raw_hyps or []):
+            h_id = h.hypothesis_id if hasattr(h, "hypothesis_id") else (h.get("hypothesis_id") if isinstance(h, dict) else None)
+            if h_id == target_hyp_id:
+                found_hyp = h if isinstance(h, ResearchHypothesis) else ResearchHypothesis.model_validate(h)
+                break
+
+        if found_hyp is None:
+            for exp in (current.experiments or []):
+                exp_h_id = getattr(exp, "hypothesis_id", None) or (exp.get("hypothesis_id") if isinstance(exp, dict) else None)
+                if exp_h_id == target_hyp_id:
+                    exp_h = getattr(exp, "hypothesis", None) or (exp.get("hypothesis") if isinstance(exp, dict) else None)
+                    if exp_h:
+                        found_hyp = exp_h if isinstance(exp_h, ResearchHypothesis) else ResearchHypothesis.model_validate(exp_h)
+                        break
+
+        if found_hyp is not None:
+            active_hypothesis = found_hyp
+
     # Invoke Modeler (AlphaRefiner)
     refined_candidates: list[AlphaCandidate] = []
     if hasattr(active_agent, "refine_with_strategic_directive") and not (
@@ -1414,7 +1444,7 @@ def _inner_research_decision_impl(
                 rejection_reasons=current.evaluation.rejection_reasons
                 if current.evaluation
                 else None,
-                hypothesis=current.current_hypothesis,
+                hypothesis=active_hypothesis,
                 packet=current.research_packet,
                 policy=current.policy,
                 excluded_expressions=current.excluded_expressions,
@@ -1436,7 +1466,7 @@ def _inner_research_decision_impl(
                 candidate=target_cand,
                 simulation=current.simulation,
                 evaluation=current.evaluation,
-                hypothesis=current.current_hypothesis,
+                hypothesis=active_hypothesis,
                 packet=current.research_packet,
                 policy=current.policy,
                 excluded_expressions=current.excluded_expressions,
@@ -1858,18 +1888,27 @@ def _inner_research_decision_impl(
                                     if getattr(disp, "disposition", "") == "DISCARD"
                                 }
                                 and (
-                                    current.current_hypothesis is None
+                                    active_hypothesis is None
                                     or (
                                         c.hypothesis_id
                                         if isinstance(c, AlphaCandidate)
                                         else (c.get("hypothesis_id") if isinstance(c, dict) else None)
                                     )
-                                    == current.current_hypothesis.hypothesis_id
+                                    == getattr(active_hypothesis, "hypothesis_id", None)
                                 )
                             ]
                         ),
                     ]
                 )(),
+                "current_hypothesis": (
+                    active_hypothesis.model_dump(mode="json")
+                    if isinstance(active_hypothesis, ResearchHypothesis)
+                    else (
+                        active_hypothesis
+                        if isinstance(active_hypothesis, dict)
+                        else None
+                    )
+                ),
                 "simulation": None,
                 "evaluation": None,
                 "optimization_report": None,

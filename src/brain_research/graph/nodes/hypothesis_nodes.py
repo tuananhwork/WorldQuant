@@ -403,7 +403,10 @@ def _hypothesis_agent(
                 memory_payload = {}
 
             updated_contract = _sync_allocation_contract_with_hypothesis(
-                current.allocation_contract, hyp, updated_packet
+                current.allocation_contract,
+                hyp,
+                updated_packet,
+                catalog=current.catalog,
             )
             output = _with_event(
                 current,
@@ -1201,6 +1204,9 @@ def _hypothesis_agent(
 
                 existing_hyp_texts: list[str] = []
                 for h in current.hypotheses:
+                    stmt = getattr(h, "statement", "") or ""
+                    if str(stmt).strip().lower().startswith("historical experiment hypothesis lineage"):
+                        continue
                     txt = f"'{h.title}': {h.statement}" if h.title else h.statement
                     if txt and txt not in existing_hyp_texts:
                         existing_hyp_texts.append(txt)
@@ -1209,6 +1215,9 @@ def _hypothesis_agent(
                     try:
                         mem = _research_memory_from_payload(memory_payload)
                         for h in getattr(mem, "hypotheses", []):
+                            stmt = getattr(h, "statement", "") or ""
+                            if str(stmt).strip().lower().startswith("historical experiment hypothesis lineage"):
+                                continue
                             txt = (
                                 f"'{h.title}': {h.statement}"
                                 if h.title
@@ -1567,7 +1576,10 @@ def _hypothesis_agent(
         ),
     )
     updated_contract = _sync_allocation_contract_with_hypothesis(
-        current.allocation_contract, hyp, updated_packet
+        current.allocation_contract,
+        hyp,
+        updated_packet,
+        catalog=current.catalog,
     )
     output.update(
         {
@@ -1656,7 +1668,10 @@ def _handle_hypothesis_queue_fallback(
         **extra_event_payload,
     )
     updated_contract = _sync_allocation_contract_with_hypothesis(
-        current.allocation_contract, popped_hyp, new_packet or current.research_packet
+        current.allocation_contract,
+        popped_hyp,
+        new_packet or current.research_packet,
+        catalog=current.catalog,
     )
     eff_packet = new_packet or current.research_packet
     pop_event.update(

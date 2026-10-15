@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
@@ -62,67 +63,115 @@ class DeduplicationResult(StrictModel):
     feedback_payload: OrthogonalFeedbackPayload | None = None
 
 
+def _safe_get_list(obj: Any, key: str) -> list[Any]:
+    """Extract a list from a dict or domain object safely."""
+    if obj is None:
+        return []
+    if isinstance(obj, dict):
+        val = obj.get(key)
+    else:
+        val = getattr(obj, key, None)
+    return list(val) if isinstance(val, (list, tuple)) else []
+
+
 def compact_research_memory_summary(
     memory: Any | None,
     *,
     max_hypotheses: int = 5,
     max_findings: int = 5,
 ) -> dict[str, Any]:
-    """Extract a concise executive summary from ResearchMemory to avoid dumping raw JSON."""
+    """Extract a concise executive summary from ResearchMemory or dict to avoid dumping raw JSON."""
     if memory is None:
         return {}
 
-    hypotheses = getattr(memory, "hypotheses", []) or []
-    findings = getattr(memory, "findings", []) or []
-    submitted = getattr(memory, "submitted_alpha_exprs", []) or []
-    promising = getattr(memory, "promising_alphas", []) or []
+    hypotheses = _safe_get_list(memory, "hypotheses")
+    findings = _safe_get_list(memory, "findings")
+    submitted = _safe_get_list(memory, "submitted_alpha_exprs")
+    promising = _safe_get_list(memory, "promising_alphas")
 
-    recent_hyps: list[dict[str, Any]] = []
-    for h in hypotheses[-max_hypotheses:]:
+    valid_hyps: list[dict[str, Any]] = []
+    # Traverse hypotheses from newest to oldest to pick the most recent meaningful ones
+    for h in reversed(hypotheses):
         if isinstance(h, dict):
-            recent_hyps.append(
-                {
-                    "hypothesis_id": str(h.get("hypothesis_id", "")),
-                    "statement": str(h.get("statement", ""))[:200],
-                }
-            )
+            hid = str(h.get("hypothesis_id", "")).strip()
+            stmt = str(h.get("statement", "")).strip()
         else:
-            recent_hyps.append(
-                {
-                    "hypothesis_id": str(getattr(h, "hypothesis_id", "")),
-                    "statement": str(getattr(h, "statement", ""))[:200],
-                }
-            )
+            hid = str(getattr(h, "hypothesis_id", "")).strip()
+            stmt = str(getattr(h, "statement", "")).strip()
 
-    recent_findings: list[str] = []
-    for f in findings[-max_findings:]:
+        if not stmt:
+            continue
+        # Filter out boilerplate lineage hypotheses
+        if stmt.lower().startswith("historical experiment hypothesis lineage"):
+            continue
+
+        valid_hyps.append({"hypothesis_id": hid, "statement": stmt})
+        if len(valid_hyps) >= max_hypotheses:
+            break
+
+    # If all hypotheses were boilerplate, fallback to raw recent hypotheses so we don't return empty
+    if not valid_hyps and hypotheses:
+        for h in reversed(hypotheses):
+            if isinstance(h, dict):
+                hid = str(h.get("hypothesis_id", "")).strip()
+                stmt = str(h.get("statement", "")).strip()
+            else:
+                hid = str(getattr(h, "hypothesis_id", "")).strip()
+                stmt = str(getattr(h, "statement", "")).strip()
+            if stmt:
+                valid_hyps.append({"hypothesis_id": hid, "statement": stmt})
+                if len(valid_hyps) >= max_hypotheses:
+                    break
+
+    recent_hyps = list(reversed(valid_hyps))
+
+    raw_findings: list[str] = []
+    falsified_mechanisms: list[str] = []
+
+    for f in findings:
         if isinstance(f, str):
-            recent_findings.append(f[:200])
+            text = f.strip()
+            failures: list[Any] = []
         elif isinstance(f, dict):
-            summary_text = str(
+            text = str(
                 f.get("conclusion")
                 or f.get("summary")
                 or f.get("evidence_summary")
                 or f.get("text")
                 or ""
-            )
-            if summary_text:
-                recent_findings.append(summary_text[:200])
+            ).strip()
+            failures = f.get("failure_patterns") or f.get("rejection_reasons") or []
         else:
-            summary_text = str(
+            text = str(
                 getattr(f, "conclusion", None)
                 or getattr(f, "summary", None)
                 or getattr(f, "evidence_summary", None)
                 or getattr(f, "text", "")
                 or ""
-            )
-            if summary_text:
-                recent_findings.append(summary_text[:200])
+            ).strip()
+            failures = getattr(f, "failure_patterns", None) or getattr(f, "rejection_reasons", None) or []
+
+        if not text:
+            continue
+
+        is_falsified = bool(failures) or any(
+            w in text.lower() for w in ("falsified", "fails", "failed", "rejected")
+        )
+
+        if is_falsified:
+            falsified_mechanisms.append(text)
+        else:
+            raw_findings.append(text)
+
+    # Exclusive partitioning and deduplication without mid-string truncation
+    unique_findings = list(dict.fromkeys(raw_findings))
+    unique_falsified = list(dict.fromkeys(falsified_mechanisms))
 
     return {
         "hypotheses_count": len(hypotheses),
         "recent_hypotheses": recent_hyps,
-        "key_findings": recent_findings,
+        "key_findings": unique_findings[-max_findings:],
+        "falsified_mechanisms": unique_falsified[-max_findings:],
         "submitted_alphas_count": len(submitted),
         "promising_alphas_count": len(promising),
     }
@@ -143,10 +192,11 @@ class PureLLMResearchGenerator:
 
     def build_research_prompt(
         self,
-        theme: str | None = None,
+        topic: str | None = None,
         goal: Any | None = None,
         feedback: OrthogonalFeedbackPayload | None = None,
         *,
+        theme: str | None = None,
         memory: Any | None = None,
         experiments: Sequence[Any] | None = None,
     ) -> tuple[str, str]:
@@ -165,9 +215,14 @@ class PureLLMResearchGenerator:
             else "Available Catalog Categories: FUNDAMENTAL, ANALYST, PRICE, VOLUME, VOLATILITY, OPTIONS, MODEL"
         )
 
+        effective_topic = topic or theme
+        clean_topic = str(effective_topic).strip() if effective_topic else ""
+        if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+            clean_topic = ""
+
         topic_context = (
-            f"Optional Topic / Domain: {theme}\n"
-            if theme and str(theme).upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", "")
+            f"Optional Topic / Domain: {clean_topic}\n"
+            if clean_topic
             else ""
         )
         universe_context = (
@@ -213,7 +268,16 @@ class PureLLMResearchGenerator:
             mem_summary = compact_research_memory_summary(
                 memory, max_hypotheses=3, max_findings=3
             )
-            if mem_summary.get("recent_hypotheses") or mem_summary.get("key_findings"):
+            harvested_count = (
+                mem_summary.get("submitted_alphas_count", 0)
+                or mem_summary.get("promising_alphas_count", 0)
+            )
+            if (
+                mem_summary.get("recent_hypotheses")
+                or mem_summary.get("key_findings")
+                or mem_summary.get("falsified_mechanisms")
+                or harvested_count > 0
+            ):
                 mem_lines = ["\nPRIOR RESEARCH EXECUTIVE SUMMARY:"]
                 if mem_summary.get("recent_hypotheses"):
                     mem_lines.append(
@@ -226,6 +290,18 @@ class PureLLMResearchGenerator:
                 if mem_summary.get("key_findings"):
                     for kf in mem_summary.get("key_findings", []):
                         mem_lines.append(f"  * Finding: {kf}")
+                if mem_summary.get("falsified_mechanisms"):
+                    mem_lines.append("\nFALSIFIED PRIOR MECHANISMS (Negative Falsifications to Strictly Avoid):")
+                    for fm in mem_summary.get("falsified_mechanisms", []):
+                        mem_lines.append(f"  * [FALSIFIED]: {fm}")
+                    mem_lines.append(
+                        "- ANTI-REPETITION MANDATE: Do NOT formulate hypotheses relying on or coupling with any mechanism listed under FALSIFIED PRIOR MECHANISMS."
+                    )
+                if harvested_count > 0:
+                    mem_lines.append(
+                        f"\nHARVESTED ALPHAS NOTICE: {harvested_count} alpha(s) have been successfully qualified/harvested in prior research. "
+                        "Do NOT duplicate or formulate incremental variations of existing factor families. Formulate hypotheses exploring strictly orthogonal, unexploited economic anomalies."
+                    )
                 memory_section = "\n".join(mem_lines)
 
         experiments_section = ""
@@ -234,7 +310,7 @@ class PureLLMResearchGenerator:
                 experiments,
                 top_k_sharpe=3,
                 top_k_failures=2,
-                category=theme if theme and "AUTONOMOUS" not in str(theme).upper() else None,
+                category=clean_topic if clean_topic and "AUTONOMOUS" not in clean_topic.upper() else None,
                 enforce_factor_diversity=True,
             )
             if compacted_exps:
@@ -248,8 +324,40 @@ class PureLLMResearchGenerator:
                         if ce.get("passed")
                         else ("FAILED: " + (reasons[0] if reasons else "Suboptimal"))
                     )
+                    fields = ce.get("fields")
+                    if fields is None and "expression" in ce:
+                        tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", str(ce.get("expression", "")))
+                        fields = sorted({
+                            t.lower()
+                            for t in tokens
+                            if t.lower()
+                            not in {
+                                "group_neutralize",
+                                "ts_decay_linear",
+                                "signed_power",
+                                "group_rank",
+                                "rank",
+                                "zscore",
+                                "ts_zscore",
+                                "ts_delta",
+                                "ts_mean",
+                                "ts_backfill",
+                                "multiply",
+                                "divide",
+                                "subtract",
+                                "add",
+                                "max",
+                                "min",
+                                "abs",
+                                "subindustry",
+                                "industry",
+                                "sector",
+                                "market",
+                            }
+                        })
+                    fields_str = f", Fields=[{', '.join(fields)}]" if fields else ""
                     exp_lines.append(
-                        f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}"
+                        f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}{fields_str}"
                     )
                 exp_lines.append(
                     "- ANTI-ANCHORING DIRECTIVE: Do NOT replicate the datafields or mechanisms of prior experiments. "
@@ -267,7 +375,7 @@ class PureLLMResearchGenerator:
             "3. Economic Rationale: Sound intuition explaining why rational arbitrage is constrained and return predictability persists.\n"
             "4. Market Mechanism: Specific friction (e.g. institutional underreaction, liquidity supply imbalance, short-sale constraint, earnings revision drift, options hedging asymmetry).\n"
             "5. Target Categories & Field Descriptors: 2 to 4 target catalog categories and natural language descriptions of underlying accounting or market measures.\n"
-            "6. Holding Horizon: Expected holding horizon in trading days (e.g. 10 to 60 days)."
+            "6. Holding Horizon: Expected holding horizon in trading days (e.g. 10 to 60 days).\n"
             f"{memory_section}"
             f"{experiments_section}"
             f"{feedback_section}"
@@ -277,32 +385,42 @@ class PureLLMResearchGenerator:
 
     def generate_idea(
         self,
-        theme: str | None = None,
+        topic: str | None = None,
         goal: Any | None = None,
         feedback: OrthogonalFeedbackPayload | None = None,
         temperature: float = 0.7,
         *,
+        theme: str | None = None,
         memory: Any | None = None,
         experiments: Sequence[Any] | None = None,
     ) -> LLMResearchIdea:
         """Call LLM client to synthesize a structured quantitative research thesis."""
+        effective_topic = topic or theme
+        clean_topic = str(effective_topic).strip() if effective_topic else ""
+        if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+            clean_topic = ""
+
         system_prompt, user_prompt = self.build_research_prompt(
-            theme=theme,
+            topic=clean_topic or None,
             goal=goal,
             feedback=feedback,
             memory=memory,
             experiments=experiments,
         )
 
+        metadata: dict[str, Any] = {
+            "topic": clean_topic or "autonomous_research",
+            "attempt": feedback.attempt if feedback else 1,
+        }
+        if clean_topic:
+            metadata["category"] = clean_topic
+
         idea = self.client.complete_json(
             system=system_prompt,
             user=user_prompt,
             response_model=LLMResearchIdea,
             temperature=temperature,
-            metadata={
-                "theme": theme,
-                "attempt": feedback.attempt if feedback else 1,
-            },
+            metadata=metadata,
         )
         return idea
 
@@ -495,13 +613,19 @@ class SemanticResearchDeduplicator:
     def generate_orthogonal_idea(
         self,
         generator: PureLLMResearchGenerator,
-        theme: str | None = None,
+        topic: str | None = None,
         goal: Any | None = None,
         *,
+        theme: str | None = None,
         memory: Any | None = None,
         experiments: Sequence[Any] | None = None,
     ) -> tuple[LLMResearchIdea, DeduplicationResult]:
         """Execute the orthogonal research feedback loop until a unique research idea is achieved."""
+        effective_topic = topic or theme
+        clean_topic = str(effective_topic).strip() if effective_topic else ""
+        if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+            clean_topic = ""
+
         feedback: OrthogonalFeedbackPayload | None = None
         last_result: DeduplicationResult | None = None
         last_idea: LLMResearchIdea | None = None
@@ -512,7 +636,7 @@ class SemanticResearchDeduplicator:
                 feedback = feedback.model_copy(update={"attempt": attempt})
 
             idea = generator.generate_idea(
-                theme=theme,
+                topic=clean_topic or None,
                 goal=goal,
                 feedback=feedback,
                 temperature=min(1.0, 0.7 + (attempt - 1) * 0.1),

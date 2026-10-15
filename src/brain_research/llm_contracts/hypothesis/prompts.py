@@ -47,9 +47,10 @@ def build_hypothesis_user_prompt(payload: HypothesisInput) -> str:
             "Formulate 1 to 3 distinct hypotheses exploring novel market anomalies."
         )
     else:
+        active_domain = payload.category or payload.active_theme
         topic_info = (
-            f"Focus Topic / Domain of Interest: {payload.active_theme}\n\n"
-            if payload.active_theme and payload.active_theme.upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", "")
+            f"Focus Topic / Domain of Interest: {active_domain}\n\n"
+            if active_domain and active_domain.upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", "")
             else ""
         )
         parts.append(
