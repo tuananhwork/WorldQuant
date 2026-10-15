@@ -41,8 +41,8 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
         max_reprompt_attempts: int = 2,
     ) -> GeneratedAlphaBatch:
         """Execute with reprompting loop when raw expressions fail AST validation."""
-        import inspect
         import hashlib
+        import inspect
         import json
 
         system_prompt = self.build_system_prompt(payload)

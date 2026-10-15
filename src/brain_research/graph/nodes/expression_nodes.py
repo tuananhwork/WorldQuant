@@ -167,23 +167,10 @@ def _expression_agent(
                         update={"excluded_field_names": cleaned_excluded}
                     )
                     excluded_field_names = cleaned_excluded
-            active_intent_map = FieldIntentMapper(
-                resolve_active_catalog(current.catalog), mode=effective_mode.value
-            ).map(
-                hyp_card,
-                excluded_field_names=current.excluded_field_names,
-            )
-            # [GUARD:CARTOGRAPHY_PRIMACY] Preserve SUPPORTED status when DataCartographerAgent
-            # has already resolved authoritative catalog fields (ADR-182, ADR-212).
-            if (
-                selected_prompt_fields
-                and len(selected_prompt_fields) >= 2
-                and active_intent_map is not None
-                and active_intent_map.status != IntentMapStatus.SUPPORTED
-            ):
-                active_intent_map = active_intent_map.model_copy(
-                    update={"status": IntentMapStatus.SUPPORTED}
-                )
+            if current.data_cartography_contract is None:
+                active_intent_map = FieldIntentMapper(
+                    resolve_active_catalog(current.catalog), mode=effective_mode.value
+                ).map(hyp_card, excluded_field_names=current.excluded_field_names)
         if (
             alpha_agent is not None or generator is not None
         ) and current.research_packet is not None:
@@ -270,7 +257,7 @@ def _expression_agent(
                     if current.research_memory
                     else None
                 )
-                cartography_obj = memory_obj.cartography if memory_obj else None
+                cartography_obj = current.data_cartography_contract or (memory_obj.cartography if memory_obj else None)
                 force_subspace = current.dedup_consecutive_failures >= 2
                 dynamic_temp = (
                     current.dynamic_temperature

@@ -144,9 +144,9 @@ def _data_cartographer_agent(
                   for mapping in contract.mapped_concepts
                   if any(name in fields for name in mapping.selected_fields)]
         if not fields or len(mapped) != len(contract.mapped_concepts) or contract.cartography_status != "COMPLETED":
-            output = dict(_with_event(current, "data_cartographer_agent", "DATA_CARTOGRAPHY_FAILED", reason="INVALID_OR_INCOMPLETE_MAPPING"))
-            output.update(status=RunStatus.BLOCKED.value, selected_prompt_fields=[], data_cartography_contract=None, cartography_context_hash=None)
-            return output
+            failure_output: dict[str, Any] = dict(_with_event(current, "data_cartographer_agent", "DATA_CARTOGRAPHY_FAILED", reason="INVALID_OR_INCOMPLETE_MAPPING"))
+            failure_output.update(status=RunStatus.BLOCKED.value, selected_prompt_fields=[], data_cartography_contract=None, cartography_context_hash=None)
+            return failure_output
         contract = contract.model_copy(update={"final_selected_fields": fields, "mapped_concepts": mapped})
 
         output = _with_event(

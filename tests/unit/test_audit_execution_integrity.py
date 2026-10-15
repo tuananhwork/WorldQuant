@@ -87,7 +87,9 @@ def test_provider_failure_does_not_create_successful_cartography() -> None:
 
 
 def test_simulation_identity_does_not_equate_signal_decay_with_portfolio_decay() -> None:
-    from brain_research.domain.transformations import canonical_simulation_request_identity
+    from brain_research.domain.transformations import (
+        canonical_simulation_request_identity,
+    )
 
     settings = {"decay": 10, "neutralization": "SUBINDUSTRY"}
     assert canonical_simulation_request_identity("rank(close)", settings) != canonical_simulation_request_identity(
@@ -108,9 +110,9 @@ def test_generation_renders_typed_field_metadata_even_with_custom_user_prompt() 
 
 
 def test_agentic_turn_preserves_task_metadata() -> None:
-    from brain_research.llm_contracts.cartography.task import DataCartographyTask
-    from brain_research.llm_contracts.cartography.schemas import CartographyInput
     from brain_research.llm_contracts.base import StepResult
+    from brain_research.llm_contracts.cartography.schemas import CartographyInput
+    from brain_research.llm_contracts.cartography.task import DataCartographyTask
 
     client = MagicMock()
     client.chat_turn.return_value = StepResult(content=contract().model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop")
@@ -162,7 +164,11 @@ def test_planner_does_not_rewrite_unsupported_economic_thesis() -> None:
 
 
 def test_expression_does_not_upgrade_missing_intents_based_on_field_count() -> None:
-    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis, FieldIntentMap
+    from brain_research.domain.models import (
+        CanonicalHypothesisCard,
+        FieldIntentMap,
+        ResearchHypothesis,
+    )
     from brain_research.graph.nodes.expression_nodes import _expression_agent
 
     hypothesis = ResearchHypothesis(hypothesis_id="audit", statement="Unobserved economic concept")

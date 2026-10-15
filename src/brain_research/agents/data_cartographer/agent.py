@@ -323,52 +323,6 @@ class DataCartographerAgent:
                 if self.catalog
                 else None
             )
-            f_lower = f.lower()
-            if (
-                f_lower.startswith("anl4_")
-                or "eps_mean" in f_lower
-                or "fiscal_year" in f_lower
-            ):
-                cadence = "ANNUAL"
-                unit = "DOLLAR_PER_SHARE"
-            elif any(
-                k in f_lower
-                for k in (
-                    "_quarterly",
-                    "sales",
-                    "assets",
-                    "cash_flow",
-                    "operating_cash",
-                    "net_income",
-                    "equity",
-                    "debt",
-                )
-            ):
-                cadence = "QUARTERLY"
-                unit = "CURRENCY"
-            elif any(k in f_lower for k in ("implied_volatility", "iv_", "skew")):
-                cadence = "DAILY"
-                unit = "VOLATILITY_POINT"
-            elif any(k in f_lower for k in ("adv", "volume", "shares", "turnover")):
-                cadence = "DAILY"
-                unit = "SHARE_COUNT"
-            elif any(
-                k in f_lower
-                for k in ("price", "close", "open", "high", "low", "vwap")
-            ):
-                cadence = "DAILY"
-                unit = "CURRENCY"
-            else:
-                cadence = "DAILY"
-                unit = str(getattr(cat_field, "unit", "UNKNOWN") or "UNKNOWN").upper()
-
-            if any(k in f_lower for k in ("implied_volatility", "iv_", "skew")):
-                suitability = "LARGE_CAP_ONLY"
-            elif getattr(cat_field, "coverage", 1.0) and getattr(cat_field, "coverage", 1.0) < 0.70:
-                suitability = "HIGH_LIQUIDITY_ONLY"
-            else:
-                suitability = "UNIVERSAL_TOP3000"
-
             # Catalog metadata is authoritative; lexical guesses are not evidence.
             field_specs[f] = FieldSpecification(
                 name=f,

@@ -374,6 +374,8 @@ def _field_intent_map_for_state(
 
     if current.hypothesis_card is None:
         return None
+    if current.data_cartography_contract is not None:
+        return current.field_intent_map
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     return FieldIntentMapper(
         current.catalog or default_catalog(), mode=effective_mode.value

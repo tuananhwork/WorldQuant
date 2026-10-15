@@ -90,7 +90,6 @@ def _planner_agent(
 
         from brain_research.graph.nodes.hypothesis_contract import (
             check_hypothesis_catalog_feasibility,
-            pivot_hypothesis_to_catalog_domain,
         )
 
         pivoted_update: dict[str, Any] = {}
@@ -99,63 +98,12 @@ def _planner_agent(
                 current.hypothesis_card, resolve_active_catalog(current.catalog)
             )
             if not feasible:
-                pivoted = pivot_hypothesis_to_catalog_domain(
-                    current.hypothesis_card, resolve_active_catalog(current.catalog)
-                )
-                if hasattr(pivoted, "model_dump"):
-                    pivoted = CanonicalHypothesisCard.model_validate(
-                        {**pivoted.model_dump(mode="json"), "card_hash": ""}
-                    )
-                updated_hyp = (
-                    current.current_hypothesis.model_copy(
-                        update={
-                            "statement": pivoted.statement,
-                            "title": pivoted.statement[:60],
-                            "card_hash": pivoted.card_hash,
-                        }
-                    )
-                    if current.current_hypothesis
-                    else None
-                )
-                updated_packet = (
-                    current.research_packet.model_copy(
-                        update={
-                            "hypothesis": pivoted.statement,
-                            "statement": pivoted.statement,
-                            "target_intents": list(pivoted.required_intents),
-                            "card_hash": pivoted.card_hash,
-                        }
-                    )
-                    if current.research_packet
-                    else None
-                )
-                synced_pivoted_contract = _sync_allocation_contract_with_hypothesis(
-                    current.allocation_contract,
-                    updated_hyp,
-                    updated_packet or current.research_packet,
-                    catalog=current.catalog,
-                )
-                current = current.model_copy(
-                    update={
-                        "hypothesis_card": pivoted,
-                        "current_hypothesis": updated_hyp,
-                        "research_packet": updated_packet,
-                        "allocation_contract": synced_pivoted_contract,
-                    }
-                )
-                pivoted_update["hypothesis_card"] = pivoted.model_dump(mode="json")
-                if updated_hyp is not None:
-                    pivoted_update["current_hypothesis"] = updated_hyp.model_dump(
-                        mode="json"
-                    )
-                if updated_packet is not None:
-                    pivoted_update["research_packet"] = updated_packet.model_dump(
-                        mode="json"
-                    )
-                pivoted_update["allocation_contract"] = synced_pivoted_contract
+                blocked_output: dict[str, Any] = dict(_with_event(current, "planner_agent", "PLANNER_BLOCKED", reason=reason))
+                blocked_output["status"] = RunStatus.BLOCKED.value
+                return blocked_output
 
         intent_map = current.field_intent_map
-        if current.hypothesis_card is not None:
+        if current.hypothesis_card is not None and current.data_cartography_contract is None:
             mode_str = (
                 effective_mode.value
                 if hasattr(effective_mode, "value")
@@ -167,7 +115,7 @@ def _planner_agent(
                 current.hypothesis_card,
                 excluded_field_names=current.excluded_field_names,
             )
-        elif current.current_hypothesis is not None:
+        elif current.hypothesis_card is None and current.current_hypothesis is not None:
             cand_card = CanonicalHypothesisCard.from_hypothesis(
                 current.current_hypothesis,
                 packet=current.research_packet,

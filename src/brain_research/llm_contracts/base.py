@@ -52,6 +52,7 @@ class LLMClientProtocol(Protocol):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         temperature: float = 0.2,
+        metadata: dict[str, Any] | None = None,
     ) -> StepResult:
         """Perform a single chat turn optionally supplying tools."""
         ...

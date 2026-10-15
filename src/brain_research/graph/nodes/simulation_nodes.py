@@ -35,9 +35,6 @@ from brain_research.domain.models import (
     SimulationRequest,
     SimulationResult,
 )
-from brain_research.domain.transformations import (
-    sanitize_ast_root_wrappers,
-)
 from brain_research.graph.nodes.common import (
     _field_intent_map_for_state,
     _with_event,
