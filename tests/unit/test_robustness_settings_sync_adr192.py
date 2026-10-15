@@ -123,7 +123,6 @@ def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_ze
     # 1. Verify that the simulation settings inherited truncation=0.05 from the optimized simulation
     assert str(req.settings.get("truncation")) == "0.05", f"Expected truncation 0.05, got {req.settings.get('truncation')}"
 
-    # 2. Verify that root wrapper ts_decay_linear was unwrapped cleanly into settings.decay=3
-    # and not left duplicated in both expression and settings (Single-Point Smoothing)
-    assert req.expression == "rank(close)"
-    assert req.settings.get("decay") == 3
+    # Signal transformations and optimized portfolio settings remain distinct.
+    assert req.expression == var1.expression
+    assert str(req.settings.get("decay")) == "0"
