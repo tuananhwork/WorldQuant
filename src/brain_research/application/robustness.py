@@ -27,7 +27,6 @@ from brain_research.domain.robustness import (
     RobustnessSuite,
     RobustnessTestType,
 )
-from brain_research.domain.transformations import sanitize_ast_root_wrappers
 from brain_research.domain.unit_validation import expression_validation_errors
 
 
@@ -191,9 +190,7 @@ class RobustnessService:
         univ_cand = candidate.model_copy(
             update={"candidate_id": f"{candidate.candidate_id}-univ-{universe_target}"}
         )
-        clean_univ_expr, clean_univ_settings = sanitize_ast_root_wrappers(
-            univ_cand.expression, univ_settings
-        )
+        clean_univ_expr, clean_univ_settings = univ_cand.expression, dict(univ_settings)
         univ_req = SimulationRequest(
             operation_key=f"op-rob-univ-{run_id}-{iteration_id}-{candidate.candidate_id}",
             candidate_id=univ_cand.candidate_id,
@@ -320,9 +317,7 @@ class RobustnessService:
             for var in stage_variants:
                 if remaining is not None and remaining <= 0:
                     break
-                clean_var_expr, clean_var_settings = sanitize_ast_root_wrappers(
-                    var.expression, settings
-                )
+                clean_var_expr, clean_var_settings = var.expression, dict(settings)
                 variant_errors = expression_validation_errors(
                     clean_var_expr, self.catalog
                 )
