@@ -150,7 +150,7 @@ def _expression_agent(
         fallback_telemetry: dict[str, Any] = {}
         hyp_card = current.hypothesis_card
         if hyp_card is not None:
-            if current.excluded_field_names:
+            if current.excluded_field_names and current.data_cartography_contract is None:
                 card_intents = list(
                     dict.fromkeys(hyp_card.required_intents)
                 )

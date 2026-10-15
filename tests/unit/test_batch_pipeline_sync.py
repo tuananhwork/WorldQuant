@@ -717,13 +717,10 @@ def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> 
     node = _planner_agent()
     out = node(state.to_state())
 
-    # Ensure planner_agent did NOT fail with PLANNER_BLOCKED
-    assert out.get("status") != "BLOCKED"
-    plan = out.get("experiment_plan")
-    assert plan is not None, (
-        "Experiment plan should be generated without divergence error"
-    )
-    assert "Sovereign" not in plan.get("objective", "")
+    # Unsupported concepts must not be rewritten into a different economic thesis.
+    assert out.get("status") == "BLOCKED"
+    assert out.get("experiment_plan") is None
+    assert out["current_hypothesis"]["statement"] == raw_stmt
     assert out.get("hypothesis_card", {}).get("statement") == out.get(
         "current_hypothesis", {}
     ).get("statement")

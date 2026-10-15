@@ -246,3 +246,30 @@ def test_cartography_identity_changes_with_thesis_scope_and_exclusions() -> None
     assert baseline != cartography_context_identity(hypothesis, None, catalog, {"region": "EUR"}, [])
     assert baseline != cartography_context_identity(hypothesis, None, catalog, {"region": "USA"}, ["volume"])
     assert baseline != cartography_context_identity(hypothesis.model_copy(update={"statement": "A different thesis"}), None, catalog, {"region": "USA"}, [])
+
+
+def test_stale_mapping_blocks_generation_before_provider_call() -> None:
+    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.graph.nodes.expression_nodes import _expression_agent
+
+    generator = MagicMock()
+    state = GraphStateModel(
+        run_id="audit", iteration_id="1", catalog=default_catalog(),
+        current_hypothesis=ResearchHypothesis(hypothesis_id="new", statement="New thesis"),
+        research_packet=packet(), data_cartography_contract=contract(), cartography_context_hash="old",
+    ).to_state()
+    output = _expression_agent(generator)(state)
+    assert output["status"] == "BLOCKED"
+    generator.generate.assert_not_called()
+
+
+def test_current_cartography_reaches_generation_with_catalog_metadata() -> None:
+    from brain_research.llm_contracts.cartography.schemas import FieldSpecification
+
+    client = MagicMock()
+    client.complete_json.return_value = GeneratedAlphaBatch(hypothesis="Activity", expressions=["rank(volume)"])
+    mapping = contract().model_copy(update={"field_specifications": {"volume": FieldSpecification(name="volume", unit="SHARE_COUNT")}})
+    AlphaGenerator(client=client, catalog=default_catalog()).generate(
+        GenerationRequest(packet=packet(), selected_prompt_fields=["volume"], cartography=mapping)
+    )
+    assert "SHARE_COUNT" in client.complete_json.call_args.kwargs["user"]

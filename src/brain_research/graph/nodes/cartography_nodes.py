@@ -30,6 +30,7 @@ from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.application.cartography_context import (
     cartography_context_identity,
     cartography_intent_map,
+    restrict_cartography_contract,
 )
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.models import (
@@ -124,30 +125,12 @@ def _data_cartographer_agent(
             output["status"] = RunStatus.BLOCKED.value
             return dict(output)
 
-        # ADR-204 Fail-Safe Gate: Ensure 100% of final_selected_fields exist in active catalog
-        if hasattr(active_catalog, "field_names"):
-            cat_field_set = set(active_catalog.field_names)
-            filtered_fields = [f for f in contract.final_selected_fields if f in cat_field_set]
-            contract = contract.model_copy(update={"final_selected_fields": filtered_fields})
-
-        # [GUARD:QUARANTINE] Purge quarantined fields from cartographer output
-        quarantined = {str(f).strip().lower() for f in (current.quarantined_fields or [])}
-        if quarantined and contract.final_selected_fields:
-            sanitized_fields = [
-                f for f in contract.final_selected_fields if str(f).strip().lower() not in quarantined
-            ]
-            contract = contract.model_copy(update={"final_selected_fields": sanitized_fields})
-
-        excluded = {name.lower() for name in current.excluded_field_names}
-        fields = [name for name in contract.final_selected_fields if name.lower() not in excluded]
-        mapped = [mapping.model_copy(update={"selected_fields": [name for name in mapping.selected_fields if name in fields]})
-                  for mapping in contract.mapped_concepts
-                  if any(name in fields for name in mapping.selected_fields)]
-        if not fields or len(mapped) != len(contract.mapped_concepts) or contract.cartography_status != "COMPLETED":
+        try:
+            contract = restrict_cartography_contract(contract, active_catalog, [*current.excluded_field_names, *current.quarantined_fields])
+        except ValueError:
             failure_output: dict[str, Any] = dict(_with_event(current, "data_cartographer_agent", "DATA_CARTOGRAPHY_FAILED", reason="INVALID_OR_INCOMPLETE_MAPPING"))
             failure_output.update(status=RunStatus.BLOCKED.value, selected_prompt_fields=[], data_cartography_contract=None, cartography_context_hash=None)
             return failure_output
-        contract = contract.model_copy(update={"final_selected_fields": fields, "mapped_concepts": mapped})
 
         output = _with_event(
             current,

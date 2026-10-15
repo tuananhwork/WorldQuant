@@ -63,3 +63,27 @@ def cartography_intent_map(
         status=IntentMapStatus.SUPPORTED if not missing else IntentMapStatus.PARTIAL,
         reasons=[] if not missing else ["CARTOGRAPHY_REQUIRED_CONCEPTS_MISSING"],
     )
+
+
+def restrict_cartography_contract(
+    contract: DataCartographyContract,
+    catalog: BrainCatalog,
+    excluded_fields: list[str],
+) -> DataCartographyContract:
+    """Reject incomplete mappings after applying catalog and field restrictions."""
+    excluded = {name.casefold() for name in excluded_fields}
+    fields = [name for name in contract.final_selected_fields
+              if name in catalog.field_names and name.casefold() not in excluded]
+    mappings = [mapping.model_copy(update={
+        "selected_fields": [name for name in mapping.selected_fields if name in fields],
+    }) for mapping in contract.mapped_concepts
+        if any(name in fields for name in mapping.selected_fields)]
+    if not fields or len(mappings) != len(contract.mapped_concepts) or contract.cartography_status != "COMPLETED":
+        raise ValueError("INVALID_OR_INCOMPLETE_MAPPING")
+    return DataCartographyContract.model_validate({
+        **contract.model_dump(mode="json"),
+        "final_selected_fields": fields,
+        "mapped_concepts": [mapping.model_dump(mode="json") for mapping in mappings],
+        "field_specifications": {name: spec.model_dump(mode="json") for name, spec in
+                                 contract.field_specifications.items() if name in fields},
+    })

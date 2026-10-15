@@ -55,7 +55,7 @@ def test_noop_sanitized_mutation_is_not_queued_for_simulation() -> None:
     )
     mutation = AlphaCandidate(
         candidate_id="cand-noop-mutation",
-        expression="ts_decay_linear(rank(close), 10)",
+        expression="rank( close )",
         fingerprint="fp-noop-mutation",
         status=CandidateStatus.STATIC_VALID,
     )
@@ -118,7 +118,7 @@ def test_noop_sanitized_planner_variant_is_not_queued_for_simulation() -> None:
         plan_id="plan-planner-noop",
         hypothesis_id=hypothesis.hypothesis_id,
         objective="Check planner request identity",
-        proposed_expression="ts_decay_linear(rank(close), 10)",
+        proposed_expression="rank( close )",
         settings={"decay": "10"},
     )
 

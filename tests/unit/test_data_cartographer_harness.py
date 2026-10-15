@@ -162,8 +162,6 @@ def test_data_cartographer_agent_fallback_synthesis():
         ],
     }
 
-    contract = agent.explore_and_map(hypothesis=hypothesis)
-    assert isinstance(contract, DataCartographyContract)
-    assert contract.cartography_status == "COMPLETED"
-    assert len(contract.final_selected_fields) >= 2
-    assert any(f in ("volume", "adv20") for f in contract.final_selected_fields)
+    import pytest
+    with pytest.raises(RuntimeError, match="without a verified mapping"):
+        agent.explore_and_map(hypothesis=hypothesis)

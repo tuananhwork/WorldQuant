@@ -54,4 +54,5 @@ def test_generator_does_not_override_with_legacy_multiplication_prompt() -> None
 
     # Must NOT contain the legacy prescriptive prompt telling LLM to avoid addition and use multiplicative interaction
     assert "avoid unweighted add" not in system_prompt.lower()
-    assert "Factor Interaction & Sparsity Awareness" in system_prompt
+    assert "add(rank_a, rank_b)" not in system_prompt
+    assert "multiply(group_rank, group_rank)" not in system_prompt

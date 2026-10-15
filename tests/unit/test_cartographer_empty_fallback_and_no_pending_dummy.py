@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from brain_research.domain.models import AlphaCandidate, CandidateStatus
 from brain_research.graph.nodes.expression_nodes import _static_validate
 from brain_research.graph.nodes.persistence_nodes import _route_after_expression
@@ -27,9 +29,8 @@ def test_cartography_task_invokes_fallback_when_llm_returns_empty_fields() -> No
         target_concepts=["volume", "price_momentum"],
     )
 
-    result = task.execute(mock_client, payload)
-    assert result.cartography_status in ("FALLBACK_DETERMINISTIC", "COMPLETED")
-    assert len(result.final_selected_fields) > 0
+    with pytest.raises(RuntimeError, match="exhausted structured synthesis"):
+        task.execute(mock_client, payload)
 
 
 def test_route_after_expression_routes_pending_generation_to_persist_memory() -> None:

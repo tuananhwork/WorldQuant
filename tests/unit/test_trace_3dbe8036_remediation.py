@@ -126,8 +126,8 @@ def test_quarantined_fields_purged_from_cartography_output() -> None:
     selected = out.get("selected_prompt_fields", [])
     assert "implied_volatility_mean_skew_30" not in selected
     assert "pcr_vol_all" not in selected
-    assert "operating_profit_before_interest_tax" in selected
-    assert "assets" in selected
+    assert out["status"] == "BLOCKED"
+    assert selected == []  # Quarantine removed an entire required concept.
 
 
 def test_research_manager_allocate_respects_new_hypothesis_decision() -> None:
@@ -280,6 +280,9 @@ def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None
 
     with MagicMock() as mock_task:
         mock_task.execute_with_reprompt = mock_execute_with_reprompt
+        from brain_research.llm_contracts.generation.task import AlphaGenerationTask
+        mock_task.build_system_prompt = AlphaGenerationTask().build_system_prompt
+        mock_task.build_user_prompt = AlphaGenerationTask().build_user_prompt
         from unittest.mock import patch
         with patch("brain_research.application.generation.generator.AlphaGenerationTask", return_value=mock_task):
             generator.generate(

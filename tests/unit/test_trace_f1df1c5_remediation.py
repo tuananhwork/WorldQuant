@@ -190,7 +190,8 @@ def test_planner_sovereign_pivot_updates_research_packet_card_parity() -> None:
     updated_card = result.get("hypothesis_card")
     assert updated_pkt is not None
     assert updated_card is not None
-    assert "sovereign" not in updated_card["statement"].lower()
+    assert result["status"] == "BLOCKED"
+    assert updated_card["statement"] == card.statement
     assert updated_pkt["hypothesis"] == updated_card["statement"]
     assert updated_pkt["card_hash"] == updated_card["card_hash"]
 
