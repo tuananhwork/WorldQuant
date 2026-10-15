@@ -183,3 +183,36 @@ def test_expression_does_not_upgrade_missing_intents_based_on_field_count() -> N
     generator.generate.side_effect = RuntimeError("stop after capture")
     output = _expression_agent(generator)(state)
     assert output.get("field_intent_map", {}).get("status") != "SUPPORTED"
+
+
+def test_agentic_provider_turn_records_actual_messages_tools_and_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+    from contextlib import contextmanager
+    from brain_research.application.llm import OpenAICompatibleClient
+    from brain_research.application.tracing import LangfuseTracer
+    from brain_research.config import Settings
+
+    observations = []
+    observation = MagicMock()
+
+    @contextmanager
+    def trace(**kwargs):
+        observations.append(kwargs)
+        yield observation
+
+    monkeypatch.setattr(LangfuseTracer, "trace_generation", trace)
+    client = OpenAICompatibleClient(Settings(llm_model_name="audit-model"))
+    client._client.close()
+    client._client = httpx.Client(base_url="https://provider.test", transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": "done"}}],
+                                                  "usage": {"prompt_tokens": 7, "completion_tokens": 3}})))
+    messages = [{"role": "user", "content": "Map activity"}]
+    tools = [{"type": "function", "function": {"name": "inspect"}}]
+    try:
+        client.chat_turn(messages=messages, tools=tools, metadata={"hypothesis_id": "h"})
+    finally:
+        client.close()
+    assert observations[0]["input_messages"] == messages
+    assert observations[0]["metadata"]["tools"] == tools
+    assert observations[0]["metadata"]["hypothesis_id"] == "h"
+    assert observation.update.call_args.kwargs["usage_details"]["total"] == 10
