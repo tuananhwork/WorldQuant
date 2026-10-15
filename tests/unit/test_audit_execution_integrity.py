@@ -282,3 +282,15 @@ def test_generation_preserves_zero_execution_delay() -> None:
         GenerationRequest(packet=packet(), selected_prompt_fields=["volume"], delay=0)
     )
     assert "Delay = 0 trading day(s)" in client.complete_json.call_args.kwargs["user"]
+
+
+def test_compile_plan_preserves_signal_decay_and_execution_settings() -> None:
+    from brain_research.agents.alpha_agent import AlphaAgent
+    from brain_research.domain.models import ExperimentPlan
+
+    plan = ExperimentPlan(plan_id="audit", hypothesis_id="h", objective="Signal decay",
+                          proposed_expression="ts_decay_linear(rank(close), 15)", settings={"decay": "3"})
+    candidate = AlphaAgent(generator=None, catalog=default_catalog()).compile_plan(plan)
+    assert candidate is not None
+    from brain_research.domain.transformations import canonical_simulation_request_identity
+    assert canonical_simulation_request_identity(candidate.expression, plan.settings) == canonical_simulation_request_identity(plan.proposed_expression, {"decay": "3"})
