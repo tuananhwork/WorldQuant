@@ -43,7 +43,6 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     ASTGeneticEngine,
     apply_metric_remediation,
-    sanitize_ast_root_wrappers,
 )
 
 
@@ -465,10 +464,7 @@ class AlphaAgent:
         """Compile a planned experiment into a statically validated candidate."""
         if self.compiler is None or not plan.proposed_expression:
             return None
-        sanitized_expr, _ = sanitize_ast_root_wrappers(
-            plan.proposed_expression, getattr(plan, "settings", None)
-        )
-        validation = self.compiler.validate(sanitized_expr)
+        validation = self.compiler.validate(plan.proposed_expression)
         if not validation.valid:
             return None
         parent_id = base_candidate.candidate_id if base_candidate else "plan"

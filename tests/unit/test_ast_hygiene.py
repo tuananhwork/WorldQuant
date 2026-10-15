@@ -153,8 +153,8 @@ def test_immutability_of_settings() -> None:
     assert orig_settings["decay"] == 4
 
 
-def test_compile_plan_sanitizes_root_wrappers() -> None:
-    """Test compile_plan unwraps redundant root wrappers prior to validation and compilation."""
+def test_compile_plan_preserves_root_wrappers() -> None:
+    """Compilation validates without silently rewriting a planned signal."""
     from brain_research.agents.alpha_agent import AlphaAgent
     from brain_research.domain.alpha import default_catalog
     from brain_research.domain.models import ExperimentPlan, ExperimentType
@@ -172,7 +172,7 @@ def test_compile_plan_sanitizes_root_wrappers() -> None:
     )
     candidate = agent.compile_plan(plan)
     assert candidate is not None
-    assert candidate.expression == "rank(close)"
+    assert candidate.expression == "group_neutralize(rank(close),subindustry)"
 
 
 def test_mutate_alpha_on_failure_smoothing_group_neutralize_hygiene() -> None:
