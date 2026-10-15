@@ -140,7 +140,9 @@ def test_reflection_prompt_excludes_formula_recipes_and_reports_policy_threshold
         policy=policy,
     )
 
-    assert expression not in user_prompt
+    # Observed expressions establish implemented scope; prescriptions still stay out.
+    assert expression in user_prompt
+    assert experiment.hypothesis_id in user_prompt
     assert "rank(foo)" not in user_prompt
     assert "ts_mean" not in user_prompt
     assert prescription not in user_prompt

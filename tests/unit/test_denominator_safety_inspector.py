@@ -34,7 +34,7 @@ def test_find_unconstrained_denominators_detects_raw_divide() -> None:
     assert "open" in unconstrained4
     assert "turnover" in unconstrained4
 
-    # Protected expressions return empty list
+    # Explicitly guarded expressions return empty list
     expr_safe1 = "divide(close, add(abs(open), 0.001))"
     assert find_unconstrained_denominators(expr_safe1) == []
 
@@ -42,23 +42,23 @@ def test_find_unconstrained_denominators_detects_raw_divide() -> None:
     assert find_unconstrained_denominators(expr_safe2) == []
 
     expr_safe3 = "divide(close, rank(volume))"
-    assert find_unconstrained_denominators(expr_safe3) == []
+    assert find_unconstrained_denominators(expr_safe3) == ["rank(volume)"]
 
     expr_safe4 = "divide(close, 10)"
     assert find_unconstrained_denominators(expr_safe4) == []
 
 
 def test_is_denominator_stabilized_recognizes_safe_patterns() -> None:
-    """Recognizes safe denominator patterns with epsilon, rank, or zscore guards."""
+    """Only explicit nonzero guards establish numerical denominator safety."""
     # Protected patterns
     assert is_denominator_stabilized("add(abs(x), 0.001)") is True
     assert is_denominator_stabilized("max(abs(x), 1e-4)") is True
-    assert is_denominator_stabilized("add(x, 0.0001)") is True
-    assert is_denominator_stabilized("rank(x)") is True
-    assert is_denominator_stabilized("group_rank(x, subindustry)") is True
-    assert is_denominator_stabilized("ts_rank(x, 10)") is True
-    assert is_denominator_stabilized("ts_zscore(x, 20)") is True
-    assert is_denominator_stabilized("group_zscore(x, sector)") is True
+    assert is_denominator_stabilized("add(x, 0.0001)") is False
+    assert is_denominator_stabilized("rank(x)") is False
+    assert is_denominator_stabilized("group_rank(x, subindustry)") is False
+    assert is_denominator_stabilized("ts_rank(x, 10)") is False
+    assert is_denominator_stabilized("ts_zscore(x, 20)") is False
+    assert is_denominator_stabilized("group_zscore(x, sector)") is False
     assert is_denominator_stabilized("10") is True
     assert is_denominator_stabilized("100.0") is True
 

@@ -255,8 +255,8 @@ class DataCartographerAgent:
 
         for mapping in contract.mapped_concepts:
             valid_concept_fields = [f for f in mapping.selected_fields if f in catalog_fields]
-            if not valid_concept_fields:
-                raise RuntimeError(f"No verified fields for concept: {mapping.concept_name}")
+            if len(valid_concept_fields) != len(mapping.selected_fields):
+                raise RuntimeError(f"Incomplete verified fields for concept: {mapping.concept_name}")
 
             sanitized_mappings.append(
                 DataCartographyConceptMapping(

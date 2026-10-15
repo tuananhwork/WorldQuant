@@ -78,7 +78,12 @@ def restrict_cartography_contract(
         "selected_fields": [name for name in mapping.selected_fields if name in fields],
     }) for mapping in contract.mapped_concepts
         if any(name in fields for name in mapping.selected_fields)]
-    if not fields or len(mappings) != len(contract.mapped_concepts) or contract.cartography_status != "COMPLETED":
+    lost_components = any(
+        name not in fields
+        for mapping in contract.mapped_concepts
+        for name in mapping.selected_fields
+    )
+    if not fields or lost_components or contract.cartography_status != "COMPLETED":
         raise ValueError("INVALID_OR_INCOMPLETE_MAPPING")
     return DataCartographyContract.model_validate({
         **contract.model_dump(mode="json"),

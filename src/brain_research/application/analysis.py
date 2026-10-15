@@ -903,6 +903,7 @@ def _build_reflection_prompt(
         "4. Compare observed metrics with the active policy thresholds and describe objective trade-offs.\n"
         "5. Do NOT prescribe alpha formulas, operators, or parameter recipes; keep next actions focused on empirical checks.\n"
         "6. This conclusion will be fed verbatim and without truncation into future hypothesis planning prompts.\n"
+        "7. Results support only implemented expressions, not omitted hypothesis components. Flag lineage mismatches; compare simulation settings before attributing improvements to formulas. Synthetic rationale is unverified, and causal sparsity requires coverage measurements and controlled ablation. Qualification is not completed submission.\n"
         "Respond with structured JSON adhering to the schema:\n"
         "{\n"
         '  "conclusion": "Concise 1-2 paragraph evidence-grounded economic conclusion (<1000 tokens)",\n'
@@ -983,7 +984,9 @@ def _build_reflection_prompt(
             f"Turnover={metrics_dict.get('turnover', 0.0):.2f}, "
             f"Fitness={metrics_dict.get('fitness', 0.0):.2f}, "
             f"Status={status_str}, "
-            f"Rejections={rejection_reasons}"
+            f"Rejections={rejection_reasons}, "
+            f"Hypothesis={exp.hypothesis_id}, Expression={exp.expression}, "
+            f"Settings={exp.simulation.settings if exp.simulation else {}}"
         )
 
     lines.append("\nReflect on these results and provide the synthesis JSON.")
@@ -1571,7 +1574,9 @@ class FindingSynthesizer:
                         compact_signals.append(
                             CompactExperimentSignal(
                                 experiment_id=str(exp.experiment_id),
-                                expression=str(getattr(exp, "expression", ""))[:200],
+                                expression=str(getattr(exp, "expression", "")),
+                                hypothesis_id=getattr(exp, "hypothesis_id", None),
+                                settings=getattr(getattr(exp, "simulation", None), "settings", {}),
                                 sharpe=float(m.get("sharpe", 0.0) or 0.0),
                                 fitness=float(m.get("fitness", 0.0) or 0.0),
                                 turnover=float(m.get("turnover", 0.0) or 0.0),
@@ -1585,7 +1590,9 @@ class FindingSynthesizer:
                         compact_signals.append(
                             CompactExperimentSignal(
                                 experiment_id=str(exp.get("experiment_id", "")),
-                                expression=str(exp.get("expression", ""))[:200],
+                                expression=str(exp.get("expression", "")),
+                                hypothesis_id=exp.get("hypothesis_id"),
+                                settings=exp.get("settings", {}),
                                 sharpe=float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0),
                                 fitness=float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0),
                                 turnover=float(m.get("turnover", exp.get("turnover", 0.0)) or 0.0),

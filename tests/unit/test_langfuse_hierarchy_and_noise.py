@@ -186,7 +186,7 @@ def test_ast_validation_and_dedupe_run_without_micro_spans():
         "rank(open)",
         "ts_rank(close, 5)",
         "ts_delta(close, 5)",
-        "rank(close) / rank(open)",
+        "rank(close) / max(rank(open), 0.01)",
     ]
     cands = [
         AlphaCandidate(
@@ -272,6 +272,8 @@ def test_service_run_loop_generates_fresh_iteration_trace_context(tmp_path):
     service = AutonomousRunService(
         Settings(
             database_url=f"sqlite:///{tmp_path / 'test_loop.db'}",
+            emergency_stop_path=tmp_path / "emergency_stop",
+            pause_path=tmp_path / "research_pause",
             research_loop_enabled=True,
             research_max_iterations=3,
         )

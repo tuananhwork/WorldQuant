@@ -122,7 +122,9 @@ class CompactExperimentSignal(StrictContractModel):
     """Compact lightweight representation of an evaluated experiment signal (ADR-205)."""
 
     experiment_id: str
-    expression: str = Field(default="", max_length=1024)
+    expression: str = Field(default="", max_length=16384)
+    hypothesis_id: str | None = None
+    settings: dict[str, Any] = Field(default_factory=dict)
     sharpe: float = 0.0
     fitness: float = 0.0
     turnover: float = 0.0

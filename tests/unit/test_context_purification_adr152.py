@@ -92,8 +92,8 @@ def test_ast_validator_rejects_nested_if_else_on_returns(sample_catalog: BrainCa
     # Discontinuous 4-clause piecewise expression like candidate c38c79cf
     bad_expr = (
         "add("
-        "divide(if_else(greater(returns, 0), returns, 0), add(volume, 1)), "
-        "divide(if_else(less(returns, 0), returns, 0), add(volume, 1))"
+        "divide(if_else(greater(returns, 0), returns, 0), add(abs(volume), 1)), "
+        "divide(if_else(less(returns, 0), returns, 0), add(abs(volume), 1))"
         ")"
     )
 

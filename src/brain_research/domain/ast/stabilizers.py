@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from brain_research.domain.alpha import BrainCatalog
@@ -158,13 +157,10 @@ def _is_already_stabilized_denom(denom_expr: str) -> bool:
 
 
 def is_denominator_stabilized(denom_expr: str) -> bool:
-    """Check whether a denominator sub-expression is protected against near-zero division.
+    """Recognize explicit nonzero guards, not mere normalization or signed offsets.
 
-    Protected patterns include:
-    - Bounded addition/max with positive constant epsilon: add(abs(x), eps), max(abs(x), eps), add(x, eps) where eps >= 1e-6
-    - Normalized bounds: rank(x), group_rank(x, g), ts_rank(x, d)
-    - Standardized bounds: ts_zscore, group_zscore, zscore (when properly bounded)
-    - Non-zero numeric constants: e.g. '10', '100.0'
+    This is a numeric check only; a scalar floor must also be compatible with
+    the denominator's units. Rank and zscore can both attain zero.
     """
     s = denom_expr.strip()
     if not s:
@@ -175,39 +171,23 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
         except ValueError:
             return False
 
-    normalized_prefixes = (
-        "rank(",
-        "group_rank(",
-        "ts_rank(",
-        "ts_zscore(",
-        "group_zscore(",
-        "zscore(",
-        "group_neutralize(",
-    )
-    if any(s.startswith(op) for op in normalized_prefixes):
-        return True
-
-    if s.startswith(("add(", "max(")):
+    try:
+        node = parse_fast_expr(s)
+    except (ValueError, SyntaxError):
+        return False
+    children = node.children or node.args or []
+    if node.value not in {"add", "max"} or len(children) != 2:
+        return False
+    for index, child in enumerate(children):
+        if child.kind != "number":
+            continue
         try:
-            node = parse_fast_expr(s)
-            if (
-                node.kind in ("function", "operator") or node.node_type == "operator"
-            ) and node.value in ("add", "max"):
-                for child in node.children or node.args or []:
-                    if child.kind == "number":
-                        try:
-                            if float(child.value) >= 1e-6:
-                                return True
-                        except ValueError:
-                            pass
-        except Exception:
-            m = re.search(r",\s*([0-9]+(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?)\s*\)", s)
-            if m:
-                try:
-                    if float(m.group(1)) >= 1e-6:
-                        return True
-                except ValueError:
-                    pass
+            positive_floor = float(child.value) >= 1e-6
+        except ValueError:
+            continue
+        other = children[1 - index]
+        if positive_floor and (node.value == "max" or other.value == "abs"):
+            return True
     return False
 
 
@@ -291,7 +271,10 @@ def auto_patch_safe_denominators(expression: str) -> str:
                     safe_denom = ASTNode(
                         kind="function",
                         value="add",
-                        children=[denom_node, ASTNode(kind="number", value="1000")],
+                        children=[
+                            ASTNode(kind="function", value="abs", children=[denom_node]),
+                            ASTNode(kind="number", value="1000"),
+                        ],
                     )
                 else:
                     safe_denom = ASTNode(
@@ -841,7 +824,7 @@ class ExpressionStabilizer:
         unconstrained = find_unconstrained_denominators(clean, self.catalog)
         if unconstrained:
             diagnostics.append(
-                f"UNCONSTRAINED_DIVIDE: Division denominator(s) {unconstrained} must be bounded away from zero or cross-sectionally normalized (e.g. rank, zscore, or positive floor)"
+                f"UNCONSTRAINED_DIVIDE: Division denominator(s) {unconstrained} must be bounded away from zero with a unit-compatible explicit nonzero guard. Rank/zscore alone and signed offsets do not guarantee protection."
             )
 
         # [GUARD:AST_DEPTH] Check for excessive group operator nesting (> 2)
@@ -865,7 +848,4 @@ class ExpressionStabilizer:
             depth=depth,
             is_valid=len(diagnostics) == 0,
         )
-
-
-
 

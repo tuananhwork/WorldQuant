@@ -861,6 +861,9 @@ def organize_structural_field_slots(
         if name_lower in ("country", "exchange"):
             slots.grouping_fields.append(name)
             seen_in_slots.add(name_lower)
+        elif set(name_lower.split("_")) & {"estimate", "stddev", "dispersion", "revision", "revisions"}:
+            slots.signal_fields.append(name)
+            seen_in_slots.add(name_lower)
         elif _matches_terms(name_lower, scale_normalizer_terms):
             slots.scale_normalizers.append(name)
             seen_in_slots.add(name_lower)
@@ -897,4 +900,3 @@ def format_structural_slots_for_prompt(slots: StructuralFieldSlots) -> str:
         parts.append(f"- Grouping Classification: {', '.join(slots.grouping_fields)}")
 
     return "\n".join(parts)
-

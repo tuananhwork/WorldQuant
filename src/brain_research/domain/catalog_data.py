@@ -1735,6 +1735,7 @@ def infer_field_frequency(name: str) -> str:
     words = set(re.split(r"[^a-zA-Z0-9]+", low))
 
     quarterly_keywords = {
+        "cogs", "receivable", "receivables", "payable", "payables", "apq", "arq",
         "quarterly",
         "eps",
         "fnd6",
@@ -1871,8 +1872,13 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     ):
         return "FINANCIAL_RATIO"
 
+    # Balance-sheet identity takes precedence over dataset/cadence tokens such as fnd6.
+    if words & {"receivable", "receivables", "payable", "payables", "apq", "arq", "inventory", "invtq"}:
+        return "POINT_IN_TIME_STOCK"
+
     # 6. Fundamental Flows (Income Statement / Cash Flow Statement)
     flow_keywords = {
+        "cogs",
         "sales",
         "revenue",
         "income",
@@ -2235,4 +2241,3 @@ def is_valid_alpha_matrix_field(
                 pass
 
     return True
-

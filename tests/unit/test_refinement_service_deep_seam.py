@@ -20,7 +20,7 @@ def test_refinement_service_executes_and_validates_candidates():
     mock_client.complete_json.return_value = AlphaRefinementResponse(
         refined_candidates=[
             RefinedAlphaCandidate(
-                expression="divide(close, rank(open))",
+                expression="divide(close, max(rank(open), 0.01))",
                 rationale="Momentum ratio with bounded rank denominator",
             )
         ]
@@ -40,5 +40,5 @@ def test_refinement_service_executes_and_validates_candidates():
     assert isinstance(cand, AlphaCandidate)
     assert cand.candidate_id == "cand-001-ref-1"
     # Verify Pure LLM Formula Sovereignty: expression is preserved without mechanical AST mutation
-    assert cand.expression == "divide(close,rank(open))"
+    assert cand.expression == "divide(close,max(rank(open),0.01))"
     assert "0.001" not in cand.expression

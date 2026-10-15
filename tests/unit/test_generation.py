@@ -705,11 +705,11 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_fitness=1.0,
     )
     assert (
-        "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage)."
+        "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits."
         in cw_feedback
     )
     assert (
-        "The utilized dataset fields may have high sparsity across the target universe."
+        "Field sparsity is unverified"
         in cw_feedback
     )
     assert (

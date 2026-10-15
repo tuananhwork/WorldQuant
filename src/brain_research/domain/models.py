@@ -1557,6 +1557,8 @@ class CandidateExperiment(StrictModel):
         return data
 
     def model_post_init(self, __context: Any) -> None:
+        if self.hypothesis_id == "default-hypothesis" and self.candidate.hypothesis_id:
+            object.__setattr__(self, "hypothesis_id", self.candidate.hypothesis_id)
         if not self.metrics and self.simulation is not None:
             object.__setattr__(self, "metrics", dict(self.simulation.metrics))
         if not self.rejection_reasons and self.evaluation is not None:

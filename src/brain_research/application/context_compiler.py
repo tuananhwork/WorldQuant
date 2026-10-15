@@ -641,6 +641,11 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
         f"- Empirical Claim: {truncate_at_sentence_boundary(empirical_text, max_chars=350)}",
         f"- Alpha Implication: Direction={direction_str} | Horizon={horizon_str} | Goal=Construct orthogonal alpha expressing this specific mechanism with controlled turnover.",
     ]
+    if any(str(source).startswith("synthetic://") for source in sources):
+        lines[2] = (
+            "- Unverified synthetic rationale (not empirical evidence): "
+            f"{truncate_at_sentence_boundary(empirical_text, max_chars=350)}"
+        )
     return "\n".join(lines)
 
 

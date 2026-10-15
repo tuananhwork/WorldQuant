@@ -436,16 +436,19 @@ def _format_compact_experiment_feedback(
             "Fix: Observed turnover is below active lower bound; consider shorten lookback windows or increasing signal sensitivity."
         )
 
-    if (
-        "CONCENTRATED_WEIGHT" in reasons_combined
-        or "SUB_UNIVERSE" in reasons_combined
-        or "VARIANCE" in reasons_combined
-    ):
+    if "SUB_UNIVERSE" in reasons_combined:
+        return (
+            f"- [FAILED - Sub-Universe Sharpe ({metrics_summary_str})]: {masked_target} -> "
+            "Fix: Inspect sub-universe performance and robustness. This check does not "
+            "establish concentration failure or identify a causal field; compare controlled ablations."
+        )
+
+    if "CONCENTRATED_WEIGHT" in reasons_combined:
         return (
             f"- [FAILED - Concentrated Weight ({metrics_summary_str})]: {masked_target} -> "
-            "Fix: Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits (low active stock coverage). "
-            "The utilized dataset fields may have high sparsity across the target universe. "
-            "Consider combining with broad-coverage fundamental or price-volume indicators."
+            "Fix: Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits. "
+            "Field sparsity is unverified; measure joint coverage and transformed NaNs, "
+            "then compare controlled ablations before attributing a cause."
         )
 
     if "UNCONSTRAINED_DIVIDE" in reasons_combined:
@@ -888,5 +891,4 @@ def build_field_exhaustion_feedback(analysis: FieldClusterAnalysis) -> str:
         )
 
     return "\n".join(lines)
-
 

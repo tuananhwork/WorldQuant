@@ -632,7 +632,10 @@ def _validate_cached(
                         }
                         if (
                             literal_value is not None
-                            and abs(literal_value) >= 3
+                            and (
+                                (token.value == "max" and literal_value >= 3)
+                                or (token.value == "min" and literal_value <= -3)
+                            )
                             and signal_ops & normalized_ops
                         ):
                             raise _semantic_failure(
@@ -1509,19 +1512,19 @@ def _extract_failed_checks_and_cues(
             obs_str = f"{val:.4f}" if isinstance(val, (int, float)) else str(val)
             lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
             diag = (
-                f"Statistical Trade-Off (Weight Concentration): Multiplicative or multi-term factor interaction "
-                f"creates heavy distribution tails where outlier stocks absorb excessive capital (observed max weight: {obs_str}, "
-                f"required threshold: {lim_str}). Apply cross-sectional uniformization or range-dampening (such as rank, "
-                f"quantile, group_rank, or group_scale) on composite signals prior to neutralization to restore uniform allocations."
+                f"Weight Concentration: Observed max weight ({obs_str}) failed required threshold ({lim_str}). "
+                "The check does not establish a cause. Measure joint coverage, transformed NaNs, "
+                "and weight tails before choosing a remedy; compare changes using controlled ablation "
+                "with fixed simulation settings."
             )
         elif norm_key == "SUB_UNIVERSE_SHARPE":
             obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
             lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
             diag = (
                 f"Sub-Universe Robustness Bottleneck: Observed Sub-Universe Sharpe ({obs_str}) failed required threshold ({lim_str}). "
-                f"Underlying signal fields suffer severe data sparsity or poor coverage across the broader TOP3000 universe (outside large-caps). "
-                f"Substitute sparse metrics with high-coverage dense variables (e.g. trading volume, price momentum, volatility) or apply "
-                f"liquidity conditioning (such as trade_when or liquidity weighting) to avoid noise in thin sub-universes."
+                "This is not a concentration failure and does not establish a coverage or sparsity cause. "
+                "Measure joint coverage and transformed NaNs in the tested sub-universe, then use "
+                "controlled ablation with fixed simulation settings to distinguish possible causes."
             )
         elif norm_key == "UNITS":
             diag = (

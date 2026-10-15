@@ -33,7 +33,7 @@ def test_validate_and_diagnose_preserves_expression_without_mutation() -> None:
 def test_validate_and_diagnose_accepts_bounded_pure_llm_expression() -> None:
     """Verify a clean, mathematically bounded LLM expression passes validate_and_diagnose untouched."""
     stabilizer = ExpressionStabilizer()
-    clean_expr = "group_neutralize(divide(ts_delta(close, 5), rank(vwap)), subindustry)"
+    clean_expr = "group_neutralize(divide(ts_delta(close, 5), max(rank(vwap), 0.01)), subindustry)"
 
     res = stabilizer.validate_and_diagnose(clean_expr)
 
@@ -93,8 +93,8 @@ def test_refinement_service_never_mechanically_mutates_llm_expression() -> None:
             return AlphaRefinementResponse(
                 refined_candidates=[
                     RefinedAlphaCandidate(
-                        expression="group_neutralize(divide(ts_delta(close, 10), rank(volume)), subindustry)",
-                        rationale="Bounded by cross-sectional rank",
+                        expression="group_neutralize(divide(ts_delta(close, 10), max(rank(volume), 0.01)), subindustry)",
+                        rationale="Rank denominator has an explicit positive floor",
                     )
                 ],
             )
@@ -111,7 +111,7 @@ def test_refinement_service_never_mechanically_mutates_llm_expression() -> None:
 
     assert len(candidates) == 1
     # Must NOT wrap outer rank(...) around divide(...) or inject add(abs(...), 0.001)
-    assert candidates[0].expression == "group_neutralize(divide(ts_delta(close,10),rank(volume)),subindustry)"
+    assert candidates[0].expression == "group_neutralize(divide(ts_delta(close,10),max(rank(volume),0.01)),subindustry)"
     assert "rank(divide(" not in candidates[0].expression
     assert "0.001" not in candidates[0].expression
 

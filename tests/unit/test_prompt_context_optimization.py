@@ -8,7 +8,7 @@ def test_is_denominator_stabilized_flexible_epsilon():
     # AC-6: Positive float epsilons must be recognized as stabilized
     assert is_denominator_stabilized("max(abs(volatility), 0.05)") is True
     assert is_denominator_stabilized("add(abs(risk), 0.02)") is True
-    assert is_denominator_stabilized("add(risk, 1.0)") is True
+    assert is_denominator_stabilized("add(risk, 1.0)") is False
     assert is_denominator_stabilized("max(risk, 0.005)") is True
     assert (
         is_denominator_stabilized("max(group_rank(unsystematic_risk, industry), 0.05)")

@@ -470,10 +470,11 @@ def compact_historical_experiments(
 
         expr_str = expr
         tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
+        function_names = {match.group(1).lower() for match in _FORMULA_CALL_START.finditer(expr_str)}
         field_tokens = sorted({
             t.lower()
             for t in tokens
-            if t.lower()
+            if t.lower() not in function_names and t.lower()
             not in {
                 "group_neutralize",
                 "ts_decay_linear",
