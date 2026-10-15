@@ -273,3 +273,12 @@ def test_current_cartography_reaches_generation_with_catalog_metadata() -> None:
         GenerationRequest(packet=packet(), selected_prompt_fields=["volume"], cartography=mapping)
     )
     assert "SHARE_COUNT" in client.complete_json.call_args.kwargs["user"]
+
+
+def test_generation_preserves_zero_execution_delay() -> None:
+    client = MagicMock()
+    client.complete_json.return_value = GeneratedAlphaBatch(hypothesis="Activity", expressions=["rank(volume)"])
+    AlphaGenerator(client=client, catalog=default_catalog()).generate(
+        GenerationRequest(packet=packet(), selected_prompt_fields=["volume"], delay=0)
+    )
+    assert "Delay = 0 trading day(s)" in client.complete_json.call_args.kwargs["user"]
