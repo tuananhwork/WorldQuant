@@ -1,0 +1,86 @@
+"""Public-boundary regressions for research context and execution integrity."""
+
+from datetime import datetime, timezone
+import hashlib
+import json
+from unittest.mock import MagicMock
+
+import pytest
+
+from brain_research.application.generation import AlphaGenerator
+from brain_research.application.generation.models import GenerationRequest
+from brain_research.agents.data_cartographer.agent import DataCartographerAgent
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.models import ResearchPacket, ResearchClaim
+from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
+from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
+from brain_research.graph.state import GraphStateModel
+
+
+def packet() -> ResearchPacket:
+    now = datetime.now(timezone.utc)
+    return ResearchPacket(
+        packet_id="audit-packet", hypothesis="Trading activity predicts subsequent returns",
+        source_manifest=["synthetic://audit"], created_at=now,
+        claims=[ResearchClaim(claim_id="claim", text="Research conjecture",
+                              source_ids=["synthetic://audit"], as_of=now, leakage_checked=True)],
+    )
+
+
+def contract() -> DataCartographyContract:
+    return DataCartographyContract(
+        mapped_concepts=[{"concept_name": "trading activity", "selected_fields": ["volume"]}],
+        final_selected_fields=["volume"],
+    )
+
+
+def test_generation_hash_matches_provider_messages_and_preserves_zero_settings() -> None:
+    client = MagicMock()
+    client.complete_json.return_value = GeneratedAlphaBatch(hypothesis="Activity", expressions=["rank(volume)"])
+    result = AlphaGenerator(client=client, catalog=default_catalog()).generate(
+        GenerationRequest(packet=packet(), selected_prompt_fields=["volume"],
+                          simulation_settings={"decay": 0, "truncation": 0})
+    )
+    call = client.complete_json.call_args.kwargs
+    expected = hashlib.sha256(json.dumps({"system": call["system"], "user": call["user"]},
+                                        sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert result.prompt_hash == expected
+    assert "Truncation = 0" in call["user"]
+    assert "smoothing of 0 trading days" in call["user"]
+
+
+@pytest.mark.parametrize("quarantine", [[], ["volume"]])
+def test_cartography_failure_and_all_quarantined_fields_block(quarantine: list[str]) -> None:
+    agent = MagicMock()
+    if quarantine:
+        agent.explore_and_map.return_value = contract()
+    else:
+        agent.explore_and_map.side_effect = RuntimeError("provider unavailable")
+    state = GraphStateModel(run_id="audit", iteration_id="1", catalog=default_catalog(),
+                            current_hypothesis={"hypothesis_id": "h", "statement": "Trading activity"},
+                            quarantined_fields=quarantine).to_state()
+    output = _data_cartographer_agent(agent=agent)(state)
+    assert output["status"] == "BLOCKED"
+    assert output["selected_prompt_fields"] == []
+
+
+def test_cartography_retains_current_contract_and_scope() -> None:
+    agent = MagicMock()
+    agent.explore_and_map.return_value = contract()
+    state = GraphStateModel(run_id="audit", iteration_id="1", catalog=default_catalog(),
+                            current_hypothesis={"hypothesis_id": "h", "statement": "Trading activity"},
+                            simulation_settings={"region": "EUR", "universe": "TOP2500", "delay": "0"}).to_state()
+    output = _data_cartographer_agent(agent=agent)(state)
+    assert output["data_cartography_contract"]["final_selected_fields"] == ["volume"]
+    assert agent.explore_and_map.call_args.kwargs["runtime_environment"]["target_region"] == "EUR"
+
+
+def test_provider_failure_does_not_create_successful_cartography() -> None:
+    client = MagicMock()
+    client.chat_turn.side_effect = RuntimeError("offline")
+    client.complete_json.side_effect = RuntimeError("offline")
+    with pytest.raises(RuntimeError):
+        DataCartographerAgent(client, default_catalog()).explore_and_map(
+            {"statement": "Activity", "target_data_descriptions": ["trading activity"]}
+        )
