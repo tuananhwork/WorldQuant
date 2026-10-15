@@ -215,10 +215,9 @@ def canonical_simulation_request_identity(
     settings: dict[str, Any] | None = None,
 ) -> str:
     """Return a stable identity for the sanitized external simulation request."""
-    clean_expression, clean_settings = sanitize_ast_root_wrappers(expression, settings)
     payload = {
-        "expression": _canonical_expression_structure(clean_expression),
-        "settings": _canonical_settings_structure(clean_settings),
+        "expression": _canonical_expression_structure(expression),
+        "settings": _canonical_settings_structure(settings or {}),
     }
     serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
@@ -313,4 +312,3 @@ def remove_duplicate_outer_neutralization(
     except Exception:
         pass
     return expr
-

@@ -1201,6 +1201,10 @@ class AlphaGenerator:
             effective_temperature=effective_temperature,
         )
         task = AlphaGenerationTask()
+        prompt_hash = hashlib.sha256(json.dumps(
+            {"system": task.build_system_prompt(gen_input), "user": task.build_user_prompt(gen_input)},
+            sort_keys=True, separators=(",", ":"),
+        ).encode()).hexdigest()
         response = task.execute_with_reprompt(
             self.client,
             gen_input,

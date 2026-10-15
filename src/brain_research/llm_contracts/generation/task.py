@@ -42,6 +42,8 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
     ) -> GeneratedAlphaBatch:
         """Execute with reprompting loop when raw expressions fail AST validation."""
         import inspect
+        import hashlib
+        import json
 
         system_prompt = self.build_system_prompt(payload)
         current_user_prompt = self.build_user_prompt(payload)
@@ -56,6 +58,10 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
             meta = {
                 **payload.prompt_metadata,
                 "reprompt_iteration": attempt,
+                "prompt_hash": hashlib.sha256(json.dumps(
+                    {"system": system_prompt, "user": current_user_prompt},
+                    sort_keys=True, separators=(",", ":"),
+                ).encode()).hexdigest(),
             }
             call_kwargs: dict[str, Any] = {
                 "system": system_prompt,

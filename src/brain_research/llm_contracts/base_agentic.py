@@ -81,6 +81,7 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                     messages=messages,
                     tools=openai_tools,
                     temperature=effective_temp,
+                    metadata={**(metadata or {}), "task_name": self.task_name, "turn": turn + 1},
                 )
             except Exception as exc:
                 logger.warning(
