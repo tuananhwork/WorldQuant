@@ -171,7 +171,7 @@ def _retain_supported_target_categories(
     requested: list[str],
     valid_categories: list[str],
 ) -> list[str]:
-    """Keep physical catalog categories and known abstract themes as routing intents."""
+    """Keep physical catalog categories and known abstract topics as routing intents."""
 
     def normalize(value: object) -> str:
         return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
@@ -196,7 +196,7 @@ def _retain_supported_target_categories(
 
 
 def _allocation_contract_targets(
-    theme: str | None = None,
+    topic: str | None = None,
     catalog: BrainCatalog | dict[str, Any] | None = None,
     allocation: Any | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
@@ -240,7 +240,7 @@ def _allocation_contract_targets(
         for category in requested_categories
         if normalize_category(category) in valid_by_key
     ]
-    topic_lower = str(theme or "").lower()
+    topic_lower = str(topic or "").lower()
     if topic_lower in ("analyst_consensus", "analyst"):
         category_aliases = {
             "analyst": "analyst",
@@ -356,7 +356,6 @@ def _materialize_allocation_contract(
 
     category_val = (
         raw.get("category")
-        or raw.get("selected_theme")
         or (normalized_cats[0] if normalized_cats else None)
         or (raw_categories[0] if raw_categories else None)
     )
@@ -366,7 +365,6 @@ def _materialize_allocation_contract(
         "opportunity_id": raw.get("selected_opportunity_id")
         or metadata.get("opportunity_id"),
         "category": category_val,
-        "selected_theme": category_val,
         "objective": raw.get("objective", ""),
         "target_categories": normalized_cats or raw_categories,
         "target_keywords": list(
@@ -666,14 +664,14 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
 def _align_hypothesis_to_allocation(
     hypothesis: ResearchHypothesis,
     *,
-    theme: str | None = None,
+    topic: str | None = None,
     catalog: BrainCatalog | dict[str, Any] | None,
     allocation: Any | None = None,
 ) -> ResearchHypothesis:
     """Make allocation-derived contract fields authoritative downstream."""
 
     categories, keywords, intents = _allocation_contract_targets(
-        theme,
+        topic,
         catalog,
         allocation,
     )

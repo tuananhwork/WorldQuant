@@ -95,12 +95,10 @@ def _make_dummy_packet() -> ResearchPacket:
 
 
 def test_research_memory_supports_bandit_and_queue() -> None:
-    """Test ResearchMemory model includes theme_bandit_state and hypothesis_queue."""
+    """Test ResearchMemory model includes hypothesis_queue."""
     mem = ResearchMemory(
-        theme_bandit_state={"trials": {"analyst_consensus": 2}},
         hypothesis_queue=[{"title": "Queued Hyp"}],
     )
-    assert mem.theme_bandit_state == {"trials": {"analyst_consensus": 2}}
     assert len(mem.hypothesis_queue) == 1
     assert mem.hypothesis_queue[0]["title"] == "Queued Hyp"
 

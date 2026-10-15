@@ -82,7 +82,7 @@ def test_manager_opportunity_engine_uses_valid_dataset_categories():
     for opp in opps:
         for c in (opp.target_categories or []):
             assert c in allowed_categories, (
-                f"Invalid category '{c}' in opportunity for theme {opp.theme}. "
+                f"Invalid category '{c}' in opportunity for category {opp.category}. "
                 f"Must be a valid WQ Brain dataset category."
             )
 

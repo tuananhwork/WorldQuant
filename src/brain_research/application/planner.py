@@ -370,7 +370,7 @@ class ResearchPlanner:
     ) -> ResearchHypothesis:
         """Formulate a structured ResearchHypothesis directly from an Opportunity."""
         statement = f"{opportunity.title}: {opportunity.economic_rationale}"
-        opp_tag = str(getattr(opportunity, "category", "") or getattr(opportunity, "theme", "") or "general")
+        opp_tag = str(getattr(opportunity, "category", "") or "general")
         hyp_id = f"hyp-{opp_tag.lower()[:8]}-{uuid.uuid4().hex[:6]}"
         falsif = [
             FalsificationCriterion(
@@ -693,23 +693,23 @@ class ExperimentPlanner:
             # Apply learned intervention if prior findings warn of failure patterns
             if target_expr is not None:
                 fields_in_expr = extract_expression_fields(target_expr)
-                theme_inferred = (
-                    cartography.infer_theme(target_expr)
-                    if (cartography and hasattr(cartography, "infer_theme"))
+                category_inferred = (
+                    cartography.infer_category(target_expr)
+                    if (cartography and hasattr(cartography, "infer_category"))
                     else None
                 )
-                theme_str = str(theme_inferred) if theme_inferred else ""
+                category_str = str(category_inferred) if category_inferred else ""
                 relevant_feedback = self.memory.query_relevant_feedback(
                     current_hypothesis=hypothesis.statement,
                     target_fields=fields_in_expr,
-                    theme=theme_str,
+                    category=category_str,
                     top_k=5,
                 )
                 retrieved_items = self.memory.retrieve(
                     f"{hypothesis.statement} {target_expr}"
                 )
                 applicable_pats = self.memory.get_applicable_rejected_patterns(
-                    target_theme=theme_inferred,
+                    target_category=category_inferred,
                     target_expression=target_expr,
                 )
                 has_turnover_failure = (
@@ -931,20 +931,20 @@ class ExperimentPlanner:
                     self._plan_mutation(plan_id, hypothesis, latest_exp, target_expr)
                 )
 
-        # Portfolio redundancy & factor theme saturation feedback loop
+        # Portfolio redundancy & factor category saturation feedback loop
         is_saturated = False
         if cartography is not None and target_expr:
-            theme_name = (
-                cartography.infer_theme(target_expr)
-                if hasattr(cartography, "infer_theme")
+            cat_name = (
+                cartography.infer_category(target_expr)
+                if hasattr(cartography, "infer_category")
                 else None
             )
-            if theme_name and hasattr(cartography, "is_theme_saturated"):
-                is_saturated = cartography.is_theme_saturated(theme_name)
+            if cat_name and hasattr(cartography, "is_category_saturated"):
+                is_saturated = cartography.is_category_saturated(cat_name)
 
         if (
             "PORTFOLIO_CORRELATION_TOO_HIGH" in failure_str
-            or "FACTOR_THEME_SATURATED" in failure_str
+            or "FACTOR_CATEGORY_SATURATED" in failure_str
             or is_saturated
         ):
             if target_expr is None:

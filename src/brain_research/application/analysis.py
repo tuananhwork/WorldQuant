@@ -1386,11 +1386,13 @@ class FindingSynthesizer:
         )
         evidence_experiment_ids = list(dict.fromkeys([*supporting, *contradicting]))
 
-        finding_theme: str | None = None
-        if getattr(hypothesis, "theme", None):
-            finding_theme = str(hypothesis.theme)
+        finding_category: str | None = None
+        if getattr(hypothesis, "category", None):
+            finding_category = str(hypothesis.category)
+        elif getattr(hypothesis, "target_categories", None):
+            finding_category = str(hypothesis.target_categories[0])
         elif hypothesis.tags:
-            finding_theme = str(hypothesis.tags[0])
+            finding_category = str(hypothesis.tags[0])
 
         return ResearchFinding(
             finding_id=f"finding-{finding_id_hash}",
@@ -1404,7 +1406,7 @@ class FindingSynthesizer:
             failure_patterns=all_failures,
             recommended_next_actions=next_actions,
             tags=tags,
-            theme=finding_theme,
+            category=finding_category,
             parent_experiment_id=best_exp.experiment_id if best_exp else None,
             root_cause_code=root_cause_code,
             evidence_experiment_ids=evidence_experiment_ids,

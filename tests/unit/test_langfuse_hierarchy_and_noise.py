@@ -287,7 +287,7 @@ def test_service_run_loop_generates_fresh_iteration_trace_context(tmp_path):
         simulation_settings,
         started_at,
         lease_renewer=None,
-        theme=None,
+        topic=None,
         validation_only=False,
         trace_context=None,
     ):

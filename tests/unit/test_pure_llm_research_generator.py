@@ -42,7 +42,7 @@ def test_pure_llm_research_generator_prompt_compliance() -> None:
     )
 
     system_prompt, user_prompt = generator.build_research_prompt(
-        theme="Fundamental Data & Financial Ratios",
+        topic="Fundamental Data & Financial Ratios",
         goal=None,
     )
 
@@ -58,11 +58,11 @@ def test_pure_llm_research_generator_prompt_compliance() -> None:
         matched_anomaly_name="Operating Cash Flow Momentum",
         matched_economic_rationale="Operating cash flow growth predicts quarterly drift.",
         rejected_mechanisms=["Capital reinvestment efficiency", "Cash flow growth"],
-        suggested_alternative_themes=["Options Implied Skew", "Analyst Dispersion"],
+        suggested_alternative_topics=["Options Implied Skew", "Analyst Dispersion"],
     )
 
     sys_fb, user_fb = generator.build_research_prompt(
-        theme="Fundamental Data & Financial Ratios",
+        topic="Fundamental Data & Financial Ratios",
         feedback=feedback,
     )
 
@@ -99,7 +99,7 @@ def test_pure_llm_research_generator_invokes_client() -> None:
     generator = PureLLMResearchGenerator(
         mock_client, settings=settings, catalog=catalog
     )
-    idea = generator.generate_idea(theme="Volume & Volatility Dynamics")
+    idea = generator.generate_idea(topic="Volume & Volatility Dynamics")
 
     assert idea.anomaly_name == "Implied Volatility Term Structure Slope"
     assert mock_client.complete_json.called

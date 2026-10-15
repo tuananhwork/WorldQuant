@@ -76,7 +76,7 @@ def test_align_hypothesis_preserves_llm_keywords_via_union():
 
     aligned = _align_hypothesis_to_allocation(
         hyp,
-        theme="short_interest",
+        topic="short_interest",
         catalog=cat,
         allocation={},
     )

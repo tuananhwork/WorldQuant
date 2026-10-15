@@ -70,7 +70,7 @@ def test_alpha_agent_refinement_prompt_dynamic_policy_injection():
         hypothesis_id="hyp-001",
         statement="Test hypothesis",
         rationale="Test rationale",
-        theme="MOMENTUM",
+        category="MOMENTUM",
     )
     custom_policy = EvaluationPolicy(
         version="custom-v1",

@@ -149,7 +149,7 @@ def test_memory_retrieval_does_not_zero_out_same_domain_cross_theme() -> None:
     feedback = mem.query_relevant_feedback(
         current_hypothesis="Evaluating fundamental financial ratios and valuation metrics",
         target_fields=["pe", "pb"],
-        theme="FINANCIAL_RATIOS",
+        category="FINANCIAL_RATIOS",
         top_k=5,
     )
     assert len(feedback) == 1

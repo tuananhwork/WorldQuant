@@ -1,6 +1,6 @@
 """Academic and macro research source builders and parsers (ADR-218).
 
-Pure data-driven source discovery without hardcoded factor theme taxonomies.
+Pure data-driven source discovery without hardcoded taxonomies.
 """
 
 from __future__ import annotations

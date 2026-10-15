@@ -130,7 +130,7 @@ class AutonomousRunService:
         iteration_id: str = "iteration-1",
         simulation_settings: dict[str, str] | None = None,
         started_at: datetime | None = None,
-        theme: str | None = None,
+        topic: str | None = None,
         validation_only: bool = False,
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         _sync_os_daily_pnl: bool = True,
@@ -173,7 +173,7 @@ class AutonomousRunService:
                     simulation_settings=simulation_settings,
                     started_at=started_at,
                     lease_renewer=renew_lease,
-                    theme=theme,
+                    topic=topic,
                     validation_only=validation_only,
                     prior_experiments=prior_experiments,
                     _sync_os_daily_pnl=_sync_os_daily_pnl,
@@ -208,7 +208,7 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None,
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
-        theme: str | None = None,
+        topic: str | None = None,
         validation_only: bool = False,
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         _sync_os_daily_pnl: bool = True,
@@ -220,7 +220,7 @@ class AutonomousRunService:
             metadata={
                 "source_uri_count": len(source_uris or []),
                 "simulation_settings": simulation_settings or {},
-                "theme": str(theme) if theme is not None else None,
+                "topic": str(topic) if topic is not None else None,
             },
             settings=self.settings,
         ) as iter_obs:
@@ -233,7 +233,7 @@ class AutonomousRunService:
                 "simulation_settings": simulation_settings,
                 "started_at": started_at,
                 "lease_renewer": lease_renewer,
-                "theme": theme,
+                "topic": topic,
                 "validation_only": validation_only,
                 "prior_experiments": prior_experiments,
                 "_sync_os_daily_pnl": _sync_os_daily_pnl,
@@ -291,7 +291,7 @@ class AutonomousRunService:
         simulation_settings: dict[str, str] | None,
         started_at: datetime | None,
         lease_renewer: LeaseRenewer | None = None,
-        theme: str | None = None,
+        topic: str | None = None,
         validation_only: bool = False,
         prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
         _sync_os_daily_pnl: bool = True,
@@ -415,7 +415,7 @@ class AutonomousRunService:
                 except Exception:
                     historical_offset = 0
 
-        selected_theme = theme  # Free-form topic or None (ADR-218)
+        selected_topic = topic  # Free-form topic or None (ADR-218)
 
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
@@ -579,7 +579,7 @@ class AutonomousRunService:
                 with LangfuseTracer.trace_span(
                     "research:resolve_sources",
                     input_data={
-                        "theme": str(selected_theme) if selected_theme else None,
+                        "topic": str(selected_topic) if selected_topic else None,
                         "iteration_index": iter_num,
                         "provided_source_count": len(source_uris or []),
                     },
@@ -588,14 +588,14 @@ class AutonomousRunService:
                 ) as source_obs:
                     try:
                         resolved_sources = source_uris or self._resolve_sources(
-                            selected_theme,
+                            selected_topic,
                             iteration_index=iter_num,
                             run_id=run_id,
                             historical_runs_count=historical_offset,
                         )
                     except TypeError:
                         resolved_sources = source_uris or self._resolve_sources(
-                            selected_theme,
+                            selected_topic,
                             iteration_index=iter_num,
                         )
                     if source_obs is not None and hasattr(source_obs, "update"):
@@ -606,7 +606,7 @@ class AutonomousRunService:
                                     "source_uris": resolved_sources[:8],
                                     "source_selection": "provided"
                                     if source_uris
-                                    else "thematic",
+                                    else "topical",
                                 }
                             )
                         except Exception:
@@ -616,18 +616,18 @@ class AutonomousRunService:
                         "research:build_packet",
                         input_data={
                             "source_count": len(resolved_sources),
-                            "theme": str(selected_theme) if selected_theme else None,
+                            "topic": str(selected_topic) if selected_topic else None,
                         },
                         metadata={"run_id": run_id, "iteration_id": iteration_id},
                         trace_context=trace_context,
                     ) as packet_obs:
                         packet = self._build_research_packet(
                             resolved_sources,
-                            theme=selected_theme,
+                            topic=selected_topic,
                             seen_titles=seen_titles,
                             seen_ids=seen_ids,
                             selected_index=iter_num,
-                            objective=str(selected_theme) if selected_theme else None,
+                            objective=str(selected_topic) if selected_topic else None,
                             lineage_id=f"lineage-{run_id}",
                             call_id=f"research-{run_id}-{iteration_id}",
                             iteration_id=iteration_id,
@@ -699,7 +699,7 @@ class AutonomousRunService:
                     simulation_settings=runtime_simulation_settings,
                     pipeline_v2_mode=self.settings.wqb_alpha_pipeline_v2_mode,
                     adapter_mode=self.settings.wqb_adapter_mode,
-                    research_topic=str(selected_theme) if selected_theme else None,
+                    research_topic=str(selected_topic) if selected_topic else None,
                 )
                 if prior_experiments:
                     state["experiments"] = [
@@ -887,7 +887,7 @@ class AutonomousRunService:
         source_uris: list[str] | None = None,
         run_id: str | None = None,
         max_iterations: int | None = None,
-        theme: str | None = None,
+        topic: str | None = None,
     ) -> list[GraphStateModel]:
         """Run bounded iterations until policy, quota, or an external gate stops it."""
 
@@ -940,7 +940,7 @@ class AutonomousRunService:
                     iteration_id=f"iteration-{index}",
                     simulation_settings=chosen_sim_settings,
                     started_at=run_started_at,
-                    theme=theme,
+                    topic=topic,
                     prior_experiments=accumulated_experiments,
                     _sync_os_daily_pnl=index == 1,
                     _trace_run=False,
@@ -1064,7 +1064,7 @@ class AutonomousRunService:
     def _build_research_packet(
         self,
         uris: list[str],
-        theme: str | None = None,
+        topic: str | None = None,
         hypothesis: str | None = None,
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
@@ -1074,10 +1074,10 @@ class AutonomousRunService:
         call_id: str | None = None,
         iteration_id: str | None = None,
     ) -> ResearchPacket:
-        theme_val = str(theme) if theme else None
+        topic_val = str(topic) if topic else None
         initial_hyp = hypothesis or (
-            f"Thematic alpha research on {theme_val}"
-            if theme_val
+            f"Quantitative alpha research on {topic_val}"
+            if topic_val
             else "Exploratory cross-sectional alpha research"
         )
 
@@ -1087,7 +1087,7 @@ class AutonomousRunService:
             seen_titles=seen_titles,
             seen_ids=seen_ids,
             selected_index=selected_index,
-            theme=theme,
+            topic=topic,
             objective=objective,
             lineage_id=lineage_id,
             call_id=call_id,
@@ -1276,17 +1276,21 @@ class AutonomousRunService:
                 tags=hyp.tags,
             )
         for finding in state.findings:
-            f_theme: str | None = None
-            raw_f_theme = getattr(finding, "theme", None)
-            if not raw_f_theme and state.current_hypothesis:
-                raw_f_theme = getattr(state.current_hypothesis, "theme", None)
-            if not raw_f_theme and state.research_allocation:
-                raw_f_theme = state.research_allocation.metadata.get("theme")
-            if raw_f_theme is not None:
-                f_theme = (
-                    raw_f_theme.value
-                    if hasattr(raw_f_theme, "value")
-                    else str(raw_f_theme)
+            f_category: str | None = None
+            raw_f_cat = getattr(finding, "category", None)
+            if not raw_f_cat and state.current_hypothesis:
+                raw_f_cat = getattr(state.current_hypothesis, "category", None) or (
+                    state.current_hypothesis.target_categories[0]
+                    if getattr(state.current_hypothesis, "target_categories", None)
+                    else None
+                )
+            if not raw_f_cat and state.research_allocation:
+                raw_f_cat = state.research_allocation.category or state.research_allocation.metadata.get("category")
+            if raw_f_cat is not None:
+                f_category = (
+                    raw_f_cat.value
+                    if hasattr(raw_f_cat, "value")
+                    else str(raw_f_cat)
                 )
 
             f_failure_mode = getattr(finding, "failure_mode", None)
@@ -1304,7 +1308,7 @@ class AutonomousRunService:
                 confidence=finding.confidence,
                 evidence_summary=finding.evidence_summary,
                 finding_json=finding.model_dump(mode="json"),
-                theme=f_theme,
+                category=f_category,
                 failure_mode=f_failure_mode,
                 target_fields=f_target_fields,
             )
@@ -1313,17 +1317,21 @@ class AutonomousRunService:
             if exp.simulation is None and exp.evaluation is None and not exp.metrics:
                 continue
 
-            e_theme: str | None = None
-            raw_e_theme = getattr(exp, "theme", None)
-            if not raw_e_theme and state.current_hypothesis:
-                raw_e_theme = getattr(state.current_hypothesis, "theme", None)
-            if not raw_e_theme and state.research_allocation:
-                raw_e_theme = state.research_allocation.metadata.get("theme")
-            if raw_e_theme is not None:
-                e_theme = (
-                    raw_e_theme.value
-                    if hasattr(raw_e_theme, "value")
-                    else str(raw_e_theme)
+            e_category: str | None = None
+            raw_e_cat = getattr(exp, "category", None)
+            if not raw_e_cat and state.current_hypothesis:
+                raw_e_cat = getattr(state.current_hypothesis, "category", None) or (
+                    state.current_hypothesis.target_categories[0]
+                    if getattr(state.current_hypothesis, "target_categories", None)
+                    else None
+                )
+            if not raw_e_cat and state.research_allocation:
+                raw_e_cat = state.research_allocation.category or state.research_allocation.metadata.get("category")
+            if raw_e_cat is not None:
+                e_category = (
+                    raw_e_cat.value
+                    if hasattr(raw_e_cat, "value")
+                    else str(raw_e_cat)
                 )
 
             exp_dec_str = None
@@ -1348,7 +1356,7 @@ class AutonomousRunService:
                 metrics=exp.metrics,
                 rejection_reasons=exp.rejection_reasons,
                 analysis=exp.analysis,
-                theme=e_theme,
+                category=e_category,
             )
             simulation_succeeded = bool(
                 exp.simulation is not None
@@ -1376,7 +1384,7 @@ class AutonomousRunService:
                     parent_candidate_id=None,
                     expression=exp.candidate.expression,
                     fingerprint=exp.candidate.fingerprint,
-                    factor_family=e_theme,
+                    factor_family=e_category,
                     universe=str(simulation_settings.get("universe", "TOP3000")),
                     region=str(simulation_settings.get("region", "USA")),
                     delay=str(simulation_settings.get("delay", "1")),

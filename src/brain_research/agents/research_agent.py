@@ -191,7 +191,7 @@ class ResearchAgent:
         seen_titles: Iterable[str] | None = None,
         seen_ids: Iterable[str] | None = None,
         selected_index: int | None = None,
-        theme: str | None = None,
+        topic: str | None = None,
         rejection_reasons: Iterable[str] | None = None,
         objective: str | None = None,
         packet_id: str | None = None,
@@ -219,7 +219,7 @@ class ResearchAgent:
 
                 start_offset = max(20, (self._retrigger_count * 20) % 200)
                 novel_uris = build_research_sources(
-                    topic=theme,
+                    topic=topic,
                     hypothesis=hypothesis,
                     start_index=start_offset,
                     max_results=3,
@@ -276,7 +276,7 @@ class ResearchAgent:
                     requested_sources_count=len(specs),
                     has_academic_source=has_academic_source,
                     academic_success=academic_success,
-                    theme=theme,
+                    topic=topic,
                     objective=objective,
                     packet_id=packet_id,
                     hypothesis_id=hypothesis_id,
@@ -295,7 +295,7 @@ class ResearchAgent:
                 logger.warning("Failed to build packet from fetched artifacts: %s", exc)
 
         seed_hash = hashlib.sha256(
-            f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{theme}".encode()
+            f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{topic}".encode()
         ).hexdigest()[:8]
         fallback_text = (
             f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}]; "
@@ -320,7 +320,7 @@ class ResearchAgent:
             [fallback_artifact],
             hypothesis=hypothesis,
             contract=contract,
-            theme=theme,
+            topic=topic,
             objective=objective,
             packet_id=packet_id,
             hypothesis_id=hypothesis_id,
@@ -331,7 +331,6 @@ class ResearchAgent:
 
     def synthesize_pure_llm_packet(
         self,
-        theme: str | None = None,
         topic: str | None = None,
         goal: Any | None = None,
         memory: Any | None = None,
@@ -343,7 +342,7 @@ class ResearchAgent:
         """Synthesize orthogonal research packet via PureLLMResearchGenerator and SemanticResearchDeduplicator."""
         if self.research_generator is None:
             return None
-        raw_topic = topic or getattr(theme, "value", None) or theme or ""
+        raw_topic = topic or ""
         topic_str = str(raw_topic).strip()
         if topic_str.upper() in ("GENERAL QUANTITATIVE FACTOR", "NONE"):
             topic_str = ""
@@ -382,7 +381,6 @@ class ResearchAgent:
         idea, _ = dedup.generate_orthogonal_idea(
             generator=self.research_generator,
             topic=topic_str or None,
-            theme=topic_str or None,
             goal=goal,
             memory=mem_obj or memory,
             experiments=effective_exps,
@@ -393,7 +391,7 @@ class ResearchAgent:
             lineage_id=lineage_id,
             call_id=call_id,
             iteration_id=iteration_id,
-            theme=topic_str or idea.factor_category,
+            topic=topic_str or idea.factor_category,
         )
 
     def resolve_packet(
@@ -456,8 +454,7 @@ class ResearchAgent:
                 for attempt in range(max_retries):
                     try:
                         pure_packet = self.synthesize_pure_llm_packet(
-                            theme=category or topic,
-                            topic=topic,
+                            topic=topic or (str(category) if category else None),
                             goal=goal,
                             memory=memory,
                             catalog=catalog,
@@ -496,9 +493,9 @@ class ResearchAgent:
                         build_research_sources,
                     )
 
-                    theme_arg = category or topic or None
+                    topic_arg = (str(category) if category else None) or topic or None
                     novel_uris = build_research_sources(
-                        topic=theme_arg,
+                        topic=topic_arg,
                         hypothesis=topic or None,
                         start_index=start_offset,
                         max_results=3,
@@ -508,7 +505,7 @@ class ResearchAgent:
                         fresh_packet = self.build_packet(
                             novel_uris,
                             hypothesis=topic or "Novel Quantitative Signal",
-                            theme=theme_arg,
+                            topic=topic_arg,
                             rejection_reasons=rejection_reasons,
                         )
                         if fresh_packet is not None:

@@ -624,7 +624,7 @@ class TransformationLibrary:
                         original_expression=expression,
                         transformed_expression=t_vol_weight,
                         valid=True,
-                        rationale="Self-correlation or factor theme saturation detected -> Weight by 10-day volume rank to diversify PnL profile.",
+                        rationale="Self-correlation or factor category saturation detected -> Weight by 10-day volume rank to diversify PnL profile.",
                     )
                 )
 

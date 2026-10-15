@@ -34,7 +34,7 @@ def test_run_loop_continues_when_submission_blocked_by_policy_disabled(tmp_path,
         iteration_id,
         simulation_settings,
         started_at,
-        theme=None,
+        topic=None,
         **kwargs,
     ):
         calls.append(iteration_id)
@@ -93,7 +93,7 @@ def test_run_loop_breaks_on_other_blocked_reasons(tmp_path, monkeypatch):
         iteration_id,
         simulation_settings,
         started_at,
-        theme=None,
+        topic=None,
         **kwargs,
     ):
         calls.append(iteration_id)

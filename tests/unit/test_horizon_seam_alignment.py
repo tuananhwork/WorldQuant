@@ -20,8 +20,8 @@ def test_hypothesis_input_carries_target_holding_horizon_days() -> None:
     hyp_input = HypothesisInput(
         target_universe="TOP3000",
         target_region="USA",
-        active_theme="PRICE_MOMENTUM_REVERSAL",
-        theme_guidance="Options skew steepening against analyst revisions.",
+        category="PRICE_MOMENTUM_REVERSAL",
+        category_guidance="Options skew steepening against analyst revisions.",
         target_holding_horizon_days=25,
     )
 

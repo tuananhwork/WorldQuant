@@ -250,7 +250,7 @@ def _research_manager(
             findings=current.findings,
             latest_robustness=current.robustness_report,
             latest_portfolio=current.portfolio_assessment,
-            preferred_theme=current.research_topic,
+            topic=current.research_topic,
             packet=current.research_packet,
             catalog=current.catalog,
             research_decision=current.research_decision,

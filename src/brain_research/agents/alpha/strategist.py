@@ -248,12 +248,12 @@ class AlphaStrategist:
             if hypothesis
             else (hypothesis.get("statement") if isinstance(hypothesis, dict) else None)
         )
-        hyp_theme = (
+        hyp_category = (
             getattr(hypothesis, "anomaly_name", None)
-            or getattr(hypothesis, "theme", None)
+            or getattr(hypothesis, "category", None)
             if hypothesis
             else (
-                hypothesis.get("anomaly_name") or hypothesis.get("theme")
+                hypothesis.get("anomaly_name") or hypothesis.get("category")
                 if isinstance(hypothesis, dict)
                 else None
             )
@@ -385,7 +385,7 @@ class AlphaStrategist:
                     getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"
                 ),
                 "statement": hyp_statement or "N/A",
-                "theme": hyp_theme or "N/A",
+                "category": hyp_category or "N/A",
             },
             "available_catalog_context": {
                 "allowed_operators": allowed_operators,
@@ -414,7 +414,7 @@ class AlphaStrategist:
             expression=cand_expr,
             hypothesis_id=cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
             hypothesis_statement=hyp_statement or "N/A",
-            factor_theme=hyp_theme or "N/A",
+            factor_category=hyp_category or "N/A",
             simulation_scorecard=user_payload.get("simulation_scorecard", {}),
             failed_checks_and_cues=formatted_failed_checks,
             lineage_experiment_history=formatted_experiments,

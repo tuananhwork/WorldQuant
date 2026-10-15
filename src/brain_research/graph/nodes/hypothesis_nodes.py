@@ -620,7 +620,7 @@ def _hypothesis_agent(
             pass
 
     positive_seeds, falsified_mechanisms = mem_domain.get_topic_scaffolded_findings(
-        theme=topic_context_str,
+        category=topic_context_str,
         min_promising_sharpe=1.20,
         deduplicate_by_hypothesis=True,
     )

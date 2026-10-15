@@ -49,7 +49,7 @@ class OrthogonalFeedbackPayload(StrictModel):
     matched_anomaly_name: str
     matched_economic_rationale: str
     rejected_mechanisms: list[str] = Field(default_factory=list)
-    suggested_alternative_themes: list[str] = Field(default_factory=list)
+    suggested_alternative_topics: list[str] = Field(default_factory=list)
 
 
 class DeduplicationResult(StrictModel):
@@ -196,7 +196,6 @@ class PureLLMResearchGenerator:
         goal: Any | None = None,
         feedback: OrthogonalFeedbackPayload | None = None,
         *,
-        theme: str | None = None,
         memory: Any | None = None,
         experiments: Sequence[Any] | None = None,
     ) -> tuple[str, str]:
@@ -215,7 +214,7 @@ class PureLLMResearchGenerator:
             else "Available Catalog Categories: FUNDAMENTAL, ANALYST, PRICE, VOLUME, VOLATILITY, OPTIONS, MODEL"
         )
 
-        effective_topic = topic or theme
+        effective_topic = topic
         clean_topic = str(effective_topic).strip() if effective_topic else ""
         if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
             clean_topic = ""
@@ -248,8 +247,8 @@ class PureLLMResearchGenerator:
                 else "'Similar factor mechanisms'"
             )
             alt_str = (
-                ", ".join(feedback.suggested_alternative_themes)
-                if feedback.suggested_alternative_themes
+                ", ".join(feedback.suggested_alternative_topics)
+                if feedback.suggested_alternative_topics
                 else "Alternative market anomalies"
             )
             feedback_section = (
@@ -390,12 +389,11 @@ class PureLLMResearchGenerator:
         feedback: OrthogonalFeedbackPayload | None = None,
         temperature: float = 0.7,
         *,
-        theme: str | None = None,
         memory: Any | None = None,
         experiments: Sequence[Any] | None = None,
     ) -> LLMResearchIdea:
         """Call LLM client to synthesize a structured quantitative research thesis."""
-        effective_topic = topic or theme
+        effective_topic = topic
         clean_topic = str(effective_topic).strip() if effective_topic else ""
         if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
             clean_topic = ""
@@ -592,7 +590,7 @@ class SemanticResearchDeduplicator:
                 matched_anomaly_name=best_match_title or "Prior Research Thesis",
                 matched_economic_rationale=best_match_text or "",
                 rejected_mechanisms=[idea.market_mechanism, idea.anomaly_name],
-                suggested_alternative_themes=[
+                suggested_alternative_topics=[
                     "Options Implied Volatility Smirk",
                     "Analyst Forecast Dispersion",
                     "Supply Chain Order Lag",
@@ -616,12 +614,11 @@ class SemanticResearchDeduplicator:
         topic: str | None = None,
         goal: Any | None = None,
         *,
-        theme: str | None = None,
         memory: Any | None = None,
         experiments: Sequence[Any] | None = None,
     ) -> tuple[LLMResearchIdea, DeduplicationResult]:
         """Execute the orthogonal research feedback loop until a unique research idea is achieved."""
-        effective_topic = topic or theme
+        effective_topic = topic
         clean_topic = str(effective_topic).strip() if effective_topic else ""
         if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
             clean_topic = ""
@@ -677,7 +674,8 @@ def assemble_research_packet_from_llm_idea(
     lineage_id: str | None = None,
     call_id: str | None = None,
     iteration_id: str | None = None,
-    theme: str | None = None,
+    category: str | None = None,
+    topic: str | None = None,
     min_sharpe: float = 1.25,
 ) -> ResearchPacket:
     """Transform structured LLM research idea into complete ResearchPacket artifact."""
@@ -840,7 +838,8 @@ def assemble_research_packet_from_llm_idea(
         lineage_id=lineage_id or f"lineage-{packet_id}",
         call_id=call_id or f"research-{packet_id}",
         iteration_id=iteration_id,
-        theme=theme or idea.factor_category,
+        category=category or idea.factor_category,
+        topic=topic,
     )
 
     return packet

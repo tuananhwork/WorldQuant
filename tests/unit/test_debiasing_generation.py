@@ -1171,7 +1171,7 @@ def test_prior_feedback_masks_passed_expression() -> None:
         rejection_reasons=[],
     )
 
-    feedback = _build_prior_feedback([exp], theme="PRICE_MOMENTUM")
+    feedback = _build_prior_feedback([exp], category="PRICE_MOMENTUM")
     # Must NOT contain the raw passed expression
     assert raw_passed_expr not in feedback
     # Must contain masked/abstract notification
@@ -1272,7 +1272,7 @@ def test_query_relevant_feedback_debiased_advice() -> None:
     items = memory.query_relevant_feedback(
         current_hypothesis="Test debiasing",
         target_fields=["close", "volume", "sector"],
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         top_k=5,
     )
     summaries = " ".join(item.summary for item in items)

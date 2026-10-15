@@ -75,7 +75,7 @@ def test_analyst_sentiment_allocation_seeds_both_catalog_backed_intents() -> Non
 
     aligned = _align_hypothesis_to_allocation(
         _hypothesis(),
-        theme="analyst_consensus",
+        topic="analyst_consensus",
         catalog=catalog,
         allocation={"target_categories": ["Analyst", "News"]},
     )
@@ -94,7 +94,7 @@ def test_analyst_sentiment_missing_catalog_intent_remains_fail_closed() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         _hypothesis(),
-        theme="analyst_consensus",
+        topic="analyst_consensus",
         catalog=catalog,
         allocation={"target_categories": ["Analyst", "News"]},
     )
@@ -122,7 +122,7 @@ def test_analyst_sentiment_normalizes_news_sentiment_category_alias() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         _hypothesis(),
-        theme="analyst_consensus",
+        topic="analyst_consensus",
         catalog=catalog,
         allocation={"target_categories": ["Analyst", "NEWS_SENTIMENT"]},
     )
@@ -138,7 +138,7 @@ def test_analyst_sentiment_does_not_use_unrelated_catalog_fallback() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         _hypothesis(),
-        theme="analyst_consensus",
+        topic="analyst_consensus",
         catalog=catalog,
         allocation={"target_categories": ["Analyst", "News"]},
     )

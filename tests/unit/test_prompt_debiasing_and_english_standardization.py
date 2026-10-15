@@ -208,11 +208,11 @@ def test_cartography_saturation_threshold_raised() -> None:
         def __init__(
             self, counts: dict[str, int], fail_rates: dict[str, float]
         ) -> None:
-            self.theme_experiment_counts = counts
+            self.category_experiment_counts = counts
             self._fail_rates = fail_rates
 
-        def get_failure_rate(self, theme: str) -> float:
-            return self._fail_rates.get(theme, 0.0)
+        def get_failure_rate(self, category: str) -> float:
+            return self._fail_rates.get(category, 0.0)
 
     # Case 1: count=19, fail_rate=0.95 -> must NOT warn
     carto_low = MockCartography({"MOMENTUM": 19}, {"MOMENTUM": 0.95})

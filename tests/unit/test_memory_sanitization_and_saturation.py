@@ -37,9 +37,9 @@ def test_theme_saturation_requires_minimum_20_samples() -> None:
     assert cartography.get_experiment_count(theme) == 19
     assert cartography.get_failure_rate(theme) == 1.0
     # Must NOT be saturated because N < 20
-    assert cartography.is_theme_saturated(theme) is False
-    assert theme not in cartography.saturated_themes
-    assert cartography.get_theme_saturation_score(theme) < 0.60
+    assert cartography.is_category_saturated(theme) is False
+    assert theme not in cartography.saturated_categories
+    assert cartography.get_category_saturation_score(theme) < 0.60
 
 
 def test_theme_saturation_triggers_at_n20_with_high_fail_rate() -> None:
@@ -57,7 +57,7 @@ def test_theme_saturation_triggers_at_n20_with_high_fail_rate() -> None:
 
     assert cartography.get_experiment_count(theme) == 20
     assert cartography.get_failure_rate(theme) == 0.90
-    assert theme in cartography.saturated_themes
+    assert theme in cartography.saturated_categories
 
 
 def test_theme_saturation_not_triggered_with_low_fail_rate() -> None:
@@ -72,7 +72,7 @@ def test_theme_saturation_not_triggered_with_low_fail_rate() -> None:
 
     assert cartography.get_experiment_count(theme) == 25
     assert cartography.get_failure_rate(theme) < 0.85
-    assert theme not in cartography.saturated_themes
+    assert theme not in cartography.saturated_categories
 
 
 def test_theme_saturation_ratio_condition() -> None:
@@ -89,8 +89,8 @@ def test_theme_saturation_ratio_condition() -> None:
     for _ in range(5):
         cartography.record_experiment(t2, passed=False)
 
-    assert t1 in cartography.saturated_themes
-    assert t2 not in cartography.saturated_themes  # N < 20
+    assert t1 in cartography.saturated_categories
+    assert t2 not in cartography.saturated_categories  # N < 20
 
 
 # ============================================================================
@@ -114,7 +114,7 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
             fitness=0.30,
             rejection_reasons=["HIGH_TURNOVER"],
             is_positive=False,
-            theme="PRICE_MOMENTUM_REVERSAL",
+            category="PRICE_MOMENTUM_REVERSAL",
         ),
         RelevantMemoryItem(
             item_id="item-2",
@@ -124,7 +124,7 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
             fitness=0.28,
             rejection_reasons=["HIGH_TURNOVER"],
             is_positive=False,
-            theme="PRICE_MOMENTUM_REVERSAL",
+            category="PRICE_MOMENTUM_REVERSAL",
         ),
         RelevantMemoryItem(
             item_id="item-3",
@@ -134,7 +134,7 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
             fitness=0.40,
             rejection_reasons=["LOW_SHARPE"],
             is_positive=False,
-            theme="VOLUME_LIQUIDITY",
+            category="VOLUME_LIQUIDITY",
         ),
         RelevantMemoryItem(
             item_id="item-4",
@@ -144,7 +144,7 @@ def test_prior_feedback_deduplicates_expressions_and_limits_to_max_2() -> None:
             fitness=0.20,
             rejection_reasons=["LOW_FITNESS"],
             is_positive=False,
-            theme="VOLUME_LIQUIDITY",
+            category="VOLUME_LIQUIDITY",
         ),
     ]
 

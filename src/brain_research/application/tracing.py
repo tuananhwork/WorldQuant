@@ -231,8 +231,7 @@ ALLOWED_ROOT_METADATA_KEYS: set[str] = {
     "wqb_adapter_mode",
     "source_uris",
     "category",
-    "theme",
-    "selected_theme",
+    "topic",
     "total_simulations",
     "total_candidates",
     "run_verdict",
@@ -1414,11 +1413,10 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 if isinstance(result, dict)
                 else None
             ) or []
-            cat_val = contract.get("category") or contract.get("selected_theme")
+            cat_val = contract.get("category")
             output.update(
                 {
                     "category": cat_val,
-                    "selected_theme": cat_val,
                     "opportunity_id": contract.get("opportunity_id"),
                     "target_categories": contract.get("target_categories") or [],
                     "selected_prompt_fields": fields if isinstance(fields, list) else [],
@@ -1428,7 +1426,7 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
         elif name == "research_manager":
             alloc = _safe_dict(result, "research_allocation")
             budget = _safe_dict(result, "research_budget")
-            cat_val = alloc.get("category") or alloc.get("selected_theme")
+            cat_val = alloc.get("category")
             output.update(
                 {
                     "allocation_id": alloc.get("allocation_id"),
@@ -1437,7 +1435,6 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                     "selected_branch_id": alloc.get("selected_branch_id"),
                     "selected_opportunity_id": alloc.get("selected_opportunity_id"),
                     "category": cat_val,
-                    "selected_theme": cat_val,
                     "objective": alloc.get("objective"),
                     "expected_information_gain": alloc.get("expected_information_gain"),
                     "estimated_cost": alloc.get("estimated_cost"),
@@ -2331,9 +2328,9 @@ def _extract_node_trace_metadata(name: str, state: GraphState) -> dict[str, Any]
     plan = _safe_dict(state, "experiment_plan") or _safe_dict(state, "plan")
     if plan.get("plan_id"):
         metadata["plan_id"] = plan.get("plan_id")
-    theme = state.get("research_topic") or state.get("theme")
-    if theme:
-        metadata["theme"] = theme
+    topic = state.get("research_topic")
+    if topic:
+        metadata["topic"] = topic
     # ADR-204: Tag inner graph cycle lineage so long iterative runs are distinguishable
     exp_count = len(state.get("experiments") or [])
     metadata["experiment_cycle"] = exp_count

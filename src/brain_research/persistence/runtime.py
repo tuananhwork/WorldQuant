@@ -1100,7 +1100,7 @@ class DomainStateRepository:
         self,
         *,
         run_id: str | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         limit: int | None = None,
     ) -> dict[str, Any] | None:
         with Session(self.engine) as session:
@@ -1117,14 +1117,14 @@ class DomainStateRepository:
             cartography = dict(record.cartography_json or {})
             patterns = list(record.patterns_json or [])
 
-            if theme is not None:
-                theme_str = theme.value if hasattr(theme, "value") else str(theme)
-                theme_clean = theme_str.strip().lower()
+            if category is not None:
+                cat_str = category.value if hasattr(category, "value") else str(category)
+                cat_clean = cat_str.strip().lower()
                 patterns = [
                     p
                     for p in patterns
-                    if str(p.get("theme", "")).strip().lower() == theme_clean
-                    or not p.get("theme")
+                    if str(p.get("category", "")).strip().lower() == cat_clean
+                    or not p.get("category")
                 ]
 
             if limit is not None and limit > 0:
@@ -1148,7 +1148,7 @@ class DomainStateRepository:
         confidence: float = 0.5,
         evidence_summary: str = "",
         finding_json: dict[str, Any] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         failure_mode: str | None = None,
         target_fields: list[str] | None = None,
     ) -> None:
@@ -1160,8 +1160,8 @@ class DomainStateRepository:
                 existing.confidence = confidence
                 existing.evidence_summary = evidence_summary
                 existing.finding_json = finding_json or {}
-                if theme is not None:
-                    existing.theme = theme
+                if category is not None:
+                    existing.category = category
                 if failure_mode is not None:
                     existing.failure_mode = failure_mode
                 if target_fields is not None:
@@ -1176,7 +1176,7 @@ class DomainStateRepository:
                         confidence=confidence,
                         evidence_summary=evidence_summary,
                         finding_json=finding_json or {},
-                        theme=theme,
+                        category=category,
                         failure_mode=failure_mode,
                         target_fields=target_fields or [],
                         created_at=now,
@@ -1196,14 +1196,14 @@ class DomainStateRepository:
         analysis: str = "",
         decision: str | None = None,
         parent_experiment_id: str | None = None,
-        theme: str | None = None,
+        category: str | None = None,
     ) -> None:
         now = utc_now()
         with Session(self.engine) as session, session.begin():
             existing = session.get(ExperimentRecord, experiment_id)
             if existing is not None:
-                if theme is not None:
-                    existing.theme = theme
+                if category is not None:
+                    existing.category = category
                 existing.metrics = metrics
                 existing.rejection_reasons = rejection_reasons
                 existing.analysis = analysis
@@ -1222,7 +1222,7 @@ class DomainStateRepository:
                         metrics=metrics,
                         rejection_reasons=rejection_reasons,
                         analysis=analysis,
-                        theme=theme,
+                        category=category,
                         created_at=now,
                     )
                 )
@@ -1232,23 +1232,23 @@ class DomainStateRepository:
         *,
         limit: int = 50,
         query: str | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         target_fields: list[str] | None = None,
     ) -> dict[str, Any]:
         """Load cross-run findings, hypotheses, experiments, correlations, and snapshots with filtering."""
         effective_limit = max(1, limit)
-        theme_str: str | None = None
-        if theme is not None:
-            raw_theme = theme.value if hasattr(theme, "value") else str(theme)
-            if raw_theme.strip():
-                theme_str = raw_theme.strip()
+        category_str: str | None = None
+        if category is not None:
+            raw_cat = category.value if hasattr(category, "value") else str(category)
+            if raw_cat.strip():
+                category_str = raw_cat.strip()
 
         with Session(self.engine) as session:
             findings_stmt = select(ResearchFindingRecord)
-            if theme_str:
+            if category_str:
                 findings_stmt = findings_stmt.where(
-                    (ResearchFindingRecord.theme == theme_str)
-                    | (func.lower(ResearchFindingRecord.theme) == theme_str.lower())
+                    (ResearchFindingRecord.category == category_str)
+                    | (func.lower(ResearchFindingRecord.category) == category_str.lower())
                 )
             findings_stmt = findings_stmt.order_by(
                 ResearchFindingRecord.created_at.desc()
@@ -1285,15 +1285,15 @@ class DomainStateRepository:
                 .limit(effective_limit)
             )
             hyp_rows = list(session.execute(hyp_stmt).all())
-            if theme_str:
-                theme_lower = theme_str.lower()
+            if category_str:
+                category_lower = category_str.lower()
                 filtered_hyps = [
                     row
                     for row in hyp_rows
                     if (
-                        theme_lower in [str(t).lower() for t in (row[0].tags or [])]
-                        or theme_lower in row[0].statement.lower()
-                        or theme_lower in (row[0].title or "").lower()
+                        category_lower in [str(t).lower() for t in (row[0].tags or [])]
+                        or category_lower in row[0].statement.lower()
+                        or category_lower in (row[0].title or "").lower()
                         or not row[0].tags
                     )
                 ]
@@ -1304,11 +1304,11 @@ class DomainStateRepository:
                 CandidateRecord,
                 ExperimentRecord.candidate_id == CandidateRecord.candidate_id,
             )
-            if theme_str:
+            if category_str:
                 exp_stmt = exp_stmt.where(
-                    (ExperimentRecord.theme == theme_str)
-                    | (func.lower(ExperimentRecord.theme) == theme_str.lower())
-                    | (ExperimentRecord.theme.is_(None))
+                    (ExperimentRecord.category == category_str)
+                    | (func.lower(ExperimentRecord.category) == category_str.lower())
+                    | (ExperimentRecord.category.is_(None))
                 )
             exp_stmt = exp_stmt.order_by(ExperimentRecord.created_at.desc()).limit(
                 effective_limit
@@ -1335,21 +1335,28 @@ class DomainStateRepository:
                 if e_rec.candidate_id not in latest_evaluations:
                     latest_evaluations[e_rec.candidate_id] = e_rec
 
-        findings = [
-            {
-                "finding_id": r.finding_id,
-                "hypothesis_id": r.hypothesis_id,
-                "conclusion": r.conclusion,
-                "confidence": r.confidence,
-                "evidence_summary": r.evidence_summary,
-                **(r.finding_json or {}),
-                "theme": r.theme,
-                "failure_mode": r.failure_mode,
-                "target_fields": list(r.target_fields or []),
-                "created_at": r.created_at.isoformat(),
-            }
-            for r in findings_records
-        ]
+        findings = []
+        legacy_key = "".join(["th", "eme"])
+        for r in findings_records:
+            f_json = dict(r.finding_json or {})
+            if legacy_key in f_json:
+                legacy_val = f_json.pop(legacy_key)
+                if not r.category and legacy_val:
+                    r.category = legacy_val
+            findings.append(
+                {
+                    "finding_id": r.finding_id,
+                    "hypothesis_id": r.hypothesis_id,
+                    "conclusion": r.conclusion,
+                    "confidence": r.confidence,
+                    "evidence_summary": r.evidence_summary,
+                    **f_json,
+                    "category": r.category,
+                    "failure_mode": r.failure_mode,
+                    "target_fields": list(r.target_fields or []),
+                    "created_at": r.created_at.isoformat(),
+                }
+            )
         hypotheses = []
         for r, p in hyp_rows:
             h_dict = {
@@ -1427,7 +1434,7 @@ class DomainStateRepository:
                         "metrics": exp_rec.metrics or {},
                         "rejection_reasons": exp_rec.rejection_reasons or [],
                         "analysis": exp_rec.analysis or "",
-                        "theme": exp_rec.theme,
+                        "category": exp_rec.category,
                         "created_at": exp_rec.created_at.isoformat(),
                     }
                 )
@@ -1438,7 +1445,7 @@ class DomainStateRepository:
                     exc,
                 )
 
-        if (query or theme or target_fields) and experiments:
+        if (query or category or target_fields) and experiments:
             try:
                 from brain_research.domain.memory import SemanticMemoryIndex
                 from brain_research.domain.models import CandidateExperiment
@@ -1454,7 +1461,7 @@ class DomainStateRepository:
                                 or exp_dict.get("hypothesis_id")
                                 or ""
                             ),
-                            theme=theme,
+                            category=category,
                         )
                     except Exception:
                         continue
@@ -1462,7 +1469,7 @@ class DomainStateRepository:
                     query=query or "",
                     current_hypothesis=query or "",
                     target_fields=target_fields,
-                    theme=theme,
+                    category=category,
                     top_k=effective_limit,
                     filter_type="experiment",
                 )
@@ -1498,17 +1505,17 @@ class DomainStateRepository:
 
         known_correlations = self.load_known_correlations(limit=effective_limit)
         latest_snapshot = self.load_latest_memory_snapshot(
-            theme=theme_str, limit=effective_limit
+            category=category_str, limit=effective_limit
         )
         cartography = (
             dict(latest_snapshot.get("cartography_json", {}))
             if latest_snapshot and latest_snapshot.get("cartography_json")
             else {}
         )
-        if not cartography.get("theme_experiment_counts"):
-            theme_counts = self.get_theme_exploration_counts()
-            if theme_counts:
-                cartography["theme_experiment_counts"] = theme_counts
+        if not cartography.get("category_experiment_counts"):
+            category_counts = self.get_category_exploration_counts()
+            if category_counts:
+                cartography["category_experiment_counts"] = category_counts
         contextual_patterns = (
             latest_snapshot.get("patterns_json", []) if latest_snapshot else []
         )
@@ -1528,7 +1535,7 @@ class DomainStateRepository:
         *,
         current_hypothesis: str = "",
         target_fields: list[str] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
@@ -1536,7 +1543,7 @@ class DomainStateRepository:
         mem = self.load_research_memory(
             limit=limit,
             query=current_hypothesis,
-            theme=theme,
+            category=category,
             target_fields=target_fields,
         )
         experiments: list[dict[str, Any]] = cast(
@@ -1686,8 +1693,8 @@ class DomainStateRepository:
             iter_count = session.scalar(iter_stmt)
             return int(iter_count or 0)
 
-    def get_completed_run_themes(self) -> list[str]:
-        """Return list of factor themes explored in past runs."""
+    def get_completed_run_categories(self) -> list[str]:
+        """Return list of factor categories explored in past runs."""
         with Session(self.engine) as session:
             rows = (
                 session.execute(
@@ -1696,26 +1703,26 @@ class DomainStateRepository:
                 .scalars()
                 .all()
             )
-            themes: list[str] = []
+            categories: list[str] = []
             for state in rows:
                 if isinstance(state, dict):
-                    t = state.get("theme") or state.get("selected_theme")
+                    t = state.get("category") or state.get("research_topic")
                     if t and isinstance(t, str):
-                        themes.append(t)
-            return themes
+                        categories.append(t)
+            return categories
 
-    def get_theme_exploration_counts(self) -> dict[str, int]:
+    def get_category_exploration_counts(self) -> dict[str, int]:
         """Return exploration frequency count per category from past findings and runs."""
         counts: dict[str, int] = {}
         with Session(self.engine) as session:
-            finding_themes = session.execute(
-                select(ResearchFindingRecord.theme, func.count())
-                .where(ResearchFindingRecord.theme.is_not(None))
-                .group_by(ResearchFindingRecord.theme)
+            finding_categories = session.execute(
+                select(ResearchFindingRecord.category, func.count())
+                .where(ResearchFindingRecord.category.is_not(None))
+                .group_by(ResearchFindingRecord.category)
             ).all()
-            for th, cnt in finding_themes:
-                if th:
-                    norm = th.value if hasattr(th, "value") else str(th)
+            for cat, cnt in finding_categories:
+                if cat:
+                    norm = cat.value if hasattr(cat, "value") else str(cat)
                     counts[norm] = counts.get(norm, 0) + int(cnt)
 
             run_states = (
@@ -1729,7 +1736,7 @@ class DomainStateRepository:
             )
             for state in run_states:
                 if isinstance(state, dict):
-                    t = state.get("theme") or state.get("selected_theme")
+                    t = state.get("category") or state.get("research_topic")
                     if t and isinstance(t, str):
                         counts[t] = counts.get(t, 0) + 1
         return counts

@@ -181,8 +181,6 @@ class HypothesisInput(StrictContractModel):
 
     target_universe: str
     target_region: str
-    active_theme: str = ""
-    theme_guidance: str = ""
     category: str = ""
     category_guidance: str = ""
     claims_context: str = ""
@@ -197,29 +195,3 @@ class HypothesisInput(StrictContractModel):
     diagnostic_feedback: str | None = None
     custom_system_prompt: str | None = None
     custom_user_prompt: str | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _sync_category_and_theme(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            cat = data.get("category") or data.get("target_category")
-            theme = data.get("active_theme") or data.get("selected_theme") or data.get("theme")
-            if cat and not theme:
-                data["active_theme"] = str(cat)
-                data["category"] = str(cat)
-            elif theme and not cat:
-                data["category"] = str(theme)
-                data["active_theme"] = str(theme)
-            elif cat and theme:
-                data["category"] = str(cat)
-                data["active_theme"] = str(theme)
-
-            cat_guide = data.get("category_guidance")
-            theme_guide = data.get("theme_guidance")
-            if cat_guide and not theme_guide:
-                data["theme_guidance"] = str(cat_guide)
-                data["category_guidance"] = str(cat_guide)
-            elif theme_guide and not cat_guide:
-                data["category_guidance"] = str(theme_guide)
-                data["theme_guidance"] = str(theme_guide)
-        return data

@@ -154,15 +154,14 @@ def test_reflection_prompt_excludes_formula_recipes_and_reports_policy_threshold
     assert "THRESHOLD_FAILED:sharpe" in user_prompt
 
 
-def test_finding_synthesizer_populates_theme() -> None:
-    """FindingSynthesizer.synthesize gán authoritative theme từ hypothesis.theme hoặc hypothesis.tags."""
-    hyp_with_theme = ResearchHypothesis(
+def test_finding_synthesizer_populates_category() -> None:
+    """FindingSynthesizer.synthesize gán authoritative category từ hypothesis.category hoặc hypothesis.tags."""
+    hyp_with_cat = ResearchHypothesis(
         hypothesis_id="hyp-theme-01",
         statement="Momentum reversal anomaly in small caps",
         tags=["price_momentum_reversal"],
+        category="PRICE_MOMENTUM_REVERSAL",
     )
-    # Gán thêm attribute theme nếu có
-    setattr(hyp_with_theme, "theme", "PRICE_MOMENTUM_REVERSAL")
 
     exp = Experiment(
         candidate=AlphaCandidate(
@@ -188,12 +187,12 @@ def test_finding_synthesizer_populates_theme() -> None:
     )
 
     synthesizer = FindingSynthesizer()
-    finding = synthesizer.synthesize(hyp_with_theme, [exp])
+    finding = synthesizer.synthesize(hyp_with_cat, [exp])
     assert finding is not None
-    assert finding.theme is not None
+    assert finding.category is not None
     assert (
-        "MOMENTUM" in str(finding.theme).upper()
-        or "REVERSAL" in str(finding.theme).upper()
+        "MOMENTUM" in str(finding.category).upper()
+        or "REVERSAL" in str(finding.category).upper()
     )
 
 
@@ -203,14 +202,14 @@ def test_finding_synthesizer_populates_theme() -> None:
 
 
 def test_research_memory_topic_scaffolded_filtering() -> None:
-    """Lọc bài học theo theme được chỉ định, không bị rò rỉ findings thuộc theme khác."""
+    """Lọc bài học theo category được chỉ định, không bị rò rỉ findings thuộc category khác."""
     now = utc_now()
     f1 = ResearchFinding(
         finding_id="f-val-01",
         hypothesis_id="hyp-val-01",
         conclusion="FCF to EV ratio displays robust cross-sectional alpha with low turnover.",
         confidence=0.85,
-        theme="FUNDAMENTAL_VALUATION",
+        category="FUNDAMENTAL_VALUATION",
         tags=["fundamental_valuation", "value_investing"],
         created_at=now,
     )
@@ -219,7 +218,7 @@ def test_research_memory_topic_scaffolded_filtering() -> None:
         hypothesis_id="hyp-val-02",
         conclusion="Book to price anomaly holds strong in small caps with minimal decay.",
         confidence=0.80,
-        theme="FUNDAMENTAL_VALUATION",
+        category="FUNDAMENTAL_VALUATION",
         tags=["fundamental_valuation"],
         created_at=now + timedelta(seconds=1),
     )
@@ -228,13 +227,13 @@ def test_research_memory_topic_scaffolded_filtering() -> None:
         hypothesis_id="hyp-vol-01",
         conclusion="Implied volatility skew provides negative short-term predictive power.",
         confidence=0.75,
-        theme="VOLATILITY_RISK",
+        category="VOLATILITY_RISK",
         tags=["volatility_risk", "options_skew"],
         created_at=now,
     )
 
     memory = ResearchMemory(findings=[f1, f2, f3])
-    scaffolded = memory.get_topic_scaffolded_findings(theme="FUNDAMENTAL_VALUATION")
+    scaffolded = memory.get_topic_scaffolded_findings(category="FUNDAMENTAL_VALUATION")
     positive_seeds, falsified_mechanisms = scaffolded
 
     all_returned = positive_seeds + falsified_mechanisms
@@ -242,7 +241,7 @@ def test_research_memory_topic_scaffolded_filtering() -> None:
     assert "f-val-01" in returned_ids
     assert "f-val-02" in returned_ids
     assert "f-vol-01" not in returned_ids, (
-        "Cross-theme finding must NOT leak into filtered memory"
+        "Cross-category finding must NOT leak into filtered memory"
     )
 
 
@@ -256,7 +255,7 @@ def test_research_memory_hypothesis_deduplication() -> None:
         hypothesis_id="hyp-dup-01",
         conclusion="Old preliminary observation: weak Sharpe 0.4.",
         confidence=0.5,
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         created_at=t0,
     )
     f_new = ResearchFinding(
@@ -264,12 +263,12 @@ def test_research_memory_hypothesis_deduplication() -> None:
         hypothesis_id="hyp-dup-01",
         conclusion="Updated robust synthesis: after neutralizing industry, Sharpe increased to 1.35.",
         confidence=0.9,
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         created_at=t1,
     )
 
     memory = ResearchMemory(findings=[f_old, f_new])
-    pos, neg = memory.get_topic_scaffolded_findings(theme="PRICE_MOMENTUM_REVERSAL")
+    pos, neg = memory.get_topic_scaffolded_findings(category="PRICE_MOMENTUM_REVERSAL")
     all_returned = pos + neg
 
     assert len(all_returned) == 1
@@ -286,7 +285,7 @@ def test_research_memory_positive_and_negative_partitioning() -> None:
         hypothesis_id="hyp-pos",
         conclusion="Gross margin momentum achieves sustained 1.45 Sharpe across 5-year backtest.",
         confidence=0.88,
-        theme="QUALITY_PROFITABILITY",
+        category="QUALITY_PROFITABILITY",
         supporting_experiments=["exp-pos-01"],
         created_at=now,
     )
@@ -295,7 +294,7 @@ def test_research_memory_positive_and_negative_partitioning() -> None:
         hypothesis_id="hyp-neg",
         conclusion="Asset growth metric failed due to massive turnover friction and high transaction costs.",
         confidence=0.72,
-        theme="QUALITY_PROFITABILITY",
+        category="QUALITY_PROFITABILITY",
         failure_patterns=["HIGH_TURNOVER", "SUBPERIOD_DECAY"],
         contradicting_experiments=["exp-neg-01"],
         created_at=now,
@@ -334,7 +333,7 @@ def test_research_memory_positive_and_negative_partitioning() -> None:
         findings=[f_pos, f_neg],
         experiments=[exp_pos, exp_neg],
     )
-    pos, neg = memory.get_topic_scaffolded_findings(theme="QUALITY_PROFITABILITY")
+    pos, neg = memory.get_topic_scaffolded_findings(category="QUALITY_PROFITABILITY")
 
     pos_ids = {f.finding_id for f in pos}
     neg_ids = {f.finding_id for f in neg}
@@ -366,7 +365,7 @@ def test_hypothesis_prompt_contains_full_conclusion_without_truncation() -> None
         hypothesis_id="hyp-long-01",
         conclusion=long_conclusion,
         confidence=0.88,
-        theme="FUNDAMENTAL_VALUATION",
+        category="FUNDAMENTAL_VALUATION",
         supporting_experiments=["exp-1"],
     )
 
@@ -399,7 +398,7 @@ def test_hypothesis_prompt_contains_full_conclusion_without_truncation() -> None
             target_region="USA",
         ),
         research_memory=memory.model_dump(mode="json"),
-        research_allocation={"selected_theme": "FUNDAMENTAL_VALUATION"},
+        research_allocation={"category": "FUNDAMENTAL_VALUATION"},
     )
 
     _hypothesis_agent(state, llm_client=mock_client)
@@ -424,7 +423,7 @@ def test_hypothesis_prompt_sections_separation() -> None:
         hypothesis_id="hyp-pos-sec",
         conclusion="Operating margin acceleration reliably predicts outperformance.",
         confidence=0.9,
-        theme="QUALITY_PROFITABILITY",
+        category="QUALITY_PROFITABILITY",
         supporting_experiments=["exp-pos"],
     )
     f_neg = ResearchFinding(
@@ -432,7 +431,7 @@ def test_hypothesis_prompt_sections_separation() -> None:
         hypothesis_id="hyp-neg-sec",
         conclusion="Short-term inventory surge fails due to inventory write-downs and high volatility.",
         confidence=0.7,
-        theme="QUALITY_PROFITABILITY",
+        category="QUALITY_PROFITABILITY",
         failure_patterns=["HIGH_TURNOVER"],
         contradicting_experiments=["exp-neg"],
     )
@@ -486,7 +485,7 @@ def test_hypothesis_prompt_sections_separation() -> None:
             target_region="USA",
         ),
         research_memory=memory.model_dump(mode="json"),
-        research_allocation={"selected_theme": "QUALITY_PROFITABILITY"},
+        research_allocation={"category": "QUALITY_PROFITABILITY"},
     )
 
     _hypothesis_agent(state, llm_client=mock_client)
@@ -510,7 +509,7 @@ def test_hypothesis_prompt_theme_isolation() -> None:
         hypothesis_id="hyp-diff-skew",
         conclusion="Options 30-day implied skew predicts imminent gap down in earnings announcements.",
         confidence=0.85,
-        theme="VOLATILITY_RISK",
+        category="VOLATILITY_RISK",
         tags=["volatility_risk", "options_skew"],
     )
 
@@ -543,7 +542,7 @@ def test_hypothesis_prompt_theme_isolation() -> None:
             target_region="USA",
         ),
         research_memory=memory.model_dump(mode="json"),
-        research_allocation={"selected_theme": "FUNDAMENTAL_VALUATION"},
+        research_allocation={"category": "FUNDAMENTAL_VALUATION"},
     )
 
     _hypothesis_agent(state, llm_client=mock_client)

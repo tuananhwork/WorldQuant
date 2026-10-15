@@ -50,7 +50,7 @@ def test_materialize_contract_basic_fields_preserved():
     }
     contract = _materialize_allocation_contract(allocation)
     assert "allocation_id" in contract
-    assert "selected_theme" in contract or "target_categories" in contract
+    assert "category" in contract or "target_categories" in contract
     assert isinstance(contract.get("target_categories", []), list)
 
 

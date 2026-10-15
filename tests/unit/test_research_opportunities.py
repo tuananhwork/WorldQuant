@@ -31,7 +31,7 @@ def test_factor_cartography_recording() -> None:
 
     # Record 1 failed experiment
     cartography.record_experiment(
-        theme="PRICE_VOLUME",
+        category="PRICE_VOLUME",
         passed=False,
         rejection_reasons=["HIGH_TURNOVER"],
         fields_used=["close", "open"],
@@ -40,13 +40,13 @@ def test_factor_cartography_recording() -> None:
     assert cartography.get_failure_rate("PRICE_VOLUME") == 1.0
     assert (
         "HIGH_TURNOVER"
-        in cartography.theme_failure_patterns["PRICE_VOLUME"]
+        in cartography.category_failure_patterns["PRICE_VOLUME"]
     )
     assert "close" in cartography.explored_field_tokens
 
     # Record 1 passed experiment
     cartography.record_experiment(
-        theme="PRICE_VOLUME",
+        category="PRICE_VOLUME",
         passed=True,
     )
     assert cartography.get_experiment_count("PRICE_VOLUME") == 2
@@ -110,7 +110,7 @@ def test_research_manager_allocates_opportunity_when_hypotheses_exhausted() -> N
 
     assert alloc.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
     assert alloc.selected_opportunity_id is not None
-    assert alloc.selected_theme is not None
+    assert alloc.category is not None
     assert "opportunity" in alloc.objective.lower()
 
 
@@ -139,7 +139,7 @@ def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
         ],
         hypothesis="Analyst estimate revisions predict returns",
         title="Estimate revision persistence",
-        theme="ANALYST_SENTIMENT",
+        category="ANALYST_SENTIMENT",
         target_categories=["Analyst"],
         target_field_keywords=["estimate", "revision"],
         created_at=datetime.now(timezone.utc),
@@ -149,7 +149,7 @@ def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
         "discover_and_rank",
         lambda **kwargs: [
             ResearchOpportunity(
-                theme="FUNDAMENTAL_VALUATION",
+                category="FUNDAMENTAL_VALUATION",
                 title="Unrelated valuation",
                 economic_rationale="book value",
             )
@@ -160,7 +160,7 @@ def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
         goal=goal, hypotheses=[], experiments=[], packet=packet
     )
 
-    assert allocation.selected_theme == "Analyst" or allocation.selected_opportunity_id != ""
+    assert allocation.category == "ANALYST_SENTIMENT" or allocation.selected_opportunity_id != ""
     assert allocation.selected_opportunity_id != ""
     assert allocation.metadata["packet_id"] == packet.packet_id
     assert allocation.metadata["target_categories"] == ["Analyst"]

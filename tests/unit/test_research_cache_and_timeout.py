@@ -57,13 +57,13 @@ def test_research_packet_preserves_theme() -> None:
     packet = builder.build(
         [artifact],
         hypothesis="Quality & Profitability Macro",
-        theme="QUALITY_PROFITABILITY",
+        topic="QUALITY_PROFITABILITY",
     )
-    assert packet.theme == "QUALITY_PROFITABILITY"
+    assert packet.topic == "QUALITY_PROFITABILITY"
 
 
-def test_research_agent_passes_theme_to_packet(tmp_path: Path) -> None:
-    """AC-3: ResearchAgent.build_packet passes theme through to packet."""
+def test_research_agent_passes_topic_to_packet(tmp_path: Path) -> None:
+    """AC-3: ResearchAgent.build_packet passes topic through to packet."""
     settings = Settings(artifact_root=str(tmp_path))
     agent = ResearchAgent(settings, allowed_hosts={"fred.stlouisfed.org"})
 
@@ -85,9 +85,9 @@ def test_research_agent_passes_theme_to_packet(tmp_path: Path) -> None:
     packet = agent.build_packet(
         ["https://fred.stlouisfed.org/graph/fredgraph.csv?id=T10Y2Y"],
         hypothesis="Valuation Signal",
-        theme="FUNDAMENTAL_VALUATION",
+        topic="FUNDAMENTAL_VALUATION",
     )
-    assert packet.theme == "FUNDAMENTAL_VALUATION"
+    assert packet.topic == "FUNDAMENTAL_VALUATION"
 
 
 def test_source_timeout_default_is_short(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,7 +29,7 @@ def test_sanitize_root_trace_metadata_filters_leaf_attributes() -> None:
         "environment": "local",
         "requested_iterations": 5,
         "iteration_limit": 5,
-        "theme": "PRICE_MOMENTUM_REVERSAL",
+        "category": "PRICE_MOMENTUM_REVERSAL",
         # Leaked leaf attributes that must be stripped from root
         "candidate_id": "candidatepk-refine-0aa0181b-opt-s1v0",
         "variant_id": "candidatepk-refine-0aa0181b-opt-s1v0-decay-5",
@@ -46,7 +46,7 @@ def test_sanitize_root_trace_metadata_filters_leaf_attributes() -> None:
     # Allowed root run-level keys must be preserved
     assert clean_meta.get("run_id") == "run-test-123"
     assert clean_meta.get("version") == "runtime-2026-10-08"
-    assert clean_meta.get("theme") == "PRICE_MOMENTUM_REVERSAL"
+    assert clean_meta.get("category") == "PRICE_MOMENTUM_REVERSAL"
     assert clean_meta.get("iteration_limit") == 5
 
     # Leaked leaf keys must be filtered out
@@ -156,7 +156,7 @@ def test_data_cartographer_output_summary_includes_contract_fields() -> None:
         "status": "RUNNING",
         "selected_prompt_fields": ["close", "volume", "adv20"],
         "allocation_contract": {
-            "selected_theme": "PRICE_MOMENTUM_REVERSAL",
+            "category": "PRICE_MOMENTUM_REVERSAL",
             "opportunity_id": "opp-price_mo-123",
             "target_categories": ["Price Volume", "Volatility"],
         },
@@ -164,7 +164,7 @@ def test_data_cartographer_output_summary_includes_contract_fields() -> None:
 
     summary = _extract_node_output_summary("data_cartographer_agent", state_result)
 
-    assert summary.get("selected_theme") == "PRICE_MOMENTUM_REVERSAL"
+    assert summary.get("category") == "PRICE_MOMENTUM_REVERSAL"
     assert summary.get("opportunity_id") == "opp-price_mo-123"
     assert summary.get("selected_prompt_fields") == ["close", "volume", "adv20"]
     assert summary.get("prompt_fields_count") == 3

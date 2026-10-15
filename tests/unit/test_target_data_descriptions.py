@@ -116,7 +116,7 @@ def test_planner_formulate_opportunity_target_data_descriptions():
     )
     opp = ResearchOpportunity(
         opportunity_id="opp1",
-        theme="ANALYST_SENTIMENT",
+        category="ANALYST_SENTIMENT",
         title="Analyst Drift Opportunity",
         economic_rationale="Broker revision momentum drives post-earnings drift",
     )

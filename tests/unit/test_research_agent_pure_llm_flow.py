@@ -47,7 +47,7 @@ def test_assemble_research_packet_from_llm_idea() -> None:
         lineage_id="test-lineage",
         call_id="test-call",
         iteration_id="iteration-1",
-        theme="Analyst Estimates & Earnings Momentum",
+        topic="Analyst Estimates & Earnings Momentum",
     )
 
     assert isinstance(packet, ResearchPacket)
@@ -93,7 +93,6 @@ def test_research_agent_synthesizes_pure_llm_packet() -> None:
     )
 
     packet = agent.synthesize_pure_llm_packet(
-        theme="Fundamental Data & Financial Ratios",
         topic="Capital efficiency and asset turnover",
     )
 

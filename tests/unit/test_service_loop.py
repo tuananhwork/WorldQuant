@@ -47,7 +47,7 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
         iteration_id,
         simulation_settings,
         started_at,
-        theme=None,
+        topic=None,
         **kwargs,
     ):
         calls.append(iteration_id)
@@ -109,7 +109,7 @@ def test_run_loop_attempts_os_sync_only_once_and_keeps_all_iterations(
         iteration_id,
         simulation_settings,
         started_at,
-        theme=None,
+        topic=None,
         _sync_os_daily_pnl=True,
         **kwargs,
     ):
@@ -148,7 +148,7 @@ def test_run_once_supports_legacy_impl_signature_without_replaying(
         simulation_settings,
         started_at,
         lease_renewer=None,
-        theme=None,
+        topic=None,
         validation_only=False,
         trace_context=None,
     ):
@@ -185,7 +185,7 @@ def test_run_once_filters_legacy_signature_wrapped_by_mock(tmp_path, monkeypatch
         simulation_settings,
         started_at,
         lease_renewer=None,
-        theme=None,
+        topic=None,
         validation_only=False,
         trace_context=None,
     ):
@@ -226,7 +226,7 @@ def test_run_once_uses_mock_side_effect_signature_over_wrapped_signature(
         simulation_settings,
         started_at,
         lease_renewer=None,
-        theme=None,
+        topic=None,
         validation_only=False,
         trace_context=None,
     ):
@@ -296,7 +296,7 @@ def test_run_loop_does_not_overwrite_completed_without_submission(
         iteration_id,
         simulation_settings,
         started_at,
-        theme=None,
+        topic=None,
         **kwargs,
     ):
         calls.append(iteration_id)

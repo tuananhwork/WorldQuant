@@ -382,7 +382,7 @@ def test_generator_nodes_inherit_unified_retry() -> None:
     gen = PureLLMResearchGenerator(
         client=client, settings=settings, catalog=default_catalog()
     )
-    idea = gen.generate_idea(theme="MOMENTUM")
+    idea = gen.generate_idea(topic="MOMENTUM")
 
     assert attempts == 4
     assert idea.anomaly_name == "Unified Retry Momentum"

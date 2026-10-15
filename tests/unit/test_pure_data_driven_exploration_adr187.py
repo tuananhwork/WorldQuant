@@ -20,8 +20,8 @@ def test_opportunity_engine_does_not_generate_macro_cross_asset_opportunities():
     cartography = FactorCartography()
 
     opps = engine.discover_and_rank(cartography=cartography, memory=None)
-    themes = [opp.theme for opp in opps]
-    assert "MACRO_CROSS_ASSET" not in themes
+    categories = [opp.category for opp in opps]
+    assert "MACRO_CROSS_ASSET" not in categories
 
 
 def test_pure_llm_research_generator_handles_none_theme_cleanly():
@@ -31,7 +31,7 @@ def test_pure_llm_research_generator_handles_none_theme_cleanly():
     settings = load_settings()
     gen = PureLLMResearchGenerator(client=mock_client, settings=settings, catalog=catalog)
 
-    sys_prompt, usr_prompt = gen.build_research_prompt(theme=None)
+    sys_prompt, usr_prompt = gen.build_research_prompt(topic=None)
 
     # Prompt must be open and data-driven without rigid theme boxing
     assert "Target Factor Theme:" not in usr_prompt

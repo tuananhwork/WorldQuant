@@ -212,10 +212,10 @@ def test_research_agent_purges_legacy_theme_references_per_adr218() -> None:
         research_deduplicator=mock_dedup,
     )
 
-    # When no topic or theme is supplied, it must not default to 'General Quantitative Factor'
-    agent.synthesize_pure_llm_packet(topic=None, theme=None)
+    # When no topic is supplied, it must not default to 'General Quantitative Factor'
+    agent.synthesize_pure_llm_packet(topic=None)
     call_kwargs = mock_dedup.generate_orthogonal_idea.call_args[1]
-    passed_topic = call_kwargs.get("topic") or call_kwargs.get("theme")
+    passed_topic = call_kwargs.get("topic")
     assert passed_topic != "General Quantitative Factor"
 
     # In generator metadata, topic is used instead of theme
@@ -227,6 +227,6 @@ def test_research_agent_purges_legacy_theme_references_per_adr218() -> None:
     call_kwargs = mock_client.complete_json.call_args[1]
     metadata = call_kwargs.get("metadata", {})
 
-    assert metadata.get("theme") != "General Quantitative Factor"
+    assert "theme" not in metadata
     assert "topic" in metadata
     assert metadata["topic"] == "accounting_accruals"

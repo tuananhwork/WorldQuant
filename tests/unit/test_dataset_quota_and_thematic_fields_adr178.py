@@ -89,7 +89,7 @@ def test_dataset_level_quota_limits_fields_per_dataset():
     # Even if query/vector search returns many fields from analyst4, quota must cap at 4
     resolved = _resolve_thematic_fields(
         catalog,
-        hypothesis={"statement": "Analyst consensus revision momentum", "theme": "Analyst"},
+        hypothesis={"statement": "Analyst consensus revision momentum", "category": "Analyst"},
         max_fields=50,
     )
 
@@ -112,7 +112,7 @@ def test_truncate_at_empty_does_not_dump_alphabetical_remainder():
     # Request matching only option fields
     resolved = _resolve_thematic_fields(
         catalog,
-        hypothesis={"statement": "Options skew", "theme": "Option", "target_categories": ["Option"]},
+        hypothesis={"statement": "Options skew", "category": "Option", "target_categories": ["Option"]},
         max_fields=50,
     )
 

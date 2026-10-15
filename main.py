@@ -518,7 +518,7 @@ def _run(args: argparse.Namespace) -> int:
                 source_uris=args.sources or None,
                 run_id=args.run_id,
                 max_iterations=args.max_iterations,
-                theme=getattr(args, "topic", None),
+                topic=getattr(args, "topic", None),
             )
             print(
                 json.dumps(
@@ -541,7 +541,7 @@ def _run(args: argparse.Namespace) -> int:
             result = service.run_once(
                 source_uris=args.sources or None,
                 run_id=args.run_id,
-                theme=getattr(args, "topic", None),
+                topic=getattr(args, "topic", None),
             )
             print(
                 json.dumps(

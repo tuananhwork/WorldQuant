@@ -464,7 +464,7 @@ class ResearchPacketBuilder:
         requested_sources_count: int | None = None,
         has_academic_source: bool = False,
         academic_success: bool = True,
-        theme: Any = None,
+        topic: Any = None,
         objective: str | None = None,
         packet_id: str | None = None,
         hypothesis_id: str | None = None,
@@ -723,8 +723,8 @@ class ResearchPacketBuilder:
             target_data_descriptions=target_descs,
             requested_sources_count=requested_sources_count or len(artifacts),
             successful_sources_count=len(artifacts),
-            theme=str(theme.value if hasattr(theme, "value") else theme)
-            if theme
+            topic=str(topic.value if hasattr(topic, "value") else topic)
+            if topic
             else None,
             source_urls={a.source_id: canonical_source_url(a.uri) for a in artifacts},
             claim_source_map={c.claim_id: list(c.source_ids) for c in claims},

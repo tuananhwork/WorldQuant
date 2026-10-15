@@ -171,8 +171,8 @@ def test_portfolio_saturation_detection() -> None:
             theme, f"ts_decay_linear(rank(close), {i + 1})"
         )
 
-    assert cartography.is_theme_saturated(theme) is True
-    assert cartography.get_theme_saturation_score(theme) >= 0.60
+    assert cartography.is_category_saturated(theme) is True
+    assert cartography.get_category_saturation_score(theme) >= 0.60
 
     hook = LocalPortfolioNoveltyHook()
     cand = _make_candidate("rank(close - open)")
@@ -184,12 +184,12 @@ def test_portfolio_saturation_detection() -> None:
     )
 
     assert assessment.diversification_assessment is not None
-    assert assessment.diversification_assessment.is_theme_saturated is True
+    assert assessment.diversification_assessment.is_category_saturated is True
     assert (
         assessment.policy_outcome
         == PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
     )
-    assert any("FACTOR_THEME_SATURATED" in r for r in assessment.rejection_reasons)
+    assert any("FACTOR_CATEGORY_SATURATED" in r for r in assessment.rejection_reasons)
 
 
 def test_diversification_scoring_uncorrelated_candidate() -> None:
@@ -303,7 +303,7 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
         candidate=cand_exp,
         rejection_reasons=[
             "PORTFOLIO_CORRELATION_TOO_HIGH:0.75>0.50",
-            "FACTOR_THEME_SATURATED:PRICE_MOMENTUM_REVERSAL",
+            "FACTOR_CATEGORY_SATURATED:PRICE_MOMENTUM_REVERSAL",
         ],
         metrics={"sharpe": 1.20, "turnover": 0.40},
     )

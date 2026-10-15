@@ -137,7 +137,7 @@ def test_allocation_contract_replaces_stale_theme_targets() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         hypothesis,
-        theme=None,
+        topic=None,
         catalog={"categories": ["Fundamental", "Price Volume"]},
     )
 
@@ -155,7 +155,7 @@ def test_opportunity_contract_overrides_theme_alias_targets() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         hypothesis,
-        theme="fundamental_quality",
+        topic="fundamental_quality",
         catalog={"categories": ["Fundamental", "Cash Flow", "Financial Ratios"]},
         allocation={
             "metadata": {

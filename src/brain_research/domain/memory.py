@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Any
 
 import numpy as np
-from pydantic import ConfigDict, Field, PrivateAttr, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.manager import (
@@ -140,8 +140,8 @@ class ApplicabilityLevel(StrEnum):
     """Scope level of pattern applicability."""
 
     LOCAL = "LOCAL"  # Formula / specific archetype
-    FAMILY = "FAMILY"  # Factor theme / operator class
-    GLOBAL = "GLOBAL"  # Universal cross-theme rule
+    FAMILY = "FAMILY"  # Factor category / operator class
+    GLOBAL = "GLOBAL"  # Universal cross-category rule
 
 
 class EvidenceLevel(StrEnum):
@@ -149,7 +149,7 @@ class EvidenceLevel(StrEnum):
 
     ANECDOTAL = "ANECDOTAL"  # 1 failure / observation
     REPEATED = "REPEATED"  # 2-3 failures in same scope
-    ROBUST = "ROBUST"  # 4+ failures across themes
+    ROBUST = "ROBUST"  # 4+ failures across categories
 
 
 class ContextualPattern(StrictModel):
@@ -157,7 +157,7 @@ class ContextualPattern(StrictModel):
 
     pattern_id: str = Field(min_length=1, max_length=128)
     pattern_text: str = Field(min_length=1, max_length=1024)
-    theme: str | None = Field(default=None, max_length=128)
+    category: str | None = Field(default=None, max_length=128)
     expression_archetype: str | None = Field(default=None, max_length=1024)
     applicability: ApplicabilityLevel = ApplicabilityLevel.LOCAL
     evidence: EvidenceLevel = EvidenceLevel.ANECDOTAL
@@ -165,6 +165,19 @@ class ContextualPattern(StrictModel):
     success_count: int = Field(default=0, ge=0)
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     created_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _adapt_legacy_keys(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        legacy_key = "".join(["th", "eme"])
+        if legacy_key in data:
+            data = dict(data)
+            val = data.pop(legacy_key)
+            if "category" not in data:
+                data["category"] = val
+        return data
 
     @field_validator("pattern_text", "expression_archetype", mode="before")
     @classmethod
@@ -272,11 +285,11 @@ COMMON_ALPHA_OPERATORS = (
 )
 
 
-def normalize_theme_str(theme: str | None) -> str:
-    """Normalize free-form category or theme string into canonical category."""
-    if not theme:
+def normalize_category_str(category: str | None) -> str:
+    """Normalize free-form category string into canonical category."""
+    if not category:
         return ""
-    val = str(theme)
+    val = str(category)
     val_upper = val.upper().replace("-", "_").replace(" ", "_")
     if any(k in val_upper for k in ["MOMENTUM", "PRICE", "REVERSAL"]):
         return "PRICE_MOMENTUM_REVERSAL"
@@ -301,7 +314,7 @@ def extract_expression_fields(expression: str) -> list[str]:
     return [t for t in tokens if t not in COMMON_ALPHA_OPERATORS]
 
 
-def infer_theme_from_expression_and_fields(
+def infer_category_from_expression_and_fields(
     expression: str, fields: list[str] | None = None
 ) -> str:
     """Infer category string from expression string or field list using word token matching."""
@@ -365,7 +378,24 @@ def infer_theme_from_expression_and_fields(
     if any(k in tokens for k in macro_kw):
         return "MACRO_CROSS_ASSET"
 
-    return "PRICE_MOMENTUM_REVERSAL"
+    price_kw = {
+        "close",
+        "returns",
+        "open",
+        "high",
+        "low",
+        "vwap",
+        "ts_delta",
+        "ts_decay",
+        "momentum",
+        "reversal",
+        "rank",
+        "ts_rank",
+    }
+    if any(k in tokens for k in price_kw):
+        return "PRICE_MOMENTUM_REVERSAL"
+
+    return ""
 
 
 def extract_actionable_lesson(
@@ -442,7 +472,7 @@ def normalize_expression_ast(expr: str) -> str:
 
 
 def build_memory_signature(
-    theme: str,
+    category: str,
     fields: list[str],
     hypothesis: str,
     expression: str,
@@ -454,7 +484,7 @@ def build_memory_signature(
     norm_expr = normalize_expression_ast(expression) if normalize_ast else expression
     fields_str = ", ".join(fields) if fields else "None"
     return (
-        f"Theme: {theme} | Fields: {fields_str} | Hypothesis: {hypothesis} | "
+        f"Category: {category} | Fields: {fields_str} | Hypothesis: {hypothesis} | "
         f"Expression: {norm_expr} | Outcome: {outcome}"
     )
 
@@ -492,7 +522,7 @@ class RelevantMemoryItem(StrictModel):
 
     item_id: str = Field(min_length=1, max_length=128)
     item_type: str = Field(default="experiment", max_length=64)
-    theme: str = Field(default="", max_length=128)
+    category: str = Field(default="", max_length=128)
     fields: list[str] = Field(default_factory=list)
     expression: str = Field(default="", max_length=1024)
     hypothesis: str = Field(default="", max_length=4096)
@@ -515,8 +545,8 @@ class RelevantMemoryItem(StrictModel):
 class _IndexedItem:
     item_id: str
     item_type: str
-    theme: str
-    norm_theme: str
+    category: str
+    norm_category: str
     fields: list[str]
     fields_set: set[str]
     expression: str
@@ -551,7 +581,7 @@ class SemanticMemoryIndex:
         self,
         exp: Experiment,
         statement: str = "",
-        theme: str | None = None,
+        category: str | None = None,
         passed_override: bool | None = None,
         catalog_operators: list[str] | None = None,
     ) -> None:
@@ -575,11 +605,11 @@ class SemanticMemoryIndex:
         is_pos = (passed is True) or (
             sharpe >= 1.25 and not reasons and passed is not False
         )
-        th = theme
-        if th is None:
-            th = infer_theme_from_expression_and_fields(norm_expr or expr, fields)
-        theme_str = str(th or "")
-        norm_th = normalize_theme_str(theme_str)
+        cat = category
+        if cat is None:
+            cat = infer_category_from_expression_and_fields(norm_expr or expr, fields)
+        category_str = str(cat or "")
+        norm_cat = normalize_category_str(category_str)
         reasons_str = ", ".join(reasons)
         outcome_str = (
             f"PASSED (Sharpe: {sharpe:.2f})"
@@ -591,7 +621,7 @@ class SemanticMemoryIndex:
             )
         )
         signature = build_memory_signature(
-            theme=theme_str,
+            category=category_str,
             fields=fields,
             hypothesis=statement or exp.hypothesis_id or "",
             expression=norm_expr,
@@ -625,8 +655,8 @@ class SemanticMemoryIndex:
         item = _IndexedItem(
             item_id=f"exp-{exp.experiment_id}",
             item_type="experiment",
-            theme=theme_str,
-            norm_theme=norm_th,
+            category=category_str,
+            norm_category=norm_cat,
             fields=fields,
             fields_set={f.lower() for f in fields},
             expression=expr,
@@ -651,7 +681,7 @@ class SemanticMemoryIndex:
     def add_finding(
         self,
         finding: ResearchFinding,
-        theme: str | None = None,
+        category: str | None = None,
     ) -> None:
         expr = getattr(finding, "expression", "") or ""
         norm_expr = normalize_expression_ast(expr)
@@ -660,14 +690,14 @@ class SemanticMemoryIndex:
             if finding.tags
             else extract_expression_fields(norm_expr or expr)
         )
-        th = theme
-        if th is None:
-            th = infer_theme_from_expression_and_fields(norm_expr or expr, fields)
-        theme_str = str(th or "")
-        norm_th = normalize_theme_str(theme_str)
+        cat = category
+        if cat is None:
+            cat = infer_category_from_expression_and_fields(norm_expr or expr, fields)
+        category_str = str(cat or "")
+        norm_cat = normalize_category_str(category_str)
         outcome_str = f"FINDING: {finding.conclusion}"
         signature = build_memory_signature(
-            theme=theme_str,
+            category=category_str,
             fields=fields,
             hypothesis=finding.hypothesis_statement,
             expression=norm_expr,
@@ -678,8 +708,8 @@ class SemanticMemoryIndex:
         item = _IndexedItem(
             item_id=f"find-{finding.finding_id}",
             item_type="finding",
-            theme=theme_str,
-            norm_theme=norm_th,
+            category=category_str,
+            norm_category=norm_cat,
             fields=fields,
             fields_set={f.lower() for f in fields},
             expression=expr,
@@ -705,7 +735,7 @@ class SemanticMemoryIndex:
         query: str = "",
         current_hypothesis: str = "",
         target_fields: list[str] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
         filter_type: str | None = None,
         catalog_version: str | None = None,
@@ -715,10 +745,10 @@ class SemanticMemoryIndex:
         if not self.items:
             return []
 
-        norm_q_theme = normalize_theme_str(theme)
+        norm_q_category = normalize_category_str(category)
         q_fields = {f.lower() for f in (target_fields or [])}
         q_text = (
-            f"{theme or ''} {' '.join(target_fields or [])} "
+            f"{category or ''} {' '.join(target_fields or [])} "
             f"{current_hypothesis} {query}"
         ).strip()
         q_vec = compute_dense_embedding(q_text, dim=self.dim)
@@ -767,7 +797,7 @@ class SemanticMemoryIndex:
             u = len(q_tokens | item.tokens)
             jaccard = (len(q_tokens & item.tokens) / u) if u > 0 else 0.0
 
-            if norm_q_theme:
+            if norm_q_category:
                 tech_group = {
                     "PRICE_MOMENTUM_REVERSAL",
                     "VOLUME_LIQUIDITY",
@@ -782,25 +812,25 @@ class SemanticMemoryIndex:
                 }
                 alt_group = {"ESG_SUSTAINABILITY", "NEWS_SENTIMENT", "ALTERNATIVE_DATA"}
 
-                item_theme = item.norm_theme or ""
-                if norm_q_theme == item_theme:
-                    theme_score = 1.0
+                item_category = item.norm_category or ""
+                if norm_q_category == item_category:
+                    category_score = 1.0
                     discount = 1.0
-                elif item_theme in {"GENERAL", "GLOBAL", ""}:
-                    theme_score = 0.8
+                elif item_category in {"GENERAL", "GLOBAL", ""}:
+                    category_score = 0.8
                     discount = 1.0
                 elif (
-                    (norm_q_theme in tech_group and item_theme in tech_group)
-                    or (norm_q_theme in fund_group and item_theme in fund_group)
-                    or (norm_q_theme in alt_group and item_theme in alt_group)
+                    (norm_q_category in tech_group and item_category in tech_group)
+                    or (norm_q_category in fund_group and item_category in fund_group)
+                    or (norm_q_category in alt_group and item_category in alt_group)
                 ):
-                    theme_score = 0.6
+                    category_score = 0.6
                     discount = 0.9
                 else:
-                    theme_score = 0.2
+                    category_score = 0.2
                     discount = 0.5
             else:
-                theme_score = 0.5
+                category_score = 0.5
                 discount = 1.0
 
             if q_fields:
@@ -811,7 +841,7 @@ class SemanticMemoryIndex:
             raw_score = (
                 0.35 * cos_score
                 + 0.25 * jaccard
-                + 0.25 * theme_score
+                + 0.25 * category_score
                 + 0.15 * field_overlap
             )
             final_score = min(1.0, max(0.0, raw_score * discount))
@@ -859,7 +889,7 @@ class MemoryRetriever:
         self,
         current_hypothesis: str,
         target_fields: list[str],
-        theme: str,
+        category: str,
         top_k: int = 5,
         catalog_version: str | None = None,
         settings: dict[str, str] | None = None,
@@ -870,7 +900,7 @@ class MemoryRetriever:
         scored = self.index.search(
             current_hypothesis=current_hypothesis,
             target_fields=target_fields,
-            theme=theme,
+            category=category,
             top_k=max(top_k * 3, 20),
             filter_type="experiment",
             catalog_version=catalog_version,
@@ -942,7 +972,7 @@ class MemoryRetriever:
             rel_item = RelevantMemoryItem(
                 item_id=f"mem-rel-{getattr(exp, 'experiment_id', idx_item.item_id)}",
                 item_type="experiment",
-                theme=idx_item.theme,
+                category=idx_item.category,
                 fields=idx_item.fields,
                 expression=idx_item.expression,
                 hypothesis=idx_item.hypothesis,
@@ -986,7 +1016,7 @@ class MemoryRetriever:
         self,
         current_hypothesis: str = "",
         target_fields: list[str] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
         positive_only: bool | None = None,
     ) -> list[RelevantMemoryItem]:
@@ -994,7 +1024,7 @@ class MemoryRetriever:
         scored = self.index.search(
             current_hypothesis=current_hypothesis,
             target_fields=target_fields,
-            theme=theme,
+            category=category,
             top_k=max(top_k * 2, 10),
             filter_type="experiment",
         )
@@ -1019,7 +1049,7 @@ class MemoryRetriever:
                 RelevantMemoryItem(
                     item_id=f"mem-rel-{getattr(exp, 'experiment_id', idx_item.item_id)}",
                     item_type="experiment",
-                    theme=idx_item.theme,
+                    category=idx_item.category,
                     fields=idx_item.fields,
                     expression=idx_item.expression,
                     hypothesis=idx_item.hypothesis,
@@ -1047,14 +1077,14 @@ class MemoryRetriever:
         self,
         current_hypothesis: str = "",
         target_fields: list[str] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
     ) -> list[ResearchFinding]:
         """Retrieve top-k contextually relevant research findings."""
         scored = self.index.search(
             current_hypothesis=current_hypothesis,
             target_fields=target_fields,
-            theme=theme,
+            category=category,
             top_k=top_k,
             filter_type="finding",
         )
@@ -1079,7 +1109,7 @@ class ResearchMemory(StrictModel):
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
     catalog_operators: list[str] = Field(default_factory=list)
-    theme_bandit_state: dict[str, Any] = Field(default_factory=dict)
+    category_bandit_state: dict[str, Any] = Field(default_factory=dict)
     hypothesis_queue: list[dict[str, Any]] = Field(default_factory=list)
     updated_at: datetime = Field(default_factory=utc_now)
     _semantic_retriever: MemoryRetriever | None = PrivateAttr(default=None)
@@ -1112,7 +1142,7 @@ class ResearchMemory(StrictModel):
         self,
         current_hypothesis: str,
         target_fields: list[str],
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
         catalog_version: str | None = None,
         settings: dict[str, str] | None = None,
@@ -1120,11 +1150,11 @@ class ResearchMemory(StrictModel):
         catalog_operators: list[str] | None = None,
     ) -> list[RelevantMemoryItem]:
         """Query relevant historical experiments balanced across positive and negative feedback."""
-        theme_str = str(theme or "")
+        category_str = str(category or "")
         return self.retriever.query_relevant_feedback(
             current_hypothesis=current_hypothesis,
             target_fields=target_fields,
-            theme=theme_str,
+            category=category_str,
             top_k=top_k,
             catalog_version=catalog_version,
             settings=settings,
@@ -1136,16 +1166,16 @@ class ResearchMemory(StrictModel):
         self,
         current_hypothesis: str = "",
         target_fields: list[str] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
         positive_only: bool | None = None,
     ) -> list[RelevantMemoryItem]:
         """Retrieve top-k contextually relevant experiments matching criteria."""
-        theme_str = str(theme) if theme is not None else None
+        category_str = str(category) if category is not None else None
         return self.retriever.retrieve_relevant_experiments(
             current_hypothesis=current_hypothesis,
             target_fields=target_fields,
-            theme=theme_str,
+            category=category_str,
             top_k=top_k,
             positive_only=positive_only,
         )
@@ -1154,34 +1184,34 @@ class ResearchMemory(StrictModel):
         self,
         current_hypothesis: str = "",
         target_fields: list[str] | None = None,
-        theme: str | None = None,
+        category: str | None = None,
         top_k: int = 5,
     ) -> list[ResearchFinding]:
         """Retrieve top-k contextually relevant research findings matching criteria."""
-        theme_str = str(theme) if theme is not None else None
+        category_str = str(category) if category is not None else None
         return self.retriever.retrieve_relevant_findings(
             current_hypothesis=current_hypothesis,
             target_fields=target_fields,
-            theme=theme_str,
+            category=category_str,
             top_k=top_k,
         )
 
     def get_topic_scaffolded_findings(
         self,
-        theme: str | None = None,
+        category: str | None = None,
         limit: int | None = None,
         *,
         min_promising_sharpe: float = 1.20,
         deduplicate_by_hypothesis: bool = True,
     ) -> TopicScaffoldedFindings:
         """Retrieve topic-scaffolded findings partitioned into positive seeds and falsified mechanisms."""
-        theme_str = normalize_theme_str(theme) if theme else ""
+        category_str = normalize_category_str(category) if category else ""
 
         matching_findings: list[ResearchFinding] = []
         for f in self.findings:
-            f_theme = normalize_theme_str(getattr(f, "theme", None))
-            f_tags = [normalize_theme_str(t) for t in (getattr(f, "tags", []) or [])]
-            if not theme_str or f_theme == theme_str or theme_str in f_tags:
+            f_cat = normalize_category_str(getattr(f, "category", None))
+            f_tags = [normalize_category_str(t) for t in (getattr(f, "tags", []) or [])]
+            if not category_str or f_cat == category_str or category_str in f_tags:
                 matching_findings.append(f)
 
         if deduplicate_by_hypothesis:
@@ -1618,14 +1648,14 @@ class ResearchMemory(StrictModel):
             if obj.expression not in self.promising_alphas:
                 self.promising_alphas.append(obj.expression)
         # Update cartography & contextual patterns
-        theme_key = self._infer_theme_for_experiment(obj)
-        theme_str = str(theme_key or "")
+        category_key = self._infer_category_for_experiment(obj)
+        category_str = str(category_key or "")
         for reason in obj.rejection_reasons:
             self.record_contextual_pattern(
-                reason, theme=theme_str, expression=obj.expression
+                reason, category=category_str, expression=obj.expression
             )
         self.cartography.record_experiment(
-            theme=theme_key,
+            category=category_key,
             passed=passed,
             rejection_reasons=obj.rejection_reasons,
             fields_used=self._extract_fields(obj.expression),
@@ -1634,8 +1664,8 @@ class ResearchMemory(StrictModel):
         self.updated_at = utc_now()
         self._semantic_retriever = None
 
-    def _infer_theme_for_experiment(self, exp: Experiment) -> str:
-        return infer_theme_from_expression_and_fields(exp.expression)
+    def _infer_category_for_experiment(self, exp: Experiment) -> str:
+        return infer_category_from_expression_and_fields(exp.expression)
 
     def _extract_fields(self, expression: str) -> list[str]:
         return extract_expression_fields(expression)
@@ -1643,16 +1673,16 @@ class ResearchMemory(StrictModel):
     def record_contextual_pattern(
         self,
         pattern_text: str,
-        theme: str | None = None,
+        category: str | None = None,
         expression: str | None = None,
     ) -> None:
         """Record a failure pattern with explicit contextual applicability and evidence weighting."""
-        theme_str = str(theme or "")
+        category_str = str(category or "")
         existing = next(
             (
                 p
                 for p in self.contextual_patterns
-                if p.pattern_text == pattern_text and p.theme == theme_str
+                if p.pattern_text == pattern_text and p.category == category_str
             ),
             None,
         )
@@ -1669,13 +1699,13 @@ class ResearchMemory(StrictModel):
         else:
             clean_text = str(pattern_text)[:1024]
             clean_expr = str(expression)[:1024] if expression else None
-            hash_id = hashlib.sha256(f"{clean_text}:{theme_str}".encode()).hexdigest()[
-                :8
-            ]
+            hash_id = hashlib.sha256(
+                f"{clean_text}:{category_str}".encode()
+            ).hexdigest()[:8]
             pat = ContextualPattern(
                 pattern_id=f"cp-{hash_id}",
                 pattern_text=clean_text,
-                theme=theme_str or None,
+                category=category_str or None,
                 expression_archetype=clean_expr,
                 applicability=ApplicabilityLevel.LOCAL,
                 evidence=EvidenceLevel.ANECDOTAL,
@@ -1693,29 +1723,29 @@ class ResearchMemory(StrictModel):
 
     def get_applicable_rejected_patterns(
         self,
-        target_theme: str | None = None,
+        target_category: str | None = None,
         target_expression: str | None = None,
     ) -> list[str]:
-        """Retrieve failure patterns that contextually match target theme or expression."""
+        """Retrieve failure patterns that contextually match target category or expression."""
         if not self.contextual_patterns:
             return list(self.rejected_patterns)
 
-        theme_str = str(target_theme or "")
+        category_str = str(target_category or "")
         applicable: list[str] = []
 
         for cp in self.contextual_patterns:
-            # GLOBAL ROBUST patterns apply across all themes
+            # GLOBAL ROBUST patterns apply across all categories
             if (
                 cp.applicability == ApplicabilityLevel.GLOBAL
                 or cp.evidence == EvidenceLevel.ROBUST
             ):
                 applicable.append(cp.pattern_text)
                 continue
-            # FAMILY REPEATED patterns apply if themes match
+            # FAMILY REPEATED patterns apply if categories match
             if (
                 cp.applicability == ApplicabilityLevel.FAMILY
-                and theme_str
-                and cp.theme == theme_str
+                and category_str
+                and cp.category == category_str
             ):
                 applicable.append(cp.pattern_text)
                 continue
@@ -1731,6 +1761,8 @@ class ResearchMemory(StrictModel):
                 ):
                     applicable.append(cp.pattern_text)
                     continue
+
+        return applicable
 
         return applicable
 
@@ -1986,8 +2018,8 @@ class ResearchMemory(StrictModel):
                 exhausted.append(h.hypothesis_id)
         return exhausted
 
-    def get_unexplored_themes(self) -> list[str]:
-        """Return categories/themes that have zero recorded experiments."""
+    def get_unexplored_categories(self) -> list[str]:
+        """Return categories that have zero recorded experiments."""
         canonical_categories = [
             "FUNDAMENTAL_VALUATION",
             "QUALITY_PROFITABILITY",

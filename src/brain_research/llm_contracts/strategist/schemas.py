@@ -98,7 +98,7 @@ class StrategistInput(StrictContractModel):
     expression: str
     hypothesis_id: str | None = None
     hypothesis_statement: str | None = None
-    factor_theme: str | None = None
+    factor_category: str | None = None
     simulation_scorecard: dict[str, Any] = Field(default_factory=dict)
     failed_checks_and_cues: list[Any] = Field(default_factory=list)
     lineage_experiment_history: list[dict[str, Any]] = Field(default_factory=list)

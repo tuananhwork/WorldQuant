@@ -261,7 +261,7 @@ class ResearchFindingRecord(Base):
     finding_json: Mapped[dict[str, Any]] = mapped_column(
         JSON, nullable=False, default=dict
     )
-    theme: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     failure_mode: Mapped[str | None] = mapped_column(
         String(64), nullable=True, index=True
     )
@@ -292,7 +292,7 @@ class ExperimentRecord(Base):
         JSON, nullable=False, default=list
     )
     analysis: Mapped[str] = mapped_column(Text, default="")
-    theme: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

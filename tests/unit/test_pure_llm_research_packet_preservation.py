@@ -82,7 +82,7 @@ def test_research_manager_preserves_packet_in_allocation() -> None:
         hypotheses=[],
         experiments=[],
         packet=packet,
-        preferred_theme="PRICE_VOLUME_REVERSION",
+        preferred_category="PRICE_VOLUME_REVERSION",
     )
 
     assert "Order Flow Imbalance Momentum" in alloc.objective
@@ -117,7 +117,7 @@ def test_hypothesis_agent_preserves_pure_llm_packet_and_calls_llm_formulation() 
         "allocation_id": "alloc-test",
         "action": "EXPLORE_NEW_HYPOTHESIS",
         "objective": f"Explore fresh research opportunity in {packet.title}",
-        "selected_theme": "PRICE_MOMENTUM_REVERSAL",
+        "category": "PRICE_MOMENTUM_REVERSAL",
         "priority": 7,
         "metadata": {
             "title": packet.title,
@@ -186,7 +186,7 @@ def test_hypothesis_agent_graceful_offline_fallback_when_client_is_none() -> Non
         "allocation_id": "alloc-test",
         "action": "EXPLORE_NEW_HYPOTHESIS",
         "objective": f"Explore fresh research opportunity in {packet.title}",
-        "selected_theme": "PRICE_MOMENTUM_REVERSAL",
+        "category": "PRICE_MOMENTUM_REVERSAL",
         "priority": 7,
         "metadata": {
             "title": packet.title,

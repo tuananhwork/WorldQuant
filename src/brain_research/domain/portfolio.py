@@ -190,11 +190,11 @@ class MarginalPortfolioContribution(StrictModel):
 class PortfolioDiversificationAssessment(StrictModel):
     """Factor taxonomy exposure & saturation assessment."""
 
-    primary_theme: str | None = None
-    sub_theme: str | None = None
+    primary_category: str | None = None
+    sub_category: str | None = None
     archetype: str | None = None
-    theme_saturation_score: float = Field(default=0.0, ge=0.0, le=1.0)
-    is_theme_saturated: bool = False
+    category_saturation_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    is_category_saturated: bool = False
     diversification_recommendation: str = ""
     status: CapabilityStatus = CapabilityStatus.AVAILABLE
 
@@ -1744,35 +1744,35 @@ class LocalPortfolioNoveltyHook:
         )
 
         # Factor Diversification Assessment
-        primary_theme = None
-        sub_theme = None
+        primary_category = None
+        sub_category = None
         archetype = None
         is_saturated = False
         sat_score = 0.0
-        rec = "Theme underexplored; favorable for portfolio entry."
+        rec = "Category underexplored; favorable for portfolio entry."
 
         if cartography is not None:
             if hasattr(cartography, "get_archetype"):
                 archetype = cartography.get_archetype(candidate.expression)
-            if hasattr(cartography, "get_sub_theme"):
-                sub_theme = cartography.get_sub_theme(candidate.expression)
-            if hasattr(cartography, "infer_theme"):
-                primary_theme = cartography.infer_theme(candidate.expression)
-            if primary_theme and hasattr(cartography, "get_theme_saturation_score"):
-                sat_score = cartography.get_theme_saturation_score(primary_theme)
-                is_saturated = cartography.is_theme_saturated(primary_theme)
+            if hasattr(cartography, "get_sub_category"):
+                sub_category = cartography.get_sub_category(candidate.expression)
+            if hasattr(cartography, "infer_category"):
+                primary_category = cartography.infer_category(candidate.expression)
+            if primary_category and hasattr(cartography, "get_category_saturation_score"):
+                sat_score = cartography.get_category_saturation_score(primary_category)
+                is_saturated = cartography.is_category_saturated(primary_category)
                 if is_saturated:
                     rec = (
-                        f"Primary theme '{primary_theme}' is saturated in portfolio. "
+                        f"Primary category '{primary_category}' is saturated in portfolio. "
                         "Diversifying transformation advised."
                     )
 
         div_assessment = PortfolioDiversificationAssessment(
-            primary_theme=primary_theme,
-            sub_theme=sub_theme,
+            primary_category=primary_category,
+            sub_category=sub_category,
             archetype=archetype,
-            theme_saturation_score=sat_score,
-            is_theme_saturated=is_saturated,
+            category_saturation_score=sat_score,
+            is_category_saturated=is_saturated,
             diversification_recommendation=rec,
             status=CapabilityStatus.AVAILABLE,
         )
@@ -1833,8 +1833,8 @@ class LocalPortfolioNoveltyHook:
                 policy_outcome = (
                     PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
                 )
-                if not any("FACTOR_THEME_SATURATED" in r for r in rejection_reasons):
-                    rejection_reasons.append(f"FACTOR_THEME_SATURATED:{primary_theme}")
+                if not any("FACTOR_CATEGORY_SATURATED" in r for r in rejection_reasons):
+                    rejection_reasons.append(f"FACTOR_CATEGORY_SATURATED:{primary_category}")
             else:
                 policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
         elif (

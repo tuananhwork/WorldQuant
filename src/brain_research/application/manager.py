@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 class ResearchOpportunityEngine:
     """Discovers, scores, and ranks quantitative research opportunities.
 
-    Replaces the former DYNAMIC_THEME_TEMPLATES static dictionary approach
+    Replaces the former static dictionary approach
     with a dataset-driven, novelty-weighted sampling strategy.
 
     Key design:
@@ -69,7 +69,7 @@ class ResearchOpportunityEngine:
         4. Return sorted by composite score (descending).
         """
         opportunities: list[ResearchOpportunity] = []
-        total_exps = sum(cartography.theme_experiment_counts.values())
+        total_exps = sum(cartography.category_experiment_counts.values())
 
         # Load available catalog fields for candidate_fields resolution
         avail_fields: set[str] = set()
@@ -121,27 +121,26 @@ class ResearchOpportunityEngine:
             return []
 
         # ADR-201: Discover opportunities directly from actual dataset categories.
-        # ADR-215: Discover opportunities directly from actual dataset categories without FactorTheme
+        # ADR-215: Discover opportunities directly from actual dataset categories
         dataset_categories = sorted(list({d.category for d in datasets}))
 
         for cat in dataset_categories:
             exp_count = cartography.get_experiment_count(cat)
             failure_rate = cartography.get_failure_rate(cat)
-            rejection_patterns = cartography.theme_failure_patterns.get(cat, [])
+            rejection_patterns = cartography.category_failure_patterns.get(cat, [])
             portfolio_count = cartography.get_effective_portfolio_count(cat)
 
             # Select datasets for this category
-            theme_cats = [cat]
-            theme_datasets = [d for d in datasets if d.category in theme_cats]
-            if not theme_datasets:
-                theme_datasets = list(datasets)
+            cat_datasets = [d for d in datasets if d.category == cat]
+            if not cat_datasets:
+                cat_datasets = list(datasets)
 
-            # Derive candidate fields from catalog filtered by theme-relevant categories
+            # Derive candidate fields from catalog filtered by category-relevant fields
             cand_fields: list[str] = []
             matched_descriptors: list[Any] = []
 
             if catalog is not None and avail_fields:
-                theme_cat_norms = {c.lower() for c in theme_cats}
+                cat_norms = {cat.lower()}
                 for f_obj in field_objs:
                     f_name = getattr(f_obj, "name", None) or (
                         f_obj.get("name") if isinstance(f_obj, dict) else None
@@ -156,7 +155,7 @@ class ResearchOpportunityEngine:
                     f_cat = str(
                         f_cat_raw.value if hasattr(f_cat_raw, "value") else f_cat_raw
                     ).lower().replace("-", "_").replace(" ", "_")
-                    if any(tc in f_cat for tc in theme_cat_norms) or not theme_cat_norms:
+                    if any(tc in f_cat for tc in cat_norms) or not cat_norms:
                         if f_name not in cand_fields:
                             cand_fields.append(str(f_name))
                             matched_descriptors.append(f_obj)
@@ -168,7 +167,7 @@ class ResearchOpportunityEngine:
                 cand_fields = sorted(avail_fields)[:20]
 
             if not cand_fields:
-                cand_fields = [d.dataset_id for d in theme_datasets[:2]]
+                cand_fields = [d.dataset_id for d in cat_datasets[:2]]
 
             if not cand_fields:
                 continue
@@ -191,19 +190,19 @@ class ResearchOpportunityEngine:
             if portfolio_count > 0:
                 satiation_penalty = min(0.70, portfolio_count * 0.35)
 
-            # Portfolio Orthogonality: Favor unrepresented themes
+            # Portfolio Orthogonality: Favor unrepresented categories
             portfolio_orthogonality = 1.0
             if portfolio is not None:
                 existing_expressions = [
                     a.expression.lower()
                     for a in getattr(portfolio, "portfolio_alphas", [])
                 ]
-                theme_fields = [f.lower() for f in cand_fields]
-                theme_represented = any(
-                    any(tf in expr for tf in theme_fields)
+                cat_fields = [f.lower() for f in cand_fields]
+                cat_represented = any(
+                    any(tf in expr for tf in cat_fields)
                     for expr in existing_expressions
                 )
-                if theme_represented or portfolio_count > 0:
+                if cat_represented or portfolio_count > 0:
                     sat_factor = max(1, portfolio_count)
                     portfolio_orthogonality = max(0.20, 1.0 - 0.35 * sat_factor)
 
@@ -226,8 +225,8 @@ class ResearchOpportunityEngine:
 
             # Dataset Novelty Bonus: boost under-explored datasets (up to +0.10)
             dataset_novelty_bonus = 0.0
-            if theme_datasets:
-                avg_alpha_count = sum(d.alpha_count for d in theme_datasets) / len(theme_datasets)
+            if cat_datasets:
+                avg_alpha_count = sum(d.alpha_count for d in cat_datasets) / len(cat_datasets)
                 novelty_score = self._sampler.compute_novelty_score(
                     cat, alpha_count=int(avg_alpha_count)
                 )
@@ -263,8 +262,8 @@ class ResearchOpportunityEngine:
                             sugg_ops.append(op)
 
             # Generate title and rationale dynamically from dataset metadata
-            primary_dataset = theme_datasets[0] if theme_datasets else None
-            aux_dataset = theme_datasets[1] if len(theme_datasets) > 1 else None
+            primary_dataset = cat_datasets[0] if cat_datasets else None
+            aux_dataset = cat_datasets[1] if len(cat_datasets) > 1 else None
 
             if primary_dataset:
                 title = (
@@ -280,9 +279,9 @@ class ResearchOpportunityEngine:
                 economic_rationale = f"Cross-sectional factor research in {cat} domain."
 
             # target_categories from actual dataset categories (not hardcoded)
-            target_cats = list(dict.fromkeys(d.category for d in theme_datasets))
+            target_cats = list(dict.fromkeys(d.category for d in cat_datasets))
             # target_keywords: dataset IDs as allocation routing tokens
-            target_dataset_ids = [d.dataset_id for d in theme_datasets[:3]]
+            target_dataset_ids = [d.dataset_id for d in cat_datasets[:3]]
 
             opp_id = f"opp-{cat.lower()[:8]}-{uuid.uuid4().hex[:6]}"
             balanced_fields = (
@@ -290,21 +289,10 @@ class ResearchOpportunityEngine:
                 if cand_fields
                 else cand_fields
             )
-            cat_to_canonical = {
-                "pv": "VOLUME_LIQUIDITY",
-                "fundamental": "FUNDAMENTAL_VALUATION",
-                "analyst": "ANALYST_SENTIMENT",
-                "news": "ANALYST_SENTIMENT",
-                "socialmedia": "ANALYST_SENTIMENT",
-                "option": "VOLATILITY_RISK",
-                "macro": "MACRO_CROSS_ASSET",
-            }
-            canonical_theme = cat_to_canonical.get(cat, cat.upper())
             opportunities.append(
                 ResearchOpportunity(
                     opportunity_id=opp_id,
                     category=cat,
-                    theme=canonical_theme,
                     title=title[:512],
                     economic_rationale=economic_rationale[:2048],
                     candidate_fields=balanced_fields,
@@ -434,7 +422,8 @@ class ResearchManager:
         findings: list[ResearchFinding] | None = None,
         latest_robustness: RobustnessReport | None = None,
         latest_portfolio: PortfolioAssessment | None = None,
-        preferred_theme: str | None = None,
+        preferred_category: str | None = None,
+        topic: str | None = None,
         packet: ResearchPacket | None = None,
         catalog: Any | None = None,
         research_decision: str | Any | None = None,
@@ -617,16 +606,16 @@ class ResearchManager:
                     portfolio=latest_portfolio,
                     catalog=catalog,
                 )
-                target_pref = preferred_theme or (getattr(packet, "theme", None) if packet else None)
+                target_pref = preferred_category or (getattr(packet, "category", None) if packet else None) or topic
                 if target_pref:
                     preferred_key = str(target_pref).strip().upper()
-                    themed_opps = [
+                    matched_opps = [
                         opportunity
                         for opportunity in ranked_opps
-                        if (getattr(opportunity, "category", "") or getattr(opportunity, "theme", "")).upper() == preferred_key
+                        if getattr(opportunity, "category", "").upper() == preferred_key
                     ]
-                    if themed_opps:
-                        ranked_opps = themed_opps
+                    if matched_opps:
+                        ranked_opps = matched_opps
                     elif is_fresh_packet_exploration and packet is not None:
                         packet_title = (
                             getattr(packet, "title", None)
@@ -637,7 +626,6 @@ class ResearchManager:
                         ranked_opps = [
                             ResearchOpportunity(
                                 category=str(pref_cat),
-                                theme=str(pref_cat),
                                 title=str(packet_title)[:512],
                                 economic_rationale=(
                                     getattr(packet, "mechanism", None)
@@ -655,7 +643,7 @@ class ResearchManager:
                                 score=0.5,
                             )
                         ]
-                elif not preferred_theme and hypotheses:
+                elif not preferred_category and not topic and hypotheses:
                     # Category saturation penalty - actively diversify across recent categories
                     recent_categories = {
                         str(getattr(h, "target_categories", [""])[0] if getattr(h, "target_categories", None) else "").strip().upper()
@@ -677,7 +665,7 @@ class ResearchManager:
                     or (getattr(top_opp, "target_categories", [None])[0] if getattr(top_opp, "target_categories", None) else None)
                     or "general"
                 )
-                theme_title = top_opp.title if top_opp else "Autonomous Discovery"
+                opp_title = top_opp.title if top_opp else "Autonomous Discovery"
                 exp_val = top_opp.expected_value if top_opp else 0.75
                 info_gain = top_opp.expected_information_gain if top_opp else 0.90
                 score_val = top_opp.score if top_opp else 0.80
@@ -690,7 +678,7 @@ class ResearchManager:
                         packet, "hypothesis", None
                     )
                     if pkt_title:
-                        theme_title = str(pkt_title)[:80]
+                        opp_title = str(pkt_title)[:80]
                     if getattr(packet, "packet_id", None):
                         opp_metadata["packet_id"] = packet.packet_id
                     if getattr(packet, "title", None):
@@ -701,7 +689,7 @@ class ResearchManager:
                     # ADR-130 / ADR-137 / ADR-173: Dynamic Opportunity Enrichment
                     pkt_cats = getattr(packet, "target_categories", None)
                     pkt_kws = getattr(packet, "target_field_keywords", None)
-                    pkt_theme_explicit = bool(getattr(packet, "theme", None))
+                    pkt_category_explicit = bool(getattr(packet, "category", None))
                     if top_opp is not None:
                         opp_updates: dict[str, Any] = {}
                         # Always preserve dataset allocation tokens from top_opp
@@ -712,14 +700,14 @@ class ResearchManager:
                         if pkt_cats:
                             combined_cats = (
                                 list(dict.fromkeys(list(pkt_cats)))
-                                if pkt_theme_explicit
+                                if pkt_category_explicit
                                 else list(dict.fromkeys(list(pkt_cats) + list(top_opp.target_categories)))
                             )
                             opp_updates["target_categories"] = combined_cats
                         if pkt_kws:
                             combined_kws = (
                                 list(dict.fromkeys(list(pkt_kws)))
-                                if pkt_theme_explicit
+                                if pkt_category_explicit
                                 else list(dict.fromkeys(list(pkt_kws) + list(top_opp.target_keywords)))
                             )
                             opp_updates["target_keywords"] = combined_kws
@@ -733,10 +721,9 @@ class ResearchManager:
                     action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
                     selected_opportunity_id=top_opp_id,
                     category=selected_cat,
-                    selected_theme=selected_cat,
-                    objective=f"Explore fresh research opportunity in {theme_title}",
+                    objective=f"Explore fresh research opportunity in {opp_title}",
                     rationale=(
-                        f"Selected opportunity '{theme_title}' (score: "
+                        f"Selected opportunity '{opp_title}' (score: "
                         f"{score_val:.2f}) from dynamic discovery."
                     ),
                     priority=7,

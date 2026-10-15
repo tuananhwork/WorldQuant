@@ -70,8 +70,8 @@ def test_opportunity_engine_discovers_categories_without_theme_enums() -> None:
         assert len(opp.category) > 0
 
 
-def test_align_hypothesis_to_allocation_handles_none_and_str_theme() -> None:
-    """Verify _align_hypothesis_to_allocation handles theme=None and theme='str' without AttributeError."""
+def test_align_hypothesis_to_allocation_handles_none_and_str_topic() -> None:
+    """Verify _align_hypothesis_to_allocation handles topic=None and topic='str' without AttributeError."""
     from brain_research.domain.models import ResearchHypothesis
     from brain_research.graph.nodes.hypothesis_contract import (
         _align_hypothesis_to_allocation,
@@ -84,21 +84,43 @@ def test_align_hypothesis_to_allocation_handles_none_and_str_theme() -> None:
         target_categories=["Analyst"],
         tags=["initial_hypothesis"],
     )
-    # theme=None must not crash with AttributeError
+    # topic=None must not crash with AttributeError
     aligned_none = _align_hypothesis_to_allocation(
         hyp,
-        theme=None,
+        topic=None,
         catalog=None,
         allocation={"target_categories": ["Analyst"]},
     )
     assert aligned_none is not None
     assert "Analyst" in aligned_none.target_categories
 
-    # theme="AUTONOMOUS-DATA-DRIVEN-EXPLORATION" must not crash
+    # topic="AUTONOMOUS-DATA-DRIVEN-EXPLORATION" must not crash
     aligned_str = _align_hypothesis_to_allocation(
         hyp,
-        theme="AUTONOMOUS-DATA-DRIVEN-EXPLORATION",
+        topic="AUTONOMOUS-DATA-DRIVEN-EXPLORATION",
         catalog=None,
         allocation={"target_categories": ["Analyst"]},
     )
     assert aligned_str is not None
+
+
+def test_zero_theme_residue_across_all_brain_research_python_sources() -> None:
+    """ADR-218 & Rule C5: Absolute zero residue of word 'theme' across all Python files in src/brain_research/."""
+    src_dir = os.path.join(os.path.dirname(__file__), "../../src/brain_research")
+    pattern = re.compile(r"\btheme\b", re.IGNORECASE)
+
+    violations = []
+    for root, _dirs, files in os.walk(src_dir):
+        for file in files:
+            if file.endswith(".py"):
+                fpath = os.path.join(root, file)
+                relpath = os.path.relpath(fpath, src_dir)
+                with open(fpath, "r", encoding="utf-8") as f:
+                    for line_no, line in enumerate(f, start=1):
+                        if pattern.search(line):
+                            violations.append(f"{relpath}:{line_no}: {line.strip()}")
+
+    assert not violations, (
+        f"Rule C5 Violation: Found {len(violations)} residue occurrences of '\\btheme\\b' in src/brain_research/:\n"
+        + "\n".join(violations[:20])
+    )

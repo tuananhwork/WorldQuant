@@ -119,7 +119,7 @@ def test_build_research_prompt_injects_harvested_alphas_notice() -> None:
     }
 
     _, user_prompt = generator.build_research_prompt(
-        theme="GENERAL_EQUITY",
+        topic="GENERAL_EQUITY",
         memory=mem_dict,
     )
 

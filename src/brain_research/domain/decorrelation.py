@@ -13,7 +13,7 @@ FLOW:
                Return DecorrelationPreCheckResult(passed=True)
 
 Implements pre-check decorrelation to avoid self-correlation rejections on WorldQuant BRAIN.
-ADR-215: Extracted from legacy theme_diversification.py into independent domain module.
+ADR-215: Extracted into independent domain module.
 """
 
 from __future__ import annotations

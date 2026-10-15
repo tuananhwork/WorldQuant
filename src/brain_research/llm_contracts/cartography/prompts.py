@@ -19,18 +19,13 @@ When tool exploration is complete, return only a valid JSON response matching Da
 
 
 def build_cartography_user_prompt(payload: CartographyInput) -> str:
-    alloc_contract = (
-        {k: v for k, v in payload.allocation_contract.items() if k != "selected_theme"}
-        if isinstance(payload.allocation_contract, dict)
-        else payload.allocation_contract
-    )
     user_payload = {
         "hypothesis_statement": payload.hypothesis_statement,
         "anomaly_name": payload.anomaly_name,
         "target_concepts": payload.target_concepts,
         "target_categories": payload.target_categories,
         "target_proxies": payload.target_proxies,
-        "allocation_contract": alloc_contract,
+        "allocation_contract": payload.allocation_contract,
     }
     if payload.saturation_feedback:
         user_payload["saturation_feedback"] = payload.saturation_feedback

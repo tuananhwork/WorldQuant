@@ -44,7 +44,7 @@ from brain_research.persistence.runtime import DomainStateRepository
 
 def _make_packet(
     packet_id: str = "pkt-1",
-    theme: str = "QUALITY_PROFITABILITY",
+    category: str = "QUALITY_PROFITABILITY",
     hypothesis: str = "Operating cash flow accrual anomaly generates alpha",
     categories: list[str] | None = None,
     keywords: list[str] | None = None,
@@ -64,7 +64,7 @@ def _make_packet(
         ],
         hypothesis=hypothesis,
         mechanism="Cash flow accrual divergence.",
-        theme=theme,
+        category=category,
         target_categories=categories or ["Fundamental"],
         target_field_keywords=keywords or ["roe", "profitability"],
         card_hash=card_hash,
@@ -73,10 +73,10 @@ def _make_packet(
 
 
 def test_manager_preserves_fresh_packet_theme_when_run_has_prior_experiments() -> None:
-    """Phase 1: ResearchManager preserves fresh packet theme even if prior experiments exist."""
+    """Phase 1: ResearchManager preserves fresh packet category even if prior experiments exist."""
     memory = ResearchMemory()
     cartography = memory.cartography
-    cartography.theme_failure_patterns["QUALITY_PROFITABILITY"] = ["FAILURE_THRESHOLD"] * 10
+    cartography.category_failure_patterns["QUALITY_PROFITABILITY"] = ["FAILURE_THRESHOLD"] * 10
 
     budget = ResearchBudget(max_total_experiments=50, experiments_consumed=5)
     manager = ResearchManager(memory=memory, budget=budget)
@@ -89,7 +89,7 @@ def test_manager_preserves_fresh_packet_theme_when_run_has_prior_experiments() -
 
     packet = _make_packet(
         packet_id="pkt-fresh-1",
-        theme="QUALITY_PROFITABILITY",
+        category="QUALITY_PROFITABILITY",
         categories=["Fundamental"],
         keywords=["roe", "profitability"],
     )
@@ -104,8 +104,7 @@ def test_manager_preserves_fresh_packet_theme_when_run_has_prior_experiments() -
     )
 
     assert allocation.action == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-    assert allocation.selected_theme == "QUALITY_PROFITABILITY"
-    assert allocation.metadata.get("theme") == "QUALITY_PROFITABILITY"
+    assert allocation.category == "QUALITY_PROFITABILITY"
 
 
 def test_align_hypothesis_merges_llm_intents_with_theme_seeds() -> None:
@@ -121,7 +120,7 @@ def test_align_hypothesis_merges_llm_intents_with_theme_seeds() -> None:
 
     aligned = _align_hypothesis_to_allocation(
         raw_hypothesis,
-        theme="institutional_flow",
+        topic="institutional_flow",
         catalog=catalog,
         allocation=None,
     )
@@ -155,7 +154,7 @@ def test_planner_sovereign_pivot_updates_research_packet_card_parity() -> None:
     packet = _make_packet(
         packet_id="pkt-sov-1",
         hypothesis="Sovereign spread and yield curve slope divergence alpha",
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         categories=["Price Volume"],
         keywords=["returns", "volume"],
         card_hash=card.card_hash,
@@ -176,7 +175,7 @@ def test_planner_sovereign_pivot_updates_research_packet_card_parity() -> None:
             "target_intents": ["returns", "volume"],
         },
         "allocation_contract": {
-            "selected_theme": "PRICE_MOMENTUM_REVERSAL",
+            "category": "PRICE_MOMENTUM_REVERSAL",
             "target_categories": ["Price Volume"],
             "target_keywords": ["returns", "volume"],
         },
@@ -203,7 +202,7 @@ def test_generation_allocation_contract_lists_only_allowed_prompt_fields() -> No
 
     packet = _make_packet(
         packet_id="pkt-gen-test",
-        theme="FUNDAMENTAL_VALUATION",
+        category="FUNDAMENTAL_VALUATION",
         hypothesis="Operating cash flow yield spread generates alpha",
         categories=["Fundamental"],
         keywords=["operating_income", "assets", "sales"],
@@ -235,7 +234,7 @@ def test_generation_allocation_contract_lists_only_allowed_prompt_fields() -> No
         packet=packet,
         card=card,
         allocation_contract={
-            "selected_theme": "FUNDAMENTAL_VALUATION",
+            "category": "FUNDAMENTAL_VALUATION",
             "target_categories": ["Fundamental"],
             "target_keywords": ["operating_income", "assets", "sales", "non_existent_field_12345"],
             "candidate_fields": ["operating_income", "assets", "sales", "non_existent_field_12345"],
@@ -259,7 +258,7 @@ def test_generation_does_not_reject_novel_packet_expressions_due_to_unrelated_hi
 
     fresh_packet = _make_packet(
         packet_id="pkt-brand-new",
-        theme="VOLATILITY_RISK",
+        category="VOLATILITY_RISK",
         hypothesis="Variance risk premium in equity options predicts return drift",
         categories=["Option", "Price Volume"],
         keywords=["implied_volatility_call_30", "parkinson_volatility_10", "adv20"],

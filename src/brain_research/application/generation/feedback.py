@@ -64,12 +64,12 @@ def _build_cartography_feedback(
     if cartography is not None:
         lines.append("Cartography & Diversity Directives:")
         high_fail_categories = (
-            list(getattr(cartography, "saturated_themes", []))
-            if hasattr(cartography, "saturated_themes")
+            list(getattr(cartography, "saturated_categories", []))
+            if hasattr(cartography, "saturated_categories")
             else []
         )
         if not high_fail_categories:
-            cat_counts = getattr(cartography, "theme_experiment_counts", {})
+            cat_counts = getattr(cartography, "category_experiment_counts", {})
             if isinstance(cat_counts, dict) and cat_counts:
                 total_exp = sum(cat_counts.values())
                 for cat_key, count in cat_counts.items():
@@ -331,7 +331,7 @@ def _format_compact_experiment_feedback(
     min_sharpe: float,
     min_fitness: float,
     is_positive: bool = False,
-    theme: str | None = None,
+    category: str | None = None,
     *,
     returns: float | None = None,
     margin: float | None = None,
@@ -346,7 +346,7 @@ def _format_compact_experiment_feedback(
     if fields_used:
         masked_target = f"(Prior signal using fields: [{', '.join(fields_used[:6])}])"
     else:
-        topic_desc = f"in {theme}" if theme else ""
+        topic_desc = f"in {category}" if category else ""
         masked_target = f"(Prior signal {topic_desc})".strip()
 
     # Full-spectrum metrics telemetry formatting
@@ -494,7 +494,7 @@ def _build_prior_feedback(
     relevant_items: list[RelevantMemoryItem] | None = None,
     current_hypothesis: str | None = None,
     target_fields: list[str] | None = None,
-    theme: str | None = None,
+    category: str | None = None,
     memory: Any | None = None,
     catalog_version: str | None = None,
     settings: dict[str, str] | None = None,
@@ -561,7 +561,7 @@ def _build_prior_feedback(
             items_to_format = memory.query_relevant_feedback(
                 current_hypothesis=current_hypothesis or "",
                 target_fields=target_fields or [],
-                theme=theme or "",
+                category=category or "",
                 top_k=2,
                 catalog_version=catalog_version,
                 settings=settings,
@@ -685,7 +685,7 @@ def _build_prior_feedback(
     if not formatted_lines:
         return ""
 
-    header = "Prior Simulation Telemetry - Relevant Historical Experiments for this Signal Theme:"
+    header = "Prior Simulation Telemetry - Relevant Historical Experiments for this Signal Category:"
     return "\n".join([header, *formatted_lines])
 
 

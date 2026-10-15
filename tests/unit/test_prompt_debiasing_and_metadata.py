@@ -76,7 +76,7 @@ def _make_sample_packet() -> ResearchPacket:
         packet_id="packet-deb-01",
         lineage_id="lin-deb-01",
         hypothesis="High cashflow growth combined with low valuation yields persistent alpha.",
-        theme="CASHFLOW_VALUE",
+        category="CASHFLOW_VALUE",
         claims=[
             ResearchClaim(
                 claim_id="claim-1",
@@ -150,7 +150,7 @@ def test_pure_llm_research_generator_prompt_debiased() -> None:
     settings = Settings()
     generator = PureLLMResearchGenerator(client=client, settings=settings)
 
-    sys_prompt, user_prompt = generator.build_research_prompt(theme="MOMENTUM_QUALITY")
+    sys_prompt, user_prompt = generator.build_research_prompt(topic="MOMENTUM_QUALITY")
     assert lint_prompt_compliance(sys_prompt) == []
     assert lint_prompt_compliance(user_prompt) == []
     assert "Do not prescribe static formulas or sample alphas" in sys_prompt

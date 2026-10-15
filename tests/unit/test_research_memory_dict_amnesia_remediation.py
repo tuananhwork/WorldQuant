@@ -100,7 +100,7 @@ def test_build_research_prompt_injects_falsified_mechanisms_from_dict() -> None:
     }
 
     _, user_prompt = generator.build_research_prompt(
-        theme="VOLATILITY_SKEW",
+        topic="VOLATILITY_SKEW",
         memory=mem_dict,
     )
 
@@ -137,7 +137,7 @@ def test_synthesize_pure_llm_packet_converts_dict_memory_to_research_memory() ->
     }
 
     packet = agent.synthesize_pure_llm_packet(
-        theme="MOMENTUM",
+        topic="MOMENTUM",
         memory=mem_dict,
     )
 

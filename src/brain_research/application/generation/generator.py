@@ -770,7 +770,7 @@ class AlphaGenerator:
                 policy=policy,
                 current_hypothesis=actual_packet.hypothesis,
                 target_fields=prompt_fields,
-                theme=category_inferred,
+                category=category_inferred,
                 memory=memory,
                 catalog_version=getattr(self.compiler.catalog, "catalog_version", None),
                 settings=getattr(self.compiler.catalog, "settings", None),
@@ -1094,7 +1094,7 @@ class AlphaGenerator:
             )
         # The selector/compiler is the sole compatibility authority. Never
         # recompute from selected fields here: doing so can erase mandatory
-        # driver failures (for example an unsupported SHORT_INTEREST theme).
+        # driver failures (for example an unsupported SHORT_INTEREST category).
         compat_dict = dict(getattr(prompt_fields, "compatibility", {}) or {})
         compat_score = getattr(prompt_fields, "compatibility_score", None)
         is_supported = getattr(prompt_fields, "is_supported", None)
@@ -1298,7 +1298,7 @@ class AlphaGenerator:
 
         # Historical structural fingerprints (topology skeletons) should only track
         # prior experiments belonging to the active hypothesis scope.
-        # Global excluded_expressions from unrelated historical packets/themes must not ban
+        # Global excluded_expressions from unrelated historical packets/categories must not ban
         # standard group_neutralize/decay wrappers for a brand new hypothesis exploring fresh datafields!
         active_card = kwargs.get("canonical_hypothesis_card")
         active_hyp_id = (

@@ -285,7 +285,7 @@ def test_expression_agent_infrastructure_error_resilience() -> None:
             )
         ],
         hypothesis="First hypothesis statement.",
-        theme="MOMENTUM",
+        category="MOMENTUM",
         created_at=utc_now(),
     )
 

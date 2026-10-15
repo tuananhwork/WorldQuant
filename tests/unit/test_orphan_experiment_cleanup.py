@@ -73,7 +73,7 @@ def _seed_sample_data(engine):
             metrics={"sharpe": 1.5},
             rejection_reasons=[],
             analysis="Good alpha",
-            theme="MOMENTUM",
+            category="MOMENTUM",
             created_at=now,
         )
         session.add(exp_valid)
@@ -112,7 +112,7 @@ def _seed_sample_data(engine):
             metrics={"sharpe": 0.2},
             rejection_reasons=["LOW_SHARPE"],
             analysis="Orphaned alpha 1",
-            theme="MOMENTUM",
+            category="MOMENTUM",
             created_at=now,
         )
         session.add(exp_orphan1)
@@ -129,7 +129,7 @@ def _seed_sample_data(engine):
             metrics={"sharpe": -0.5},
             rejection_reasons=["NEGATIVE_SHARPE"],
             analysis="Orphaned alpha 2",
-            theme="REVERSAL",
+            category="REVERSAL",
             created_at=now,
         )
         session.add(exp_orphan2)

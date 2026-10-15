@@ -52,7 +52,7 @@ class RefinementInput(StrictContractModel):
     expression: str
     hypothesis_id: str | None = None
     hypothesis_statement: str | None = None
-    factor_theme: str | None = None
+    factor_category: str | None = None
     directive: str = ""
     forbidden_motifs: list[str] = Field(default_factory=list)
     operator_signatures: dict[str, str] = Field(default_factory=dict)

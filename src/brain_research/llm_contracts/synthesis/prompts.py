@@ -25,8 +25,8 @@ def build_research_idea_user_prompt(payload: ResearchIdeaInput) -> str:
         "Formulate a novel, falsifiable quantitative alpha investment thesis for cross-sectional equities.",
         f"Target Universe: {payload.universe}",
     ]
-    if payload.theme and str(payload.theme).upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
-        parts.insert(1, f"Optional Topic / Domain of Interest: {payload.theme}")
+    if payload.topic and str(payload.topic).upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+        parts.insert(1, f"Optional Topic / Domain of Interest: {payload.topic}")
     if payload.memory_summary:
         parts.append(f"Prior Research Memory:\n{json.dumps(payload.memory_summary, indent=2)}")
     if payload.prior_experiments:

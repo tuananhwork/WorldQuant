@@ -122,7 +122,7 @@ def test_orthogonal_loop_retries_until_unique() -> None:
     )
     final_idea, dedup_res = deduplicator.generate_orthogonal_idea(
         generator=mock_generator,
-        theme="Multi-Timeframe Trend & Momentum",
+        topic="Multi-Timeframe Trend & Momentum",
     )
 
     assert final_idea.anomaly_name == "Supply Chain Customer Concentration Risk"

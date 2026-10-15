@@ -208,7 +208,7 @@ class GlobalExperimentLedger(StrictModel):
         # 4. N_eff calculation based on policy method
         assumptions: list[str] = [
             f"Policy method: {active_policy.method.value}",
-            "LLM-guided search is non-IID; candidate expressions cluster in factor themes.",
+            "LLM-guided search is non-IID; candidate expressions cluster in factor categories.",
         ]
 
         method = active_policy.method
@@ -257,7 +257,7 @@ class GlobalExperimentLedger(StrictModel):
 
             n_eff = max(active_policy.min_effective_trials, int(math.ceil(n_eff_float)))
             assumptions.append(
-                f"Factored intra-family correlation (rho={rho:.2f}) across {len(family_counts)} factor themes."
+                f"Factored intra-family correlation (rho={rho:.2f}) across {len(family_counts)} factor categories."
             )
         else:
             n_eff = max(1, n_unique)

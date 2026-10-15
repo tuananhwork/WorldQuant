@@ -93,12 +93,12 @@ def test_db_schema_verification(test_engine):
 
     # 4. Altered columns in existing tables
     exp_cols = {col["name"]: col for col in inspector.get_columns("experiments")}
-    assert "theme" in exp_cols, "theme column missing from experiments"
+    assert "category" in exp_cols, "category column missing from experiments"
 
     finding_cols = {
         col["name"]: col for col in inspector.get_columns("research_findings")
     }
-    assert "theme" in finding_cols, "theme column missing from research_findings"
+    assert "category" in finding_cols, "category column missing from research_findings"
     assert "failure_mode" in finding_cols, (
         "failure_mode column missing from research_findings"
     )
@@ -221,7 +221,7 @@ def test_repository_crud_operations(test_engine):
         metrics={"sharpe": 1.45, "turnover": 0.35},
         rejection_reasons=[],
         analysis="Solid momentum signal",
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
     )
 
     with Session(test_engine) as session:
@@ -230,9 +230,9 @@ def test_repository_crud_operations(test_engine):
                 ExperimentRecord.experiment_id == "exp-probe-1"
             )
         ).scalar_one()
-        assert exp_row.theme == "PRICE_MOMENTUM_REVERSAL"
+        assert exp_row.category == "PRICE_MOMENTUM_REVERSAL"
 
-    # 4. Save finding with theme, failure_mode, target_fields
+    # 4. Save finding with category, failure_mode, target_fields
     repo.save_finding(
         run_id="run-probe-1",
         finding_id="find-probe-1",
@@ -241,7 +241,7 @@ def test_repository_crud_operations(test_engine):
         confidence=0.88,
         evidence_summary="Observed turnover 0.82 across 3 trials",
         finding_json={"actionable_fix": "Use ts_decay_linear(volume, 10)"},
-        theme="VOLUME_LIQUIDITY",
+        category="VOLUME_LIQUIDITY",
         failure_mode="HIGH_TURNOVER",
         target_fields=["volume", "close"],
     )
@@ -252,7 +252,7 @@ def test_repository_crud_operations(test_engine):
                 ResearchFindingRecord.finding_id == "find-probe-1"
             )
         ).scalar_one()
-        assert find_row.theme == "VOLUME_LIQUIDITY"
+        assert find_row.category == "VOLUME_LIQUIDITY"
         assert find_row.failure_mode == "HIGH_TURNOVER"
         assert find_row.target_fields == ["volume", "close"]
 
@@ -303,7 +303,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         metrics={"sharpe": 1.35, "turnover": 0.85, "fitness": 0.80},
         rejection_reasons=["HIGH_TURNOVER"],
         analysis="Strong raw signal but turnover 0.85 exceeds ceiling 0.70",
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
     )
     repo.save_finding(
         run_id=run1_id,
@@ -312,7 +312,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         conclusion="Unsmoothed intraday spread has high turnover",
         confidence=0.90,
         evidence_summary="Turnover 0.85 > 0.70",
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         failure_mode="HIGH_TURNOVER",
         target_fields=["close", "open", "volume"],
     )
@@ -340,11 +340,11 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         run_id=run1_id,
         snapshot_id=f"snap-{run1_id}-final",
         cartography_json={
-            "theme_experiment_counts": {
+            "category_experiment_counts": {
                 "PRICE_MOMENTUM_REVERSAL": 4,
                 "FUNDAMENTAL_VALUATION": 2,
             },
-            "theme_success_counts": {
+            "category_success_counts": {
                 "PRICE_MOMENTUM_REVERSAL": 1,
                 "FUNDAMENTAL_VALUATION": 1,
             },
@@ -353,7 +353,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
             {
                 "pattern_id": "pat-turnover-1",
                 "pattern_text": "Intraday spread without decay causes turnover breach",
-                "theme": "PRICE_MOMENTUM_REVERSAL",
+                "category": "PRICE_MOMENTUM_REVERSAL",
                 "fail_count": 3,
                 "confidence": 0.92,
             }
@@ -373,7 +373,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
 
     cart_loaded = loaded_mem_dict.get("cartography")
     assert cart_loaded is not None
-    assert cart_loaded["theme_experiment_counts"]["PRICE_MOMENTUM_REVERSAL"] == 4
+    assert cart_loaded["category_experiment_counts"]["PRICE_MOMENTUM_REVERSAL"] == 4
 
     # Reconstruct ResearchMemory domain object as done in AutonomousRunService
     memory = ResearchMemory(
@@ -415,7 +415,7 @@ def test_cross_run_self_improving_feedback_loop(test_engine):
         prior_experiments=loaded_mem_dict["experiments"],
         current_hypothesis="Test price momentum intraday spread",
         target_fields=["close", "open", "volume"],
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         memory=memory,
     )
     assert "Prior Simulation Telemetry" in prior_feedback
@@ -456,7 +456,7 @@ def test_alembic_migration_0003_upgrade_downgrade(
     assert "known_correlations" in tables
     assert "research_memory_snapshots" in tables
     exp_cols = {c["name"] for c in insp.get_columns("experiments")}
-    assert "theme" in exp_cols
+    assert "category" in exp_cols
     eng.dispose()
 
     # 2. Downgrade to 0002
@@ -468,7 +468,7 @@ def test_alembic_migration_0003_upgrade_downgrade(
     assert "known_correlations" not in tables
     assert "research_memory_snapshots" not in tables
     exp_cols = {c["name"] for c in insp.get_columns("experiments")}
-    assert "theme" not in exp_cols
+    assert "theme" not in exp_cols and "category" not in exp_cols
     eng.dispose()
 
     # 3. Upgrade back to head
@@ -573,10 +573,10 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
             )
         )
 
-    # Verify initial legacy state: theme, failure_mode, target_fields are missing
+    # Verify initial legacy state: category, failure_mode, target_fields are missing
     insp_before = inspect(raw_engine)
     rf_cols_before = {c["name"] for c in insp_before.get_columns("research_findings")}
-    assert "theme" not in rf_cols_before
+    assert "category" not in rf_cols_before
     assert "failure_mode" not in rf_cols_before
     assert "target_fields" not in rf_cols_before
 
@@ -586,12 +586,12 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
     # Verify columns were automatically added
     insp_after = inspect(raw_engine)
     rf_cols_after = {c["name"] for c in insp_after.get_columns("research_findings")}
-    assert "theme" in rf_cols_after
+    assert "category" in rf_cols_after
     assert "failure_mode" in rf_cols_after
     assert "target_fields" in rf_cols_after
 
     exp_cols_after = {c["name"] for c in insp_after.get_columns("experiments")}
-    assert "theme" in exp_cols_after
+    assert "category" in exp_cols_after
 
     sub_cols_after = {
         c["name"] for c in insp_after.get_columns("submission_operations")
@@ -607,7 +607,7 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
         conclusion="Auto-migration test finding",
         confidence=0.88,
         evidence_summary="Verified auto column addition",
-        theme="VOLATILITY_BREAKOUT",
+        category="VOLATILITY_BREAKOUT",
         failure_mode="LOW_SHARPE",
         target_fields=["close", "high", "low"],
     )
@@ -618,14 +618,14 @@ def test_initialize_database_auto_migrates_missing_columns(tmp_path: Path):
                 ResearchFindingRecord.finding_id == "find-legacy-1"
             )
         ).scalar_one()
-        assert row.theme == "VOLATILITY_BREAKOUT"
+        assert row.category == "VOLATILITY_BREAKOUT"
         assert row.failure_mode == "LOW_SHARPE"
         assert row.target_fields == ["close", "high", "low"]
 
     mem = repo.load_research_memory()
     findings = mem.get("findings", [])
     assert len(findings) == 1
-    assert findings[0]["theme"] == "VOLATILITY_BREAKOUT"
+    assert findings[0]["category"] == "VOLATILITY_BREAKOUT"
     assert findings[0]["failure_mode"] == "LOW_SHARPE"
     assert findings[0]["target_fields"] == ["close", "high", "low"]
     raw_engine.dispose()

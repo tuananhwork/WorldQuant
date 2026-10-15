@@ -2592,7 +2592,7 @@ def retrieve_semantic_fields(
             if best_kw_match and best_kw_match[0] > 0.0:
                 try_add(best_kw_match[1])
 
-    # Determine theme characteristics for Thematic-Adaptive Quotas (Decision 49)
+    # Determine category characteristics for Category-Adaptive Quotas (Decision 49)
     has_explicit_fundamental = any(
         any(
             k in c.upper()
@@ -2636,12 +2636,12 @@ def retrieve_semantic_fields(
         )
     )
 
-    is_alt_theme = (
+    is_alt_category = (
         has_alternative or (bool(raw_requested_categories) and not is_pure_pv)
     ) and not has_explicit_fundamental
 
-    # 3. Stratified Quotas (Thematic-Adaptive Quotas, Decision 49 & Remediation 3)
-    if is_alt_theme:
+    # 3. Stratified Quotas (Category-Adaptive Quotas, Decision 49 & Remediation 3)
+    if is_alt_category:
         # Alternative / Short Interest / Sentiment / Analyst (no Fundamental specified):
         # Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2)
         q_target_alt = max(1, round(0.50 * target_count))
@@ -2867,7 +2867,7 @@ def retrieve_semantic_fields(
             ]
             + [f for f in valid_candidates if is_fundamental(f) and f not in selected]
         )
-    elif is_alt_theme:
+    elif is_alt_category:
         ordered_candidates = (
             [f for f in valid_candidates if is_target_alt(f) and f not in selected]
             + [f for f in valid_candidates if is_price_volume(f) and f not in selected]
@@ -3639,7 +3639,7 @@ def bound_excluded_expressions(
 ) -> list[str]:
     """Limit excluded expressions in LLM prompt context to at most `limit` (default 50).
 
-    Prioritizes recent expressions matching the active hypothesis scope/theme when experiments are available.
+    Prioritizes recent expressions matching the active hypothesis scope when experiments are available.
     """
     if not excluded_expressions:
         return []

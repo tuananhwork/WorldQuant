@@ -15,7 +15,7 @@ from brain_research.domain.memory import (
     ResearchMemory,
     build_memory_signature,
     compute_dense_embedding,
-    normalize_theme_str,
+    normalize_category_str,
 )
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -87,13 +87,13 @@ def _make_experiment(
 def test_text_signature_generation() -> None:
     """Verify standardization of text representation signature."""
     sig = build_memory_signature(
-        theme="PRICE_MOMENTUM_REVERSAL",
+        category="PRICE_MOMENTUM_REVERSAL",
         fields=["close", "volume"],
         hypothesis="Volume momentum hypothesis",
         expression="ts_rank(volume, 5)",
         outcome="FAILED: HIGH_TURNOVER",
     )
-    assert "Theme: PRICE_MOMENTUM_REVERSAL" in sig
+    assert "Category: PRICE_MOMENTUM_REVERSAL" in sig
     assert "Fields: close, volume" in sig
     assert "Hypothesis: Volume momentum hypothesis" in sig
     assert "Expression: ts_rank(volume, 5)" in sig
@@ -211,7 +211,7 @@ def test_theme_isolation_price_volume_vs_fundamental() -> None:
     relevant_items = memory.query_relevant_feedback(
         current_hypothesis="Price-Volume momentum patterns using volume rank and close delta",
         target_fields=["close", "volume", "open"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=5,
     )
 
@@ -223,7 +223,7 @@ def test_theme_isolation_price_volume_vs_fundamental() -> None:
         assert item.expression in pv_exprs_set, (
             f"Expected Price-Volume expression but got Fundamental: {item.expression}"
         )
-        assert normalize_theme_str(item.theme) in {
+        assert normalize_category_str(item.category) in {
             "PRICE_MOMENTUM_REVERSAL",
             "VOLUME_LIQUIDITY",
         }
@@ -273,7 +273,7 @@ def test_positive_negative_feedback_classification() -> None:
     feedback_items = memory.query_relevant_feedback(
         current_hypothesis="Volume-weighted momentum signals",
         target_fields=["volume", "close", "open"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=4,
     )
 
@@ -361,7 +361,7 @@ def test_catastrophic_forgetting_prevention() -> None:
     retrieved = memory.query_relevant_feedback(
         current_hypothesis="Intraday price momentum close minus open",
         target_fields=["close", "open"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=2,
     )
 
@@ -420,7 +420,7 @@ def test_retrieval_performance_under_50ms_for_1000_records() -> None:
     _ = memory.query_relevant_feedback(
         current_hypothesis="Volume momentum",
         target_fields=["volume"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=5,
     )
 
@@ -429,7 +429,7 @@ def test_retrieval_performance_under_50ms_for_1000_records() -> None:
     results = memory.query_relevant_feedback(
         current_hypothesis="High volume momentum signals",
         target_fields=["volume", "close"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=5,
     )
     elapsed_ms = (time.perf_counter() - start_time) * 1000.0
@@ -460,10 +460,10 @@ def test_prompt_feedback_formatting() -> None:
         [pos_exp, fail_exp],
         current_hypothesis="Volume momentum",
         target_fields=["volume", "close", "open"],
-        theme="Price-Volume",
+        category="Price-Volume",
     )
 
-    assert "Relevant Historical Experiments for this Signal Theme:" in feedback_text
+    assert "Relevant Historical Experiments for this Signal Category:" in feedback_text
     assert (
         "[FAILED - High Turnover (0.85" in feedback_text
         and "Prior signal" in feedback_text
@@ -525,7 +525,7 @@ def test_persistence_domain_state_repository_semantic_query(tmp_path: Path) -> N
     pv_results = repo.query_relevant_experiments(
         current_hypothesis="Volume momentum alpha",
         target_fields=["volume"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=2,
     )
 
@@ -569,7 +569,7 @@ def test_contextual_catalog_settings_and_regime_filters() -> None:
     results = memory.query_relevant_feedback(
         current_hypothesis="Volume momentum",
         target_fields=["volume"],
-        theme="Price-Volume",
+        category="Price-Volume",
         top_k=10,
         catalog_version="cat-v2",
         settings={"region": "USA", "universe": "TOP"},

@@ -80,13 +80,13 @@ def _resolve_thematic_fields(
         )
         if statement:
             query_parts.append(str(statement))
-        theme = (
-            getattr(hypothesis, "theme", None)
+        category = (
+            getattr(hypothesis, "category", None)
             or getattr(hypothesis, "anomaly_name", None)
-            or (hypothesis.get("theme") if isinstance(hypothesis, dict) else None)
+            or (hypothesis.get("category") if isinstance(hypothesis, dict) else None)
         )
-        if theme:
-            query_parts.append(str(theme))
+        if category:
+            query_parts.append(str(category))
 
     if packet:
         title = getattr(packet, "title", None) or (

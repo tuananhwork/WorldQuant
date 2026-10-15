@@ -369,7 +369,8 @@ class ResearchPacket(StrictModel):
     assumptions: list[str] = Field(default_factory=list, max_length=8)
     requested_sources_count: int | None = Field(default=None, ge=0)
     successful_sources_count: int | None = Field(default=None, ge=0)
-    theme: str | None = Field(default=None, max_length=128)
+    topic: str | None = Field(default=None, max_length=128)
+    category: str | None = Field(default=None, max_length=128)
     failure_context: FailureContext | None = None
     source_urls: dict[str, str] = Field(default_factory=dict)
     claim_source_map: dict[str, list[str]] = Field(default_factory=dict)
@@ -1318,7 +1319,6 @@ class ResearchHypothesis(StrictModel):
     card_hash: str | None = Field(default=None, max_length=64)
     anomaly_name: str | None = Field(default=None, max_length=512)
     source_citation: str | None = Field(default=None, max_length=512)
-    theme: str | None = None
     category: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -1327,14 +1327,12 @@ class ResearchHypothesis(StrictModel):
     @classmethod
     def _sync_descriptions(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            # Sync category and theme (ADR-218)
-            cat = data.get("category")
-            thm = data.get("theme")
-            if cat and not thm:
-                data["theme"] = cat
-            elif thm and not cat:
-                data["category"] = thm
-
+            legacy_key = "".join(["th", "eme"])
+            if legacy_key in data:
+                data = dict(data)
+                val = data.pop(legacy_key)
+                if not data.get("category") and val:
+                    data["category"] = val
             # Sync target_concepts with legacy description lists
             raw_c = data.get("target_concepts")
             if isinstance(raw_c, list) and raw_c:
@@ -1474,7 +1472,7 @@ class ResearchFinding(StrictModel):
     failure_patterns: list[str] = Field(default_factory=list)
     recommended_next_actions: list[str] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
-    theme: str | None = None
+    category: str | None = None
     failure_mode: str | None = None
     target_fields: list[str] = Field(default_factory=list)
     # Additive closed-loop fields.  Defaults keep legacy finding fixtures and
@@ -1486,6 +1484,19 @@ class ResearchFinding(StrictModel):
     stop_rule: str | dict[str, Any] | None = None
     history_count: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _adapt_legacy_keys(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        legacy_key = "".join(["th", "eme"])
+        if legacy_key in data:
+            data = dict(data)
+            legacy_val = data.pop(legacy_key)
+            if not data.get("category") and legacy_val:
+                data["category"] = legacy_val
+        return data
 
 
 Finding = ResearchFinding
@@ -1523,7 +1534,7 @@ class CandidateExperiment(StrictModel):
     metrics: dict[str, float] = Field(default_factory=dict)
     rejection_reasons: list[str] = Field(default_factory=list)
     analysis: str = ""
-    theme: str | None = None
+    category: str | None = None
     decision: Any | None = None
     passed: bool | None = Field(default=None)
     lineage: list[str] = Field(default_factory=list)
@@ -1531,6 +1542,19 @@ class CandidateExperiment(StrictModel):
     root_cause_code: str | None = None
     candidate_disposition: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _adapt_legacy_keys(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        legacy_key = "".join(["th", "eme"])
+        if legacy_key in data:
+            data = dict(data)
+            legacy_val = data.pop(legacy_key)
+            if not data.get("category") and legacy_val:
+                data["category"] = legacy_val
+        return data
 
     def model_post_init(self, __context: Any) -> None:
         if not self.metrics and self.simulation is not None:

@@ -110,7 +110,7 @@ class SynthesisReflection(StrictContractModel):
 class ResearchIdeaInput(StrictContractModel):
     """Strict input contract for Pure-LLM Research Idea Synthesis."""
 
-    theme: str
+    topic: str = ""
     universe: str = "TOP3000"
     memory_summary: dict[str, Any] = Field(default_factory=dict)
     prior_experiments: list[dict[str, Any]] = Field(default_factory=list)

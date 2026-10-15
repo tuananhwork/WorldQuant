@@ -255,14 +255,14 @@ def test_research_manager_preserves_fresh_packet_theme_on_empty_run_experiments(
     # Simulate historical failures in QUALITY_PROFITABILITY from old runs
     for _ in range(10):
         memory.cartography.record_experiment(
-            theme="QUALITY_PROFITABILITY",
+            category="QUALITY_PROFITABILITY",
             passed=False,
             rejection_reasons=["LOW_SHARPE"],
             fields_used=["operating_income", "assets"],
         )
 
     manager = ResearchManager(memory=memory)
-    goal = ResearchGoal(goal_id="goal-fresh", description="Test fresh packet theme")
+    goal = ResearchGoal(goal_id="goal-fresh", description="Test fresh packet category")
     now = datetime.now(timezone.utc)
     fresh_packet = ResearchPacket(
         packet_id="pkt-fresh-quality",
@@ -278,7 +278,7 @@ def test_research_manager_preserves_fresh_packet_theme_on_empty_run_experiments(
         ],
         hypothesis="Operating cash margin expansion.",
         title="Organic Operating Cash Margin Accretion",
-        theme="QUALITY_PROFITABILITY",
+        category="QUALITY_PROFITABILITY",
         target_categories=["Fundamental", "Analyst"],
         target_field_keywords=["cash flow from operations", "invested capital"],
         created_at=now,
@@ -288,12 +288,12 @@ def test_research_manager_preserves_fresh_packet_theme_on_empty_run_experiments(
         goal=goal,
         hypotheses=[],
         experiments=[],
-        preferred_theme="QUALITY_PROFITABILITY",
+        preferred_category="QUALITY_PROFITABILITY",
         packet=fresh_packet,
         catalog=catalog,
     )
 
-    assert alloc.selected_theme == "QUALITY_PROFITABILITY"
+    assert alloc.category == "QUALITY_PROFITABILITY"
     assert "beta" not in (alloc.metadata or {}).get("target_keywords", [])
 
 

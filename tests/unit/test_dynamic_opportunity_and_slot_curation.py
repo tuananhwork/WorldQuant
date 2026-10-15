@@ -52,7 +52,7 @@ def test_dynamic_opportunity_allocation_blends_packet_keywords():
         goal=goal,
         hypotheses=[],
         experiments=[],
-        preferred_theme="MACRO_CROSS_ASSET",
+        preferred_category="MACRO_CROSS_ASSET",
         packet=packet,
         catalog=catalog,
     )

@@ -171,7 +171,7 @@ def test_cartographer_prompt_and_schema_purge_legacy_selected_theme() -> None:
 
 
 def test_hypothesis_input_and_model_adr218_category_taxonomy() -> None:
-    """Verify category taxonomy migration with backward compatibility on HypothesisInput and ResearchHypothesis."""
+    """Verify category taxonomy on HypothesisInput and ResearchHypothesis per ADR-218."""
     # 1. HypothesisInput with category only
     h_input_cat = HypothesisInput(
         target_universe="TOP3000",
@@ -180,24 +180,13 @@ def test_hypothesis_input_and_model_adr218_category_taxonomy() -> None:
         category_guidance="Focus on turnover dynamics",
     )
     assert h_input_cat.category == "Price Volume"
-    assert h_input_cat.active_theme == "Price Volume"
-    assert h_input_cat.theme_guidance == "Focus on turnover dynamics"
+    assert h_input_cat.category_guidance == "Focus on turnover dynamics"
 
-    # 2. HypothesisInput with legacy active_theme only
-    h_input_theme = HypothesisInput(
-        target_universe="TOP3000",
-        target_region="USA",
-        active_theme="Analyst Estimates",
-        theme_guidance="Focus on dispersion",
-    )
-    assert h_input_theme.category == "Analyst Estimates"
-    assert h_input_theme.active_theme == "Analyst Estimates"
-
-    # 3. Prompt builder incorporates category
+    # 2. Prompt builder incorporates category
     prompt_cat = build_hypothesis_user_prompt(h_input_cat)
     assert "Focus Topic / Domain of Interest: Price Volume" in prompt_cat
 
-    # 4. ResearchHypothesis domain model synchronization
+    # 3. ResearchHypothesis domain model
     rh = ResearchHypothesis(
         hypothesis_id="hyp-adr218-01",
         statement="Operating efficiency generates alpha.",
@@ -205,7 +194,6 @@ def test_hypothesis_input_and_model_adr218_category_taxonomy() -> None:
         target_concepts=["operating cash flow", "interest coverage"],
     )
     assert rh.category == "Fundamental"
-    assert rh.theme == "Fundamental"
     assert rh.target_concepts == ["operating cash flow", "interest coverage"]
     assert "operating cash flow" in rh.target_data_descriptions
 

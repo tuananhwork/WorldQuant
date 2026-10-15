@@ -155,7 +155,7 @@ def test_memory_data_retention_alongside_hydration(memory_db):
     pattern = ContextualPattern(
         pattern_id="pat-1",
         pattern_text="decay after rank",
-        theme="MOMENTUM",
+        category="MOMENTUM",
         success_count=3,
         fail_count=1,
     )

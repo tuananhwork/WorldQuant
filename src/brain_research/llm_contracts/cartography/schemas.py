@@ -81,10 +81,11 @@ class CartographyInput(StrictContractModel):
 
     @model_validator(mode="before")
     @classmethod
-    def purge_legacy_theme(cls, data: Any) -> Any:
+    def _sanitize_allocation_contract(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            alloc = data.get("allocation_contract")
-            if isinstance(alloc, dict) and "selected_theme" in alloc:
-                clean_alloc = {k: v for k, v in alloc.items() if k != "selected_theme"}
-                data["allocation_contract"] = clean_alloc
+            contract = data.get("allocation_contract")
+            if isinstance(contract, dict) and "selected_theme" in contract:
+                contract = dict(contract)
+                contract.pop("selected_theme", None)
+                data["allocation_contract"] = contract
         return data
