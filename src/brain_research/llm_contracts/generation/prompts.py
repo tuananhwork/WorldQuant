@@ -58,7 +58,14 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
     if payload.reflection_directives:
         user_payload["strategic_reflection_directives"] = payload.reflection_directives
     if payload.prior_experiments:
-        user_payload["prior_experiments_summary"] = payload.model_dump(mode="json")["prior_experiments"][:3]
+        user_payload["prior_experiments_summary"] = [
+            {
+                "metrics": (experiment.get("simulation") or {}).get("metrics", {}),
+                "evaluation": experiment.get("evaluation"),
+                "rejection_reasons": experiment.get("rejection_reasons", []),
+            }
+            for experiment in payload.model_dump(mode="json")["prior_experiments"][:3]
+        ]
 
     if payload.user_prompt:
         return f"{payload.user_prompt}\n\nTyped execution context:\n{json.dumps(user_payload, sort_keys=True)}"
