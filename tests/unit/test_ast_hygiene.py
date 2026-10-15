@@ -269,15 +269,8 @@ def test_autonomous_simulation_preserves_validated_root_wrappers() -> None:
     assert batch_reqs[0].settings.get("decay") == state_dict["simulation_settings"].get("decay")
 
 
-def test_robustness_service_sanitizes_before_simulation() -> None:
-    """Test run_progressive_suite applies sanitize_ast_root_wrappers before creating SimulationRequest.
-
-    Robustness decay variants wrap ts_decay_linear(expr, window) at expression level.
-    Before calling browser.simulate(), run_progressive_suite MUST sanitize so that:
-    - SimulationRequest.expression = inner expression (not wrapped)
-    - SimulationRequest.settings["decay"] = window value
-    This prevents double-decay (ts_decay_linear in expr + decay in settings).
-    """
+def test_robustness_service_preserves_signal_before_simulation() -> None:
+    """Robustness requests preserve planned variants and portfolio settings."""
     from unittest.mock import MagicMock
 
     from brain_research.application.robustness import RobustnessService
@@ -324,28 +317,16 @@ def test_robustness_service_sanitizes_before_simulation() -> None:
         decay_windows=[15, 20],
     )
 
-    # Verify all simulate calls had sanitized expressions (no ts_decay_linear at root)
     all_simulate_calls = mock_browser.simulate.call_args_list
     assert len(all_simulate_calls) > 0, "Expected at least one simulate call"
-
     for mock_call in all_simulate_calls:
         req = mock_call[0][0]
-        # No root ts_decay_linear or group_neutralize wrapper should remain
-        assert not req.expression.startswith("ts_decay_linear("), (
-            f"Found double-decay (ts_decay_linear at root) in request: {req.expression!r}, "
-            f"settings={req.settings}"
-        )
-        assert not req.expression.startswith(
-            "group_neutralize(rank(close), subindustry)"
-        ), f"Found double-neutralization at root: {req.expression!r}"
+        assert req.settings["decay"] == base_settings["decay"]
+    assert any(call.args[0].expression.startswith("ts_decay_linear(") for call in all_simulate_calls)
 
 
-def test_robustness_service_decay_variant_settings_sync() -> None:
-    """Test decay variant simulation syncs window to settings["decay"] via sanitize.
-
-    When a decay variant ts_decay_linear(rank(close), 20) is generated and simulated,
-    the SimulationRequest should have expression=rank(close) and settings["decay"]=20.
-    """
+def test_robustness_service_keeps_signal_and_portfolio_decay_distinct() -> None:
+    """Changing signal decay must not overwrite portfolio decay."""
     from unittest.mock import MagicMock
 
     from brain_research.application.robustness import RobustnessService
@@ -397,11 +378,9 @@ def test_robustness_service_decay_variant_settings_sync() -> None:
         decay_windows=[20],  # Only test decay=20 variant
     )
 
-    # After sanitization, the decay=20 variant should have settings["decay"]=20
-    # NOT double-apply decay=10 from base_settings + ts_decay_linear(expr,20) in expression
-    assert 20 in seen_decay_windows, (
-        f"Expected decay=20 in simulation settings after sanitize, got: {seen_decay_windows}"
-    )
+    assert seen_decay_windows
+    assert set(seen_decay_windows) == {10}
+    assert any(call.args[0].expression.startswith("ts_decay_linear(") for call in mock_browser.simulate.call_args_list)
 
 
 def test_preserve_binary_multiplication_group_neutralize() -> None:
