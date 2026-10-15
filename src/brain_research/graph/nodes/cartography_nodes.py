@@ -27,10 +27,14 @@ from collections.abc import Callable
 from typing import Any
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
+from brain_research.application.cartography_context import (
+    cartography_context_identity,
+    cartography_intent_map,
+)
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.models import (
     DataCartographyContract,
-    IntentMapStatus,
+    RunStatus,
 )
 from brain_research.graph.nodes.common import _with_event, typed_node
 from brain_research.graph.state import GraphState, GraphStateModel
@@ -85,10 +89,13 @@ def _data_cartographer_agent(
         hyp_dict = current.current_hypothesis.model_dump(mode="json")
         alloc_dict = current.allocation_contract or {}
         runtime_env = {
+            "target_region": current.simulation_settings.get("region", "USA"),
             "target_universe": current.simulation_settings.get("universe", "TOP3000") if current.simulation_settings else "TOP3000",
             "market_delay": current.simulation_settings.get("delay", 1) if current.simulation_settings else 1,
             "min_required_coverage": 0.65,
         }
+        if current.hypothesis_card is not None:
+            hyp_dict["target_atomic_concepts"] = list(current.hypothesis_card.required_intents)
 
         # Execute autonomous exploration
         contract: DataCartographyContract | None = None
@@ -112,14 +119,16 @@ def _data_cartographer_agent(
                 reason="LLM_SCHEMA_OR_EXPLORATION_FAILED",
             )
             output["selected_prompt_fields"] = []
+            output["data_cartography_contract"] = None
+            output["cartography_context_hash"] = None
+            output["status"] = RunStatus.BLOCKED.value
             return dict(output)
 
         # ADR-204 Fail-Safe Gate: Ensure 100% of final_selected_fields exist in active catalog
         if hasattr(active_catalog, "field_names"):
             cat_field_set = set(active_catalog.field_names)
             filtered_fields = [f for f in contract.final_selected_fields if f in cat_field_set]
-            if filtered_fields:
-                contract = contract.model_copy(update={"final_selected_fields": filtered_fields})
+            contract = contract.model_copy(update={"final_selected_fields": filtered_fields})
 
         # [GUARD:QUARANTINE] Purge quarantined fields from cartographer output
         quarantined = {str(f).strip().lower() for f in (current.quarantined_fields or [])}
@@ -127,8 +136,18 @@ def _data_cartographer_agent(
             sanitized_fields = [
                 f for f in contract.final_selected_fields if str(f).strip().lower() not in quarantined
             ]
-            if sanitized_fields:
-                contract = contract.model_copy(update={"final_selected_fields": sanitized_fields})
+            contract = contract.model_copy(update={"final_selected_fields": sanitized_fields})
+
+        excluded = {name.lower() for name in current.excluded_field_names}
+        fields = [name for name in contract.final_selected_fields if name.lower() not in excluded]
+        mapped = [mapping.model_copy(update={"selected_fields": [name for name in mapping.selected_fields if name in fields]})
+                  for mapping in contract.mapped_concepts
+                  if any(name in fields for name in mapping.selected_fields)]
+        if not fields or len(mapped) != len(contract.mapped_concepts) or contract.cartography_status != "COMPLETED":
+            output = dict(_with_event(current, "data_cartographer_agent", "DATA_CARTOGRAPHY_FAILED", reason="INVALID_OR_INCOMPLETE_MAPPING"))
+            output.update(status=RunStatus.BLOCKED.value, selected_prompt_fields=[], data_cartography_contract=None, cartography_context_hash=None)
+            return output
+        contract = contract.model_copy(update={"final_selected_fields": fields, "mapped_concepts": mapped})
 
         output = _with_event(
             current,
@@ -141,10 +160,16 @@ def _data_cartographer_agent(
 
         # Update state: populate selected_prompt_fields directly from the authoritative contract
         output["selected_prompt_fields"] = list(contract.final_selected_fields)
-        if contract.final_selected_fields and current.field_intent_map is not None:
-            output["field_intent_map"] = current.field_intent_map.model_copy(
-                update={"status": IntentMapStatus.SUPPORTED}
-            ).model_dump(mode="json")
+        output["data_cartography_contract"] = contract.model_dump(mode="json")
+        output["cartography_context_hash"] = cartography_context_identity(
+            current.current_hypothesis, current.hypothesis_card, active_catalog,
+            current.simulation_settings, [*current.excluded_field_names, *current.quarantined_fields],
+        )
+        if current.hypothesis_card is not None:
+            intent_map = cartography_intent_map(contract, current.hypothesis_card)
+            output["field_intent_map"] = intent_map.model_dump(mode="json")
+            if intent_map.missing_intents:
+                output["status"] = RunStatus.BLOCKED.value
         if current.allocation_contract:
             merged_contract = dict(current.allocation_contract)
             merged_contract["candidate_fields"] = list(contract.final_selected_fields)

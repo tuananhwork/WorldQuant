@@ -29,10 +29,10 @@ class FieldSpecification(StrictContractModel):
     """Enriched datafield specification carrying cadence, unit, and sub-universe suitability (ADR-206)."""
 
     name: str = Field(description="Catalog datafield name")
-    cadence: str = Field(default="DAILY", description="Data update frequency: QUARTERLY, ANNUAL, or DAILY")
+    cadence: str = Field(default="UNKNOWN", description="Catalog-verified update frequency, or UNKNOWN")
     unit: str = Field(default="UNKNOWN", description="Measurement unit: DOLLAR_PER_SHARE, CURRENCY, RATIO, VOLATILITY_POINT, SHARE_COUNT, PERCENT, UNKNOWN")
     is_event: bool = Field(default=False, description="Whether field is event-driven discrete data")
-    subuniverse_suitability: str = Field(default="UNIVERSAL_TOP3000", description="Suitability: UNIVERSAL_TOP3000, LARGE_CAP_ONLY, or HIGH_LIQUIDITY_ONLY")
+    subuniverse_suitability: str = Field(default="UNKNOWN", description="Verified subuniverse suitability, or UNKNOWN")
 
 
 class DataCartographyContract(StrictContractModel):
@@ -78,6 +78,10 @@ class CartographyInput(StrictContractModel):
     target_proxies: list[str] = Field(default_factory=list)
     allocation_contract: dict[str, Any] = Field(default_factory=dict)
     saturation_feedback: str | None = None
+    target_region: str = Field(default="USA", description="Active simulation region")
+    target_universe: str = Field(default="TOP3000", description="Active simulation universe")
+    market_delay: int = Field(default=1, ge=0, description="Active execution delay")
+    min_required_coverage: float = Field(default=0.65, ge=0, le=1, description="Required field coverage")
 
     @model_validator(mode="before")
     @classmethod

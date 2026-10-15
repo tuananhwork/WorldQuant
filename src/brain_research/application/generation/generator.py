@@ -994,8 +994,8 @@ class AlphaGenerator:
         sim_settings_dict: dict[str, Any] = (
             raw_sim_settings if isinstance(raw_sim_settings, dict) else {}
         )
-        decay_val = str(sim_settings_dict.get("decay") or "10")
-        truncation_val = str(sim_settings_dict.get("truncation") or "0.08")
+        decay_val = str(sim_settings_dict.get("decay", "10"))
+        truncation_val = str(sim_settings_dict.get("truncation", "0.08"))
 
         runtime_env_section = (
             "SIMULATION RUNTIME ENVIRONMENT (Platform Backtest Parameters):\n"
@@ -1195,7 +1195,7 @@ class AlphaGenerator:
             market_delay=int(sim_delay or 1),
             prior_experiments=list(prior_experiments or [])[:3],
             reflection_directives=safe_refl_directives,
-            system_prompt=None,
+            system_prompt=system_prompt,
             user_prompt=user_prompt,
             prompt_metadata=prompt_meta,
             effective_temperature=effective_temperature,

@@ -1,21 +1,21 @@
 """Public-boundary regressions for research context and execution integrity."""
 
-from datetime import datetime, timezone
 import hashlib
 import json
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
 
+from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.generation.models import GenerationRequest
-from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchPacket, ResearchClaim
-from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
-from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
+from brain_research.domain.models import ResearchClaim, ResearchPacket
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 from brain_research.graph.state import GraphStateModel
+from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 
 
 def packet() -> ResearchPacket:

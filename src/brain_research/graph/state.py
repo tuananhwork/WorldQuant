@@ -48,6 +48,7 @@ from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision
 from brain_research.domain.robustness import RobustnessReport
+from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
 
 
 class GraphState(TypedDict, total=False):
@@ -127,6 +128,8 @@ class GraphState(TypedDict, total=False):
     reflection_directives: list[str]
     diagnostic_culprits: list[str]
     selected_prompt_fields: list[str]
+    data_cartography_contract: dict[str, Any] | None
+    cartography_context_hash: str | None
     excluded_field_names: list[str]
     quarantined_fields: list[str]
     failure_context: dict[str, Any] | None
@@ -569,6 +572,8 @@ class GraphStateModel(StrictModel):
     reflection_directives: list[str] = Field(default_factory=list)
     diagnostic_culprits: list[str] = Field(default_factory=list)
     selected_prompt_fields: list[str] = Field(default_factory=list)
+    data_cartography_contract: DataCartographyContract | None = None
+    cartography_context_hash: str | None = None
     excluded_field_names: list[str] = Field(default_factory=list)
     quarantined_fields: list[str] = Field(default_factory=list)
     failure_context: FailureContext | None = None

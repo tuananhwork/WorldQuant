@@ -11,7 +11,6 @@ from brain_research.llm_contracts.cartography.prompts import (
 )
 from brain_research.llm_contracts.cartography.schemas import (
     CartographyInput,
-    DataCartographyConceptMapping,
     DataCartographyContract,
 )
 from brain_research.llm_contracts.tools.base import BaseTool
@@ -39,33 +38,4 @@ class DataCartographyTask(BaseAgenticTask[CartographyInput, DataCartographyContr
     def fallback_synthesis(
         self, payload: CartographyInput, observations: list[Any]
     ) -> DataCartographyContract:
-        from typing import cast
-
-        if self._fallback_synthesizer and callable(self._fallback_synthesizer):
-            return cast(DataCartographyContract, self._fallback_synthesizer(payload, observations))
-
-        # Basic deterministic fallback contract
-        discovered: list[str] = []
-        for obs in observations:
-            if isinstance(obs, list):
-                for item in obs:
-                    if isinstance(item, dict) and "name" in item:
-                        discovered.append(item["name"])
-
-        dedup_fields = list(dict.fromkeys(discovered))[:12]
-        if not dedup_fields:
-            dedup_fields = ["close", "volume", "returns", "adv20"]
-
-        return DataCartographyContract(
-            cartography_status="FALLBACK_DETERMINISTIC",
-            reasoning_summary="Formulated via deterministic fallback synthesis",
-            mapped_concepts=[
-                DataCartographyConceptMapping(
-                    concept_name="primary_hypothesis_signals",
-                    selected_fields=dedup_fields,
-                    rationale="Extracted deterministically from catalog observations",
-                )
-            ],
-            final_selected_fields=dedup_fields,
-            suggested_grouping_field="subindustry",
-        )
+        raise RuntimeError("Data cartography exhausted structured synthesis attempts")

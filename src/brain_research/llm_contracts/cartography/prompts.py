@@ -26,6 +26,12 @@ def build_cartography_user_prompt(payload: CartographyInput) -> str:
         "target_categories": payload.target_categories,
         "target_proxies": payload.target_proxies,
         "allocation_contract": payload.allocation_contract,
+        "runtime_environment": {
+            "target_region": payload.target_region,
+            "target_universe": payload.target_universe,
+            "market_delay": payload.market_delay,
+            "min_required_coverage": payload.min_required_coverage,
+        },
     }
     if payload.saturation_feedback:
         user_payload["saturation_feedback"] = payload.saturation_feedback
