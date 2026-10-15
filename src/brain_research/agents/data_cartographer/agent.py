@@ -256,8 +256,7 @@ class DataCartographerAgent:
         for mapping in contract.mapped_concepts:
             valid_concept_fields = [f for f in mapping.selected_fields if f in catalog_fields]
             if not valid_concept_fields:
-                recovered = self.tools.find_fields_by_semantic_concept(mapping.concept_name, top_k=2)
-                valid_concept_fields = [r["name"] for r in recovered if r.get("name") in catalog_fields]
+                raise RuntimeError(f"No verified fields for concept: {mapping.concept_name}")
 
             sanitized_mappings.append(
                 DataCartographyConceptMapping(
@@ -272,19 +271,6 @@ class DataCartographerAgent:
         for f in all_valid_fields:
             if f not in valid_final_fields:
                 valid_final_fields.append(f)
-
-        if not valid_final_fields:
-            if contract.reasoning_summary:
-                import re
-
-                summary_tokens = set(
-                    re.findall(r"[a-zA-Z0-9_]{3,}", contract.reasoning_summary)
-                )
-                recovered_from_summary = [
-                    f for f in summary_tokens if f in catalog_fields
-                ]
-                if recovered_from_summary:
-                    valid_final_fields = recovered_from_summary
 
         if not valid_final_fields:
             return self._synthesize_fallback_contract(hypothesis, discovered_fields or set())
@@ -303,6 +289,8 @@ class DataCartographerAgent:
             grouping = "subindustry"
 
         deduped_final = list(dict.fromkeys(valid_final_fields))[:16]
+        if any(not set(mapping.selected_fields) <= set(deduped_final) for mapping in sanitized_mappings):
+            raise RuntimeError("Selected field limit would discard mapped concepts")
         return DataCartographyContract(
             cartography_status=contract.cartography_status,
             reasoning_summary=contract.reasoning_summary,

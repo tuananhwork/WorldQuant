@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.cartography.schemas import FieldSpecification
 
 
 class GeneratedCandidate(StrictContractModel):
@@ -73,7 +74,7 @@ class AlphaGenerationInput(StrictContractModel):
     candidate_fields: list[str] = Field(default_factory=list)
     allowed_operators: list[str] = Field(default_factory=list)
     grouping_fields: list[str] = Field(default_factory=list)
-    field_specifications: dict[str, Any] = Field(default_factory=dict)
+    field_specifications: dict[str, FieldSpecification] = Field(default_factory=dict)
     target_universe: str = "TOP3000"
     target_region: str = "USA"
     market_delay: int = 1

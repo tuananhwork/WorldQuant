@@ -75,6 +75,7 @@ class DummyClient:
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None = None,
         temperature: float = 0.2,
+        metadata: dict[str, Any] | None = None,
     ) -> StepResult:
         return StepResult(content='{"summary": "From agentic turn", "confidence": 0.88}')
 

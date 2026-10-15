@@ -27,11 +27,11 @@ def test_identity_is_stable_for_ast_and_setting_equivalents() -> None:
     ) == canonical_simulation_request_identity("rank( close )", equivalent_settings)
 
 
-def test_matching_root_wrappers_are_detected_as_noop() -> None:
+def test_signal_wrappers_are_not_assumed_equivalent_to_portfolio_settings() -> None:
     baseline_settings = {"decay": 10, "neutralization": "SUBINDUSTRY"}
     candidate_settings = copy.deepcopy(baseline_settings)
 
-    assert is_noop_simulation_request(
+    assert not is_noop_simulation_request(
         baseline_expression="rank(close)",
         baseline_settings=baseline_settings,
         candidate_expression=(

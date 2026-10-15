@@ -117,6 +117,20 @@ def _expression_agent(
     """
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if current.data_cartography_contract is not None and current.current_hypothesis is not None:
+            from brain_research.application.cartography_context import (
+                cartography_context_identity,
+            )
+            expected_context = cartography_context_identity(
+                current.current_hypothesis, current.hypothesis_card, resolve_active_catalog(current.catalog),
+                current.simulation_settings, [*current.excluded_field_names, *current.quarantined_fields],
+            )
+            if current.cartography_context_hash != expected_context:
+                output = _with_event(current, "expression_agent", "GENERATION_BLOCKED", reason="STALE_CARTOGRAPHY_CONTEXT")
+                output["status"] = RunStatus.BLOCKED.value
+                output["candidate"] = None
+                output["candidate_batch"] = []
+                return output
         effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
         active_intent_map = current.field_intent_map
         selected_prompt_fields: list[str] = list(current.selected_prompt_fields or [])

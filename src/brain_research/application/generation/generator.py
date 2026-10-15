@@ -925,10 +925,8 @@ class AlphaGenerator:
             f"- Evaluation Policy Requirements: Target Sharpe >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, Turnover <= {max_to:.2f}.\n\n"
             "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:\n"
             "- Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). Balance return magnitude with holding horizon.\n"
-            "- Horizon Alignment: For low-frequency fundamental/estimate metrics, use appropriate medium lookbacks (10-30 days) and decay smoothing to control turnover.\n\n"
-            "FACTOR INTERACTION & RATIO SCALING ARCHITECTURES (ADR-202 & ADR-206):\n"
-            "- Ratio Scaling / Uncertainty Normalization: Strongly prefer structuring signals as ratios where directional changes are scaled by uncertainty, dispersion, or volatility metrics (e.g. dividing time-series changes of estimates or disclosures by their forecast dispersion, implied volatility spread, or rolling standard deviation with safe positive offset in denominator).\n"
-            "- Cross-Dimensional Orthogonal Combination: Combine orthogonal economic pillars additively via weighted or ranked combinations (add(rank_a, rank_b)) or conditional regime gating (trade_when). Avoid multiplying continuous group ranks (multiply(group_rank, group_rank)), which compresses distributions toward zero and triggers concentrated weight failures.\n"
+            "- Horizon Alignment: Choose temporal scales using the research horizon and verified field update frequencies.\n"
+            "- Preserve dimensional consistency and account for coverage and concentration without imposing a mathematical template.\n"
         )
 
         system_prompt = (
@@ -957,7 +955,7 @@ class AlphaGenerator:
             "- Scale Normalization & Financial Ratio Consistency: When formulating accounting ratios, always normalize by a scale denominator like assets, equity, sales, or cap before ranking. Never divide dollar metrics by volume shares without price; sales divided by adv20 is prohibited.\n"
             "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
             "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
-            "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
+            "- Data Suitability: Select measurements based on the economic mechanism and verified catalog metadata.\n"
             "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
             "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
         )

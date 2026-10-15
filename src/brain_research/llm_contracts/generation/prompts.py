@@ -37,7 +37,7 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
     """Build technical English user prompt from structured AlphaGenerationInput."""
     if payload.user_prompt:
         metadata = {
-            "field_specifications": payload.field_specifications,
+            "field_specifications": {name: spec.model_dump(mode="json") for name, spec in payload.field_specifications.items()},
             "hypothesis_id": payload.hypothesis_id,
             "context_snapshot_hash": payload.context_snapshot_hash,
         }
@@ -60,7 +60,7 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
         },
     }
     if payload.field_specifications:
-        user_payload["available_catalog_context"]["field_specifications"] = payload.field_specifications
+        user_payload["available_catalog_context"]["field_specifications"] = {name: spec.model_dump(mode="json") for name, spec in payload.field_specifications.items()}
     if payload.reflection_directives:
         user_payload["strategic_reflection_directives"] = payload.reflection_directives
     if payload.prior_experiments:

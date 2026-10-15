@@ -1,33 +1,27 @@
-"""Tests verifying DataCartographer field specifications enrichment (ADR-206)."""
-
-from __future__ import annotations
+"""Catalog metadata must not be replaced by guesses based on field names."""
 
 from unittest.mock import MagicMock
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
-from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha import CatalogField, default_catalog
+from brain_research.llm_contracts.base import StepResult
+from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
 
 
-def test_cartographer_infers_field_specifications() -> None:
-    """Verify that DataCartographerAgent infers cadence, unit, and subuniverse suitability."""
-    catalog = default_catalog()
-    agent = DataCartographerAgent(llm_client=MagicMock(), catalog=catalog)
-
-    fields = ["sales", "assets", "anl4_afv4_eps_mean", "implied_volatility_call_30", "adv20"]
-    specs = agent._infer_field_specifications(fields)
-
-    assert "sales" in specs
-    assert specs["sales"].cadence == "QUARTERLY"
-    assert specs["sales"].unit == "CURRENCY"
-
-    assert "anl4_afv4_eps_mean" in specs
-    assert specs["anl4_afv4_eps_mean"].cadence == "ANNUAL"
-    assert specs["anl4_afv4_eps_mean"].unit == "DOLLAR_PER_SHARE"
-
-    assert "implied_volatility_call_30" in specs
-    assert specs["implied_volatility_call_30"].cadence == "DAILY"
-    assert specs["implied_volatility_call_30"].subuniverse_suitability == "LARGE_CAP_ONLY"
-
-    assert "adv20" in specs
-    assert specs["adv20"].cadence == "DAILY"
-    assert specs["adv20"].unit == "SHARE_COUNT"
+def test_cartographer_preserves_verified_metadata_and_unknowns() -> None:
+    catalog = default_catalog().model_copy(update={"fields": [
+        CatalogField(name="anl4_metric", category="analyst", unit="RATIO", update_frequency="DAILY"),
+        CatalogField(name="sales", category="fundamental"),
+    ]})
+    contract = DataCartographyContract(
+        mapped_concepts=[{"concept_name": "measurements", "selected_fields": ["anl4_metric", "sales"]}],
+        final_selected_fields=["anl4_metric", "sales"],
+    )
+    client = MagicMock()
+    client.chat_turn.return_value = StepResult(content=contract.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop")
+    result = DataCartographerAgent(client, catalog).explore_and_map({"statement": "Measurements"})
+    assert result.field_specifications["anl4_metric"].cadence == "DAILY"
+    assert result.field_specifications["anl4_metric"].unit == "RATIO"
+    assert result.field_specifications["sales"].cadence == "UNKNOWN"
+    assert result.field_specifications["sales"].unit == "UNKNOWN"
+    assert result.field_specifications["sales"].subuniverse_suitability == "UNKNOWN"

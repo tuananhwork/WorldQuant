@@ -213,8 +213,8 @@ def test_generate_neutralization_variants_skips_redundant_setting() -> None:
     assert "group_neutralize(rank(close), subindustry)" not in variant_exprs
 
 
-def test_autonomous_simulation_sanitizes_root_wrappers() -> None:
-    """Test screening_simulate and simulate unwrap root wrappers and sync settings before calling browser."""
+def test_autonomous_simulation_preserves_validated_root_wrappers() -> None:
+    """Both simulation boundaries preserve the validated signal and execution settings."""
     from unittest.mock import MagicMock
 
     from brain_research.domain.alpha import ExpressionCompiler, default_catalog
@@ -256,8 +256,8 @@ def test_autonomous_simulation_sanitizes_root_wrappers() -> None:
     screen_node(state_dict)
 
     screen_req = mock_browser.simulate.call_args[0][0]
-    assert screen_req.expression == "rank(close)"
-    assert screen_req.settings.get("decay") == 15
+    assert screen_req.expression == cand.expression
+    assert screen_req.settings.get("decay") != 15
 
     # Test _browser_simulate
     sim_node = _browser_simulate(mock_browser)
@@ -265,8 +265,8 @@ def test_autonomous_simulation_sanitizes_root_wrappers() -> None:
 
     batch_reqs = mock_browser.simulate_batch.call_args[0][0]
     assert len(batch_reqs) == 1
-    assert batch_reqs[0].expression == "rank(close)"
-    assert batch_reqs[0].settings.get("decay") == 15
+    assert batch_reqs[0].expression == cand.expression
+    assert batch_reqs[0].settings.get("decay") == state_dict["simulation_settings"].get("decay")
 
 
 def test_robustness_service_sanitizes_before_simulation() -> None:

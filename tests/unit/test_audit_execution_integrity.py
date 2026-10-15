@@ -102,7 +102,7 @@ def test_generation_renders_typed_field_metadata_even_with_custom_user_prompt() 
     from brain_research.llm_contracts.generation.task import AlphaGenerationTask
 
     payload = AlphaGenerationInput(hypothesis_statement="Activity", user_prompt="Research context",
-                                  field_specifications={"volume": {"cadence": "UNKNOWN", "unit": "SHARE_COUNT"}})
+                                  field_specifications={"volume": {"name": "volume", "cadence": "UNKNOWN", "unit": "SHARE_COUNT"}})
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(hypothesis="Activity", expressions=["rank(volume)"])
     AlphaGenerationTask().execute_with_reprompt(client, payload)
@@ -186,8 +186,10 @@ def test_expression_does_not_upgrade_missing_intents_based_on_field_count() -> N
 
 
 def test_agentic_provider_turn_records_actual_messages_tools_and_usage(monkeypatch: pytest.MonkeyPatch) -> None:
-    import httpx
     from contextlib import contextmanager
+
+    import httpx
+
     from brain_research.application.llm import OpenAICompatibleClient
     from brain_research.application.tracing import LangfuseTracer
     from brain_research.config import Settings
@@ -216,3 +218,31 @@ def test_agentic_provider_turn_records_actual_messages_tools_and_usage(monkeypat
     assert observations[0]["metadata"]["tools"] == tools
     assert observations[0]["metadata"]["hypothesis_id"] == "h"
     assert observation.update.call_args.kwargs["usage_details"]["total"] == 10
+
+
+def test_current_cartography_covers_every_required_intent_without_status_patch() -> None:
+    from brain_research.application.cartography_context import cartography_intent_map
+    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis
+
+    hypothesis = ResearchHypothesis(hypothesis_id="h", statement="Activity predicts returns")
+    original = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet())
+    card = CanonicalHypothesisCard.model_validate({**original.model_dump(), "required_intents": ["trading activity", "returns"], "card_hash": ""})
+    result = cartography_intent_map(contract(), card)
+    assert result.status == "PARTIAL"
+    assert result.missing_intents == ["returns"]
+    assert result.covered_intents == ["trading activity"]
+    assert result.bindings[0].selected_fields == ["volume"]
+
+
+def test_cartography_identity_changes_with_thesis_scope_and_exclusions() -> None:
+    from brain_research.application.cartography_context import (
+        cartography_context_identity,
+    )
+    from brain_research.domain.models import ResearchHypothesis
+
+    hypothesis = ResearchHypothesis(hypothesis_id="h", statement="Activity predicts returns")
+    catalog = default_catalog()
+    baseline = cartography_context_identity(hypothesis, None, catalog, {"region": "USA"}, [])
+    assert baseline != cartography_context_identity(hypothesis, None, catalog, {"region": "EUR"}, [])
+    assert baseline != cartography_context_identity(hypothesis, None, catalog, {"region": "USA"}, ["volume"])
+    assert baseline != cartography_context_identity(hypothesis.model_copy(update={"statement": "A different thesis"}), None, catalog, {"region": "USA"}, [])
