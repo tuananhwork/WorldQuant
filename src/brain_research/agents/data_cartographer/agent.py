@@ -369,12 +369,13 @@ class DataCartographerAgent:
             else:
                 suitability = "UNIVERSAL_TOP3000"
 
+            # Catalog metadata is authoritative; lexical guesses are not evidence.
             field_specs[f] = FieldSpecification(
                 name=f,
-                cadence=cadence,
-                unit=unit,
+                cadence=str(cat_field.update_frequency or "UNKNOWN") if cat_field else "UNKNOWN",
+                unit=str(cat_field.unit or "UNKNOWN") if cat_field else "UNKNOWN",
                 is_event=bool(getattr(cat_field, "is_event", False)),
-                subuniverse_suitability=suitability,
+                subuniverse_suitability="UNKNOWN",
             )
         return field_specs
 

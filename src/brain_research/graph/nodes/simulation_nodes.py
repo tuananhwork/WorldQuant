@@ -240,9 +240,7 @@ def _screening_simulate(
                     "instrumentType"
                 ]
 
-        clean_expr, clean_settings = sanitize_ast_root_wrappers(
-            active_candidate.expression, screening_settings
-        )
+        clean_expr, clean_settings = active_candidate.expression, dict(screening_settings)
 
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
@@ -505,9 +503,7 @@ def _browser_simulate(
         sim_settings = current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS)
         requests: list[SimulationRequest] = []
         for cand in candidates_to_simulate:
-            clean_expr, clean_settings = sanitize_ast_root_wrappers(
-                cand.expression, sim_settings
-            )
+            clean_expr, clean_settings = cand.expression, dict(sim_settings)
             requests.append(
                 SimulationRequest(
                     operation_key=_simulation_operation_key(
