@@ -58,7 +58,6 @@ from brain_research.domain.readiness import (
     CandidateReadinessService,
 )
 from brain_research.domain.robustness import RobustnessTestType
-from brain_research.domain.transformations import sanitize_ast_root_wrappers
 from brain_research.domain.unit_validation import expression_validation_errors
 from brain_research.graph.nodes.common import (
     _bind_candidate_to_current_contract,
@@ -447,9 +446,7 @@ def _robustness_agent(
             experiments: list[CandidateExperiment] = []
             early_stopped = False
             for idx, variant in enumerate(robustness_variants, 1):
-                clean_var_expr, clean_var_settings = sanitize_ast_root_wrappers(
-                    variant.expression, effective_base_settings
-                )
+                clean_var_expr, clean_var_settings = variant.expression, dict(effective_base_settings)
                 if expression_validation_errors(
                     clean_var_expr, current.catalog or default_catalog()
                 ):
