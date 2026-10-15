@@ -147,3 +147,33 @@ def test_cartographer_does_not_invent_field_cadence_from_prefix() -> None:
     result = DataCartographerAgent(client, catalog).explore_and_map({"statement": "Estimates"})
     assert result.field_specifications["anl4_eps_mean"].cadence == "DAILY"
     assert result.field_specifications["anl4_eps_mean"].unit == "RATIO"
+
+
+def test_planner_does_not_rewrite_unsupported_economic_thesis() -> None:
+    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis
+    from brain_research.graph.nodes.planning_nodes import _planner_agent
+
+    hypothesis = ResearchHypothesis(hypothesis_id="fx", statement="Sovereign credit spreads predict currency returns")
+    card = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet())
+    state = GraphStateModel(run_id="audit", iteration_id="1", catalog=default_catalog(),
+                            current_hypothesis=hypothesis, hypothesis_card=card, research_packet=packet()).to_state()
+    output = _planner_agent()(state)
+    assert output["current_hypothesis"]["statement"] == hypothesis.statement
+
+
+def test_expression_does_not_upgrade_missing_intents_based_on_field_count() -> None:
+    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis, FieldIntentMap
+    from brain_research.graph.nodes.expression_nodes import _expression_agent
+
+    hypothesis = ResearchHypothesis(hypothesis_id="audit", statement="Unobserved economic concept")
+    original = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet())
+    card = CanonicalHypothesisCard.model_validate({**original.model_dump(), "required_intents": ["unobserved economic concept"], "card_hash": ""})
+    intent_map = FieldIntentMap(hypothesis_id="audit", card_hash=card.card_hash, status="UNSUPPORTED",
+                                required_intents=card.required_intents, missing_intents=card.required_intents)
+    state = GraphStateModel(run_id="audit", iteration_id="1", catalog=default_catalog(),
+                            current_hypothesis=hypothesis, hypothesis_card=card, field_intent_map=intent_map,
+                            selected_prompt_fields=["close", "volume"], research_packet=packet()).to_state()
+    generator = MagicMock()
+    generator.generate.side_effect = RuntimeError("stop after capture")
+    output = _expression_agent(generator)(state)
+    assert output.get("field_intent_map", {}).get("status") != "SUPPORTED"
