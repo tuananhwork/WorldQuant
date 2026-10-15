@@ -116,3 +116,34 @@ def test_agentic_turn_preserves_task_metadata() -> None:
     client.chat_turn.return_value = StepResult(content=contract().model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop")
     DataCartographyTask([]).execute(client, CartographyInput(hypothesis_statement="Activity"), metadata={"hypothesis_id": "h"})
     assert client.chat_turn.call_args.kwargs["metadata"]["hypothesis_id"] == "h"
+
+
+def test_simulation_sends_validated_expression_without_hidden_rewrite() -> None:
+    from brain_research.domain.alpha import ExpressionCompiler
+    from brain_research.domain.models import SimulationResult
+    from brain_research.graph.nodes.simulation_nodes import _browser_simulate
+
+    catalog = default_catalog()
+    candidate = ExpressionCompiler(catalog).compile(candidate_id="audit", expression="ts_decay_linear(rank(close), 15)")
+    state = GraphStateModel(run_id="audit", iteration_id="1", catalog=catalog,
+                            candidate=candidate, candidate_batch=[candidate], simulation_settings={"decay": "3"}).to_state()
+    browser = MagicMock()
+    browser.simulate_batch.return_value = [SimulationResult(operation_key="audit", candidate_id="audit", status="SUCCEEDED", execution_mode="SIMULATED")]
+    _browser_simulate(browser)(state)
+    request = browser.simulate_batch.call_args.args[0][0]
+    assert request.expression == candidate.expression
+    assert request.settings["decay"] == "3"
+
+
+def test_cartographer_does_not_invent_field_cadence_from_prefix() -> None:
+    from brain_research.domain.alpha import BrainCatalog, CatalogField
+
+    catalog = BrainCatalog(catalog_version="audit", operators=default_catalog().operators, fields=[CatalogField(
+        name="anl4_eps_mean", category="analyst", update_frequency="DAILY", unit="RATIO")])
+    client = MagicMock()
+    response = DataCartographyContract(mapped_concepts=[{"concept_name": "estimates", "selected_fields": ["anl4_eps_mean"]}], final_selected_fields=["anl4_eps_mean"])
+    from brain_research.llm_contracts.base import StepResult
+    client.chat_turn.return_value = StepResult(content=response.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop")
+    result = DataCartographerAgent(client, catalog).explore_and_map({"statement": "Estimates"})
+    assert result.field_specifications["anl4_eps_mean"].cadence == "DAILY"
+    assert result.field_specifications["anl4_eps_mean"].unit == "RATIO"
