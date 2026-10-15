@@ -986,7 +986,7 @@ class AlphaGenerator:
         ]
 
         target_univ = str(kwargs.get("universe") or "TOP3000")
-        target_del = str(kwargs.get("delay") or "1")
+        target_del = str(sim_delay if sim_delay is not None else 1)
         target_reg = str(kwargs.get("region") or "USA")
         raw_sim_settings = kwargs.get("simulation_settings")
         sim_settings_dict: dict[str, Any] = (
@@ -1190,7 +1190,7 @@ class AlphaGenerator:
             field_specifications=field_specs_data,
             target_universe=str(sim_universe or "TOP3000"),
             target_region=str(sim_region or "USA"),
-            market_delay=int(sim_delay or 1),
+            market_delay=int(sim_delay if sim_delay is not None else 1),
             prior_experiments=list(prior_experiments or [])[:3],
             reflection_directives=safe_refl_directives,
             system_prompt=system_prompt,
