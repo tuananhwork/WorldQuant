@@ -372,10 +372,28 @@ class OpenAICompatibleClient:
         if max_tokens is not None:
             body["max_tokens"] = max_tokens
 
-        response = self._post_with_retries(body)
-        response.raise_for_status()
-        payload = response.json()
-        self._record_usage(payload)
+        generation_metadata = {
+            **(metadata or {}), "temperature": temperature, "max_tokens": max_tokens,
+            "tools": tools or [], "resolved_model": self.current_model_name,
+        }
+        with LangfuseTracer.trace_generation(
+            name=f"llm:{generation_metadata.get('task_name', 'chat_turn')}",
+            model=self.model_name, input_messages=messages, metadata=generation_metadata,
+        ) as observation:
+            response = self._post_with_retries(body)
+            response.raise_for_status()
+            payload = response.json()
+            self._record_usage(payload)
+            if observation is not None:
+                observation.update(
+                    output=payload.get("choices", []),
+                    usage_details={
+                        "input": int(self._last_usage.get("prompt_tokens", 0)),
+                        "output": int(self._last_usage.get("completion_tokens", 0)),
+                        "total": int(self._last_usage.get("total_tokens", 0)),
+                    },
+                    metadata={**generation_metadata, "response_id": payload.get("id"), "response_status": response.status_code},
+                )
 
         choices = payload.get("choices", [])
         if not choices:
