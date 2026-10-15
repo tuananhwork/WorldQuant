@@ -1697,6 +1697,9 @@ def _handle_hypothesis_queue_fallback(
             "candidate_batch": [],
             "candidate_queue": [],
             "candidate": None,
+            "selected_prompt_fields": [],
+            "data_cartography_contract": None,
+            "cartography_context_hash": None,
         }
     )
     return dict(pop_event)

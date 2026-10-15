@@ -26,8 +26,8 @@ def test_data_cartography_contract_rejects_empty_fields_list() -> None:
         )
 
 
-def test_sanitize_and_verify_contract_recovers_fields_from_reasoning_summary() -> None:
-    """Verify that when final_selected_fields is omitted/empty, valid catalog fields are extracted from reasoning_summary."""
+def test_reasoning_summary_does_not_substitute_for_verified_mapping() -> None:
+    """Prose mentioning catalog fields is not a concept-to-field contract."""
     catalog = default_catalog()
     agent = DataCartographerAgent(llm_client=MagicMock(), catalog=catalog)
 
@@ -43,10 +43,8 @@ def test_sanitize_and_verify_contract_recovers_fields_from_reasoning_summary() -
         "target_data_descriptions": ["30-day option implied volatility", "Daily trading volume"],
     }
 
-    sanitized = agent._sanitize_and_verify_contract(contract, hypothesis)
-    assert len(sanitized.final_selected_fields) >= 3
-    assert "implied_volatility_call_30" in sanitized.final_selected_fields
-    assert "volume" in sanitized.final_selected_fields
+    with pytest.raises(RuntimeError, match="No verified concept mapping"):
+        agent._sanitize_and_verify_contract(contract, hypothesis)
 
 
 def test_search_fields_by_exact_terms_filters_out_common_stopwords_in_multiword_query() -> None:

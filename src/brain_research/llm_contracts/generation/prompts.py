@@ -35,18 +35,12 @@ Return only valid JSON matching GeneratedAlphaBatch."""
 
 def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
     """Build technical English user prompt from structured AlphaGenerationInput."""
-    if payload.user_prompt:
-        metadata = {
-            "field_specifications": {name: spec.model_dump(mode="json") for name, spec in payload.field_specifications.items()},
-            "hypothesis_id": payload.hypothesis_id,
-            "context_snapshot_hash": payload.context_snapshot_hash,
-        }
-        return f"{payload.user_prompt}\n\nVerified execution context:\n{json.dumps(metadata, sort_keys=True)}"
-
     user_payload: dict[str, Any] = {
         "hypothesis": {
             "statement": payload.hypothesis_statement,
             "hypothesis_id": payload.hypothesis_id,
+            "lineage_id": payload.lineage_id,
+            "context_snapshot_hash": payload.context_snapshot_hash,
         },
         "simulation_environment": {
             "universe": payload.target_universe,
@@ -65,6 +59,9 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
         user_payload["strategic_reflection_directives"] = payload.reflection_directives
     if payload.prior_experiments:
         user_payload["prior_experiments_summary"] = payload.prior_experiments[:3]
+
+    if payload.user_prompt:
+        return f"{payload.user_prompt}\n\nTyped execution context:\n{json.dumps(user_payload, sort_keys=True)}"
 
     return (
         f"Generate 2 to 4 orthogonal FASTEXPR expressions for the following hypothesis context:\n"

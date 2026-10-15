@@ -292,5 +292,7 @@ def test_compile_plan_preserves_signal_decay_and_execution_settings() -> None:
                           proposed_expression="ts_decay_linear(rank(close), 15)", settings={"decay": "3"})
     candidate = AlphaAgent(generator=None, catalog=default_catalog()).compile_plan(plan)
     assert candidate is not None
-    from brain_research.domain.transformations import canonical_simulation_request_identity
+    from brain_research.domain.transformations import (
+        canonical_simulation_request_identity,
+    )
     assert canonical_simulation_request_identity(candidate.expression, plan.settings) == canonical_simulation_request_identity(plan.proposed_expression, {"decay": "3"})

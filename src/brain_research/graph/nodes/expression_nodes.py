@@ -587,6 +587,9 @@ def _expression_agent(
                         )
                         current.allocation_contract = updated_contract
                         current.hypothesis_queue = unsupp_remaining_queue
+                        current.selected_prompt_fields = []
+                        current.data_cartography_contract = None
+                        current.cartography_context_hash = None
                         active_intent_map = new_intent_map
                         packet_to_use = new_packet
                         if current.experiment_plan is not None:
@@ -607,7 +610,10 @@ def _expression_agent(
                                 "field_intent_map": new_intent_map.model_dump(
                                     mode="json"
                                 ),
-                                "allocation_contract": updated_contract,
+                                 "allocation_contract": updated_contract,
+                                 "selected_prompt_fields": [],
+                                 "data_cartography_contract": None,
+                                 "cartography_context_hash": None,
                                 "research_packet": new_packet.model_dump(mode="json"),
                                 "hypotheses": [
                                     h.model_dump(mode="json") for h in updated_hyps_list

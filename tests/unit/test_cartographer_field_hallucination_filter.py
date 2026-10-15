@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.llm_contracts.cartography.schemas import (
@@ -57,14 +59,6 @@ def test_cartographer_filters_out_hallucinated_fields() -> None:
         "target_data_descriptions": ["Reported quarterly EPS", "Options skew"],
     }
 
-    result = agent.explore_and_map(hypothesis=hypothesis)
-
-    # Crucial assertion: Hallucinated fields MUST NOT be present in final_selected_fields!
-    assert "actual_eps" not in result.final_selected_fields
-    assert "eps_mean" not in result.final_selected_fields
-    assert "implied_volatility_put_30" in result.final_selected_fields
-    assert "volume" in result.final_selected_fields
-    # All fields must be in catalog
-    catalog_set = set(catalog.field_names)
-    for f in result.final_selected_fields:
-        assert f in catalog_set
+    # Removing all fields of a required concept cannot yield a successful mapping.
+    with pytest.raises(RuntimeError, match="without a verified mapping"):
+        agent.explore_and_map(hypothesis=hypothesis)

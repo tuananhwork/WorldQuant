@@ -222,6 +222,8 @@ def _planner_agent(
                         "hypothesis_queue": remaining_queue,
                         "hypotheses": updated_hyps_list,
                         "allocation_contract": synced_contract,
+                        "selected_prompt_fields": [],
+                        "data_cartography_contract": None,
                     }
                 )
                 intent_map = new_intent_map
@@ -244,6 +246,8 @@ def _planner_agent(
                         for h in updated_hyps_list
                     ],
                     "allocation_contract": synced_contract,
+                    "selected_prompt_fields": [],
+                    "data_cartography_contract": None,
                 }
             else:
                 # Phase 3: Queue is empty and hypothesis is unsupported by FieldIntentMapper.
