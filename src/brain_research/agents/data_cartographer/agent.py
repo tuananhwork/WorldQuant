@@ -143,6 +143,16 @@ class DataCartographerAgent:
                 previous_concepts = {m.concept_name for m in res_contract.mapped_concepts}
                 if not previous_concepts <= {m.concept_name for m in corrected.mapped_concepts}:
                     raise mapping_error
+                for previous in res_contract.mapped_concepts:
+                    replacement_fields = {
+                        field for mapping in corrected.mapped_concepts
+                        if mapping.concept_name == previous.concept_name
+                        for field in mapping.selected_fields
+                    }
+                    verified_dependencies = set(previous.selected_fields) & self.catalog.field_names
+                    if (not verified_dependencies <= replacement_fields
+                            or len(replacement_fields) < len(set(previous.selected_fields))):
+                        raise mapping_error
                 return self._sanitize_and_verify_contract(corrected, hypothesis)
         initial_user_prompt = build_data_cartographer_user_prompt(
             hypothesis=hypothesis,
