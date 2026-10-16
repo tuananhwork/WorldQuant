@@ -98,7 +98,7 @@ def _data_cartographer_agent(
             "market_delay": current.simulation_settings.get("delay", 1) if current.simulation_settings else 1,
             "min_required_coverage": 0.65,
         }
-        if current.hypothesis_card is not None:
+        if current.hypothesis_card is not None and not hyp_dict.get("target_atomic_concepts"):
             hyp_dict["target_atomic_concepts"] = list(current.hypothesis_card.required_intents)
 
         # Execute autonomous exploration

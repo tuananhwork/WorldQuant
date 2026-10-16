@@ -311,6 +311,15 @@ class DataCartographerAgent:
                 catalog_version=self.catalog.catalog_version,
             ))
 
+        required_concepts = set(hypothesis.get("target_atomic_concepts") or [])
+        mapped_concepts = {mapping.concept_name for mapping in contract.mapped_concepts}
+        missing_concepts = sorted(required_concepts - mapped_concepts)
+        if missing_concepts:
+            raise CartographyMappingError(CartographyDiagnostic(
+                reason="MISSING_ATOMIC_MEASUREMENTS", invalid_fields=[],
+                concepts=missing_concepts, catalog_version=self.catalog.catalog_version,
+            ))
+
         sanitized_mappings: list[DataCartographyConceptMapping] = []
         all_valid_fields: list[str] = []
 
