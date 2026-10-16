@@ -107,3 +107,25 @@ def test_remap_does_not_quarantine_valid_fields_from_model_assertion() -> None:
     result = StrategicDecisionService(alpha_agent=agent).decide(state)
     assert "inventory" not in result.get("quarantined_fields", [])
     assert result["research_decision_reason"] == "QUARANTINE_EVIDENCE_REQUIRED"
+
+
+def test_new_hypothesis_clears_previous_packet_and_attempt_telemetry() -> None:
+    from brain_research.application.decision_service import StrategicDecisionService
+    from brain_research.domain.models import AlphaCandidate, ResearchHypothesis
+    from brain_research.graph.state import GraphStateModel
+    from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
+
+    agent = MagicMock()
+    agent.reflect_and_decide_strategy.return_value = SynthesisReflectionDecision(
+        chosen_decision="NEW_HYPOTHESIS", economic_diagnosis="Explore a fresh mechanism",
+    )
+    candidate = AlphaCandidate(candidate_id="old", expression="rank(close)", fingerprint="old")
+    result = StrategicDecisionService(alpha_agent=agent).decide(GraphStateModel(
+        run_id="fresh", candidate=candidate, candidate_batch=[candidate],
+        current_hypothesis=ResearchHypothesis(hypothesis_id="old", statement="Old mechanism"),
+        simulation_status="SUCCEEDED", evaluation_status="FAILED",
+    ))
+    assert "research_packet" in result and result["research_packet"] is None
+    assert result["current_hypothesis"] is None
+    assert result["simulation_status"] is None
+    assert result["evaluation_status"] is None
