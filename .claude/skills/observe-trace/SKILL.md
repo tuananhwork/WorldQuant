@@ -86,16 +86,31 @@ uv run python scripts/observe_trace.py <TRACE_ID> --candidate <CANDIDATE_ID>
 uv run python scripts/observe_trace.py <TRACE_ID> --errors
 ```
 
-### 5. Soi Chi Tiết Một Observation / Node Span
+### 5. Quét Toàn Bộ LLM Calls (Telemetry & Invocations)
 ```bash
-# Soi trực tiếp Observation ID (tự động cắt ngắn text an toàn cho context)
+# Liệt kê tất cả các lượt gọi LLM trong trace kèm model, latency, tokens, cost và output preview
+uv run python scripts/observe_trace.py <TRACE_ID> --llm
+
+# Lọc các lần gọi LLM theo tên (ví dụ: chỉ xem các lần gọi AlphaRefinement)
+uv run python scripts/observe_trace.py <TRACE_ID> --llm --filter-name AlphaRefinement
+```
+
+### 6. Soi Chi Tiết Một Observation / LLM Node
+```bash
+# Soi trực tiếp Observation ID (tự động định dạng đoạn hội thoại sạch cho LLM node)
 uv run python scripts/observe_trace.py <OBS_ID>
 
 # Soi với toàn bộ nội dung không cắt ngắn (dùng khi cần đọc nguyên văn prompt/expression)
 uv run python scripts/observe_trace.py <OBS_ID> --full
+
+# Chỉ trích xuất riêng Prompt & Context thô không escape (để copy/paste hoặc tái lập lỗi)
+uv run python scripts/observe_trace.py <OBS_ID> --prompt
+
+# Chỉ trích xuất riêng kết quả Completion của LLM
+uv run python scripts/observe_trace.py <OBS_ID> --output-only
 ```
 
-### 6. Truy Vết Nhân Quả (Causality Chain)
+### 7. Truy Vết Nhân Quả (Causality Chain)
 ```bash
 # Truy vết ngược lên gốc: Node này sinh ra từ đâu? Ai là caller?
 uv run python scripts/observe_trace.py <OBS_ID> --ancestors

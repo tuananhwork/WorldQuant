@@ -394,8 +394,102 @@ def print_errors(obs_list: list[dict[str, Any]]) -> None:
     print("=" * 84)
 
 
-def print_observation_detail(obs: dict[str, Any], full: bool = False) -> None:
-    """Print structured deep dive of a single observation."""
+def print_llm_generations(obs_list: list[dict[str, Any]], filter_name: str | None = None) -> None:
+    """Print chronological summary of all LLM generation calls in the trace."""
+    gens = [o for o in obs_list if o.get("type") == "GENERATION"]
+    if filter_name:
+        gens = [g for g in gens if filter_name.lower() in str(g.get("name", "")).lower()]
+
+    sorted_gens = sorted(gens, key=lambda x: str(x.get("startTime") or ""))
+
+    total_prompt_tok = sum(int(g.get("promptTokens") or 0) for g in gens)
+    total_comp_tok = sum(int(g.get("completionTokens") or 0) for g in gens)
+    total_cost = sum(float(g.get("calculatedTotalCost") or g.get("totalCost") or 0.0) for g in gens)
+
+    print("=" * 84)
+    print(f"LLM GENERATIONS TELEMETRY ({len(gens)} calls total):")
+    print(f"Prompt Tokens: {total_prompt_tok:,} | Completion: {total_comp_tok:,} | Total Cost: ${total_cost:.4f}")
+    print("-" * 84)
+
+    if not sorted_gens:
+        print("  No LLM generation calls found matching criteria.")
+        print("=" * 84)
+        return
+
+    for idx, g in enumerate(sorted_gens, 1):
+        gid = str(g.get("id", ""))[:8]
+        name = str(g.get("name", "unnamed_llm"))
+        model = str(g.get("model", "unknown_model"))
+        lat = format_duration(float(g.get("latency") or 0.0))
+        st = str(g.get("startTime") or "").split("T")[-1].replace("Z", "")[:8]
+        p_tok = g.get("promptTokens") or 0
+        c_tok = g.get("completionTokens") or 0
+        cost_val = float(g.get("calculatedTotalCost") or g.get("totalCost") or 0.0)
+
+        # Extract output summary preview
+        out_raw = g.get("output")
+        out_summary = ""
+        if isinstance(out_raw, dict):
+            if "expression" in out_raw:
+                out_summary = f"expr: {str(out_raw['expression'])[:80]}..."
+            elif "cartography_status" in out_raw:
+                fields_cnt = len(out_raw.get("final_selected_fields", []))
+                out_summary = f"status: {out_raw['cartography_status']} ({fields_cnt} fields mapped)"
+            elif "hypotheses" in out_raw and isinstance(out_raw["hypotheses"], list):
+                out_summary = f"generated {len(out_raw['hypotheses'])} hypotheses"
+            elif "reasoning_summary" in out_raw:
+                out_summary = str(out_raw["reasoning_summary"])[:90]
+            elif "rationale" in out_raw:
+                out_summary = str(out_raw["rationale"])[:90]
+            else:
+                first_k = next(iter(out_raw.keys()), "")
+                out_summary = f"{first_k}: {str(out_raw[first_k])[:80]}"
+        elif isinstance(out_raw, str):
+            out_summary = out_raw.strip().replace("\n", " ")[:90]
+        elif isinstance(out_raw, list):
+            out_summary = f"[{len(out_raw)} items returned]"
+
+        print(f"[{idx:2d}] [{st}] {name:<36} ({gid}, {lat}, ${cost_val:.4f})")
+        print(f"     Model: {model} | Tokens: {p_tok} in / {c_tok} out")
+        if out_summary:
+            print(f"     └─ Output: {out_summary}")
+
+    print("=" * 84)
+
+
+def _format_generation_messages(inp_raw: Any) -> list[tuple[str, str]]:
+    """Normalize and extract role-content message pairs from LLM input payload."""
+    messages: list[tuple[str, str]] = []
+    if isinstance(inp_raw, list):
+        for item in inp_raw:
+            if isinstance(item, dict):
+                role = str(item.get("role", "message")).upper()
+                content = str(item.get("content", ""))
+                messages.append((role, content))
+            else:
+                messages.append(("ITEM", str(item)))
+    elif isinstance(inp_raw, dict):
+        if "messages" in inp_raw and isinstance(inp_raw["messages"], list):
+            for item in inp_raw["messages"]:
+                if isinstance(item, dict):
+                    role = str(item.get("role", "message")).upper()
+                    content = str(item.get("content", ""))
+                    messages.append((role, content))
+        else:
+            for k, v in inp_raw.items():
+                messages.append((str(k).upper(), str(v)))
+    elif isinstance(inp_raw, str):
+        messages.append(("PROMPT", inp_raw))
+    return messages
+
+
+def print_observation_detail(
+    obs: dict[str, Any],
+    full: bool = False,
+    prompt_only: bool = False,
+    output_only: bool = False,
+) -> None:
+    """Print structured deep dive of a single observation with specialized LLM rendering."""
     oid = str(obs.get("id", "N/A"))
     trace_id = str(obs.get("traceId", "N/A"))
     name = str(obs.get("name", "N/A"))
@@ -405,6 +499,31 @@ def print_observation_detail(obs: dict[str, Any], full: bool = False) -> None:
     latency: float = float(obs.get("latency") or 0.0)
     start_time = str(obs.get("startTime", "N/A"))
     end_time = str(obs.get("endTime", "N/A"))
+
+    # Dedicated prompt-only mode for LLM generation
+    if prompt_only:
+        messages = _format_generation_messages(obs.get("input"))
+        print("=" * 84)
+        print(f"CLEAN PROMPT & CONTEXT FOR: {oid} ({name})")
+        print("=" * 84)
+        for role, content in messages:
+            print(f"\n--- [{role}] ---")
+            print(content)
+        print("=" * 84)
+        return
+
+    # Dedicated output-only mode
+    if output_only:
+        out_raw = obs.get("output")
+        print("=" * 84)
+        print(f"RAW OUTPUT COMPLETION FOR: {oid} ({name})")
+        print("=" * 84)
+        if isinstance(out_raw, (dict, list)):
+            print(json.dumps(out_raw, indent=2, ensure_ascii=False))
+        else:
+            print(str(out_raw))
+        print("=" * 84)
+        return
 
     print("=" * 84)
     print(f"OBSERVATION DETAIL: {oid}")
@@ -425,15 +544,58 @@ def print_observation_detail(obs: dict[str, Any], full: bool = False) -> None:
         cost: float = float(cost_val)
         print(f"  Total Cost       : ${cost:.5f}")
 
-    print("-" * 84)
-    print("INPUT PAYLOAD:")
-    inp = _smart_truncate(obs.get("input"), max_len=500, full=full)
-    print(json.dumps(inp, indent=2, ensure_ascii=False))
+        # Specialized Clean LLM Conversation Display
+        messages = _format_generation_messages(obs.get("input"))
+        print("-" * 84)
+        print(f"LLM INPUT CONVERSATION ({len(messages)} messages):")
+        max_prompt_len = 1000 if not full else 999999
+        for i, (role, content) in enumerate(messages, 1):
+            char_count = len(content)
+            print(f"\n--- [MESSAGE {i}: {role} ({char_count:,} chars)] ---")
+            if not full and char_count > max_prompt_len:
+                print(content[:max_prompt_len].strip())
+                print(f"\n... [truncated {char_count - max_prompt_len:,} chars. Use --full or --prompt to view complete text]")
+            else:
+                print(content.strip())
 
-    print("-" * 84)
-    print("OUTPUT PAYLOAD:")
-    out = _smart_truncate(obs.get("output"), max_len=500, full=full)
-    print(json.dumps(out, indent=2, ensure_ascii=False))
+        # If tools available in input
+        raw_inp = obs.get("input")
+        if isinstance(raw_inp, dict) and "tools" in raw_inp:
+            raw_tools = raw_inp.get("tools")
+            if isinstance(raw_tools, list):
+                tool_names: list[str] = []
+                for t in raw_tools:
+                    if isinstance(t, dict):
+                        fn_obj = t.get("function")
+                        name_str = (fn_obj.get("name") if isinstance(fn_obj, dict) else None) or t.get("name", "tool")
+                        tool_names.append(str(name_str))
+                print(f"\n--- [TOOLS AVAILABLE ({len(tool_names)})] ---")
+                print(f"  {', '.join(tool_names)}")
+
+        print("-" * 84)
+        print("MODEL COMPLETION / OUTPUT:")
+        out_val = obs.get("output")
+        if isinstance(out_val, (dict, list)):
+            out_formatted = _smart_truncate(out_val, max_len=600, full=full)
+            print(json.dumps(out_formatted, indent=2, ensure_ascii=False))
+        else:
+            out_str = str(out_val)
+            if not full and len(out_str) > 600:
+                print(out_str[:600] + f"... [truncated {len(out_str) - 600} chars]")
+            else:
+                print(out_str)
+
+    else:
+        # Standard SPAN / AGENT Display
+        print("-" * 84)
+        print("INPUT PAYLOAD:")
+        inp = _smart_truncate(obs.get("input"), max_len=500, full=full)
+        print(json.dumps(inp, indent=2, ensure_ascii=False))
+
+        print("-" * 84)
+        print("OUTPUT PAYLOAD:")
+        out = _smart_truncate(obs.get("output"), max_len=500, full=full)
+        print(json.dumps(out, indent=2, ensure_ascii=False))
 
     meta = obs.get("metadata")
     if meta:
@@ -532,7 +694,10 @@ def main() -> None:
     parser.add_argument("--depth", "-d", type=int, default=None, help="Maximum tree depth level")
     parser.add_argument("--candidate", "-c", type=str, default=None, help="Filter and display lifecycle of a specific candidate_id")
     parser.add_argument("--errors", "-e", action="store_true", help="Filter and display only errors, timeouts, and check failures")
+    parser.add_argument("--llm", action="store_true", help="List and summarize all LLM generation calls across the trace")
     parser.add_argument("--obs", type=str, default=None, help="Inspect a specific observation ID inside the trace")
+    parser.add_argument("--prompt", action="store_true", help="Output only clean unescaped prompt text (System + User context)")
+    parser.add_argument("--output-only", action="store_true", help="Output only the raw model completion")
     parser.add_argument("--ancestors", action="store_true", help="Show causality chain up to root for the given observation ID")
     parser.add_argument("--children", action="store_true", help="Show children subgraph down from the given observation ID")
     parser.add_argument("--full", action="store_true", help="Disable smart truncation on input/output strings")
@@ -567,11 +732,16 @@ def main() -> None:
         sys.exit(1)
 
     # If user provided observation ID directly and requested standalone inspection
-    if obs_data and not any([args.summary, args.tree, args.candidate, args.errors, args.ancestors, args.children]):
+    if obs_data and not any([args.summary, args.tree, args.candidate, args.errors, args.ancestors, args.children, args.llm]):
         if args.json:
             print(json.dumps(obs_data, indent=2))
         else:
-            print_observation_detail(obs_data, full=args.full)
+            print_observation_detail(
+                obs_data,
+                full=args.full,
+                prompt_only=args.prompt,
+                output_only=args.output_only,
+            )
         return
 
     # If trace data is available, gather observations
@@ -593,9 +763,18 @@ def main() -> None:
         if not target_obs:
             target_obs = fetch_observation(args.obs, host, auth)
         if target_obs:
-            print_observation_detail(target_obs, full=args.full)
+            print_observation_detail(
+                target_obs,
+                full=args.full,
+                prompt_only=args.prompt,
+                output_only=args.output_only,
+            )
         else:
             print(f"Error: Observation ID '{args.obs}' not found.", file=sys.stderr)
+        return
+
+    if args.llm:
+        print_llm_generations(obs_list, filter_name=args.filter_name)
         return
 
     if args.ancestors:
