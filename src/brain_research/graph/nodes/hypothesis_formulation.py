@@ -253,6 +253,12 @@ def _build_hypothesis_from_formulation(
                 ),
             ]
     if len(parsed_criteria) < 2 and packet.falsification_criteria:
+        if packet.horizon and (
+            packet.horizon.unit != HorizonUnit.DAYS
+            or packet.horizon.value != formulation.holding_horizon_days
+        ) and any(re.fullmatch(r"\d+\s*(?:d|days|weeks|months)", c.window.strip(), re.I)
+                  for c in packet.falsification_criteria):
+            raise ValueError("Changed horizon requires explicit falsification window reconciliation")
         parsed_criteria = list(packet.falsification_criteria)
 
     statement = formulation.statement.strip()
