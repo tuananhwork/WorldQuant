@@ -42,7 +42,7 @@ def build_research_idea_user_prompt(payload: ResearchIdeaInput) -> str:
 
 def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str:
     compact_exps: list[Any] = []
-    for exp in payload.experiments[:5]:
+    for exp in payload.experiments:
         if hasattr(exp, "experiment_id"):
             metrics = getattr(exp, "metrics", {}) or {}
             compact_exps.append(
@@ -72,18 +72,39 @@ def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str
         else:
             compact_exps.append(str(exp)[:200])
 
+    records = [record for record in compact_exps if isinstance(record, dict)]
+    statistics = {
+        metric: {"min": min(values), "max": max(values), "count": len(values)}
+        for metric in ("sharpe", "fitness")
+        if (values := [record[metric] for record in records])
+    }
+    # Priority order survives whole-record size compaction: best, latest, recent, worst.
+    prioritized = []
+    if records:
+        indices = [max(range(len(records)), key=lambda i: records[i]["sharpe"]),
+                   *range(len(records) - 1, max(-1, len(records) - 4), -1),
+                   min(range(len(records)), key=lambda i: records[i]["sharpe"]),
+                   *range(len(records))]
+        prioritized = [records[i] for i in dict.fromkeys(indices)][:5]
+    compact_exps = prioritized
     user_payload: dict[str, Any] = {
         "hypothesis": payload.hypothesis_statement[:500],
         "candidate_expression": payload.candidate_expression or None,
         "peak_metrics": payload.peak_metrics,
         "failure_reasons": payload.failure_reasons[:5],
         "experiments_summary": compact_exps,
+        "total_count": len(payload.experiments),
+        "included_count": len(compact_exps),
+        "omitted_experiments": len(payload.experiments) - len(compact_exps),
+        "selection_policy": "best_then_latest_recent_worst",
+        "observed_statistics": statistics,
     }
     clean_user_payload = {k: v for k, v in user_payload.items() if v is not None}
     # Reduce complete records, never slice JSON or an executable expression.
     rendered_json = json.dumps(clean_user_payload, indent=2, default=str)
     while len(rendered_json) > 6000 and len(compact_exps) > 1:
         compact_exps.pop()
+        clean_user_payload["included_count"] = len(compact_exps)
         clean_user_payload["omitted_experiments"] = len(payload.experiments) - len(compact_exps)
         rendered_json = json.dumps(clean_user_payload, indent=2, default=str)
 

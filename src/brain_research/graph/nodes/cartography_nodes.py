@@ -26,7 +26,10 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from brain_research.agents.data_cartographer.agent import DataCartographerAgent
+from brain_research.agents.data_cartographer.agent import (
+    CartographyMappingError,
+    DataCartographerAgent,
+)
 from brain_research.application.cartography_context import (
     cartography_context_identity,
     cartography_intent_map,
@@ -100,6 +103,7 @@ def _data_cartographer_agent(
 
         # Execute autonomous exploration
         contract: DataCartographyContract | None = None
+        failure_details: dict[str, Any] = {}
         if active_agent is not None:
             try:
                 contract = active_agent.explore_and_map(
@@ -108,6 +112,8 @@ def _data_cartographer_agent(
                     runtime_environment=runtime_env,
                 )
             except Exception as agent_exc:
+                if isinstance(agent_exc, CartographyMappingError):
+                    failure_details = agent_exc.diagnostic.model_dump(mode="json")
                 logger.warning("DataCartographerAgent exploration failed: %s", agent_exc)
                 contract = None
 
@@ -117,7 +123,8 @@ def _data_cartographer_agent(
                 current,
                 "data_cartographer_agent",
                 "DATA_CARTOGRAPHY_FAILED",
-                reason="LLM_SCHEMA_OR_EXPLORATION_FAILED",
+                reason=failure_details.get("reason", "LLM_SCHEMA_OR_EXPLORATION_FAILED"),
+                diagnostic=failure_details,
             )
             output["selected_prompt_fields"] = []
             output["data_cartography_contract"] = None

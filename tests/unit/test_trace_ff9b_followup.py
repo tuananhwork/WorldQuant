@@ -9,7 +9,9 @@ from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.domain.alpha import default_catalog
 from brain_research.llm_contracts.base import StepResult
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
-from brain_research.llm_contracts.synthesis.prompts import build_finding_reflection_user_prompt
+from brain_research.llm_contracts.synthesis.prompts import (
+    build_finding_reflection_user_prompt,
+)
 from brain_research.llm_contracts.synthesis.schemas import FindingReflectionInput
 
 

@@ -11,6 +11,8 @@ import json
 import logging
 from typing import Any, cast
 
+from pydantic import BaseModel, ConfigDict
+
 from brain_research.agents.data_cartographer.prompts import (
     DATA_CARTOGRAPHER_SYSTEM_PROMPT,
     build_data_cartographer_user_prompt,
@@ -42,6 +44,21 @@ TOOL_DEFINITIONS = [
     DatasetBrowseTool(_DUMMY_BACKEND).to_openai_tool(),
     InspectSpecsTool(_DUMMY_BACKEND).to_openai_tool(),
 ]
+
+
+class CartographyDiagnostic(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    reason: str = "INVALID_CATALOG_MAPPING"
+    invalid_fields: list[str]
+    concepts: list[str]
+    catalog_version: str
+
+
+class CartographyMappingError(RuntimeError):
+    def __init__(self, diagnostic: CartographyDiagnostic) -> None:
+        self.diagnostic = diagnostic
+        super().__init__("Data cartography failed without a verified mapping: " + diagnostic.model_dump_json())
 
 
 class DataCartographerAgent:
@@ -102,9 +119,31 @@ class DataCartographerAgent:
             )
             try:
                 res_contract = task.execute(self.llm_client, cartography_input, max_turns=self.max_turns)
-                return self._sanitize_and_verify_contract(res_contract, hypothesis)
             except Exception as task_exc:
                 raise RuntimeError("Data cartography failed without a verified mapping") from task_exc
+            try:
+                return self._sanitize_and_verify_contract(res_contract, hypothesis)
+            except CartographyMappingError as mapping_error:
+                corrected = self.llm_client.complete_json(
+                    system=DATA_CARTOGRAPHER_SYSTEM_PROMPT,
+                    user=json.dumps({
+                        "hypothesis": hypothesis,
+                        "previous_mapping": res_contract.model_dump(mode="json"),
+                        "diagnostic": mapping_error.diagnostic.model_dump(mode="json"),
+                        "verified_fields": sorted(self.catalog.field_names),
+                        "instruction": "Correct once using verified fields; preserve every concept and its measurement dependencies. Never drop a concept to pass validation.",
+                    }),
+                    response_model=DataCartographyContract,
+                    temperature=0.1,
+                )
+                try:
+                    corrected = DataCartographyContract.model_validate(corrected)
+                except ValueError as exc:
+                    raise mapping_error from exc
+                previous_concepts = {m.concept_name for m in res_contract.mapped_concepts}
+                if not previous_concepts <= {m.concept_name for m in corrected.mapped_concepts}:
+                    raise mapping_error
+                return self._sanitize_and_verify_contract(corrected, hypothesis)
         initial_user_prompt = build_data_cartographer_user_prompt(
             hypothesis=hypothesis,
             allocation_contract=allocation_contract,
@@ -249,6 +288,18 @@ class DataCartographerAgent:
         catalog_fields = set(self.catalog.field_names) if self.catalog else set()
         if not catalog_fields:
             return contract
+
+        invalid_fields = sorted(set(contract.final_selected_fields) - catalog_fields | {
+            name for mapping in contract.mapped_concepts
+            for name in mapping.selected_fields if name not in catalog_fields
+        })
+        if invalid_fields:
+            raise CartographyMappingError(CartographyDiagnostic(
+                invalid_fields=invalid_fields,
+                concepts=[mapping.concept_name for mapping in contract.mapped_concepts
+                          if set(mapping.selected_fields) & set(invalid_fields)],
+                catalog_version=self.catalog.catalog_version,
+            ))
 
         sanitized_mappings: list[DataCartographyConceptMapping] = []
         all_valid_fields: list[str] = []
