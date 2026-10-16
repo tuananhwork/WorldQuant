@@ -129,3 +129,20 @@ def test_new_hypothesis_clears_previous_packet_and_attempt_telemetry() -> None:
     assert result["current_hypothesis"] is None
     assert result["simulation_status"] is None
     assert result["evaluation_status"] is None
+
+
+def test_cartography_correction_cannot_drop_a_measurement_dependency() -> None:
+    original = DataCartographyContract(
+        mapped_concepts=[{"concept_name": "margin", "selected_fields": ["close", "invented"]}],
+        final_selected_fields=["close", "invented"],
+    )
+    client = MagicMock()
+    client.chat_turn.return_value = StepResult(
+        content=original.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop",
+    )
+    client.complete_json.return_value = DataCartographyContract(
+        mapped_concepts=[{"concept_name": "margin", "selected_fields": ["close"]}],
+        final_selected_fields=["close"],
+    )
+    with pytest.raises(RuntimeError):
+        DataCartographerAgent(client, default_catalog()).explore_and_map({"statement": "Margin"})
