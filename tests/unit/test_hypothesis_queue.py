@@ -189,6 +189,7 @@ def test_hypothesis_agent_enqueues_multiple_llm_formulations():
         mechanism="Analyst drift",
         expected_direction="positive",
         holding_horizon_days=10,
+        horizon_change_reason="Test the shorter earnings-surprise window",
     )
     batch = ResearchHypothesisBatch(hypotheses=[f1, f2])
     llm = MockLLMBatchClient(batch)

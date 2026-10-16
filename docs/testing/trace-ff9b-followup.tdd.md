@@ -38,3 +38,35 @@ This is a partial delivery, not completion of A–D:
 ## Self-evaluation
 
 Accuracy 4/5: public regressions and static checks support narrow guarantees; no live replay. Completeness 2/5: A partly delivered, B conservative containment, C/D largely outstanding. Clarity 4/5: outstanding work explicitly listed. Actionability 3/5: safe containment is usable but no measured-evidence approval workflow. Conciseness 4/5: one regression file and evidence index. Overall **3.4/5**. Next priority: complete structured evidence approval and mechanism/horizon contracts, then observability and final CI before claiming plan complete.
+
+## Continuation: outcome scope and source provenance
+
+User requested continued implementation. Changes below supersede the corresponding earlier gap descriptions; other gaps remain open.
+
+| Guarantee | RED checkpoint | GREEN checkpoint | Public tests |
+| --- | --- | --- | --- |
+| New hypothesis/candidate cannot inherit unrelated experiment outcomes; empty successful-simulation set is not complete metrics | `3f2b3f9` (4 failing) | `009f359` | `test_trace_ff9b_outcome_scope.py` |
+| Dossier retains source claim IDs; unknown/mixed citations rejected, missing citations not fabricated | `8bd7e74` (7 failing) | `9675f21` | hypothesis planning and pivot-claims tests |
+| Every decision-service NEW_HYPOTHESIS clears operational attempt context, retains durable history | `8a5d8be` | `efcc9ab` | public strategist and motif circuit-breaker tests |
+| Source horizon changes require a reason, persisted in assumptions; source units are not silently converted | `8147869` | `8707883` | `test_source_horizon_drift_requires_explicit_justification` |
+| Builder cannot remap citations by shared source/hash or supplement unrelated stock evidence | `70e0efc` | `97ed362` | research catalog feasibility test |
+| Lab rejects invented citations even with exactly one source | `67d29bd` | `b1dafa5` | public `ResearchLab.run` regression |
+
+Compatibility fixtures now cite the actual packet IDs and justify deliberately changed horizons. No production safety policy or test marker was weakened. The first full run exposed six compatibility failures, the next exposed one unqualified queue horizon change; both are superseded by final GREEN below. A test insertion briefly displaced existing assertions; they were restored to the original test before GREEN.
+
+### Final verification for continuation
+
+- Full unit suite: **1,953 passed, 16 deselected, 11 warnings**, 242.27s. `uv run pytest tests/unit -m "not slow and not live" -q`; `/tmp/opencode/ff9b-continuation-green-unit.log`.
+- Focused coverage suite: **57 passed**, **52/54 changed executable lines = 96.3%** relative to `c783fdc`; whole-repository coverage in this focused run **28%**, not 96.3%. `/tmp/opencode/ff9b-continuation-coverage.{log,json}`.
+- Acceptance/integration: **17 passed, 3 PostgreSQL tests skipped**, `/tmp/opencode/ff9b-continuation-integration.log`.
+- Ruff, mypy (159 source files), compileall and whitespace checks pass.
+
+### Remaining limitations
+
+- Evidence-typed measurement/ablation approval and deterministic economic mechanism/eligibility AST validation remain unimplemented. Existing heuristic technical quarantine and diagnostic paths still require review; this continuation does not claim causal validity.
+- Horizon checking is at the LLM normalization boundary and requires a source payload. It records justification, not economic validity; manual/queued legacy paths and packet-level horizon metadata are not yet fully reconciled.
+- Active hypothesis/candidate filters protect terminal evidence, but repeated attempts of the same candidate have no distinct attempt ID. With no active identity, legacy latest-history fallback remains. Fresh decision-service transitions clear state, not every possible external state writer.
+- Source artifacts and claim identity are preserved, but the mutable derived research packet still carries active hypothesis metadata; immutable source-packet projection is not fully separated. Other hypothesis-node fallback support supplementation remains to audit.
+- Root trace ownership/counters, fetched-history unavailability, narrative claim verification and measured-evidence approval remain open. No remote CI/push/live run performed. CodeScene remains unavailable.
+
+Continuation self-evaluation: accuracy **4/5** (offline GREEN, no live replay); completeness **2/5** (evidence/AST and root tracing still open); clarity **4/5** (boundaries documented, broad plan still requires follow-up); actionability **3/5** (safe local fixes, not deployment-verified); conciseness **4/5** (single evidence index, repeated transition reset still could be consolidated). Overall **3.4/5**. Highest-impact next steps: trusted measurement/ablation approval, expression mechanism contracts, root/history observability. User should regard this as further verified partial delivery, not plan completion.

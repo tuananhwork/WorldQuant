@@ -159,6 +159,7 @@ def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
 def test_hypothesis_builder_rejects_unknown_claim_alias() -> None:
     """Builder must not manufacture support for an unresolvable claim ID."""
     import pytest
+
     from brain_research.graph.autonomous import _build_hypothesis_from_formulation
 
     now = datetime.now(timezone.utc)

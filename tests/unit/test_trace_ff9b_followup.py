@@ -173,7 +173,11 @@ def test_motif_circuit_breaker_clears_prior_attempt_at_public_seam() -> None:
 def test_concentration_does_not_quarantine_catalog_valid_field_without_measurements() -> None:
     from brain_research.application.decision_service import StrategicDecisionService
     from brain_research.domain.evaluation import DiagnosticReport
-    from brain_research.domain.models import AlphaCandidate, EvaluationDecision, SimulationResult
+    from brain_research.domain.models import (
+        AlphaCandidate,
+        EvaluationDecision,
+        SimulationResult,
+    )
     from brain_research.graph.state import GraphStateModel
 
     candidate = AlphaCandidate(candidate_id="conc", expression="rank(close)", fingerprint="conc")
