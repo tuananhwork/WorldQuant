@@ -992,6 +992,25 @@ def _inner_research_decision_impl(
         )
         if not quarantined and getattr(current, "diagnostic_culprits", None):
             quarantined = list(current.diagnostic_culprits)
+        # A model assertion is not measured evidence. Only catalog-invalid fields
+        # can be restricted here until controlled-measurement evidence is wired.
+        catalog = current.catalog or default_catalog()
+        unsupported = [name for name in quarantined if name not in catalog.field_names]
+        if quarantined and not unsupported:
+            output = _with_event(
+                current, "research_decision", "QUARANTINE_DEFERRED",
+                reason="QUARANTINE_EVIDENCE_REQUIRED",
+                proposed_fields=quarantined,
+            )
+            output.update(
+                research_decision="REMAP_FIELDS",
+                research_decision_reason="QUARANTINE_EVIDENCE_REQUIRED",
+                quarantined_fields=list(current.quarantined_fields or []),
+                status=RunStatus.NEEDS_REVIEW.value,
+                candidate_batch=[], candidate_queue=[], next_candidate_queued=False,
+            )
+            return output
+        quarantined = unsupported
         updated_quarantined = list(
             dict.fromkeys([*(current.quarantined_fields or []), *quarantined])
         )
