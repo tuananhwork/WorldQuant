@@ -15,6 +15,9 @@ from brain_research.llm_contracts.refinement import (
     ("divide(close,max(volume,1000000))", "divide(close,max(volume,1))"),
     ("add(rank(close),multiply(0.5,rank(volume)))", "add(rank(close),rank(volume))"),
     ("rank(close)", "rank(volume)"),
+    ("divide(close,volume)", "multiply(close,volume)"),
+    ("divide(close,volume)", "divide(volume,close)"),
+    ("multiply(.5,close)", "multiply(.8,close)"),
 ])
 def test_repair_rejects_changed_constants_or_dependencies(original: str, repaired: str) -> None:
     client = MagicMock()
