@@ -22,6 +22,85 @@ from brain_research.llm_contracts.cartography.schemas import (
     DataCartographyContract,
 )
 
+_INTENT_SEMANTIC_TOKENS: dict[str, set[str]] = {
+    "analyst_estimates": {
+        "analyst",
+        "analysts",
+        "estimate",
+        "estimates",
+        "consensus",
+        "forecast",
+        "forecasts",
+        "revision",
+        "revisions",
+        "recommendation",
+        "recommendations",
+        "sell_side",
+        "target_price",
+    },
+    "earnings": {
+        "earnings",
+        "net_income",
+        "ebit",
+        "ebitda",
+        "operating_income",
+        "eps",
+        "income",
+        "revenue",
+        "profit",
+    },
+    "profitability": {
+        "profitability",
+        "profit",
+        "margin",
+        "margins",
+        "roe",
+        "roa",
+        "operating_margin",
+        "gross_margin",
+        "ebitda",
+    },
+    "liquidity": {
+        "liquidity",
+        "cash",
+        "debt",
+        "current_ratio",
+        "quick_ratio",
+        "working_capital",
+        "borrowings",
+        "liabilities",
+    },
+    "sentiment_score": {
+        "sentiment",
+        "social",
+        "news",
+        "tone",
+        "buzz",
+        "media",
+    },
+    "volume": {
+        "volume",
+        "turnover",
+        "shares",
+        "traded",
+        "adv",
+    },
+    "returns": {
+        "returns",
+        "return",
+        "momentum",
+        "price",
+        "reversion",
+    },
+    "volatility": {
+        "volatility",
+        "variance",
+        "stddev",
+        "skew",
+        "kurtosis",
+    },
+}
+
 
 def _concept_matches_intent(
     mapping: DataCartographyConceptMapping,
@@ -47,10 +126,37 @@ def _concept_matches_intent(
     if it_tokens and (it_tokens <= (c_tokens | r_tokens)):
         return True
 
+    semantic_tokens = _INTENT_SEMANTIC_TOKENS.get(it_norm, set())
+    if semantic_tokens:
+        primary_markers = {
+            "analyst_estimates": {
+                "consensus",
+                "forecast",
+                "revision",
+                "revisions",
+                "analyst",
+                "estimate",
+                "estimates",
+            },
+            "sentiment_score": {"sentiment", "buzz", "tone", "news"},
+            "liquidity": {"liquidity", "borrowings", "working_capital"},
+            "volatility": {"volatility", "variance", "skew"},
+        }
+        markers = primary_markers.get(it_norm, set())
+        if markers and ((c_tokens | r_tokens) & markers):
+            return True
+        if len((c_tokens | r_tokens) & semantic_tokens) >= 2:
+            return True
+
     approved_proxies = FieldIntentMapper._approved_proxy_names.get(it_norm, set())
     for f in mapping.selected_fields:
         f_norm = _norm(f)
         if f_norm == it_norm or f_norm in approved_proxies:
+            return True
+        if it_norm == "analyst_estimates" and (
+            f_norm.startswith(("anl", "anl1", "anl2", "anl3", "anl4"))
+            or "estimate" in f_norm
+        ):
             return True
         if catalog and (f_obj := catalog.field_map.get(f)):
             f_tokens = _tokens(
@@ -60,6 +166,7 @@ def _concept_matches_intent(
                         f_obj.field_name or "",
                         f_obj.description or "",
                         f_obj.category or "",
+                        getattr(f_obj, "subcategory", "") or "",
                     ]
                 )
             )
@@ -80,8 +187,14 @@ def cartography_context_identity(
         "hypothesis": hypothesis.model_dump(mode="json"),
         "card": card.model_dump(mode="json") if card else None,
         "catalog": catalog.model_dump(mode="json"),
-        "scope": {key: str(settings.get(key, default)) for key, default in
-                  (("region", "USA"), ("universe", "TOP3000"), ("delay", "1"))},
+        "scope": {
+            key: str(settings.get(key, default))
+            for key, default in (
+                ("region", "USA"),
+                ("universe", "TOP3000"),
+                ("delay", "1"),
+            )
+        },
         "excluded_fields": sorted({name.lower() for name in excluded_fields}),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
@@ -178,12 +291,22 @@ def restrict_cartography_contract(
 ) -> DataCartographyContract:
     """Reject incomplete mappings after applying catalog and field restrictions."""
     excluded = {name.casefold() for name in excluded_fields}
-    fields = [name for name in contract.final_selected_fields
-              if name in catalog.field_names and name.casefold() not in excluded]
-    mappings = [mapping.model_copy(update={
-        "selected_fields": [name for name in mapping.selected_fields if name in fields],
-    }) for mapping in contract.mapped_concepts
-        if any(name in fields for name in mapping.selected_fields)]
+    fields = [
+        name
+        for name in contract.final_selected_fields
+        if name in catalog.field_names and name.casefold() not in excluded
+    ]
+    mappings = [
+        mapping.model_copy(
+            update={
+                "selected_fields": [
+                    name for name in mapping.selected_fields if name in fields
+                ],
+            }
+        )
+        for mapping in contract.mapped_concepts
+        if any(name in fields for name in mapping.selected_fields)
+    ]
     lost_components = any(
         name not in fields
         for mapping in contract.mapped_concepts
@@ -191,10 +314,17 @@ def restrict_cartography_contract(
     )
     if not fields or lost_components or contract.cartography_status != "COMPLETED":
         raise ValueError("INVALID_OR_INCOMPLETE_MAPPING")
-    return DataCartographyContract.model_validate({
-        **contract.model_dump(mode="json"),
-        "final_selected_fields": fields,
-        "mapped_concepts": [mapping.model_dump(mode="json") for mapping in mappings],
-        "field_specifications": {name: spec.model_dump(mode="json") for name, spec in
-                                 contract.field_specifications.items() if name in fields},
-    })
+    return DataCartographyContract.model_validate(
+        {
+            **contract.model_dump(mode="json"),
+            "final_selected_fields": fields,
+            "mapped_concepts": [
+                mapping.model_dump(mode="json") for mapping in mappings
+            ],
+            "field_specifications": {
+                name: spec.model_dump(mode="json")
+                for name, spec in contract.field_specifications.items()
+                if name in fields
+            },
+        }
+    )

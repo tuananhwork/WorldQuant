@@ -292,6 +292,20 @@ def _allocation_contract_targets(
         "pv": ["volume", "returns"],
     }
     requested_intents = list(intent_seeds.get(topic_lower, []))
+    if not requested_intents and categories:
+        for cat_name in categories:
+            cat_key = normalize_category(cat_name)
+            if cat_key in intent_seeds:
+                requested_intents.extend(intent_seeds[cat_key])
+            elif "fundamental" in cat_key:
+                requested_intents.extend(["earnings", "profitability"])
+            elif "analyst" in cat_key:
+                requested_intents.extend(["analyst_estimates"])
+            elif "price" in cat_key or "volume" in cat_key:
+                requested_intents.extend(["volume", "returns"])
+            elif "sentiment" in cat_key or "news" in cat_key:
+                requested_intents.extend(["sentiment_score"])
+    requested_intents = list(dict.fromkeys(requested_intents))
     if topic_lower in ("analyst_consensus", "analyst"):
         category_intent_seeds = {
             "analyst": ("analyst_estimates",),
@@ -314,7 +328,11 @@ def _allocation_contract_targets(
             _catalog_backed_intents,
         )
 
-        intents = _catalog_backed_intents(catalog, requested_intents)[:8]
+        intents = (
+            _catalog_backed_intents(catalog, requested_intents)[:8]
+            if requested_intents
+            else []
+        )
     return categories, keywords, intents
 
 
@@ -352,7 +370,9 @@ def _materialize_allocation_contract(
 
     # Phase 4: Preserve dataset-derived allocation tokens
     target_datasets = list(metadata.get("target_datasets", []) or [])
-    dataset_capabilities_brief = str(metadata.get("dataset_capabilities_brief", "") or "")
+    dataset_capabilities_brief = str(
+        metadata.get("dataset_capabilities_brief", "") or ""
+    )
 
     category_val = (
         raw.get("category")
@@ -374,7 +394,8 @@ def _materialize_allocation_contract(
         ),
         "candidate_fields": allocation_fields,
         "allocation_candidate_fields": allocation_fields,
-        "target_horizon_days": metadata.get("target_horizon_days") or raw.get("target_horizon_days"),
+        "target_horizon_days": metadata.get("target_horizon_days")
+        or raw.get("target_horizon_days"),
     }
     # Only include dataset-specific fields when provided (avoid polluting legacy contracts)
     if target_datasets:
@@ -478,7 +499,9 @@ def _sync_allocation_contract_with_hypothesis(
         contract["target_keywords"] = target_kws
         if catalog and hasattr(catalog, "field_names"):
             cat_fields_set = {str(f).lower() for f in catalog.field_names}
-            verified_candidates = [k for k in target_kws if str(k).lower() in cat_fields_set]
+            verified_candidates = [
+                k for k in target_kws if str(k).lower() in cat_fields_set
+            ]
         else:
             verified_candidates = target_kws
         contract["candidate_fields"] = verified_candidates
@@ -687,12 +710,9 @@ def _align_hypothesis_to_allocation(
     existing_cats = list(getattr(hypothesis, "target_categories", []) or [])
     existing_kws = list(getattr(hypothesis, "target_field_keywords", []) or [])
 
-    has_explicit_allocation_targets = (
-        isinstance(allocation, dict)
-        and bool(
-            allocation.get("metadata", {}).get("target_categories")
-            or allocation.get("metadata", {}).get("target_keywords")
-        )
+    has_explicit_allocation_targets = isinstance(allocation, dict) and bool(
+        allocation.get("metadata", {}).get("target_categories")
+        or allocation.get("metadata", {}).get("target_keywords")
     )
     if has_explicit_allocation_targets:
         final_categories = categories[:16]

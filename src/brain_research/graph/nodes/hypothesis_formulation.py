@@ -82,6 +82,8 @@ def _catalog_backed_intents(
     )
     if resolved_requested:
         return resolved_requested
+    if requested_clean:
+        return requested_clean
     return mapper.supported_intents(
         _CATALOG_INTENT_FALLBACKS,
         require_authoritative=True,
@@ -163,7 +165,13 @@ def _fallback_intents_for_packet(
             )
         ):
             resolved.append(replacement)
-    return (resolved or _catalog_backed_intents(active_catalog, []))[:8]
+    if resolved:
+        return resolved[:8]
+    if requested:
+        return list(
+            dict.fromkeys(str(item).strip() for item in requested if str(item).strip())
+        )[:8]
+    return []
 
 
 def _fallback_packet_claim(packet: ResearchPacket) -> Any:
@@ -253,12 +261,20 @@ def _build_hypothesis_from_formulation(
                 ),
             ]
     if len(parsed_criteria) < 2 and packet.falsification_criteria:
-        if packet.horizon and (
-            packet.horizon.unit != HorizonUnit.DAYS
-            or packet.horizon.value != formulation.holding_horizon_days
-        ) and any(re.fullmatch(r"\d+\s*(?:d|days|weeks|months)", c.window.strip(), re.I)
-                  for c in packet.falsification_criteria):
-            raise ValueError("Changed horizon requires explicit falsification window reconciliation")
+        if (
+            packet.horizon
+            and (
+                packet.horizon.unit != HorizonUnit.DAYS
+                or packet.horizon.value != formulation.holding_horizon_days
+            )
+            and any(
+                re.fullmatch(r"\d+\s*(?:d|days|weeks|months)", c.window.strip(), re.I)
+                for c in packet.falsification_criteria
+            )
+        ):
+            raise ValueError(
+                "Changed horizon requires explicit falsification window reconciliation"
+            )
         parsed_criteria = list(packet.falsification_criteria)
 
     statement = formulation.statement.strip()
@@ -316,8 +332,12 @@ def _build_hypothesis_from_formulation(
         elif formulation.statement:
             target_descs = [formulation.statement[:256]]
 
-    valid_claim_ids = {claim.claim_id for claim in build_evidence_dossier(packet).claims}
-    unknown_ids = [cid for cid in formulation.supporting_claim_ids if cid not in valid_claim_ids]
+    valid_claim_ids = {
+        claim.claim_id for claim in build_evidence_dossier(packet).claims
+    }
+    unknown_ids = [
+        cid for cid in formulation.supporting_claim_ids if cid not in valid_claim_ids
+    ]
     if unknown_ids:
         raise ValueError(f"Unknown supporting claim IDs: {unknown_ids}")
     supporting_claim_ids = list(dict.fromkeys(formulation.supporting_claim_ids))

@@ -203,7 +203,11 @@ def _hypothesis_agent(
             if next_hyp_queued
             else (queue_item.get("packet_id") if isinstance(queue_item, dict) else None)
         )
-        if queue_packet_id and current_packet and queue_packet_id != current_packet.packet_id:
+        if (
+            queue_packet_id
+            and current_packet
+            and queue_packet_id != current_packet.packet_id
+        ):
             logger.info(
                 "Fresh ResearchPacket '%s' arrived; invalidating stale hypothesis_queue from packet '%s'.",
                 current_packet.packet_id,
@@ -694,7 +698,9 @@ def _hypothesis_agent(
     ]
     current_categories = [
         re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-        for category in (getattr(current.current_hypothesis, "target_categories", []) or [])
+        for category in (
+            getattr(current.current_hypothesis, "target_categories", []) or []
+        )
         if str(category).strip()
     ]
     allocation_mismatch = bool(
@@ -840,8 +846,16 @@ def _hypothesis_agent(
             if current_packet and current_packet.claims:
                 rendered_claims = []
                 for claim_item in current_packet.claims[:5]:
-                    c_id = getattr(claim_item, "claim_id", "") or getattr(claim_item, "id", "") or "claim"
-                    c_text = getattr(claim_item, "text", "") or getattr(claim_item, "statement", "") or ""
+                    c_id = (
+                        getattr(claim_item, "claim_id", "")
+                        or getattr(claim_item, "id", "")
+                        or "claim"
+                    )
+                    c_text = (
+                        getattr(claim_item, "text", "")
+                        or getattr(claim_item, "statement", "")
+                        or ""
+                    )
                     if c_text:
                         rendered_claims.append(f"- [{c_id}] {c_text}")
                 if rendered_claims:
@@ -851,7 +865,9 @@ def _hypothesis_agent(
                         + "\n\n"
                     )
             elif current_packet and getattr(current_packet, "summary", None):
-                claims_context = f"RESEARCH SUMMARY: {getattr(current_packet, 'summary', '')}\n\n"
+                claims_context = (
+                    f"RESEARCH SUMMARY: {getattr(current_packet, 'summary', '')}\n\n"
+                )
 
             user_prompt = (
                 f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
@@ -876,7 +892,10 @@ def _hypothesis_agent(
                     HypothesisInput(
                         target_universe=prompt_target_univ,
                         target_region=prompt_target_reg,
-                        target_holding_horizon_days=getattr(current_packet, "holding_horizon_days", 20) or 20,
+                        target_holding_horizon_days=getattr(
+                            current_packet, "holding_horizon_days", 20
+                        )
+                        or 20,
                         custom_system_prompt=system_prompt,
                         custom_user_prompt=user_prompt,
                         is_pivot=True,
@@ -995,7 +1014,11 @@ def _hypothesis_agent(
                     if getattr(h, "statement", None)
                 }
                 pkt_hyp_clean = (current_packet.hypothesis or "").strip().lower()
-                if current_packet.hypothesis and not is_pivot and pkt_hyp_clean not in existing_stmts:
+                if (
+                    current_packet.hypothesis
+                    and not is_pivot
+                    and pkt_hyp_clean not in existing_stmts
+                ):
                     sanitized_title = "Research Packet Hypothesis"
                     sanitized_stmt = current_packet.hypothesis
                 else:
@@ -1016,6 +1039,10 @@ def _hypothesis_agent(
                 raw_fallback_intents = list(
                     current_packet.target_intents or current_packet.conditioning
                 )
+                if not raw_fallback_intents:
+                    raw_fallback_intents = list(
+                        getattr(current_packet, "target_field_keywords", []) or []
+                    )
                 fallback_intents = _fallback_intents_for_packet(
                     current.catalog,
                     raw_fallback_intents,
@@ -1205,7 +1232,12 @@ def _hypothesis_agent(
                 existing_hyp_texts: list[str] = []
                 for h in current.hypotheses:
                     stmt = getattr(h, "statement", "") or ""
-                    if str(stmt).strip().lower().startswith("historical experiment hypothesis lineage"):
+                    if (
+                        str(stmt)
+                        .strip()
+                        .lower()
+                        .startswith("historical experiment hypothesis lineage")
+                    ):
                         continue
                     txt = f"'{h.title}': {h.statement}" if h.title else h.statement
                     if txt and txt not in existing_hyp_texts:
@@ -1216,7 +1248,12 @@ def _hypothesis_agent(
                         mem = _research_memory_from_payload(memory_payload)
                         for h in getattr(mem, "hypotheses", []):
                             stmt = getattr(h, "statement", "") or ""
-                            if str(stmt).strip().lower().startswith("historical experiment hypothesis lineage"):
+                            if (
+                                str(stmt)
+                                .strip()
+                                .lower()
+                                .startswith("historical experiment hypothesis lineage")
+                            ):
                                 continue
                             txt = (
                                 f"'{h.title}': {h.statement}"
@@ -1277,7 +1314,10 @@ def _hypothesis_agent(
                         HypothesisInput(
                             target_universe=prompt_target_univ,
                             target_region=prompt_target_reg,
-                            target_holding_horizon_days=getattr(current_packet, "holding_horizon_days", 20) or 20,
+                            target_holding_horizon_days=getattr(
+                                current_packet, "holding_horizon_days", 20
+                            )
+                            or 20,
                             custom_system_prompt=system_prompt,
                             custom_user_prompt=user_prompt,
                             is_pivot=False,
@@ -1384,6 +1424,10 @@ def _hypothesis_agent(
                 raw_fallback_intents = list(
                     current_packet.target_intents or current_packet.conditioning
                 )
+                if not raw_fallback_intents:
+                    raw_fallback_intents = list(
+                        getattr(current_packet, "target_field_keywords", []) or []
+                    )
                 fallback_intents = _fallback_intents_for_packet(
                     current.catalog,
                     raw_fallback_intents,
@@ -1683,9 +1727,7 @@ def _handle_hypothesis_queue_fallback(
             else None,
             "allocation_contract": updated_contract,
             "research_packet": (
-                eff_packet.model_dump(mode="json")
-                if eff_packet is not None
-                else None
+                eff_packet.model_dump(mode="json") if eff_packet is not None else None
             ),
             "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
             "hypothesis_queue": remaining_queue,
