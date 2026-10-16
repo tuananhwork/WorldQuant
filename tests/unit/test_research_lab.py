@@ -167,6 +167,11 @@ def test_five_live_shaped_turns_are_admitted_without_duplicates(tmp_path) -> Non
     assert len({turn.mechanism_signature for turn in report.turns}) == 5
     assert all(turn.independent_of_prior for turn in report.turns)
     assert all(not turn.citation_repaired for turn in report.turns)
+    assert all(turn.transferability_status == "DIRECT" for turn in report.turns), [
+        (turn.title, turn.transferability_status, turn.transferability_reason)
+        for turn in report.turns
+    ]
+    assert report_path.is_file()
 
 
 def test_lab_rejects_invented_citation_instead_of_rebinding_single_source(tmp_path) -> None:
@@ -191,8 +196,3 @@ def test_lab_rejects_invented_citation_instead_of_rebinding_single_source(tmp_pa
     with pytest.raises(RuntimeError, match="outside the evidence dossier"):
         lab.run(topic="Equity diffusion", turns=1, run_id="invalid-citation",
                 source_uris=["https://example.org/source"], report_path=tmp_path / "report.json")
-    assert all(turn.transferability_status == "DIRECT" for turn in report.turns), [
-        (turn.title, turn.transferability_status, turn.transferability_reason)
-        for turn in report.turns
-    ]
-    assert report_path.is_file()

@@ -605,25 +605,7 @@ class ResearchLab:
                     else raw_proposal
                 )
                 citation_repaired = False
-                provider_claim_ids = raw_data.get(
-                    "supporting_claim_ids", raw_data.get("claim_ids")
-                )
-                if len(dossier.claims) == 1 and provider_claim_ids != [
-                    dossier.claims[0].claim_id
-                ]:
-                    # The lab fetches exactly one artifact per turn.  Bind the
-                    # provider's prose to that sole dossier claim deterministically;
-                    # the source gate still checks whether the claim supports the card.
-                    raw_data["supporting_claim_ids"] = [dossier.claims[0].claim_id]
-                    citation_repaired = True
                 proposal = ThesisProposal.model_validate(raw_data)
-                if len(dossier.claims) == 1:
-                    sole_claim_id = dossier.claims[0].claim_id
-                    if proposal.supporting_claim_ids != [sole_claim_id]:
-                        proposal = proposal.model_copy(
-                            update={"supporting_claim_ids": [sole_claim_id]}
-                        )
-                        citation_repaired = True
                 direction = _normalize_direction(proposal.expected_direction)
                 intents = _clean_intents(proposal.required_intents)
                 if len(intents) < 1:
