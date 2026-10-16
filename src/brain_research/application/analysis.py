@@ -612,19 +612,13 @@ class AlphaDiagnosticEngine:
         elif sharpe < float(settings.screening_min_sharpe or 0.80) or any(
             "SHARPE" in m for m in failure_modes
         ):
-            non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
-            culprit_attr = non_norm[0] if non_norm else attributions[0]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "NOISY_SUBTERM"
-            fault_culprit = culprit_attr.component_expression
-            fault_reason = "NOISY_SUBTERM"
-
-            root_cause_attribution = f"Weak signal strength (observed Sharpe {sharpe:.2f}) is driven by noisy sub-term '{fault_culprit}'."
+            fault_culprit = None
+            fault_reason = "UNVERIFIED_COMPONENT_CAUSE"
+            root_cause_attribution = f"Observed whole-expression Sharpe {sharpe:.2f} is below the hurdle; component-level causes remain unverified."
             actionable_prescription = (
-                f"Observed Sharpe ({sharpe:.2f}) is below policy hurdle. "
-                f"Signal quality is constrained by high noise in sub-term '{fault_culprit}'."
+                "Measure component behavior and compare controlled ablations with fixed settings "
+                "before attributing failure to a field or sub-term."
             )
-            culprit_attr.actionable_prescription = actionable_prescription
 
         return (
             attributions,
