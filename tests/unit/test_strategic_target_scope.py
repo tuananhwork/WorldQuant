@@ -54,3 +54,37 @@ def test_failed_candidate_pivot_is_not_relabelled_as_strategist_promotion() -> N
     ))
     assert outcome["research_decision_reason"] != "STRATEGIST_CHOSE_PROMOTE"
     agent.refine_with_strategic_directive.assert_called_once()
+
+
+def test_same_hypothesis_rollback_uses_target_evidence_not_current_scorecard() -> None:
+    target = AlphaCandidate(candidate_id="peak", expression="rank(close)",
+                            hypothesis_id="price", fingerprint="peak")
+    active = AlphaCandidate(candidate_id="latest", expression="rank(volume)",
+                            hypothesis_id="price", fingerprint="latest")
+    target_simulation = SimulationResult(
+        operation_key="peak", candidate_id="peak", status="SUCCEEDED", execution_mode="REAL",
+        metrics={"sharpe": 1.3, "fitness": 0.9},
+    )
+    target_evaluation = EvaluationDecision(
+        candidate_id="peak", policy_version="test", passed=False, rejection_reasons=["LOW_FITNESS"],
+    )
+    agent = MagicMock()
+    agent.reflect_and_decide_strategy.return_value = SynthesisReflectionDecision(
+        chosen_decision="DEEP_REFINE", target_candidate_id="peak",
+        economic_diagnosis="Refine the same-hypothesis peak",
+    )
+    agent.refine_with_strategic_directive.return_value = []
+    StrategicDecisionService(alpha_agent=agent).decide(GraphStateModel(
+        run_id="bound-scorecard", candidate=active, candidate_batch=[active],
+        current_hypothesis=ResearchHypothesis(hypothesis_id="price", statement="Price"),
+        simulation=SimulationResult(operation_key="latest", candidate_id="latest",
+            status="SUCCEEDED", execution_mode="REAL", metrics={"sharpe": 0.02}),
+        evaluation=EvaluationDecision(candidate_id="latest", policy_version="test", passed=False,
+                                      rejection_reasons=["LOW_SHARPE"]),
+        experiments=[CandidateExperiment(candidate=target, simulation=target_simulation,
+            evaluation=target_evaluation, metrics=target_simulation.metrics)],
+    ))
+    kwargs = agent.refine_with_strategic_directive.call_args.kwargs
+    assert kwargs["simulation"] == target_simulation
+    assert kwargs["evaluation"] == target_evaluation
+    assert kwargs["rejection_reasons"] == ["LOW_FITNESS"]
