@@ -58,7 +58,7 @@ def test_failed_simulation_without_metrics_is_not_complete() -> None:
 
 
 def test_legacy_history_only_terminal_still_reports_latest_outcome() -> None:
-    summary = make_terminal_summary(GraphStateModel(run_id="legacy", experiments=[_experiment()]),
+    summary = make_terminal_summary(GraphStateModel(run_id="legacy", candidate=None, experiments=[_experiment()]),
                                     terminal_gate="persist", terminal_reason="FINISHED")
     assert summary.simulation_attempted is True
     assert summary.simulation_status == "SUCCEEDED"

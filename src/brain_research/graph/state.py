@@ -203,53 +203,70 @@ def make_terminal_summary(
 ) -> TerminalSummary:
     """Build a complete, non-ambiguous terminal summary for trace/checkpoint use."""
 
+    hypothesis_id = (
+        state.current_hypothesis.hypothesis_id if state.current_hypothesis
+        else state.hypothesis_card.hypothesis_id if state.hypothesis_card else None
+    )
+    candidate_id = state.candidate.candidate_id if state.candidate else None
+    scoped_experiments = [
+        experiment for experiment in state.experiments
+        if (hypothesis_id is None or experiment.hypothesis_id == hypothesis_id)
+        and (candidate_id is None or experiment.candidate.candidate_id == candidate_id)
+    ]
+    scoped_candidate_ids = {item.candidate.candidate_id for item in scoped_experiments}
+    if candidate_id:
+        scoped_candidate_ids.add(candidate_id)
     simulation = state.simulation
+    if simulation and (hypothesis_id or candidate_id) and simulation.candidate_id not in scoped_candidate_ids:
+        simulation = None
     submission = state.submission
-    latest_experiment = state.experiments[-1] if state.experiments else None
+    if submission and (hypothesis_id or candidate_id) and submission.candidate_id not in scoped_candidate_ids:
+        submission = None
+    latest_experiment = scoped_experiments[-1] if scoped_experiments else None
     experiment_simulations = [
         experiment.simulation
-        for experiment in state.experiments
+        for experiment in scoped_experiments
         if experiment.simulation is not None
     ]
     experiment_evaluations = [
         experiment.evaluation
-        for experiment in state.experiments
+        for experiment in scoped_experiments
         if experiment.evaluation is not None
     ]
     aggregate_simulation = simulation or (
         latest_experiment.simulation if latest_experiment is not None else None
     )
-    aggregate_evaluation = state.evaluation or (
+    aggregate_evaluation = (state.evaluation if simulation else None) or (
         latest_experiment.evaluation if latest_experiment is not None else None
     )
     if simulation_attempted is None:
         simulation_attempted = bool(simulation or experiment_simulations)
-    if simulation_status is None and aggregate_simulation is not None:
+    if simulation_attempted and simulation_status is None and aggregate_simulation is not None:
         simulation_status = getattr(
             aggregate_simulation.status, "value", aggregate_simulation.status
         )
-    if simulation_status is None and experiment_simulations:
+    if simulation_attempted and simulation_status is None and experiment_simulations:
         simulation_status = getattr(
             experiment_simulations[-1].status,
             "value",
             experiment_simulations[-1].status,
         )
-    if evaluation_status is None:
+    if evaluation_status is None and simulation is not None and simulation_attempted:
         evaluation_status = state.evaluation_status
-    if evaluation_status is None and aggregate_evaluation is not None:
+    if simulation_attempted and evaluation_status is None and aggregate_evaluation is not None:
         evaluation_status = "PASSED" if aggregate_evaluation.passed else "FAILED"
-    if evaluation_status is None and experiment_evaluations:
+    if simulation_attempted and evaluation_status is None and experiment_evaluations:
         evaluation_status = "PASSED" if experiment_evaluations[-1].passed else "FAILED"
-    if metrics_completeness == "unknown" and experiment_simulations:
+    successful_simulations = [item for item in experiment_simulations if item.status == ExternalOperationStatus.SUCCEEDED]
+    if metrics_completeness == "unknown" and simulation_attempted and successful_simulations:
         has_metrics = all(
             bool(item.metrics) and bool(item.metric_sets)
-            for item in experiment_simulations
-            if item.status == ExternalOperationStatus.SUCCEEDED
+            for item in successful_simulations
         )
         if has_metrics:
             metrics_completeness = (
                 "AUTHORITATIVE_HOLDOUT_DERIVED"
-                if any(item.holdout_is_derived for item in experiment_simulations)
+                if any(item.holdout_is_derived for item in successful_simulations)
                 else "COMPLETE"
             )
     raw_decision: Any = state.research_decision
