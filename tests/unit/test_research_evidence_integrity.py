@@ -1,0 +1,68 @@
+"""Qualification, feedback, and source-horizon integrity at public seams."""
+
+from datetime import datetime, timezone
+from unittest.mock import MagicMock
+
+import pytest
+
+from brain_research.application.analysis import FindingSynthesizer
+from brain_research.application.hypothesis_planning import (
+    build_evidence_dossier,
+    normalize_hypothesis_formulation,
+)
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CandidateExperiment,
+    EvaluationDecision,
+    HypothesisFormulation,
+)
+from brain_research.graph.nodes.evaluation_nodes import build_evaluation_reflection_feedback
+from brain_research.llm_contracts.synthesis.schemas import SynthesisReflection
+
+
+def test_subuniverse_feedback_does_not_claim_concentration() -> None:
+    feedback = build_evaluation_reflection_feedback(
+        "rank(close)", metrics={"longCount": 1000, "shortCount": 1000},
+        rejection_reasons=["LOW_SUB_UNIVERSE_SHARPE"],
+    )
+    assert "portfolio weight concentration" not in feedback
+    assert "sub-universe" in feedback.lower()
+
+
+def test_failed_fitness_is_not_qualification_or_hypothesis_validation() -> None:
+    from brain_research.domain.models import ResearchHypothesis
+
+    generator = MagicMock()
+    generator.reflect.return_value = SynthesisReflection(
+        conclusion="Observed candidate failed qualification.", confidence=0.3,
+    )
+    candidate = AlphaCandidate(candidate_id="promising", expression="rank(close)",
+                               fingerprint="promising", hypothesis_id="price")
+    experiment = CandidateExperiment(
+        candidate=candidate, metrics={"sharpe": 1.4, "fitness": 0.8, "turnover": 0.05},
+        evaluation=EvaluationDecision(candidate_id="promising", policy_version="test",
+                                      passed=False, rejection_reasons=["LOW_FITNESS"]),
+    )
+    FindingSynthesizer(generator=generator).synthesize(
+        ResearchHypothesis(hypothesis_id="price", statement="Price persistence"), [experiment],
+    )
+    metrics = generator.reflect.call_args.kwargs["peak_metrics"]
+    assert metrics["has_passed"] is False
+    assert metrics["supporting_count"] == 0
+
+
+def test_packet_horizon_without_payload_requires_change_justification() -> None:
+    from brain_research.domain.models import Horizon, ResearchPacket
+
+    packet = ResearchPacket(packet_id="source", horizon=Horizon(value=30, unit="days"),
+                            source_manifest=["synthetic://price"], claims=[{
+                                "claim_id": "price", "text": "Price persistence",
+                                "source_ids": ["source"], "as_of": datetime.now(timezone.utc),
+                                "leakage_checked": True,
+                            }], hypothesis="Price persistence",
+                            created_at=datetime.now(timezone.utc))
+    dossier = build_evidence_dossier(packet)
+    proposal = HypothesisFormulation(title="Price", statement="Price persistence",
+                                     rationale="Delayed diffusion", holding_horizon_days=40)
+    with pytest.raises(ValueError, match="Horizon change requires"):
+        normalize_hypothesis_formulation(proposal, dossier)
