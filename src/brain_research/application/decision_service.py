@@ -1002,13 +1002,13 @@ def _inner_research_decision_impl(
                 reason="QUARANTINE_EVIDENCE_REQUIRED",
                 proposed_fields=quarantined,
             )
-            output.update(
-                research_decision="REMAP_FIELDS",
-                research_decision_reason="QUARANTINE_EVIDENCE_REQUIRED",
-                quarantined_fields=list(current.quarantined_fields or []),
-                status=RunStatus.NEEDS_REVIEW.value,
-                candidate_batch=[], candidate_queue=[], next_candidate_queued=False,
-            )
+            output["research_decision"] = "REMAP_FIELDS"
+            output["research_decision_reason"] = "QUARANTINE_EVIDENCE_REQUIRED"
+            output["quarantined_fields"] = list(current.quarantined_fields or [])
+            output["status"] = RunStatus.NEEDS_REVIEW.value
+            output["candidate_batch"] = []
+            output["candidate_queue"] = []
+            output["next_candidate_queued"] = False
             return output
         quarantined = unsupported
         updated_quarantined = list(
@@ -1102,6 +1102,14 @@ def _inner_research_decision_impl(
         )
         output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
         output["research_decision_reason"] = "STRATEGIST_CHOSE_NEW_HYPOTHESIS"
+        output["research_packet"] = None
+        output["current_hypothesis"] = None
+        output["hypothesis_card"] = None
+        output["field_intent_map"] = None
+        output["data_cartography_contract"] = None
+        output["selected_prompt_fields"] = []
+        output["simulation_status"] = None
+        output["evaluation_status"] = None
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
