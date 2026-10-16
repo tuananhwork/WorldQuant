@@ -1420,8 +1420,23 @@ def _inner_research_decision_impl(
             target_candidate_id=target_cand.candidate_id if target_cand else None,
             target_hypothesis_id=target_hyp_id,
         )
-        output.update(status="BLOCKED", research_decision_reason="TARGET_HYPOTHESIS_MISMATCH")
+        output["status"] = "BLOCKED"
+        output["research_decision_reason"] = "TARGET_HYPOTHESIS_MISMATCH"
         return output
+
+    target_simulation = current.simulation
+    target_evaluation = current.evaluation
+    if target_cand.candidate_id != getattr(current.candidate, "candidate_id", None):
+        target_experiment = next((
+            exp for exp in reversed(current.experiments)
+            if exp.candidate and exp.candidate.candidate_id == target_cand.candidate_id
+        ), None)
+        target_simulation = target_experiment.simulation if target_experiment else None
+        target_evaluation = target_experiment.evaluation if target_experiment else None
+    if target_simulation and target_simulation.candidate_id != target_cand.candidate_id:
+        target_simulation = None
+    if target_evaluation and target_evaluation.candidate_id != target_cand.candidate_id:
+        target_evaluation = None
 
     # Invoke Modeler (AlphaRefiner)
     refined_candidates: list[AlphaCandidate] = []
@@ -1433,11 +1448,11 @@ def _inner_research_decision_impl(
             refined_candidates = active_agent.refine_with_strategic_directive(
                 decision=reflection_decision,
                 target_candidate=target_cand,
-                simulation=current.simulation,
-                evaluation=current.evaluation,
-                failed_checks=current.simulation.checks if current.simulation else None,
-                rejection_reasons=current.evaluation.rejection_reasons
-                if current.evaluation
+                simulation=target_simulation,
+                evaluation=target_evaluation,
+                failed_checks=target_simulation.checks if target_simulation else None,
+                rejection_reasons=target_evaluation.rejection_reasons
+                if target_evaluation
                 else None,
                 hypothesis=active_hypothesis,
                 packet=current.research_packet,
@@ -1459,8 +1474,8 @@ def _inner_research_decision_impl(
         try:
             refined_candidates = active_agent.refine_candidate_with_llm(
                 candidate=target_cand,
-                simulation=current.simulation,
-                evaluation=current.evaluation,
+                simulation=target_simulation,
+                evaluation=target_evaluation,
                 hypothesis=active_hypothesis,
                 packet=current.research_packet,
                 policy=current.policy,
@@ -1477,29 +1492,29 @@ def _inner_research_decision_impl(
         except Exception:
             refined_candidates = []
 
-    reflection_feedback = current.reflection_feedback or (
-        f"Candidate evaluation failed: {', '.join(current.evaluation.rejection_reasons)}"
-        if current.evaluation and current.evaluation.rejection_reasons
+    reflection_feedback = (current.reflection_feedback if not is_peak_rollback else None) or (
+        f"Candidate evaluation failed: {', '.join(target_evaluation.rejection_reasons)}"
+        if target_evaluation and target_evaluation.rejection_reasons
         else None
     )
     feedback_payload = _bounded_mutation_feedback_payload(
         reflection_feedback,
-        current.diagnostic_culprits,
-        list(current.reflection_directives or []),
+        current.diagnostic_culprits if not is_peak_rollback else [],
+        list(current.reflection_directives or []) if not is_peak_rollback else [],
     )
 
     if not refined_candidates and hasattr(active_agent, "mutate") and client is None:
         try:
             field_replacements = _mutation_field_replacements(current)
             cand_metrics = (
-                current.simulation.metrics if current.simulation else {}
+                target_simulation.metrics if target_simulation else {}
             ) or {}
             cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
             cand_sharpe = float(cand_metrics.get("sharpe", 0.0) or 0.0)
             mut_res = active_agent.mutate(
                 target_cand,
                 rejection_reasons=(
-                    current.evaluation.rejection_reasons if current.evaluation else []
+                    target_evaluation.rejection_reasons if target_evaluation else []
                 ),
                 reflection_feedback=feedback_payload.get("reflection_feedback"),
                 diagnostic_culprits=feedback_payload.get("diagnostic_culprits"),

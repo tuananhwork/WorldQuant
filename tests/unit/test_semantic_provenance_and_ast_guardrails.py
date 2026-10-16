@@ -28,10 +28,8 @@ from brain_research.llm_contracts.refinement.prompts import (
 )
 
 
-def test_rollback_restores_target_candidate_hypothesis() -> None:
-    """Verify that when rolling back to an earlier candidate from an orthogonal family,
-    the active hypothesis is restored to match the target candidate's lineage.
-    """
+def test_rollback_cannot_partially_restore_a_foreign_hypothesis() -> None:
+    """Historical thesis text alone cannot restore its operational contract."""
     hyp_cashflow = ResearchHypothesis(
         hypothesis_id="hyp-cashflow-1",
         title="Cash Flow Yield",
@@ -130,22 +128,10 @@ def test_rollback_restores_target_candidate_hypothesis() -> None:
 
     output = service.decide(state)
 
-    # Verify that the active hypothesis passed to refine_with_strategic_directive was hyp_cashflow!
-    assert mock_agent.refine_with_strategic_directive.called
-    kwargs = mock_agent.refine_with_strategic_directive.call_args[1]
-    passed_hypothesis = kwargs.get("hypothesis")
-    assert passed_hypothesis is not None
-    assert getattr(passed_hypothesis, "hypothesis_id", "") == "hyp-cashflow-1"
-
-    # Verify output state updated current_hypothesis to hyp-cashflow-1
-    assert "current_hypothesis" in output
-    out_hyp = output["current_hypothesis"]
-    out_hyp_id = (
-        out_hyp.get("hypothesis_id")
-        if isinstance(out_hyp, dict)
-        else getattr(out_hyp, "hypothesis_id", "")
-    )
-    assert out_hyp_id == "hyp-cashflow-1"
+    mock_agent.refine_with_strategic_directive.assert_not_called()
+    assert output["status"] == "BLOCKED"
+    assert output["research_decision_reason"] == "TARGET_HYPOTHESIS_MISMATCH"
+    assert "current_hypothesis" not in output
 
 
 def test_prompts_contain_hard_ast_constraints_and_multiplier_prohibitions() -> None:

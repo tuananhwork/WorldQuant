@@ -807,8 +807,8 @@ def test_hypothesis_system_prompt_hurdle_language() -> None:
     assert "(e.g. Sharpe < 1.25, Turnover > 0.70)" not in source
 
 
-def test_finding_synthesizer_respects_dynamic_policy_thresholds() -> None:
-    """FindingSynthesizer uses active evaluation policy thresholds instead of hardcoded 1.25/0.70."""
+def test_finding_synthesizer_does_not_requalify_failed_evaluation_with_new_thresholds() -> None:
+    """A policy change cannot qualify an experiment without reevaluation."""
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-dynamic-1",
         statement="Testing dynamic hurdles for accrual anomaly",
@@ -853,7 +853,7 @@ def test_finding_synthesizer_respects_dynamic_policy_thresholds() -> None:
     assert finding_strict is not None
     assert exp.experiment_id not in finding_strict.supporting_experiments
 
-    # 2. With permissive policy (min_sharpe=1.2, max_turnover=0.60), experiment IS supporting
+    # A permissive policy is not a replacement for a recorded passing evaluation.
     permissive_policy = EvaluationPolicy(
         version="perm-1", min_sharpe=1.2, max_turnover=0.60
     )
@@ -864,7 +864,7 @@ def test_finding_synthesizer_respects_dynamic_policy_thresholds() -> None:
         policy=permissive_policy,
     )
     assert finding_perm is not None
-    assert exp.experiment_id in finding_perm.supporting_experiments
+    assert exp.experiment_id not in finding_perm.supporting_experiments
 
 
 def test_generation_block_diagnostics_classify_rejections_and_bound_telemetry(
