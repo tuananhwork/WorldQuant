@@ -22,6 +22,7 @@ from brain_research.domain.models import (
     EvidenceQuality,
     ExpectedDirection,
     HypothesisFormulation,
+    Horizon,
     ResearchPacket,
     StrictModel,
 )
@@ -264,6 +265,7 @@ class EvidenceDossier(StrictModel):
     source_manifest: list[str]
     claims: list[EvidenceDossierClaim]
     data_intents: list[str]
+    source_horizon: Horizon | None = None
 
     def render(self, *, max_claim_chars: int = 1_400) -> str:
         """Render a bounded, deterministic payload for a hypothesis planner."""
@@ -300,6 +302,7 @@ def build_evidence_dossier(packet: ResearchPacket) -> EvidenceDossier:
         source_manifest=list(packet.source_manifest),
         claims=claims,
         data_intents=_safe_intents(intents),
+        source_horizon=packet.hypothesis_payload.horizon if packet.hypothesis_payload else None,
     )
 
 
@@ -341,6 +344,17 @@ def normalize_hypothesis_formulation(
     if unknown_claim_ids:
         raise ValueError(f"Unknown supporting claim IDs: {unknown_claim_ids}")
     supporting_claim_ids = list(dict.fromkeys(provided_ids))[:8]
+    source_horizon = dossier.source_horizon
+    if source_horizon is not None:
+        proposed_days = (formulation.get("holding_horizon_days", 20) if isinstance(formulation, dict)
+                         else formulation.holding_horizon_days)
+        if source_horizon.unit.value != "days" or source_horizon.value != proposed_days:
+            reason = (formulation.get("horizon_change_reason", "") if isinstance(formulation, dict)
+                      else formulation.horizon_change_reason)
+            if not str(reason).strip():
+                raise ValueError("Horizon change requires an explicit horizon_change_reason")
+            change = f"Horizon change: {source_horizon.value} {source_horizon.unit.value} -> {proposed_days} days: {str(reason).strip()}"
+            assumptions = [change, *[item for item in assumptions if item != change]][:8]
 
     if isinstance(formulation, dict):
         rationale = str(

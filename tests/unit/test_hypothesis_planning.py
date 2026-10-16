@@ -101,7 +101,7 @@ def test_normalizer_does_not_invent_support_when_no_cited_dossier_claim():
         statement="Momentum persists.",
         rationale="Delayed information diffusion.",
         expected_direction="positive",
-        holding_horizon_days=21,
+        holding_horizon_days=20,
     )
 
     normalized = normalize_hypothesis_formulation(

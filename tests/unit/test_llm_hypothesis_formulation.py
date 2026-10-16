@@ -325,7 +325,7 @@ def test_hypothesis_provider_prose_is_normalized_to_domain_direction_and_intents
         statement="Momentum persists over the holding horizon.",
         mechanism="Delayed information diffusion.",
         expected_direction="Positive: higher-ranked stocks outperform lower-ranked stocks.",
-        holding_horizon_days=21,
+        holding_horizon_days=20,
         target_intents=["cross-sectional momentum ranking"],
         supporting_claim_ids=[packet.claims[0].claim_id],
     )

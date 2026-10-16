@@ -1266,7 +1266,7 @@ def _hypothesis_agent(
                     f"{allocation_context}"
                     f"{historical_memory_context}"
                     f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n\n"
-                    f"Evidence Dossier (citation IDs are claim-1, claim-2, ...): {claims_summary}\n"
+                    f"Evidence Dossier (use exact source claim IDs; justify any source-horizon change with horizon_change_reason): {claims_summary}\n"
                     f"{policy_context}\n"
                     f"{prior_hyp_context}"
                     "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."

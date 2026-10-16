@@ -155,6 +155,7 @@ class HypothesisFormulation(StrictContractModel):
     target_proxies: list[str] = Field(default_factory=list, max_length=32)
     expected_direction: str = Field(default="positive", max_length=256)
     holding_horizon_days: int = Field(default=20, ge=1, le=10_000)
+    horizon_change_reason: str = Field(default="", max_length=2_048)
     falsification_criteria: list[str] = Field(default_factory=list, max_length=32)
     falsification_thresholds: list[FalsificationMetricThreshold] = Field(
         default_factory=list, max_length=32
