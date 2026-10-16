@@ -146,3 +146,25 @@ def test_cartography_correction_cannot_drop_a_measurement_dependency() -> None:
     )
     with pytest.raises(RuntimeError):
         DataCartographerAgent(client, default_catalog()).explore_and_map({"statement": "Margin"})
+
+
+def test_motif_circuit_breaker_clears_prior_attempt_at_public_seam() -> None:
+    from brain_research.application.decision_service import (
+        StrategicDecisionService,
+        compute_motif_signature,
+    )
+    from brain_research.domain.models import AlphaCandidate, ResearchHypothesis
+    from brain_research.graph.state import GraphStateModel
+
+    candidate = AlphaCandidate(candidate_id="old", expression="rank(close)", fingerprint="old")
+    result = StrategicDecisionService().decide(GraphStateModel(
+        run_id="motif", candidate=candidate,
+        current_hypothesis=ResearchHypothesis(hypothesis_id="old", statement="Old"),
+        motif_attempts={compute_motif_signature(candidate.expression): 2},
+        simulation_status="SUCCEEDED", evaluation_status="FAILED",
+    ))
+    assert result["research_decision"] == "NEW_HYPOTHESIS"
+    assert "research_packet" in result and result["research_packet"] is None
+    assert result["current_hypothesis"] is None
+    assert result["simulation_status"] is None
+    assert result["evaluation_status"] is None
