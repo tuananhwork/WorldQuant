@@ -310,64 +310,11 @@ def _build_hypothesis_from_formulation(
         elif formulation.statement:
             target_descs = [formulation.statement[:256]]
 
-    # The evidence dossier deliberately exposes stable LLM-facing aliases
-    # (claim-1, claim-2, ...).  Persist the packet's durable claim IDs after
-    # the provider response so source transferability can resolve the claim
-    # on the next node and after checkpoint reloads.
-    dossier = build_evidence_dossier(packet)
-    packet_claims_by_hash = {
-        claim.content_hash: claim for claim in packet.claims if claim.content_hash
-    }
-    packet_claims_by_source: dict[str, list[Any]] = {}
-    for claim in packet.claims:
-        for source_id in claim.source_ids:
-            packet_claims_by_source.setdefault(source_id, []).append(claim)
-    alias_to_packet_id: dict[str, str] = {}
-    used_claim_ids: set[str] = set()
-    for dossier_claim in dossier.claims:
-        matched = (
-            packet_claims_by_hash.get(dossier_claim.content_hash)
-            if dossier_claim.content_hash
-            else None
-        )
-        if matched is None:
-            matched = next(
-                (
-                    claim
-                    for claim in packet_claims_by_source.get(
-                        dossier_claim.source_id, []
-                    )
-                    if claim.claim_id not in used_claim_ids
-                ),
-                None,
-            )
-        if matched is not None:
-            alias_to_packet_id[dossier_claim.claim_id] = matched.claim_id
-            used_claim_ids.add(matched.claim_id)
-    supporting_claim_ids = list(
-        dict.fromkeys(
-            alias_to_packet_id.get(claim_id, claim_id)
-            for claim_id in formulation.supporting_claim_ids
-        )
-    )
-    # If the resolved claims only contain macro regime context, automatically supplement
-    # a non-macro stock-level claim from the research packet so transferability gate succeeds.
-    has_stock_level_claim = any(
-        any(
-            str(claim.source_tier).lower() not in ResearchSourceGate._macro_tiers
-            and "fred" not in " ".join(claim.source_ids).lower()
-            for claim in packet.claims
-            if claim.claim_id == cid
-        )
-        for cid in supporting_claim_ids
-    )
-    if not has_stock_level_claim and packet.claims:
-        fallback_stock_claim = _fallback_packet_claim(packet)
-        if (
-            fallback_stock_claim
-            and fallback_stock_claim.claim_id not in supporting_claim_ids
-        ):
-            supporting_claim_ids.insert(0, fallback_stock_claim.claim_id)
+    valid_claim_ids = {claim.claim_id for claim in build_evidence_dossier(packet).claims}
+    unknown_ids = [cid for cid in formulation.supporting_claim_ids if cid not in valid_claim_ids]
+    if unknown_ids:
+        raise ValueError(f"Unknown supporting claim IDs: {unknown_ids}")
+    supporting_claim_ids = list(dict.fromkeys(formulation.supporting_claim_ids))
 
     updated_packet = packet.model_copy(
         update={

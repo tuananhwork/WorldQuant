@@ -21,8 +21,8 @@ from brain_research.domain.models import (
     CandidateExperiment,
     EvidenceQuality,
     ExpectedDirection,
-    HypothesisFormulation,
     Horizon,
+    HypothesisFormulation,
     ResearchPacket,
     StrictModel,
 )
