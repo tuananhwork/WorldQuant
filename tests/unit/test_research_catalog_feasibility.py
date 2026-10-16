@@ -156,8 +156,9 @@ def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
     assert "sales" in updated_pkt.target_field_keywords
 
 
-def test_hypothesis_builder_resolves_dossier_claim_alias_to_packet_claim_id() -> None:
-    """LLM-facing claim-1 aliases must become durable packet claim IDs."""
+def test_hypothesis_builder_rejects_unknown_claim_alias() -> None:
+    """Builder must not manufacture support for an unresolvable claim ID."""
+    import pytest
     from brain_research.graph.autonomous import _build_hypothesis_from_formulation
 
     now = datetime.now(timezone.utc)
@@ -187,15 +188,8 @@ def test_hypothesis_builder_resolves_dossier_claim_alias_to_packet_claim_id() ->
         falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
     )
 
-    hypothesis, updated_packet = _build_hypothesis_from_formulation(
-        formulation,
-        goal_id="goal-claim-alias",
-        packet=packet,
-        tags=["test"],
-    )
-
-    assert hypothesis.supporting_claim_ids == ["claim-uuid-1"]
-    assert updated_packet.supporting_claim_ids == ["claim-uuid-1"]
+    with pytest.raises(ValueError, match="Unknown supporting claim IDs"):
+        _build_hypothesis_from_formulation(formulation, goal_id="goal-claim-alias", packet=packet, tags=["test"])
 
 
 def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> None:
@@ -274,7 +268,7 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
         holding_horizon_days=20,
         target_proxies=["sentiment_score", "bid_ask_spread"],
         target_intents=["sentiment_score", "bid_ask_spread"],
-        supporting_claim_ids=["claim-1"],
+        supporting_claim_ids=[packet.claims[0].claim_id],
         falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
     )
     client = MagicMock()

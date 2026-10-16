@@ -168,3 +168,23 @@ def test_motif_circuit_breaker_clears_prior_attempt_at_public_seam() -> None:
     assert result["current_hypothesis"] is None
     assert result["simulation_status"] is None
     assert result["evaluation_status"] is None
+
+
+def test_concentration_does_not_quarantine_catalog_valid_field_without_measurements() -> None:
+    from brain_research.application.decision_service import StrategicDecisionService
+    from brain_research.domain.evaluation import DiagnosticReport
+    from brain_research.domain.models import AlphaCandidate, EvaluationDecision, SimulationResult
+    from brain_research.graph.state import GraphStateModel
+
+    candidate = AlphaCandidate(candidate_id="conc", expression="rank(close)", fingerprint="conc")
+    result = StrategicDecisionService().decide(GraphStateModel(
+        run_id="conc", candidate=candidate, catalog=default_catalog(),
+        simulation=SimulationResult(operation_key="conc", candidate_id="conc",
+            status="SUCCEEDED", execution_mode="REAL", metrics={"sharpe": 0.1},
+            checks=[{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}]),
+        evaluation=EvaluationDecision(candidate_id="conc", policy_version="test", passed=False,
+                                      rejection_reasons=["CONCENTRATED_WEIGHT"]),
+        diagnostic_report=DiagnosticReport(candidate_id="conc", expression="rank(close)",
+                                            fault_culprit="close"),
+    ))
+    assert "close" not in result.get("quarantined_fields", [])
