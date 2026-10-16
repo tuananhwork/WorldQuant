@@ -1,3 +1,5 @@
+"""Preflight routing, bounded logging, and research state consistency."""
+
 from typing import Any
 
 from brain_research.application.ast_validator import StrictAstPreflightValidator

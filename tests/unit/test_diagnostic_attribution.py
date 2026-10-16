@@ -81,7 +81,7 @@ def test_extract_denominator_components() -> None:
 
 
 def test_ac1_zero_division_drawdown_protection() -> None:
-    """Trace 0a73b40b958d8af165f8a12b26f8f7d1 regression test:
+    """Drawdown alone must not imply an unstable denominator:
 
     Biểu thức group_neutralize(multiply(rank(fscore_bfl_quality), rank(cashflow_efficiency_rank_derivative)), exchange)
     với metrics drawdown = 0.30, sharpe = -0.37 tuyệt đối không được gán fault_reason = 'UNSTABLE_DENOMINATOR'

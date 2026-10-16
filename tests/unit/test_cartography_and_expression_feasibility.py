@@ -1,4 +1,4 @@
-"""Regression tests for audit remediation of trace 3dbe803670f97877ad72a5969de4e6fd.
+"""Cartography restrictions, denominator safety, and expression feasibility.
 
 Verifies:
 1. ExpressionStabilizer.validate_and_diagnose flags unconstrained denominator inside group_rank/rank.

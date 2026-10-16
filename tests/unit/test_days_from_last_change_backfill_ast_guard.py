@@ -11,7 +11,7 @@ def test_validator_rejects_days_from_last_change_wrapping_backfill() -> None:
     catalog = default_catalog()
     validator = StrictAstPreflightValidator(catalog)
 
-    # Expression from trace 96874d07 that caused BROWSER_TIMEOUT (300s) on WorldQuant Brain
+    # Nested change tracking and backfill can exceed the simulation time budget.
     bad_expr = "group_neutralize(ts_decay_linear(add(rank(ts_zscore(implied_volatility_call_30, 20)), rank(days_from_last_change(ts_backfill(anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean, 60)))), 10), subindustry)"
     is_valid, errors = validator.validate_expression(bad_expr)
 

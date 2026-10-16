@@ -8,7 +8,7 @@ from brain_research.domain.alpha import default_catalog
 def test_check_homogeneous_quantile_alignment():
     """Verify check_homogeneous_quantile_alignment rejects heterogeneous rank/raw arithmetic combinations (ADR-168)."""
     # 1. Heterogeneous combinations (MUST FAIL)
-    # Trace d62cfa6c failure motif: rank derivative minus raw product of returns & volatility
+    # A ranked derivative and a raw returns-volatility product have incompatible scales.
     bad_expr_1 = "subtract(analyst_revision_rank_derivative, multiply(ts_sum(returns, 3), ts_zscore(volume, 10)))"
     has_err_1, msg_1 = check_homogeneous_quantile_alignment(bad_expr_1)
     assert has_err_1 is True

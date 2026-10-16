@@ -1,4 +1,4 @@
-"""Unit tests for audit remediation of trace f1402f52cb772830c2b04b797ea1e90e.
+"""Field quarantine propagation and expression safety contracts.
 
 Verifies:
 1. Batch evaluation extracts and updates quarantined_fields in state.
@@ -244,4 +244,3 @@ def test_ast_validator_rejects_excessive_group_operator_nesting(test_catalog: Br
     allowed_expr = "group_neutralize(group_zscore(ebitda, subindustry), industry)"
     is_valid_allowed, errors_allowed = validator.validate_expression(allowed_expr)
     assert is_valid_allowed, f"Expected 2-level group operator to pass, got: {errors_allowed}"
-

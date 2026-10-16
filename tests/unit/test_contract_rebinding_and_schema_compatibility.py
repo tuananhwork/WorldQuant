@@ -1,6 +1,4 @@
-"""Unit tests for remediating logic fractures and schema inefficiencies
-
-identified in trace 07343be0ccd3bc52684e96c350e8cb9a:
+"""Contract rebinding and schema compatibility guarantees:
 1. _bind_candidate_to_current_contract inherits active_intent_map and relaxes coverage gates.
 2. [GUARD:CARTOGRAPHY_PRIMACY] preserved during rebinding.
 3. resolve_active_catalog replaces static default_catalog() in node workflows.
@@ -43,8 +41,8 @@ from brain_research.llm_contracts.hypothesis.schemas import (
 def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_coverage() -> None:
     """Verify _bind_candidate_to_current_contract admits candidate with partial intent coverage."""
     card = CanonicalHypothesisCard(
-        hypothesis_id="hyp-trace073-01",
-        lineage_id="lin-trace073-01",
+        hypothesis_id="hyp-active-intents",
+        lineage_id="lineage-active-intents",
         statement="Firms with high cash flow to debt outperform peers under tightening credit.",
         economic_mechanism="Credit buffer resilience",
         required_intents=["operating_cash_flow", "cross_sectional_factor"],
@@ -72,7 +70,7 @@ def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_cov
     )
 
     state = GraphStateModel(
-        run_id="run-trace073-test",
+        run_id="run-active-intents",
         hypothesis_card=card,
         field_intent_map=intent_map,
         selected_prompt_fields=["returns", "close"],
@@ -80,9 +78,9 @@ def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_cov
     )
 
     candidate = AlphaCandidate(
-        candidate_id="cand-trace073-01",
+        candidate_id="candidate-active-intents",
         expression="rank(returns)",
-        fingerprint="fp-trace073-01",
+        fingerprint="fingerprint-active-intents",
         hypothesis_id=card.hypothesis_id,
     )
 
@@ -102,8 +100,8 @@ def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_cov
 def test_bind_candidate_preserves_cartography_primacy_guard() -> None:
     """Verify [GUARD:CARTOGRAPHY_PRIMACY] preserves SUPPORTED status during rebinding."""
     card = CanonicalHypothesisCard(
-        hypothesis_id="hyp-trace073-02",
-        lineage_id="lin-trace073-02",
+        hypothesis_id="hyp-cartography-primacy",
+        lineage_id="lineage-cartography-primacy",
         statement="Analyst revisions predict momentum spread.",
         economic_mechanism="Information diffusion",
         required_intents=["analyst_estimates", "returns"],
@@ -127,7 +125,7 @@ def test_bind_candidate_preserves_cartography_primacy_guard() -> None:
 
     # Cartographer has selected multiple authoritative fields
     state = GraphStateModel(
-        run_id="run-trace073-primacy",
+        run_id="run-cartography-primacy",
         hypothesis_card=card,
         field_intent_map=intent_map,
         selected_prompt_fields=["anl4_cfo_mean", "returns"],
@@ -135,9 +133,9 @@ def test_bind_candidate_preserves_cartography_primacy_guard() -> None:
     )
 
     candidate = AlphaCandidate(
-        candidate_id="cand-trace073-02",
+        candidate_id="candidate-cartography-primacy",
         expression="rank(returns)",
-        fingerprint="fp-trace073-02",
+        fingerprint="fingerprint-cartography-primacy",
         hypothesis_id=card.hypothesis_id,
     )
 

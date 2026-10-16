@@ -1,4 +1,4 @@
-"""Public-contract regressions for trace ff9bf319."""
+"""Public contracts for mapping correction, evidence, and attempt boundaries."""
 
 import json
 from unittest.mock import MagicMock

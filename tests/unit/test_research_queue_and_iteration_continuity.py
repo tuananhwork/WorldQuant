@@ -1,4 +1,4 @@
-"""Unit tests for ADR-149: Remediate Systemic Bottlenecks From Trace 0d16259d.
+"""Research queue admission, near-pass recovery, and iteration continuity.
 
 Verifies:
 1. _expression_agent does NOT trigger EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED when intent status is PARTIAL with supported intents > 0.

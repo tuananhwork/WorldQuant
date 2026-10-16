@@ -37,7 +37,7 @@ def test_compact_experiment_signal_and_bounded_prompt_length() -> None:
 
     user_prompt = build_finding_reflection_user_prompt(finding_input)
 
-    # Must be under 3,000 characters (down from 125,555 characters in trace 6235cc398f94)
+    # Large experiment histories must fit the 3,000-character context budget.
     assert len(user_prompt) < 3000
     assert "exp-bulk-0" in user_prompt
     assert "LOW_SUB_UNIVERSE_SHARPE" in user_prompt

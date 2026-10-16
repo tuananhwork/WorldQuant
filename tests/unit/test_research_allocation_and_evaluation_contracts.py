@@ -1,4 +1,4 @@
-"""Comprehensive TDD verification suite for ADR-138 / remediation of trace f1df1c5faccb0be1ef93986cf2b39226."""
+"""Research allocation, generation isolation, and evaluation persistence contracts."""
 
 from __future__ import annotations
 

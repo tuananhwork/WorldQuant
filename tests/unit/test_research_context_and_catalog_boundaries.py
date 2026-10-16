@@ -1,4 +1,4 @@
-"""Unit tests for remediating logic fractures and context gaps from audit of trace a16da40b88be52014d607e84f57875e2."""
+"""Research context filtering, catalog boundaries, and schema compatibility."""
 
 from __future__ import annotations
 

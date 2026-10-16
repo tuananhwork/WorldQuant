@@ -70,3 +70,6 @@ Compatibility fixtures now cite the actual packet IDs and justify deliberately c
 - Root trace ownership/counters, fetched-history unavailability, narrative claim verification and measured-evidence approval remain open. No remote CI/push/live run performed. CodeScene remains unavailable.
 
 Continuation self-evaluation: accuracy **4/5** (offline GREEN, no live replay); completeness **2/5** (evidence/AST and root tracing still open); clarity **4/5** (boundaries documented, broad plan still requires follow-up); actionability **3/5** (safe local fixes, not deployment-verified); conciseness **4/5** (single evidence index, repeated transition reset still could be consolidated). Overall **3.4/5**. Highest-impact next steps: trusted measurement/ablation approval, expression mechanism contracts, root/history observability. User should regard this as further verified partial delivery, not plan completion.
+# Current test paths
+
+Test files were subsequently renamed by behavior; see [migration index](behavior-based-test-migration.md). Commands below are historical execution evidence, not current paths.

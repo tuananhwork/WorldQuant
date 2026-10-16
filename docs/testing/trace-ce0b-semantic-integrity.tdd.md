@@ -74,3 +74,6 @@ The initial implementation was left uncommitted. The subsequent user request exp
 | Conciseness | 4/5 | One consolidated regression file and evidence index; broad legacy test reconciliation increases diff size. |
 
 Overall: **3.8/5**. Highest-impact follow-ups: controlled coverage/ablation study; deterministic expression-to-required-concept validation; live replay under fixed simulation settings. The user should not interpret passing unit tests as proof of economic mechanism validity.
+# Current test paths
+
+Test files were subsequently renamed by behavior; see [migration index](behavior-based-test-migration.md). Commands below are historical execution evidence, not current paths.

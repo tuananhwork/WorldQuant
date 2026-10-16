@@ -16,7 +16,7 @@ def test_fitness_diagnostic_identifies_return_deficit_when_turnover_low() -> Non
 
     diagnostic must classify as RETURN_DEFICIT and compute exact required returns.
     """
-    # Typical candidate from trace b6fdbfefb6214772297d66256747e33b:
+    # Synthetic candidate combining a price signal with volatility scaling.
     # Sharpe: 1.25, Returns: 0.065 (6.5%), Turnover: 0.125 (12.5%)
     # Fitness = 1.25 * sqrt(0.065 / 0.125) = 1.25 * 0.721 = 0.90
     diag: MathematicalDiagnosticContext = compute_fitness_mathematical_diagnostic(
@@ -61,7 +61,7 @@ def test_fitness_diagnostic_identifies_healthy_alpha() -> None:
 
     diagnostic must classify as HEALTHY.
     """
-    # Alpha 6XAmAwlY from trace: Sharpe 1.33, Fitness 1.02, TO 12.87%, Ret 7.53%
+    # Metrics above both policy hurdles must be classified as healthy.
     diag = compute_fitness_mathematical_diagnostic(
         sharpe=1.33,
         fitness=1.02,
@@ -154,7 +154,7 @@ def test_modeler_refinement_prompt_contains_exact_mathematical_diagnostic() -> N
         expression="group_neutralize(ts_delta(anl4_eps, 65), subindustry)",
         fingerprint="fp-1",
     )
-    # Simulation metrics reflecting near-miss from trace b6fdbfefb6214772297d66256747e33b
+    # Near-pass metrics exercise the optimizer's recovery policy.
     sim_data = {
         "metrics": {
             "sharpe": 1.25,
@@ -238,7 +238,5 @@ def test_pure_llm_zero_theme_sovereignty_adr218() -> None:
         assert any("export.arxiv.org" in s for s in resolved_sources)
     finally:
         service.close()
-
-
 
 

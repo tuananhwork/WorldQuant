@@ -178,44 +178,43 @@ def test_ten_controlled_correlation_cases_accuracy() -> None:
         )
 
 
-def test_historical_trace_correlation_cases_detection() -> None:
-    """Verify real historical trace correlation cases (Trace 8dc623db84eca25c35834aea71d97968)."""
-    # Known simulated daily PnL distribution matching trace 8dc623db84eca25c35834aea71d97968
+def test_candidate_correlated_with_existing_signals_is_rejected() -> None:
+    """Reject a synthetic candidate sharing a signal with existing alpha series."""
     proxy = LocalCorrelationProxy()
 
-    # Register 10 realistic OS alpha daily PnL series
-    random.seed(123)
+    # Use a local generator so the fixture does not alter other tests' randomness.
+    rng = random.Random(123)
     trading_dates = [f"2019-01-{i:02d}" for i in range(2, 25)]
 
-    base_signal = [random.gauss(100, 50) for _ in trading_dates]
+    base_signal = [rng.gauss(100, 50) for _ in trading_dates]
 
     # OS 1: High correlation with base (> 0.85)
     proxy.register_os_daily_pnl(
-        "Wj723qRZ",
+        "alpha-high-correlation",
         {
-            d: base_signal[i] * 0.9 + random.gauss(5, 10)
+            d: base_signal[i] * 0.9 + rng.gauss(5, 10)
             for i, d in enumerate(trading_dates)
         },
     )
     # OS 2: High correlation with base (> 0.80)
     proxy.register_os_daily_pnl(
-        "6XlknYoO",
+        "alpha-second-high-correlation",
         {
-            d: base_signal[i] * 0.82 + random.gauss(8, 15)
+            d: base_signal[i] * 0.82 + rng.gauss(8, 15)
             for i, d in enumerate(trading_dates)
         },
     )
     # OS 3: Moderate-high correlation with base (~ 0.75)
     proxy.register_os_daily_pnl(
-        "A10G1X5Q",
+        "alpha-moderate-correlation",
         {
-            d: base_signal[i] * 0.75 + random.gauss(10, 20)
+            d: base_signal[i] * 0.75 + rng.gauss(10, 20)
             for i, d in enumerate(trading_dates)
         },
     )
     # OS 4: Low correlation (< 0.30)
     proxy.register_os_daily_pnl(
-        "VkadG6OG", {d: random.gauss(50, 40) for d in trading_dates}
+        "alpha-independent", {d: rng.gauss(50, 40) for d in trading_dates}
     )
 
     # Candidate identical to base signal
@@ -228,4 +227,4 @@ def test_historical_trace_correlation_cases_detection() -> None:
     # Must be rejected because max_corr > 0.70
     assert is_passed is False
     assert max_corr > 0.80
-    assert corr_id in {"Wj723qRZ", "6XlknYoO"}
+    assert corr_id in {"alpha-high-correlation", "alpha-second-high-correlation"}

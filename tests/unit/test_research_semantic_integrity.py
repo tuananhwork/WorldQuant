@@ -1,4 +1,4 @@
-"""Regression guarantees from trace ce0b20414f0943ee7e9ba6733d60897f."""
+"""Research mapping, expression safety, evidence, and lineage contracts."""
 
 import json
 from datetime import datetime, timezone
