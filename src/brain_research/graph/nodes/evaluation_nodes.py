@@ -271,7 +271,7 @@ def build_evaluation_reflection_feedback(
     has_concentrated = any(
         term in r
         for r in reasons_upper
-        for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION", "SUB_UNIVERSE")
+        for term in ("CONCENTRATED_WEIGHT", "WEIGHT_CONCENTRATION")
     ) or (
         max_concentration is not None
         and metrics.get("concentration", 0.0) > max_concentration
@@ -284,6 +284,12 @@ def build_evaluation_reflection_feedback(
     )
 
     parts: list[str] = []
+
+    if any("SUB_UNIVERSE" in reason for reason in reasons_upper):
+        parts.append(
+            "Sub-universe Sharpe failed its configured threshold. This does not establish "
+            "weight concentration or a sparsity cause; measure coverage and compare controlled ablations."
+        )
 
     if has_concentrated:
         long_cnt = (

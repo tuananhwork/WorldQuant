@@ -16,7 +16,9 @@ from brain_research.domain.models import (
     EvaluationDecision,
     HypothesisFormulation,
 )
-from brain_research.graph.nodes.evaluation_nodes import build_evaluation_reflection_feedback
+from brain_research.graph.nodes.evaluation_nodes import (
+    build_evaluation_reflection_feedback,
+)
 from brain_research.llm_contracts.synthesis.schemas import SynthesisReflection
 
 

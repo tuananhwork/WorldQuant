@@ -1237,18 +1237,6 @@ class FindingSynthesizer:
             return None
 
         active_policy = policy or self.policy
-        sharpe_hurdle = (
-            float(active_policy.min_sharpe)
-            if active_policy is not None
-            and getattr(active_policy, "min_sharpe", None) is not None
-            else 1.25
-        )
-        max_turnover_limit = (
-            float(active_policy.max_turnover)
-            if active_policy is not None
-            and getattr(active_policy, "max_turnover", None) is not None
-            else 0.70
-        )
 
         supporting: list[str] = []
         contradicting: list[str] = []
@@ -1261,10 +1249,9 @@ class FindingSynthesizer:
         for exp in hyp_exps:
             metrics = exp.metrics or {}
             sharpe = metrics.get("sharpe", float("-inf"))
-            turnover = metrics.get("turnover", 0.0)
             passed = exp.evaluation.passed if exp.evaluation else False
 
-            if passed or (sharpe >= sharpe_hurdle and turnover <= max_turnover_limit):
+            if passed:
                 supporting.append(exp.experiment_id)
                 has_passed = True
             elif (

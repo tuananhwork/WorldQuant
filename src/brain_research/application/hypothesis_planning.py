@@ -302,7 +302,7 @@ def build_evidence_dossier(packet: ResearchPacket) -> EvidenceDossier:
         source_manifest=list(packet.source_manifest),
         claims=claims,
         data_intents=_safe_intents(intents),
-        source_horizon=packet.hypothesis_payload.horizon if packet.hypothesis_payload else None,
+        source_horizon=packet.hypothesis_payload.horizon if packet.hypothesis_payload else packet.horizon,
     )
 
 
