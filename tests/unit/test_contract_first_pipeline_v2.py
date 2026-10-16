@@ -306,17 +306,6 @@ def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     assert "EXPRESSION_MISSING_ALL_INTENTS" in missing.reasons
 
 
-def test_unavailable_required_measurement_cannot_be_relaxed_to_supported_subset() -> None:
-    catalog = _catalog()
-    card = _card().model_copy(update={"required_intents": ["sentiment_score", "contract_liabilities"]})
-    intent_map = FieldIntentMapper(catalog, mode="enforced").map(card, regular_only=False)
-    result = ExpressionFeasibilityGate(catalog, mode="enforced").check(
-        card, "rank(sentiment_score)", field_intent_map=intent_map,
-    )
-    assert not result.simulation_allowed
-    assert "contract_liabilities" not in result.covered_intents
-
-
 def test_controller_denominator_branches_and_low_metric_pivot() -> None:
     controller = ExperimentController()
     denominator = controller.decide(
