@@ -1,0 +1,70 @@
+"""Public-contract regressions for trace ff9bf319."""
+
+import json
+from unittest.mock import MagicMock
+
+import pytest
+
+from brain_research.agents.data_cartographer.agent import DataCartographerAgent
+from brain_research.domain.alpha import default_catalog
+from brain_research.llm_contracts.base import StepResult
+from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
+from brain_research.llm_contracts.synthesis.prompts import build_finding_reflection_user_prompt
+from brain_research.llm_contracts.synthesis.schemas import FindingReflectionInput
+
+
+def test_synthesis_preserves_best_and_latest_and_full_population_statistics() -> None:
+    sharpes = [-0.11, 0.31, 0.14, 0.46, -0.07, 0.1, -0.21, 0.25, -0.39]
+    prompt = build_finding_reflection_user_prompt(FindingReflectionInput(
+        hypothesis_statement="Working capital", experiments=[
+            {"experiment_id": str(i), "expression": "rank(close)",
+             "metrics": {"sharpe": value, "fitness": value / 2}}
+            for i, value in enumerate(sharpes)
+        ],
+    ))
+    data = json.loads(prompt.split("for:\n", 1)[1].rsplit("\n\nProvide", 1)[0])
+    ids = {record["experiment_id"] for record in data["experiments_summary"]}
+    assert {"3", "7", "8"} <= ids
+    assert data["total_count"] == 9
+    assert data["included_count"] == len(ids)
+    assert data["omitted_experiments"] == 9 - len(ids)
+    assert data["observed_statistics"]["sharpe"] == {"min": -0.39, "max": 0.46, "count": 9}
+
+
+def test_cartography_performs_one_verified_correction() -> None:
+    invalid = DataCartographyContract(
+        mapped_concepts=[{"concept_name": "price", "selected_fields": ["close", "invented"]}],
+        final_selected_fields=["close", "invented"],
+    )
+    corrected = DataCartographyContract(
+        mapped_concepts=[{"concept_name": "price", "selected_fields": ["close", "open"]}],
+        final_selected_fields=["close", "open"],
+    )
+    client = MagicMock()
+    client.chat_turn.return_value = StepResult(
+        content=invalid.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop",
+    )
+    client.complete_json.return_value = corrected
+    result = DataCartographerAgent(client, default_catalog()).explore_and_map({"statement": "Price"})
+    assert result.final_selected_fields == ["close", "open"]
+    assert client.complete_json.call_count == 1
+    correction = json.loads(client.complete_json.call_args.kwargs["user"])
+    assert correction["diagnostic"]["invalid_fields"] == ["invented"]
+    assert "invented" not in correction["verified_fields"]
+
+
+def test_cartography_second_invalid_mapping_exposes_structured_failure() -> None:
+    invalid = DataCartographyContract(
+        mapped_concepts=[{"concept_name": "margin", "selected_fields": ["close", "invented"]}],
+        final_selected_fields=["close", "invented"],
+    )
+    client = MagicMock()
+    client.chat_turn.return_value = StepResult(
+        content=invalid.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop",
+    )
+    client.complete_json.return_value = invalid
+    with pytest.raises(RuntimeError) as caught:
+        DataCartographerAgent(client, default_catalog()).explore_and_map({"statement": "Margin"})
+    assert caught.value.diagnostic.invalid_fields == ["invented"]
+    assert caught.value.diagnostic.concepts == ["margin"]
+    assert client.complete_json.call_count == 1
