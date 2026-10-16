@@ -2151,6 +2151,23 @@ def _research_decision(
         isinstance(output, dict)
         and output.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value
     ):
+        # Every fresh-direction branch shares the same attempt boundary. Keep
+        # durable experiments/findings, but never reuse their operational state.
+        output["research_packet"] = None
+        output["current_hypothesis"] = None
+        output["data_cartography_contract"] = None
+        output["simulation"] = None
+        output["simulation_status"] = None
+        output["evaluation"] = None
+        output["evaluation_status"] = None
+        output["submission"] = None
+        output["submission_request"] = None
+        output["screening_simulation"] = None
+        output["screening_evaluation"] = None
+        output["candidate_batch"] = []
+        output["parent_candidate"] = None
+        output["terminal_summary"] = None
+        output["iteration_id"] = next_iteration_id(current_input.iteration_id)
         output["reflection_directives"] = []
         output["diagnostic_culprits"] = []
         output["failure_context"] = None
