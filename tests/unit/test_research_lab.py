@@ -59,7 +59,7 @@ class _FakeClient:
         self.calls = 0
         self.total_usage = {"prompt_tokens": 500.0, "completion_tokens": 250.0}
 
-    def complete_json(self, **_: object) -> dict[str, object]:
+    def complete_json(self, **kwargs: object) -> dict[str, object]:
         proposals = [
             (
                 "Analyst Revision Diffusion",
@@ -102,7 +102,7 @@ class _FakeClient:
             "holding_horizon_days": 20,
             "required_intents": [intent],
             "target_categories": ["equity"],
-            "supporting_claim_ids": ["claim-1"],
+            "supporting_claim_ids": [str(kwargs["user"]).split("Permitted supporting_claim_ids for this turn: [", 1)[1].split("]", 1)[0]],
             "testable_predictions": [
                 "The effect persists over the proposed holding horizon."
             ],
@@ -167,6 +167,30 @@ def test_five_live_shaped_turns_are_admitted_without_duplicates(tmp_path) -> Non
     assert len({turn.mechanism_signature for turn in report.turns}) == 5
     assert all(turn.independent_of_prior for turn in report.turns)
     assert all(not turn.citation_repaired for turn in report.turns)
+
+
+def test_lab_rejects_invented_citation_instead_of_rebinding_single_source(tmp_path) -> None:
+    import pytest
+
+    class InvalidCitationClient(_FakeClient):
+        def complete_json(self, **kwargs: object) -> dict[str, object]:
+            proposal = super().complete_json(**kwargs)
+            proposal["supporting_claim_ids"] = ["invented-claim"]
+            return proposal
+
+    def fetch(source) -> SourceArtifact:
+        return SourceArtifact(source_id=source.source_id, uri=source.uri, tier="academic-paper",
+            retrieved_at=utc_now(), content_type="text/plain", sha256="a" * 64,
+            byte_size=80, text="Analyst estimate revisions diffuse unevenly across equity firms.")
+
+    settings = Settings(_env_file=None, artifact_root=tmp_path / "artifacts",
+                        research_allowed_hosts=["example.org"])
+    lab = ResearchLab(settings, client=InvalidCitationClient(), source_fetcher=fetch,
+                      artifact_store=FileArtifactStore(settings.artifact_root),
+                      generate_expressions=False, max_proposal_attempts=1)
+    with pytest.raises(RuntimeError, match="outside the evidence dossier"):
+        lab.run(topic="Equity diffusion", turns=1, run_id="invalid-citation",
+                source_uris=["https://example.org/source"], report_path=tmp_path / "report.json")
     assert all(turn.transferability_status == "DIRECT" for turn in report.turns), [
         (turn.title, turn.transferability_status, turn.transferability_reason)
         for turn in report.turns

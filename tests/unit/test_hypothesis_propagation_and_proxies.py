@@ -130,6 +130,7 @@ def test_hypothesis_agent_outputs_research_packet_in_state_dict_update():
     )
     client = DummyLLMClient(formulation)
     packet = _make_packet()
+    client = DummyLLMClient(formulation.model_copy(update={"supporting_claim_ids": [packet.claims[0].claim_id], "horizon_change_reason": "Compare a 15-day window"}))
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 
