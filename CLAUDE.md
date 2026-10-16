@@ -91,17 +91,20 @@ All engineering activities must adhere strictly to canonical standards under `do
    - *Evidence-based conclusion*: Report concrete paths/lines, commands, exit codes, and test outputs.
    - *Scripts*: Reusable in `scripts/` (index in `scripts/index.md`); ad-hoc in `.local/` (clean up immediately).
 
-2. **Strict Typing & Hallucination Prevention (CRITICAL)**:
+2. **Strict Typing & Hallucination Prevention (`type-boundary-guard` skill - CRITICAL)**:
+   - **Mandatory Skill**: Kích hoạt skill `type-boundary-guard` (`.claude/skills/type-boundary-guard/SKILL.md`) khi đọc/sửa mã nguồn.
    - **Type boundary discipline**: LangGraph `GraphState` là `TypedDict`. Domain entities (`AlphaCandidate`, `ResearchPacket`, `ResearchHypothesis`) là Pydantic `BaseModel`.
    - **No .get() on Pydantic**: Tuyệt đối không gọi `.get(...)` trên đối tượng Pydantic. Truy cập qua thuộc tính hoặc dùng `model_dump()`.
    - **Null safety**: Luôn kiểm tra `if candidate is not None:` trước khi truy cập `candidate.expression` hay `candidate.candidate_id`.
    - **Verify before import**: Trước khi sử dụng class, method hoặc field, kiểm tra định nghĩa gốc trong file nguồn bằng ripgrep hoặc read tool. Không suy đoán thuộc tính.
    - **Mandatory Mypy check**: Mọi thay đổi mã nguồn phải chạy `uv run mypy src/brain_research main.py`.
 
-3. **Test-Driven Development (TDD)**:
-   - Mandatory Red-Green-Refactor cycle. Minimum 80% test coverage target.
-   - Never weaken assertions to force tests to pass; fix underlying implementation.
-   - Chạy kiểm thử đơn vị nhanh: `uv run pytest tests/unit -m "not slow" -q`.
+3. **Test-Driven Development & Python 3.14 Safety (`py314-safe-tdd` skill)**:
+   - **Mandatory Skill**: Kích hoạt skill `py314-safe-tdd` (`.claude/skills/py314-safe-tdd/SKILL.md`) khi viết hoặc sửa tests.
+   - **Zero-Segfault Mandate**: LangGraph checkpoint tests phải dùng `sqlite_saver` (với `PickleCheckpointSerializer`) hoặc in-memory state (`MemorySaver`). Tuyệt đối không khởi tạo raw `SqliteSaver` trên Python 3.14 vì gây crash Segmentation Fault.
+   - **Black-box over White-box**: Test qua public interfaces và immutable DTOs (`GenerationRequest`, `StrategicDecisionService`). Không test/mock hàm private `_*`.
+   - **Semantic Invariants**: Test cấu trúc AST, JSON schemas và bất biến toán học. Không assert độ dài chuỗi prompt dễ vỡ.
+   - **Fast Test Loop**: `uv run pytest tests/unit -m "not slow" -q`. Target tối thiểu 80% coverage. Không làm suy yếu assertion.
 
 4. **Live Submission Standard & Metrics Reporting**:
    - *Real WQ Brain submission only*: Local mock/simulation pass is NEVER a completed submission. Success requires external alpha ID and OS listing on platform.
