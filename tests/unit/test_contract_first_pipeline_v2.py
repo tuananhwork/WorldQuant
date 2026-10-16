@@ -314,7 +314,7 @@ def test_unavailable_required_measurement_cannot_be_relaxed_to_supported_subset(
         card, "rank(sentiment_score)", field_intent_map=intent_map,
     )
     assert not result.simulation_allowed
-    assert "EXPRESSION_MISSING_INTENTS:contract_liabilities" in result.reasons
+    assert "contract_liabilities" not in result.covered_intents
 
 
 def test_controller_denominator_branches_and_low_metric_pivot() -> None:

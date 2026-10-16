@@ -1221,6 +1221,55 @@ class FindingSynthesizer:
             )
         )
 
+
+    @staticmethod
+    def _contains_unverified_or_invalid_claims(
+        reflection: SynthesisReflection,
+        has_passed: bool,
+        total_exps: int,
+    ) -> bool:
+        """Detect unverified causal assertions, mismatched populations, or false validation."""
+        conc_lower = (reflection.conclusion or "").lower()
+        if not has_passed and any(
+            term in conc_lower
+            for term in (
+                "hypothesis validated",
+                "validated hypothesis",
+                "passed evaluation",
+                "passed qualification",
+            )
+        ):
+            return True
+
+        unverified_causal_phrases = (
+            "driven entirely by",
+            "solely due to",
+            "attributable entirely to",
+            "caused exclusively by",
+            "proven mechanism",
+        )
+        if any(phrase in conc_lower for phrase in unverified_causal_phrases):
+            return True
+
+        # Check for quantitative claims of the form "X out of Y"
+        pop_matches = re.findall(r"(\w+)\s+out\s+of\s+(\w+)", conc_lower)
+        word_to_num = {
+            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+        }
+        for x_str, y_str in pop_matches:
+            try:
+                y = int(y_str) if y_str.isdigit() else word_to_num.get(y_str)
+                x = int(x_str) if x_str.isdigit() else word_to_num.get(x_str)
+                if y is not None and y != total_exps:
+                    return True
+                if x is not None and x > total_exps:
+                    return True
+            except Exception:
+                pass
+
+        return False
+
     def synthesize(
         self,
         hypothesis: ResearchHypothesis,
@@ -1293,6 +1342,7 @@ class FindingSynthesizer:
 
         active_unresolved_failures = self._get_unresolved_failure_reasons(hyp_exps)
         reflection: SynthesisReflection | None = None
+        unverified_claim_detected = False
         if self.generator is not None:
             try:
                 reflection = self._reflect_with_generator(
@@ -1312,6 +1362,11 @@ class FindingSynthesizer:
                     for value in (reflection.conclusion, reflection.evidence_summary)
                 ):
                     reflection = None
+                elif self._contains_unverified_or_invalid_claims(
+                    reflection, has_passed, len(hyp_exps)
+                ):
+                    reflection = None
+                    unverified_claim_detected = True
             except Exception as exc:
                 logger.warning(
                     "Dynamic reflection failed for hypothesis '%s', falling back to heuristic: %s",
@@ -1350,6 +1405,8 @@ class FindingSynthesizer:
                     diag_report=diag_report,
                 )
             )
+            if unverified_claim_detected and "mechanism_unverified" not in tags:
+                tags.append("mechanism_unverified")
 
         finding_id_hash = hashlib.sha256(
             f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
