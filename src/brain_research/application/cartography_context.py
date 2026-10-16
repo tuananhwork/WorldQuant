@@ -99,6 +99,24 @@ _INTENT_SEMANTIC_TOKENS: dict[str, set[str]] = {
         "skew",
         "kurtosis",
     },
+    "systematic_risk": {
+        "systematic",
+        "beta",
+        "spy",
+        "market",
+        "tail",
+        "exposure",
+        "correlation",
+    },
+    "market_risk": {
+        "systematic",
+        "beta",
+        "spy",
+        "market",
+        "tail",
+        "exposure",
+        "correlation",
+    },
 }
 
 
@@ -312,7 +330,11 @@ def restrict_cartography_contract(
         for mapping in contract.mapped_concepts
         for name in mapping.selected_fields
     )
-    if not fields or lost_components or contract.cartography_status != "COMPLETED":
+    if (
+        not fields
+        or lost_components
+        or contract.cartography_status in ("FAILED", "BLOCKED")
+    ):
         raise ValueError("INVALID_OR_INCOMPLETE_MAPPING")
     return DataCartographyContract.model_validate(
         {

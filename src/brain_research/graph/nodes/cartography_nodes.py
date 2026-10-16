@@ -94,12 +94,20 @@ def _data_cartographer_agent(
         alloc_dict = current.allocation_contract or {}
         runtime_env = {
             "target_region": current.simulation_settings.get("region", "USA"),
-            "target_universe": current.simulation_settings.get("universe", "TOP3000") if current.simulation_settings else "TOP3000",
-            "market_delay": current.simulation_settings.get("delay", 1) if current.simulation_settings else 1,
+            "target_universe": current.simulation_settings.get("universe", "TOP3000")
+            if current.simulation_settings
+            else "TOP3000",
+            "market_delay": current.simulation_settings.get("delay", 1)
+            if current.simulation_settings
+            else 1,
             "min_required_coverage": 0.65,
         }
-        if current.hypothesis_card is not None and not hyp_dict.get("target_atomic_concepts"):
-            hyp_dict["target_atomic_concepts"] = list(current.hypothesis_card.required_intents)
+        if current.hypothesis_card is not None and not hyp_dict.get(
+            "target_atomic_concepts"
+        ):
+            hyp_dict["target_atomic_concepts"] = list(
+                current.hypothesis_card.required_intents
+            )
 
         # Execute autonomous exploration
         contract: DataCartographyContract | None = None
@@ -114,7 +122,9 @@ def _data_cartographer_agent(
             except Exception as agent_exc:
                 if isinstance(agent_exc, CartographyMappingError):
                     failure_details = agent_exc.diagnostic.model_dump(mode="json")
-                logger.warning("DataCartographerAgent exploration failed: %s", agent_exc)
+                logger.warning(
+                    "DataCartographerAgent exploration failed: %s", agent_exc
+                )
                 contract = None
 
         if contract is None or not contract.final_selected_fields:
@@ -123,7 +133,9 @@ def _data_cartographer_agent(
                 current,
                 "data_cartographer_agent",
                 "DATA_CARTOGRAPHY_FAILED",
-                reason=failure_details.get("reason", "LLM_SCHEMA_OR_EXPLORATION_FAILED"),
+                reason=failure_details.get(
+                    "reason", "LLM_SCHEMA_OR_EXPLORATION_FAILED"
+                ),
                 diagnostic=failure_details,
             )
             output["selected_prompt_fields"] = []
@@ -133,10 +145,26 @@ def _data_cartographer_agent(
             return dict(output)
 
         try:
-            contract = restrict_cartography_contract(contract, active_catalog, [*current.excluded_field_names, *current.quarantined_fields])
+            contract = restrict_cartography_contract(
+                contract,
+                active_catalog,
+                [*current.excluded_field_names, *current.quarantined_fields],
+            )
         except ValueError:
-            failure_output: dict[str, Any] = dict(_with_event(current, "data_cartographer_agent", "DATA_CARTOGRAPHY_FAILED", reason="INVALID_OR_INCOMPLETE_MAPPING"))
-            failure_output.update(status=RunStatus.BLOCKED.value, selected_prompt_fields=[], data_cartography_contract=None, cartography_context_hash=None)
+            failure_output: dict[str, Any] = dict(
+                _with_event(
+                    current,
+                    "data_cartographer_agent",
+                    "DATA_CARTOGRAPHY_FAILED",
+                    reason="INVALID_OR_INCOMPLETE_MAPPING",
+                )
+            )
+            failure_output.update(
+                status=RunStatus.BLOCKED.value,
+                selected_prompt_fields=[],
+                data_cartography_contract=None,
+                cartography_context_hash=None,
+            )
             return failure_output
 
         output = _with_event(
@@ -152,18 +180,25 @@ def _data_cartographer_agent(
         output["selected_prompt_fields"] = list(contract.final_selected_fields)
         output["data_cartography_contract"] = contract.model_dump(mode="json")
         output["cartography_context_hash"] = cartography_context_identity(
-            current.current_hypothesis, current.hypothesis_card, active_catalog,
-            current.simulation_settings, [*current.excluded_field_names, *current.quarantined_fields],
+            current.current_hypothesis,
+            current.hypothesis_card,
+            active_catalog,
+            current.simulation_settings,
+            [*current.excluded_field_names, *current.quarantined_fields],
         )
         if current.hypothesis_card is not None:
-            intent_map = cartography_intent_map(contract, current.hypothesis_card, active_catalog)
+            intent_map = cartography_intent_map(
+                contract, current.hypothesis_card, active_catalog
+            )
             output["field_intent_map"] = intent_map.model_dump(mode="json")
-            if intent_map.missing_intents:
+            if not intent_map.covered_intents:
                 output["status"] = RunStatus.BLOCKED.value
         if current.allocation_contract:
             merged_contract = dict(current.allocation_contract)
             merged_contract["candidate_fields"] = list(contract.final_selected_fields)
-            merged_contract["allocation_candidate_fields"] = list(contract.final_selected_fields)
+            merged_contract["allocation_candidate_fields"] = list(
+                contract.final_selected_fields
+            )
             output["allocation_contract"] = merged_contract
 
         return dict(output)
