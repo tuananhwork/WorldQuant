@@ -84,3 +84,26 @@ def test_low_sharpe_diagnostic_does_not_identify_a_causal_component() -> None:
     report = AlphaDiagnosticEngine().diagnose(experiment)
     assert report.fault_culprit is None
     assert not any(component.is_fault_culprit for component in report.component_attributions)
+
+
+def test_remap_does_not_quarantine_valid_fields_from_model_assertion() -> None:
+    from brain_research.application.decision_service import StrategicDecisionService
+    from brain_research.domain.models import AlphaCandidate, ResearchHypothesis
+    from brain_research.graph.state import GraphStateModel
+    from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
+
+    agent = MagicMock()
+    agent.reflect_and_decide_strategy.return_value = SynthesisReflectionDecision(
+        chosen_decision="REMAP_FIELDS", economic_diagnosis="Inventory is stale",
+        quarantined_concept_fields=["inventory"], confidence_score=0.99,
+    )
+    candidate = AlphaCandidate(candidate_id="remap", expression="rank(inventory)",
+                               hypothesis_id="hyp", fingerprint="remap")
+    state = GraphStateModel(
+        run_id="remap", candidate=candidate, candidate_batch=[candidate],
+        current_hypothesis=ResearchHypothesis(hypothesis_id="hyp", statement="Working capital"),
+        catalog=default_catalog(),
+    )
+    result = StrategicDecisionService(alpha_agent=agent).decide(state)
+    assert "inventory" not in result.get("quarantined_fields", [])
+    assert result["research_decision_reason"] == "QUARANTINE_EVIDENCE_REQUIRED"
