@@ -145,7 +145,12 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
 
     sims = [o for o in obs_list if str(o.get("name", "")).startswith("simulate_alpha:")]
     evals = [o for o in obs_list if str(o.get("name", "")).startswith("evaluate_alpha:")]
-    opts = [o for o in obs_list if str(o.get("name", "")).startswith("optimizer:step:")]
+    opts = [
+        o for o in obs_list
+        if str(o.get("name", "")).startswith("optimizer:step:")
+        or str(o.get("name", "")) == "optimize_agent"
+    ]
+    opt_variants = [o for o in obs_list if str(o.get("name", "")).startswith("optimizer:variant:")]
 
     candidates: set[str] = set()
     for o in obs_list:
@@ -171,7 +176,8 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
     print(f"  Unique Candidates Explored: {len(candidates)}")
     print(f"  Total Simulations Run     : {len(sims)} (Status: {dict(sim_statuses)})")
     print(f"  Total Evaluations Run     : {len(evals)}")
-    print(f"  Optimizer Steps Run       : {len(opts)}")
+    opts_detail = f" (Variants Tested: {len(opt_variants)})" if opt_variants else ""
+    print(f"  Optimizer Steps Run       : {len(opts)}{opts_detail}")
 
     eval_data: list[tuple[str, bool, float | None, float | None, float | None, float | None, list[str]]] = []
     for ev in evals:
@@ -223,13 +229,38 @@ def print_tree(
     children_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
     roots: list[dict[str, Any]] = []
 
+    unresolved_parents: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for o in obs_list:
         pid = o.get("parentObservationId")
         pid_str = str(pid) if pid else None
-        if not pid_str or pid_str not in obs_by_id:
+        if not pid_str:
             roots.append(o)
+        elif pid_str not in obs_by_id:
+            unresolved_parents[pid_str].append(o)
         else:
             children_map[pid_str].append(o)
+
+    for pid_str, unres_children in unresolved_parents.items():
+        if len(unres_children) == 1:
+            roots.append(unres_children[0])
+            continue
+        iter_id = None
+        for ch in unres_children:
+            meta = ch.get("metadata") or {}
+            if isinstance(meta, dict) and meta.get("iteration_id"):
+                iter_id = meta["iteration_id"]
+                break
+        label = f"worldquant:{iter_id} (IN_PROGRESS)" if iter_id else f"parent_span:{pid_str[:8]} (IN_PROGRESS)"
+        synth_parent = {
+            "id": pid_str,
+            "type": "CHAIN",
+            "name": label,
+            "latency": sum(float(ch.get("latency") or 0.0) for ch in unres_children),
+            "startTime": min(str(ch.get("startTime") or "") for ch in unres_children),
+            "output": {"status": "RUNNING"},
+        }
+        roots.append(synth_parent)
+        children_map[pid_str].extend(unres_children)
 
     def _render_node(node: dict[str, Any], prefix: str, is_last: bool, depth: int) -> None:
         if max_depth is not None and depth > max_depth:

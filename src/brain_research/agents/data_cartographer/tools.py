@@ -108,6 +108,7 @@ class DataCartographerTools:
             terms=clean_query,
             category=category,
             limit=3,
+            filter_regular=True,
         )
         combined: list[dict[str, Any]] = []
         for item in lexical_matches:
@@ -129,6 +130,7 @@ class DataCartographerTools:
         terms: str,
         category: str | None = None,
         limit: int = 10,
+        filter_regular: bool = True,
     ) -> list[dict[str, Any]]:
         """Search fields by exact term match across field names and descriptions.
 
@@ -138,6 +140,7 @@ class DataCartographerTools:
             terms: Space-separated keywords to search for
             category: Optional category filter
             limit: Maximum number of fields to return
+            filter_regular: Exclude event-only discrete datafields (is_event == True)
 
         Returns:
             List of matching datafield dicts.
@@ -149,6 +152,11 @@ class DataCartographerTools:
         matches: list[tuple[int, dict[str, Any]]] = []
         for name in self._all_names:
             f_meta = self._field_map[name]
+            is_ev = bool(getattr(f_meta, "is_event", False))
+            # [GUARD:EVENT_FIELD_LEAKAGE] Filter out event-only fields for regular alpha formulas
+            if filter_regular and is_ev:
+                continue
+
             f_cat = str(getattr(f_meta, "category", "") or "").upper()
             if category and f_cat != str(category).strip().upper():
                 continue
@@ -187,6 +195,8 @@ class DataCartographerTools:
                             "dataset_id": str(getattr(f_meta, "dataset_id", "") or ""),
                             "coverage": float(cov) if cov is not None else 1.0,
                             "data_type": str(f_meta.data_type or "matrix"),
+                            "is_event_field": is_ev,
+                            "is_regular_compatible": not is_ev,
                             "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
                             "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
                             "description": str(f_meta.description or ""),
@@ -203,6 +213,7 @@ class DataCartographerTools:
         self,
         dataset_id: str,
         limit: int = 15,
+        filter_regular: bool = True,
     ) -> list[dict[str, Any]]:
         """Browse datafields belonging directly to a specific dataset ID.
 
@@ -211,6 +222,7 @@ class DataCartographerTools:
         Args:
             dataset_id: Exact dataset ID (e.g. 'pv1', 'option8', 'analyst4', 'fundamental6')
             limit: Maximum number of fields to return
+            filter_regular: Exclude event-only discrete datafields (is_event == True)
 
         Returns:
             List of datafield dicts belonging to the dataset.
@@ -222,6 +234,11 @@ class DataCartographerTools:
         results: list[dict[str, Any]] = []
         for name in self._all_names:
             f_meta = self._field_map[name]
+            is_ev = bool(getattr(f_meta, "is_event", False))
+            # [GUARD:EVENT_FIELD_LEAKAGE] Filter out event-only fields for regular alpha formulas
+            if filter_regular and is_ev:
+                continue
+
             f_ds = str(getattr(f_meta, "dataset_id", "") or "").strip().lower()
             if f_ds == ds_clean:
                 cov = getattr(f_meta, "coverage", None)
@@ -232,6 +249,8 @@ class DataCartographerTools:
                         "dataset_id": f_ds,
                         "coverage": float(cov) if cov is not None else 1.0,
                         "data_type": str(f_meta.data_type or "matrix"),
+                        "is_event_field": is_ev,
+                        "is_regular_compatible": not is_ev,
                         "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
                         "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
                         "description": str(f_meta.description or ""),

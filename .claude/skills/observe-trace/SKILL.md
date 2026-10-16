@@ -1,6 +1,6 @@
 ---
 name: observe-trace
-description: Deterministic inspection and forensic debugging of Langfuse Trace IDs and Observation IDs for autonomous alpha research runs. Make sure to use this skill whenever the user or system provides a Trace ID (e.g. 32-char hex like 669bcc47a4e09360f6f35cbf0cdc4937, f587a2a941fc90d5e9f39e8aa32aaaff) or Observation ID (e.g. 16-char hex like f194a8ae547c5007), or asks to inspect, observe, audit, or debug an alpha research run, LangGraph execution tree, candidate lifecycle, simulation failure, or optimizer steps, even if they do not explicitly say "observe trace". Never dump raw JSON or scan huge terminal logs; always use this skill to run deterministic inspection commands.
+description: Deterministic inspection and forensic debugging of Langfuse Trace IDs and Observation IDs for autonomous alpha research runs. Make sure to use this skill whenever the user or system provides a Trace ID (32-char) or Observation ID (16-char), or asks to inspect, observe, audit, or debug an alpha research run, LangGraph execution tree, candidate lifecycle, simulation failure, or optimizer steps, even if they do not explicitly say "observe trace". Never dump raw JSON or scan huge terminal logs; always use this skill to run deterministic inspection commands.
 metadata:
   origin: WorldQuant Brain Autonomous Research
 ---
