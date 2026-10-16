@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from decimal import Decimal
 from typing import Any
 
@@ -59,7 +58,7 @@ class SyntaxRepairTask(BaseLLMTask[SyntaxRepairInput, SyntaxRepairResponse]):
             client, input_data, temperature=temperature, max_tokens=max_tokens,
             metadata=metadata, strict_schema=strict_schema,
         )
-        if _economic_operands(input_data.broken_expression) != _economic_operands(result.expression):
+        if _economic_structure(input_data.broken_expression) != _economic_structure(result.expression):
             raise ValueError("Syntax repair requires semantic redesign; return to the modeler")
         return result
 
@@ -70,19 +69,22 @@ class SyntaxRepairTask(BaseLLMTask[SyntaxRepairInput, SyntaxRepairResponse]):
         return build_syntax_repair_user_prompt(payload)
 
 
-def _economic_operands(expression: str) -> Counter[str]:
+def _economic_structure(expression: str) -> list[str]:
     """Conservative repair boundary, not a proof of semantic equivalence.
 
-    Ignore call/keyword names to permit positional grammar repairs, but never
-    silently add/remove fields or numeric parameters, including signed weights.
+    Permit whitespace and positional-keyword normalization only. Keep operators,
+    operand ordering, field names, and numeric parameters, including signed weights.
     """
-    tokens = re.findall(r"[A-Za-z_][A-Za-z_0-9]*|(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[(),=]", expression)
-    operands: Counter[str] = Counter()
+    tokens = re.findall(
+        r"[A-Za-z_][A-Za-z_0-9]*|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[^\s]",
+        expression,
+    )
+    structure: list[str] = []
     for index, token in enumerate(tokens):
-        if token in {"(", ")", ",", "="}:
+        if token == "=":
             continue
         following = tokens[index + 1] if index + 1 < len(tokens) else None
-        if following in {"(", "="}:
+        if following == "=":
             continue
-        operands[str(Decimal(token).normalize()) if re.match(r"-?\d", token) else token] += 1
-    return operands
+        structure.append(str(Decimal(token).normalize()) if re.match(r"[\d.]", token) else token)
+    return structure

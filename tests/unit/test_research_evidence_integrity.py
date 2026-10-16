@@ -71,8 +71,14 @@ def test_packet_horizon_without_payload_requires_change_justification() -> None:
 
 
 def test_horizon_change_cannot_reuse_stale_falsification_window() -> None:
-    from brain_research.domain.models import FalsificationCriterion, Horizon, ResearchPacket
-    from brain_research.graph.nodes.hypothesis_formulation import _build_hypothesis_from_formulation
+    from brain_research.domain.models import (
+        FalsificationCriterion,
+        Horizon,
+        ResearchPacket,
+    )
+    from brain_research.graph.nodes.hypothesis_formulation import (
+        _build_hypothesis_from_formulation,
+    )
 
     packet = ResearchPacket(
         packet_id="window", source_manifest=["synthetic://price"],
