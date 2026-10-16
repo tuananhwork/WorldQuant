@@ -1,0 +1,637 @@
+#!/usr/bin/env python3
+"""Deterministic Langfuse Trace & Observation Inspector for WorldQuant Brain.
+
+Provides structured trace summary, ASCII hierarchical execution tree,
+candidate alpha lifecycle tracking, and deep observation/subgraph inspection
+without raw JSON context overflow.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from collections import Counter, defaultdict
+from typing import Any, cast
+
+from dotenv import dotenv_values
+
+
+def _load_langfuse_credentials() -> tuple[str, str]:
+    """Load Langfuse host and basic auth header from project environment."""
+    env_vars = dotenv_values(".env")
+    raw_host = env_vars.get("LANGFUSE_HOST") or os.getenv("LANGFUSE_HOST") or "http://127.0.0.1:3000"
+    host = raw_host.rstrip("/")
+    pub_key = env_vars.get("LANGFUSE_PUBLIC_KEY") or os.getenv("LANGFUSE_PUBLIC_KEY")
+    sec_key = env_vars.get("LANGFUSE_SECRET_KEY") or os.getenv("LANGFUSE_SECRET_KEY")
+
+    if not pub_key or not sec_key:
+        print(
+            "Error: LANGFUSE_PUBLIC_KEY or LANGFUSE_SECRET_KEY missing in .env or environment.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    auth = base64.b64encode(f"{pub_key}:{sec_key}".encode()).decode()
+    return host, f"Basic {auth}"
+
+
+def _api_get(url: str, auth_header: str) -> dict[str, Any] | None:
+    """Execute authenticated GET request to Langfuse API."""
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": auth_header, "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode())
+            if isinstance(data, dict):
+                return cast(dict[str, Any], data)
+            return None
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        print(f"Langfuse API HTTP {exc.code} for {url}: {exc.reason}", file=sys.stderr)
+        return None
+    except Exception as exc:
+        print(f"Network error querying Langfuse API: {exc}", file=sys.stderr)
+        return None
+
+
+def fetch_trace(trace_id: str, host: str, auth: str) -> dict[str, Any] | None:
+    """Fetch complete trace object including nested observations."""
+    return _api_get(f"{host}/api/public/traces/{trace_id}", auth)
+
+
+def fetch_observation(obs_id: str, host: str, auth: str) -> dict[str, Any] | None:
+    """Fetch single observation object."""
+    return _api_get(f"{host}/api/public/observations/{obs_id}", auth)
+
+
+def _smart_truncate(val: Any, max_len: int = 300, full: bool = False) -> Any:
+    """Recursively truncate long string fields to avoid context blowup."""
+    if full:
+        return val
+    if isinstance(val, str):
+        if len(val) > max_len:
+            return val[:max_len] + f"... [truncated {len(val) - max_len} chars]"
+        return val
+    if isinstance(val, dict):
+        return {k: _smart_truncate(v, max_len, full) for k, v in val.items()}
+    if isinstance(val, list):
+        if len(val) > 20:
+            truncated_list = [_smart_truncate(x, max_len, full) for x in val[:20]]
+            truncated_list.append(f"... [{len(val) - 20} items omitted]")
+            return truncated_list
+        return [_smart_truncate(x, max_len, full) for x in val]
+    return val
+
+
+def format_duration(seconds: float | None) -> str:
+    """Format duration in seconds into human-readable string."""
+    if seconds is None:
+        return "N/A"
+    if seconds < 60:
+        return f"{seconds:.2f}s"
+    minutes = int(seconds // 60)
+    rem_sec = seconds % 60
+    if minutes < 60:
+        return f"{minutes}m {rem_sec:.1f}s"
+    hours = int(minutes // 60)
+    rem_min = minutes % 60
+    return f"{hours}h {rem_min}m"
+
+
+def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None:
+    """Print high-level trace KPIs, timing, token counts, and quantitative metrics."""
+    tid = str(trace.get("id", "N/A"))
+    name = str(trace.get("name", "N/A"))
+    session_id = str(trace.get("sessionId", "N/A"))
+    user_id = str(trace.get("userId", "N/A"))
+    timestamp = str(trace.get("timestamp", "N/A"))
+    latency: float = float(trace.get("latency") or 0.0)
+    total_cost: float = float(trace.get("totalCost") or 0.0)
+
+    print("=" * 84)
+    print(f"TRACE SUMMARY: {tid}")
+    print(f"Name      : {name}")
+    print(f"Session   : {session_id} (run_id)")
+    print(f"User      : {user_id}")
+    print(f"Started   : {timestamp} | Duration: {format_duration(latency)}")
+    print(f"Total Cost: ${total_cost:.4f}")
+    print("-" * 84)
+
+    types_counter = Counter(str(o.get("type", "UNKNOWN")) for o in obs_list)
+    print("OBSERVATION COUNTS:")
+    for t, c in sorted(types_counter.items()):
+        print(f"  • {t:<12}: {c:3d}")
+
+    prompt_tokens = sum(int(o.get("promptTokens") or 0) for o in obs_list if o.get("type") == "GENERATION")
+    completion_tokens = sum(int(o.get("completionTokens") or 0) for o in obs_list if o.get("type") == "GENERATION")
+    models_set: set[str] = {str(o.get("model")) for o in obs_list if o.get("model")}
+    models = sorted(list(models_set))
+
+    print("-" * 84)
+    print("LLM RESOURCE TELEMETRY:")
+    print(f"  Prompt Tokens    : {prompt_tokens:,}")
+    print(f"  Completion Tokens: {completion_tokens:,}")
+    print(f"  Total LLM Tokens : {prompt_tokens + completion_tokens:,}")
+    if models:
+        print(f"  Models Used      : {', '.join(models)}")
+
+    sims = [o for o in obs_list if str(o.get("name", "")).startswith("simulate_alpha:")]
+    evals = [o for o in obs_list if str(o.get("name", "")).startswith("evaluate_alpha:")]
+    opts = [o for o in obs_list if str(o.get("name", "")).startswith("optimizer:step:")]
+
+    candidates: set[str] = set()
+    for o in obs_list:
+        raw_meta = o.get("metadata")
+        meta: dict[str, Any] = cast(dict[str, Any], raw_meta) if isinstance(raw_meta, dict) else {}
+        raw_inp = o.get("input")
+        inp: dict[str, Any] = cast(dict[str, Any], raw_inp) if isinstance(raw_inp, dict) else {}
+        raw_out = o.get("output")
+        out: dict[str, Any] = cast(dict[str, Any], raw_out) if isinstance(raw_out, dict) else {}
+        cid = meta.get("candidate_id") or inp.get("candidate_id") or out.get("candidate_id")
+        if cid:
+            candidates.add(str(cid))
+
+    sim_statuses: Counter[str] = Counter()
+    for s in sims:
+        raw_s_out = s.get("output")
+        out_dict: dict[str, Any] = cast(dict[str, Any], raw_s_out) if isinstance(raw_s_out, dict) else {}
+        status = str(out_dict.get("status", "UNKNOWN"))
+        sim_statuses[status] += 1
+
+    print("-" * 84)
+    print("QUANTITATIVE DOMAIN METRICS:")
+    print(f"  Unique Candidates Explored: {len(candidates)}")
+    print(f"  Total Simulations Run     : {len(sims)} (Status: {dict(sim_statuses)})")
+    print(f"  Total Evaluations Run     : {len(evals)}")
+    print(f"  Optimizer Steps Run       : {len(opts)}")
+
+    eval_data: list[tuple[str, bool, float | None, float | None, float | None, float | None, list[str]]] = []
+    for ev in evals:
+        raw_ev_out = ev.get("output")
+        out_eval: dict[str, Any] = cast(dict[str, Any], raw_ev_out) if isinstance(raw_ev_out, dict) else {}
+        cid = str(ev.get("name", "")).replace("evaluate_alpha:", "")
+        passed = bool(out_eval.get("passed", False))
+        sh_val = out_eval.get("sharpe")
+        fit_val = out_eval.get("fitness")
+        to_val = out_eval.get("turnover")
+        ret_val = out_eval.get("returns")
+        reasons_raw = out_eval.get("rejection_reasons")
+        reasons: list[str] = [str(r) for r in reasons_raw] if isinstance(reasons_raw, list) else []
+
+        sh_flt = float(sh_val) if sh_val is not None else None
+        fit_flt = float(fit_val) if fit_val is not None else None
+        to_flt = float(to_val) if to_val is not None else None
+        ret_flt = float(ret_val) if ret_val is not None else None
+
+        eval_data.append((cid, passed, sh_flt, fit_flt, to_flt, ret_flt, reasons))
+
+    if eval_data:
+        print("\nTOP CANDIDATES EVALUATED (Ranked by Sharpe):")
+        sorted_evals = sorted(
+            [e for e in eval_data if e[2] is not None],
+            key=lambda x: x[2] if x[2] is not None else -999.0,
+            reverse=True,
+        )
+        for cid, passed, sh, fit, to, ret, r in sorted_evals[:8]:
+            verdict = "PASS" if passed else "FAIL"
+            r_str = f"reasons={r[:2]}" if r else ""
+            ret_str = f"{ret*100:.1f}%" if ret is not None else "N/A"
+            to_str = f"{to*100:.1f}%" if to is not None else "N/A"
+            sh_str = f"{sh:.2f}" if sh is not None else "N/A"
+            fit_str = f"{fit:.2f}" if fit is not None else "N/A"
+            print(f"  [{verdict:<4}] {cid:<40} Sharpe: {sh_str:<5} | Fitness: {fit_str:<5} | Ret: {ret_str:<6} | TO: {to_str:<6} {r_str}")
+
+    print("=" * 84)
+
+
+def print_tree(
+    obs_list: list[dict[str, Any]],
+    max_depth: int | None = None,
+    filter_type: str | None = None,
+    filter_name: str | None = None,
+) -> None:
+    """Print ASCII tree representation of execution flow."""
+    obs_by_id = {str(o["id"]): o for o in obs_list if "id" in o}
+    children_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    roots: list[dict[str, Any]] = []
+
+    for o in obs_list:
+        pid = o.get("parentObservationId")
+        pid_str = str(pid) if pid else None
+        if not pid_str or pid_str not in obs_by_id:
+            roots.append(o)
+        else:
+            children_map[pid_str].append(o)
+
+    def _render_node(node: dict[str, Any], prefix: str, is_last: bool, depth: int) -> None:
+        if max_depth is not None and depth > max_depth:
+            return
+
+        connector = "└── " if is_last else "├── "
+        n_name = str(node.get("name", "unnamed"))
+        n_type = str(node.get("type", "SPAN"))
+        n_lat: float = float(node.get("latency") or 0.0)
+        oid = str(node.get("id", ""))[:8]
+        level = str(node.get("level", "DEFAULT"))
+        lvl_str = f" [{level}]" if level != "DEFAULT" else ""
+
+        raw_out = node.get("output")
+        out: dict[str, Any] = cast(dict[str, Any], raw_out) if isinstance(raw_out, dict) else {}
+        extra: list[str] = []
+        if "status" in out:
+            extra.append(f"status={out['status']}")
+        if "passed" in out:
+            extra.append("PASSED" if out["passed"] else "FAILED")
+        if "sharpe" in out and out["sharpe"] is not None:
+            extra.append(f"Sharpe={out['sharpe']}")
+        if "fitness" in out and out["fitness"] is not None:
+            extra.append(f"Fit={out['fitness']}")
+        if "error_code" in out and out["error_code"]:
+            extra.append(f"err={out['error_code']}")
+        extra_str = f" -> ({', '.join(extra)})" if extra else ""
+
+        matches_filter = True
+        if filter_type and filter_type.upper() != n_type.upper():
+            matches_filter = False
+        if filter_name and filter_name.lower() not in n_name.lower():
+            matches_filter = False
+
+        if matches_filter:
+            print(f"{prefix}{connector}[{n_type:<10}] {n_name} ({oid}, {format_duration(n_lat)}){lvl_str}{extra_str}")
+
+        child_prefix = prefix + ("    " if is_last else "│   ")
+        node_id_str = str(node.get("id", ""))
+        children = sorted(children_map[node_id_str], key=lambda x: str(x.get("startTime") or ""))
+        for i, child in enumerate(children):
+            _render_node(child, child_prefix, i == len(children) - 1, depth + 1)
+
+    print("EXECUTION HIERARCHY TREE:")
+    sorted_roots = sorted(roots, key=lambda x: str(x.get("startTime") or ""))
+    for i, root in enumerate(sorted_roots):
+        _render_node(root, "", i == len(sorted_roots) - 1, depth=1)
+
+
+def print_candidate_flow(obs_list: list[dict[str, Any]], candidate_id: str) -> None:
+    """Print complete chronological lifecycle of a specific alpha candidate."""
+    matched = []
+    for o in obs_list:
+        content_str = (
+            str(o.get("name", ""))
+            + " "
+            + json.dumps(o.get("input", ""))
+            + " "
+            + json.dumps(o.get("output", ""))
+            + " "
+            + json.dumps(o.get("metadata", ""))
+        )
+        if candidate_id in content_str:
+            matched.append(o)
+
+    if not matched:
+        print(f"No observations found touching candidate '{candidate_id}'.")
+        return
+
+    print("=" * 84)
+    print(f"CANDIDATE LIFECYCLE: {candidate_id}")
+    print(f"Found {len(matched)} observation events:")
+    print("-" * 84)
+
+    sorted_matched = sorted(matched, key=lambda x: str(x.get("startTime") or ""))
+    for m in sorted_matched:
+        oid = str(m.get("id", ""))[:8]
+        ntype = str(m.get("type", "SPAN"))
+        name = str(m.get("name", "unnamed"))
+        lat: float = float(m.get("latency") or 0.0)
+        st = str(m.get("startTime") or "").split("T")[-1].replace("Z", "")
+        raw_m_out = m.get("output")
+        out: dict[str, Any] = cast(dict[str, Any], raw_m_out) if isinstance(raw_m_out, dict) else {}
+
+        details: list[str] = []
+        if "status" in out:
+            details.append(f"status: {out['status']}")
+        if "passed" in out:
+            details.append("PASS" if out["passed"] else "FAIL")
+        if "sharpe" in out and out["sharpe"] is not None:
+            details.append(f"Sharpe: {out['sharpe']}")
+        if "fitness" in out and out["fitness"] is not None:
+            details.append(f"Fitness: {out['fitness']}")
+        if "turnover" in out and out["turnover"] is not None:
+            details.append(f"Turnover: {out['turnover']}")
+        if "rejection_reasons" in out and out["rejection_reasons"]:
+            r_list = out["rejection_reasons"] if isinstance(out["rejection_reasons"], list) else [str(out["rejection_reasons"])]
+            details.append(f"reasons: {r_list[:2]}")
+        if "error_code" in out and out["error_code"]:
+            details.append(f"error: {out['error_code']}")
+        if "expression" in out and isinstance(out["expression"], str):
+            details.append(f"expr: {out['expression'][:60]}...")
+
+        det_str = f" | {', '.join(details)}" if details else ""
+        print(f"[{st[:8]}] [{ntype:<10}] {name:<46} ({oid}, {format_duration(lat)}){det_str}")
+
+    print("=" * 84)
+
+
+def print_errors(obs_list: list[dict[str, Any]]) -> None:
+    """Print all errors, warnings, failed simulations, and rejected checks."""
+    errors = []
+    for o in obs_list:
+        lvl = str(o.get("level", "DEFAULT"))
+        status_msg = o.get("statusMessage")
+        raw_o_out = o.get("output")
+        out: dict[str, Any] = cast(dict[str, Any], raw_o_out) if isinstance(raw_o_out, dict) else {}
+        status = str(out.get("status", ""))
+        error_code = out.get("error_code")
+        passed = out.get("passed")
+
+        is_error = False
+        reasons: list[str] = []
+        if lvl in ("ERROR", "WARNING"):
+            is_error = True
+            reasons.append(f"level={lvl}")
+        if status_msg:
+            is_error = True
+            reasons.append(f"msg={status_msg}")
+        if status in ("ERROR", "UNKNOWN_EXTERNAL_RESULT", "FAILED"):
+            is_error = True
+            reasons.append(f"status={status}")
+        if error_code:
+            is_error = True
+            reasons.append(f"error_code={error_code}")
+        if passed is False and out.get("rejection_reasons"):
+            reasons_raw = out.get("rejection_reasons")
+            r_list = reasons_raw if isinstance(reasons_raw, list) else [str(reasons_raw)]
+            is_error = True
+            reasons.append(f"rejected={r_list[:2]}")
+
+        if is_error:
+            errors.append((o, reasons))
+
+    print("=" * 84)
+    print(f"TRACE FAILURE & DIAGNOSTIC AUDIT (Found {len(errors)} issues):")
+    print("-" * 84)
+
+    if not errors:
+        print("  ✓ No explicit errors, warnings, or failed simulations found in trace observations.")
+        print("=" * 84)
+        return
+
+    for o, reasons in errors:
+        oid = str(o.get("id", ""))[:8]
+        ntype = str(o.get("type", "SPAN"))
+        name = str(o.get("name", "unnamed"))
+        lat: float = float(o.get("latency") or 0.0)
+        reason_str = " | ".join(reasons)
+        print(f"  • [{ntype:<10}] {name} ({oid}, {format_duration(lat)}) -> {reason_str}")
+
+    print("=" * 84)
+
+
+def print_observation_detail(obs: dict[str, Any], full: bool = False) -> None:
+    """Print structured deep dive of a single observation."""
+    oid = str(obs.get("id", "N/A"))
+    trace_id = str(obs.get("traceId", "N/A"))
+    name = str(obs.get("name", "N/A"))
+    otype = str(obs.get("type", "N/A"))
+    level = str(obs.get("level", "DEFAULT"))
+    parent_id = obs.get("parentObservationId")
+    latency: float = float(obs.get("latency") or 0.0)
+    start_time = str(obs.get("startTime", "N/A"))
+    end_time = str(obs.get("endTime", "N/A"))
+
+    print("=" * 84)
+    print(f"OBSERVATION DETAIL: {oid}")
+    print(f"Name      : {name}")
+    print(f"Type      : {otype} | Level: {level}")
+    print(f"Trace ID  : {trace_id}")
+    print(f"Parent ID : {parent_id or 'None (Root Node)'}")
+    print(f"Latency   : {format_duration(latency)}")
+    print(f"Timeline  : {start_time} -> {end_time}")
+
+    if otype == "GENERATION":
+        print("-" * 84)
+        print("GENERATION METADATA:")
+        print(f"  Model            : {obs.get('model')}")
+        print(f"  Prompt Tokens    : {obs.get('promptTokens')}")
+        print(f"  Completion Tokens: {obs.get('completionTokens')}")
+        cost_val = obs.get("calculatedTotalCost") or obs.get("totalCost") or 0.0
+        cost: float = float(cost_val)
+        print(f"  Total Cost       : ${cost:.5f}")
+
+    print("-" * 84)
+    print("INPUT PAYLOAD:")
+    inp = _smart_truncate(obs.get("input"), max_len=500, full=full)
+    print(json.dumps(inp, indent=2, ensure_ascii=False))
+
+    print("-" * 84)
+    print("OUTPUT PAYLOAD:")
+    out = _smart_truncate(obs.get("output"), max_len=500, full=full)
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+    meta = obs.get("metadata")
+    if meta:
+        print("-" * 84)
+        print("METADATA:")
+        print(json.dumps(_smart_truncate(meta, max_len=200, full=full), indent=2, ensure_ascii=False))
+
+    print("=" * 84)
+
+
+def print_ancestors(obs_list: list[dict[str, Any]], target_obs_id: str) -> None:
+    """Print the ancestor chain (causality path) backwards from target to root."""
+    obs_by_id = {str(o["id"]): o for o in obs_list if "id" in o}
+    chain: list[dict[str, Any]] = []
+    curr_id: str | None = target_obs_id
+
+    while curr_id and curr_id in obs_by_id:
+        node = obs_by_id[curr_id]
+        chain.append(node)
+        pid = node.get("parentObservationId")
+        curr_id = str(pid) if pid else None
+
+    if not chain:
+        print(f"Observation '{target_obs_id}' not found in active trace.")
+        return
+
+    print("=" * 84)
+    print(f"ANCESTOR CAUSALITY CHAIN FOR: {target_obs_id}")
+    print("Root (Caller) ──▶ Leaf (Target)")
+    print("-" * 84)
+
+    for i, node in enumerate(reversed(chain)):
+        indent = "  " * i
+        arrow = "└──▶ " if i > 0 else "• "
+        ntype = str(node.get("type", "SPAN"))
+        name = str(node.get("name", "unnamed"))
+        oid = str(node.get("id", ""))[:8]
+        lat = format_duration(float(node.get("latency") or 0.0))
+        print(f"{indent}{arrow}[{ntype:<10}] {name} ({oid}, {lat})")
+
+    print("=" * 84)
+
+
+def print_children(obs_list: list[dict[str, Any]], target_obs_id: str) -> None:
+    """Print the direct and nested children for a given observation."""
+    obs_by_id = {str(o["id"]): o for o in obs_list if "id" in o}
+    if target_obs_id not in obs_by_id:
+        print(f"Observation '{target_obs_id}' not found in active trace.")
+        return
+
+    children_map: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for o in obs_list:
+        pid = o.get("parentObservationId")
+        if pid:
+            children_map[str(pid)].append(o)
+
+    target_node = obs_by_id[target_obs_id]
+    print("=" * 84)
+    print(f"CHILDREN SUBGRAPH FOR: {target_obs_id} ({target_node.get('name')})")
+    print("-" * 84)
+
+    def _render_children(curr: dict[str, Any], prefix: str, is_last: bool) -> None:
+        connector = "└── " if is_last else "├── "
+        ntype = str(curr.get("type", "SPAN"))
+        name = str(curr.get("name", "unnamed"))
+        oid = str(curr.get("id", ""))[:8]
+        lat = format_duration(float(curr.get("latency") or 0.0))
+        print(f"{prefix}{connector}[{ntype:<10}] {name} ({oid}, {lat})")
+
+        child_prefix = prefix + ("    " if is_last else "│   ")
+        curr_id_str = str(curr.get("id", ""))
+        ch = sorted(children_map[curr_id_str], key=lambda x: str(x.get("startTime") or ""))
+        for i, child in enumerate(ch):
+            _render_children(child, child_prefix, i == len(ch) - 1)
+
+    target_id_str = str(target_node.get("id", ""))
+    ch = sorted(children_map[target_id_str], key=lambda x: str(x.get("startTime") or ""))
+    if not ch:
+        print("  (Node has no child observations)")
+    else:
+        for i, child in enumerate(ch):
+            _render_children(child, "", i == len(ch) - 1)
+
+    print("=" * 84)
+
+
+def main() -> None:
+    """CLI Entrypoint for trace and observation inspection."""
+    parser = argparse.ArgumentParser(
+        description="Observe and debug Langfuse traces and observations for WorldQuant Brain research.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("target_id", help="Langfuse Trace ID (32 chars) or Observation ID (16 chars)")
+    parser.add_argument("--summary", "-s", action="store_true", help="Display high-level trace summary, KPIs, and top alphas")
+    parser.add_argument("--tree", "-t", action="store_true", help="Display ASCII hierarchical execution tree")
+    parser.add_argument("--depth", "-d", type=int, default=None, help="Maximum tree depth level")
+    parser.add_argument("--candidate", "-c", type=str, default=None, help="Filter and display lifecycle of a specific candidate_id")
+    parser.add_argument("--errors", "-e", action="store_true", help="Filter and display only errors, timeouts, and check failures")
+    parser.add_argument("--obs", type=str, default=None, help="Inspect a specific observation ID inside the trace")
+    parser.add_argument("--ancestors", action="store_true", help="Show causality chain up to root for the given observation ID")
+    parser.add_argument("--children", action="store_true", help="Show children subgraph down from the given observation ID")
+    parser.add_argument("--full", action="store_true", help="Disable smart truncation on input/output strings")
+    parser.add_argument("--filter-type", type=str, default=None, help="Filter tree by observation type (GENERATION, SPAN, AGENT, CHAIN)")
+    parser.add_argument("--filter-name", type=str, default=None, help="Filter tree by observation name substring")
+    parser.add_argument("--json", action="store_true", help="Output raw or structured JSON instead of formatted text")
+
+    args = parser.parse_args()
+    host, auth = _load_langfuse_credentials()
+    target_id = args.target_id.strip()
+
+    trace_data: dict[str, Any] | None = None
+    obs_data: dict[str, Any] | None = None
+
+    if len(target_id) == 16:
+        obs_data = fetch_observation(target_id, host, auth)
+        if obs_data:
+            trace_id = obs_data.get("traceId")
+            if trace_id:
+                trace_data = fetch_trace(str(trace_id), host, auth)
+    else:
+        trace_data = fetch_trace(target_id, host, auth)
+        if not trace_data:
+            obs_data = fetch_observation(target_id, host, auth)
+            if obs_data:
+                trace_id = obs_data.get("traceId")
+                if trace_id:
+                    trace_data = fetch_trace(str(trace_id), host, auth)
+
+    if not trace_data and not obs_data:
+        print(f"Error: Target ID '{target_id}' not found as Trace or Observation in Langfuse.", file=sys.stderr)
+        sys.exit(1)
+
+    # If user provided observation ID directly and requested standalone inspection
+    if obs_data and not any([args.summary, args.tree, args.candidate, args.errors, args.ancestors, args.children]):
+        if args.json:
+            print(json.dumps(obs_data, indent=2))
+        else:
+            print_observation_detail(obs_data, full=args.full)
+        return
+
+    # If trace data is available, gather observations
+    obs_list: list[dict[str, Any]] = trace_data.get("observations", []) if trace_data else []
+
+    if args.json:
+        payload: dict[str, Any] = {"trace": trace_data}
+        if obs_data:
+            payload["observation"] = obs_data
+        print(json.dumps(payload, indent=2))
+        return
+
+    # Targeted sub-commands
+    if args.obs:
+        target_obs = next(
+            (o for o in obs_list if o.get("id") == args.obs or str(o.get("id", "")).startswith(args.obs)),
+            None,
+        )
+        if not target_obs:
+            target_obs = fetch_observation(args.obs, host, auth)
+        if target_obs:
+            print_observation_detail(target_obs, full=args.full)
+        else:
+            print(f"Error: Observation ID '{args.obs}' not found.", file=sys.stderr)
+        return
+
+    if args.ancestors:
+        target_oid = str(obs_data.get("id")) if obs_data else target_id
+        # resolve prefix if needed
+        matched_obs = next((o for o in obs_list if str(o.get("id", "")).startswith(target_oid)), None)
+        resolved_id = str(matched_obs.get("id")) if matched_obs else target_oid
+        print_ancestors(obs_list, resolved_id)
+        return
+
+    if args.children:
+        target_oid = str(obs_data.get("id")) if obs_data else target_id
+        matched_obs = next((o for o in obs_list if str(o.get("id", "")).startswith(target_oid)), None)
+        resolved_id = str(matched_obs.get("id")) if matched_obs else target_oid
+        print_children(obs_list, resolved_id)
+        return
+
+    if args.candidate:
+        print_candidate_flow(obs_list, args.candidate)
+        return
+
+    if args.errors:
+        print_errors(obs_list)
+        return
+
+    if args.tree:
+        print_tree(obs_list, max_depth=args.depth, filter_type=args.filter_type, filter_name=args.filter_name)
+        return
+
+    # Default action if trace is fetched: summary + compact tree
+    if trace_data:
+        print_summary(trace_data, obs_list)
+        if not args.summary:
+            print("\nHierarchical Overview (depth limit: 2; use --tree for full):")
+            print_tree(obs_list, max_depth=2)
+
+
+if __name__ == "__main__":
+    main()

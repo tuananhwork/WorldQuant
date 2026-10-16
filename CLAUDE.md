@@ -107,8 +107,8 @@ All engineering activities must adhere strictly to canonical standards under `do
    - *Real WQ Brain submission only*: Local mock/simulation pass is NEVER a completed submission. Success requires external alpha ID and OS listing on platform.
    - *Full-spectrum metrics*: Report Sharpe, Fitness, Turnover, Margin, Drawdown, Returns, and failing checks objectively. Anti-hyperbole standard.
 
-5. **Observability & Trace Auditing**:
-   - Langfuse REST API first: Always query `GET /api/public/traces/{id}` or `observations/{id}` using `.env` credentials. Never dump raw megabyte logs.
+5. **Observability & Trace Auditing (`observe-trace` skill)**:
+   - **Mandatory Skill & CLI**: Khi nhận Trace ID hoặc Observation ID, kích hoạt skill `observe-trace` và sử dụng `uv run python scripts/observe_trace.py <ID> [--summary|--tree|--candidate|--errors|--obs|--ancestors]`. Tuyệt đối không dump JSON thô hoặc quét log terminal gây tràn context token. Đọc hướng dẫn chi tiết tại `.claude/skills/observe-trace/SKILL.md`.
 
 6. **LLM Prompt Architecture (`docs/dev_rules/LLM_PROMPT_RULES.md`)**:
    - 100% Pure Standard English across all prompts, feedback, and cues.
