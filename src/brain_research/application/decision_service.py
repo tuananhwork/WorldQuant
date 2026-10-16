@@ -886,26 +886,8 @@ def _inner_research_decision_impl(
         if getattr(disp, "disposition", "") == "PROMOTE"
         or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
     ]
-    cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
-    cand_sh = float(cand_metrics.get("sharpe", 0.0) or 0.0)
-    cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
-    has_subuniverse_failure = bool(
-        current.evaluation
-        and any(
-            "SUB_UNIVERSE" in str(r).upper()
-            for r in (current.evaluation.rejection_reasons or [])
-        )
-    )
-    is_elite_sharpe = (
-        cand_sh >= 1.20
-        and cand_pnl >= 500000.0
-        and not has_subuniverse_failure
-        and chosen != StrategicDecisionType.DEEP_REFINE
-    )
-
     is_promote_chosen = (
         (chosen == StrategicDecisionType.PROMOTE)
-        or is_elite_sharpe
         or bool(promoted_from_dispositions)
     )
 
@@ -1426,34 +1408,20 @@ def _inner_research_decision_impl(
         output["status"] = _resolve_status_for_running(current)
         return output
 
-    # Resolve active hypothesis aligned with target_cand (ADR-156 & Semantic Provenance)
+    # Cross-hypothesis continuation requires a fresh, fully bound contract.
+    # Never partially restore an old hypothesis under the current allocation.
     active_hypothesis = current.current_hypothesis
     target_hyp_id = getattr(target_cand, "hypothesis_id", None) if target_cand else None
-    if target_hyp_id and (
-        active_hypothesis is None
-        or getattr(active_hypothesis, "hypothesis_id", None) != target_hyp_id
+    if target_hyp_id and active_hypothesis and (
+        active_hypothesis.hypothesis_id != target_hyp_id
     ):
-        found_hyp = None
-        raw_hyps = getattr(current.research_memory, "hypotheses", None)
-        if raw_hyps is None and isinstance(current.research_memory, dict):
-            raw_hyps = current.research_memory.get("hypotheses", [])
-        for h in (raw_hyps or []):
-            h_id = h.hypothesis_id if hasattr(h, "hypothesis_id") else (h.get("hypothesis_id") if isinstance(h, dict) else None)
-            if h_id == target_hyp_id:
-                found_hyp = h if isinstance(h, ResearchHypothesis) else ResearchHypothesis.model_validate(h)
-                break
-
-        if found_hyp is None:
-            for exp in (current.experiments or []):
-                exp_h_id = getattr(exp, "hypothesis_id", None) or (exp.get("hypothesis_id") if isinstance(exp, dict) else None)
-                if exp_h_id == target_hyp_id:
-                    exp_h = getattr(exp, "hypothesis", None) or (exp.get("hypothesis") if isinstance(exp, dict) else None)
-                    if exp_h:
-                        found_hyp = exp_h if isinstance(exp_h, ResearchHypothesis) else ResearchHypothesis.model_validate(exp_h)
-                        break
-
-        if found_hyp is not None:
-            active_hypothesis = found_hyp
+        output = _with_event(
+            current, "research_decision", "TARGET_HYPOTHESIS_MISMATCH",
+            target_candidate_id=target_cand.candidate_id if target_cand else None,
+            target_hypothesis_id=target_hyp_id,
+        )
+        output.update(status="BLOCKED", research_decision_reason="TARGET_HYPOTHESIS_MISMATCH")
+        return output
 
     # Invoke Modeler (AlphaRefiner)
     refined_candidates: list[AlphaCandidate] = []
