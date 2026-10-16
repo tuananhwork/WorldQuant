@@ -156,7 +156,7 @@ def _data_cartographer_agent(
             current.simulation_settings, [*current.excluded_field_names, *current.quarantined_fields],
         )
         if current.hypothesis_card is not None:
-            intent_map = cartography_intent_map(contract, current.hypothesis_card)
+            intent_map = cartography_intent_map(contract, current.hypothesis_card, active_catalog)
             output["field_intent_map"] = intent_map.model_dump(mode="json")
             if intent_map.missing_intents:
                 output["status"] = RunStatus.BLOCKED.value
