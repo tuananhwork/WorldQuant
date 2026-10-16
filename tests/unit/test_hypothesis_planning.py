@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_hypothesis_formulation,
@@ -27,15 +29,16 @@ def _packet():
 
 
 def test_dossier_preserves_hash_and_assigns_stable_claim_id():
-    dossier = build_evidence_dossier(_packet())
+    packet = _packet()
+    dossier = build_evidence_dossier(packet)
 
-    assert dossier.claims[0].claim_id == "claim-1"
+    assert dossier.claims[0].claim_id == packet.claims[0].claim_id
     assert dossier.claims[0].content_hash == "a" * 64
     assert dossier.source_manifest == ["a" * 64]
-    assert '"claim_id": "claim-1"' in dossier.render()
+    assert packet.claims[0].claim_id in dossier.render()
 
 
-def test_dossier_unknown_provider_citation_falls_back_to_dossier_claims():
+def test_dossier_unknown_provider_citation_is_rejected():
     packet = _packet()
     formulation = HypothesisFormulation(
         title="Momentum",
@@ -46,11 +49,8 @@ def test_dossier_unknown_provider_citation_falls_back_to_dossier_claims():
         supporting_claim_ids=["claim-unknown"],
     )
 
-    normalized = normalize_hypothesis_formulation(
-        formulation, build_evidence_dossier(packet)
-    )
-    assert normalized.supporting_claim_ids == ["claim-1"]
-    assert "claim-unknown" in normalized.assumptions
+    with pytest.raises(ValueError, match="Unknown supporting claim IDs"):
+        normalize_hypothesis_formulation(formulation, build_evidence_dossier(packet))
 
 
 def test_dossier_redacts_formula_patterns_and_rejects_non_english_claim_text():
@@ -95,7 +95,7 @@ def test_dossier_keeps_english_claim_with_limited_latin_diacritic() -> None:
     assert "Naive" in dossier.claims[0].evidence
 
 
-def test_normalizer_falls_back_when_no_cited_dossier_claim():
+def test_normalizer_does_not_invent_support_when_no_cited_dossier_claim():
     formulation = HypothesisFormulation(
         title="Momentum",
         statement="Momentum persists.",
@@ -107,7 +107,7 @@ def test_normalizer_falls_back_when_no_cited_dossier_claim():
     normalized = normalize_hypothesis_formulation(
         formulation, build_evidence_dossier(_packet())
     )
-    assert normalized.supporting_claim_ids == ["claim-1"]
+    assert normalized.supporting_claim_ids == []
 
 
 def test_redact_balanced_formula_calls_preserves_english_parentheticals():

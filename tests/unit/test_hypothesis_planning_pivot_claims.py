@@ -2,6 +2,8 @@
 
 from datetime import datetime, timezone
 
+import pytest
+
 from brain_research.application.hypothesis_planning import (
     EvidenceDossier,
     build_evidence_dossier,
@@ -58,11 +60,10 @@ def test_valid_dossier_claims_pass_as_before():
     )
 
 
-def test_external_citations_do_not_raise_value_error_and_fallback_to_dossier_claims():
-    """External citations (e.g. arXiv, SSRN) do not raise ValueError, map to dossier claims, and preserve citations."""
+def test_unverified_external_citations_cannot_become_dossier_support():
+    """A reference string is not a retrieved claim."""
     packet = _sample_packet(claim_count=2)
     dossier = build_evidence_dossier(packet)
-    dossier_ids = [c.claim_id for c in dossier.claims]
 
     external_citations = ["arxiv:2105.08123", "ssrn:3459102"]
     formulation = HypothesisFormulation(
@@ -75,18 +76,12 @@ def test_external_citations_do_not_raise_value_error_and_fallback_to_dossier_cla
         assumptions=["intraday data availability"],
     )
 
-    normalized = normalize_hypothesis_formulation(formulation, dossier)
-    # Resulting supporting_claim_ids must be valid dossier claims
-    assert set(normalized.supporting_claim_ids).issubset(set(dossier_ids))
-    assert len(normalized.supporting_claim_ids) > 0
-    # Original citations preserved in assumptions
-    assert "arxiv:2105.08123" in normalized.assumptions
-    assert "ssrn:3459102" in normalized.assumptions
-    assert "intraday data availability" in normalized.assumptions
+    with pytest.raises(ValueError, match="Unknown supporting claim IDs"):
+        normalize_hypothesis_formulation(formulation, dossier)
 
 
-def test_partial_external_citations_filters_to_valid_and_preserves_external():
-    """When a mix of valid dossier claims and external citations is provided, keep valid and preserve external."""
+def test_partial_unknown_citations_are_rejected_without_silent_filtering():
+    """A valid citation must not hide an invalid citation in the same proposal."""
     packet = _sample_packet(claim_count=2)
     dossier = build_evidence_dossier(packet)
 
@@ -100,13 +95,12 @@ def test_partial_external_citations_filters_to_valid_and_preserves_external():
         supporting_claim_ids=mixed_citations,
     )
 
-    normalized = normalize_hypothesis_formulation(formulation, dossier)
-    assert normalized.supporting_claim_ids == [dossier.claims[0].claim_id]
-    assert "arxiv:2105.08123" in normalized.assumptions
+    with pytest.raises(ValueError, match="Unknown supporting claim IDs"):
+        normalize_hypothesis_formulation(formulation, dossier)
 
 
-def test_empty_supporting_claim_ids_gracefully_falls_back():
-    """Empty supporting_claim_ids defaults to the first dossier claim without crashing."""
+def test_empty_supporting_claim_ids_remain_uncited():
+    """Missing citation must not manufacture source support."""
     packet = _sample_packet(claim_count=2)
     dossier = build_evidence_dossier(packet)
 
@@ -120,7 +114,7 @@ def test_empty_supporting_claim_ids_gracefully_falls_back():
     )
 
     normalized = normalize_hypothesis_formulation(formulation, dossier)
-    assert normalized.supporting_claim_ids == [dossier.claims[0].claim_id]
+    assert normalized.supporting_claim_ids == []
 
 
 def test_empty_dossier_claims_allows_formulation_to_proceed():
@@ -142,10 +136,8 @@ def test_empty_dossier_claims_allows_formulation_to_proceed():
         holding_horizon_days=15,
         supporting_claim_ids=["arxiv:2301.00001"],
     )
-    normalized_ext = normalize_hypothesis_formulation(
-        formulation_with_ext, empty_dossier
-    )
-    assert normalized_ext.supporting_claim_ids == ["arxiv:2301.00001"]
+    with pytest.raises(ValueError, match="Unknown supporting claim IDs"):
+        normalize_hypothesis_formulation(formulation_with_ext, empty_dossier)
 
     # 2. With empty claim_ids
     formulation_empty = HypothesisFormulation(
