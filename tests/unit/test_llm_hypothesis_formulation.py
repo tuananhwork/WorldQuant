@@ -148,6 +148,7 @@ def test_hypothesis_agent_with_llm_generates_active_hypothesis():
     packet = ResearchPacketBuilder().build(
         [_make_artifact()], "Initial seed hypothesis"
     )
+    client = DummyLLMClient(formulation.model_copy(update={"supporting_claim_ids": [packet.claims[0].claim_id]}))
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 
@@ -326,7 +327,7 @@ def test_hypothesis_provider_prose_is_normalized_to_domain_direction_and_intents
         expected_direction="Positive: higher-ranked stocks outperform lower-ranked stocks.",
         holding_horizon_days=21,
         target_intents=["cross-sectional momentum ranking"],
-        supporting_claim_ids=["claim-1"],
+        supporting_claim_ids=[packet.claims[0].claim_id],
     )
 
     normalized = normalize_hypothesis_formulation(

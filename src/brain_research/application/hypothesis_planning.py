@@ -283,7 +283,7 @@ def build_evidence_dossier(packet: ResearchPacket) -> EvidenceDossier:
         if evidence:
             claims.append(
                 EvidenceDossierClaim(
-                    claim_id=f"claim-{len(claims) + 1}",
+                    claim_id=claim.claim_id,
                     source_id=claim.source_ids[0],
                     source_tier=claim.source_tier,
                     as_of=claim.as_of,
@@ -337,24 +337,10 @@ def normalize_hypothesis_formulation(
         provided_ids = list(getattr(formulation, "supporting_claim_ids", []) or [])
         assumptions = list(getattr(formulation, "assumptions", []) or [])
 
-    if not dossier_claim_ids:
-        supporting_claim_ids = provided_ids[:8]
-    elif not provided_ids:
-        supporting_claim_ids = dossier_claim_ids[:1]
-    else:
-        valid_matches = [cid for cid in provided_ids if cid in claim_id_set]
-        external_citations = [cid for cid in provided_ids if cid not in claim_id_set]
-
-        if valid_matches:
-            supporting_claim_ids = list(dict.fromkeys(valid_matches))[:8]
-        else:
-            supporting_claim_ids = dossier_claim_ids[:8]
-
-        if external_citations:
-            for citation in external_citations:
-                if citation not in assumptions:
-                    assumptions.append(citation)
-            assumptions = list(dict.fromkeys(assumptions))[:8]
+    unknown_claim_ids = [cid for cid in provided_ids if cid not in claim_id_set]
+    if unknown_claim_ids:
+        raise ValueError(f"Unknown supporting claim IDs: {unknown_claim_ids}")
+    supporting_claim_ids = list(dict.fromkeys(provided_ids))[:8]
 
     if isinstance(formulation, dict):
         rationale = str(
