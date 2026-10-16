@@ -95,3 +95,26 @@ def test_horizon_change_cannot_reuse_stale_falsification_window() -> None:
     )
     with pytest.raises(ValueError, match="falsification window"):
         _build_hypothesis_from_formulation(proposal, goal_id="goal", packet=packet, tags=[])
+
+
+@pytest.mark.parametrize("conclusion", [
+    "Performance is driven entirely by annual operating spread.",
+    "Five out of six trials failed Fitness.",
+    "Hypothesis validated despite missing measurements.",
+])
+def test_unverified_causal_or_quantitative_model_claims_are_not_admitted_to_memory(conclusion: str) -> None:
+    from brain_research.domain.models import ResearchHypothesis
+
+    generator = MagicMock()
+    generator.reflect.return_value = SynthesisReflection(conclusion=conclusion, confidence=0.99)
+    candidate = AlphaCandidate(candidate_id="observed", expression="rank(close)",
+                               hypothesis_id="price", fingerprint="observed")
+    experiment = CandidateExperiment(candidate=candidate, metrics={"sharpe": 0.02},
+        evaluation=EvaluationDecision(candidate_id="observed", policy_version="test", passed=False,
+                                      rejection_reasons=["LOW_FITNESS"]))
+    finding = FindingSynthesizer(generator=generator).synthesize(
+        ResearchHypothesis(hypothesis_id="price", statement="Price persistence"), [experiment],
+    )
+    assert finding is not None
+    assert conclusion not in finding.conclusion
+    assert "mechanism_unverified" in finding.tags
