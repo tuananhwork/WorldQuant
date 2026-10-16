@@ -68,3 +68,24 @@ def test_packet_horizon_without_payload_requires_change_justification() -> None:
                                      rationale="Delayed diffusion", holding_horizon_days=40)
     with pytest.raises(ValueError, match="Horizon change requires"):
         normalize_hypothesis_formulation(proposal, dossier)
+
+
+def test_horizon_change_cannot_reuse_stale_falsification_window() -> None:
+    from brain_research.domain.models import FalsificationCriterion, Horizon, ResearchPacket
+    from brain_research.graph.nodes.hypothesis_formulation import _build_hypothesis_from_formulation
+
+    packet = ResearchPacket(
+        packet_id="window", source_manifest=["synthetic://price"],
+        claims=[{"claim_id": "price", "text": "Price persistence", "source_ids": ["source"],
+                 "as_of": datetime.now(timezone.utc), "leakage_checked": True}],
+        hypothesis="Price persistence", created_at=datetime.now(timezone.utc),
+        horizon=Horizon(value=30, unit="days"),
+        falsification_criteria=[FalsificationCriterion(metric="sharpe", operator="<",
+                                                       threshold=1.0, window="30d")],
+    )
+    proposal = HypothesisFormulation(
+        title="Price", statement="Price persistence", rationale="Delayed diffusion",
+        holding_horizon_days=40, horizon_change_reason="Longer diffusion is proposed",
+    )
+    with pytest.raises(ValueError, match="falsification window"):
+        _build_hypothesis_from_formulation(proposal, goal_id="goal", packet=packet, tags=[])
