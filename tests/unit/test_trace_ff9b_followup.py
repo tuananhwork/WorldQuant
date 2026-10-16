@@ -70,3 +70,17 @@ def test_cartography_second_invalid_mapping_exposes_structured_failure() -> None
     assert caught.value.diagnostic.invalid_fields == ["invented"]
     assert caught.value.diagnostic.concepts == ["margin"]
     assert client.complete_json.call_count == 1
+
+
+def test_low_sharpe_diagnostic_does_not_identify_a_causal_component() -> None:
+    from brain_research.application.analysis import AlphaDiagnosticEngine
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+
+    experiment = CandidateExperiment(
+        candidate=AlphaCandidate(candidate_id="weak", expression="add(rank(close),rank(volume))", fingerprint="weak"),
+        metrics={"sharpe": 0.1, "fitness": 0.02},
+        rejection_reasons=["LOW_SHARPE"],
+    )
+    report = AlphaDiagnosticEngine().diagnose(experiment)
+    assert report.fault_culprit is None
+    assert not any(component.is_fault_culprit for component in report.component_attributions)
