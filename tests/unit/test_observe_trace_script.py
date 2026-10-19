@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 from contextlib import redirect_stdout
 
-from scripts.observe_trace import print_summary, print_tree
+from scripts.observe_trace import print_recent, print_summary, print_tree
 
 
 def test_print_summary_counts_optimizer_steps_and_variants() -> None:
@@ -91,3 +91,62 @@ def test_print_tree_groups_unfinalized_parent_observations() -> None:
     assert "worldquant:iteration-2 (IN_PROGRESS)" in output
     assert "simulate_alpha:test" in output
     assert "evaluate" in output
+
+
+def test_print_summary_displays_optimizer_variants_and_alpha_ids() -> None:
+    """print_summary must report top optimizer variants and platform alpha IDs."""
+    trace_obj = {
+        "id": "trace_with_variants",
+        "name": "worldquant:autonomous_run",
+    }
+    obs_list = [
+        {
+            "name": "simulate_alpha:cand-base",
+            "type": "SPAN",
+            "output": {"status": "SUCCEEDED", "alpha_id": "alpha-base-id"},
+        },
+        {
+            "name": "evaluate_alpha:cand-base",
+            "type": "SPAN",
+            "output": {"passed": False, "sharpe": 1.10, "fitness": 0.60},
+        },
+        {
+            "name": "simulate_alpha:cand-base-opt-s1v0",
+            "type": "SPAN",
+            "output": {
+                "status": "SUCCEEDED",
+                "alpha_id": "alpha-opt-id",
+                "metrics": {"sharpe": 1.65, "fitness": 0.88, "returns": 0.07, "turnover": 0.25, "margin": 0.0005},
+            },
+        },
+    ]
+
+    f = io.StringIO()
+    with redirect_stdout(f):
+        print_summary(trace_obj, obs_list)
+    output = f.getvalue()
+
+    assert "TOP CANDIDATES EVALUATED" in output
+    assert "Alpha ID: alpha-base-id" in output
+    assert "TOP OPTIMIZER & ROBUSTNESS VARIANTS" in output
+    assert "cand-base-opt-s1v0" in output
+    assert "1.65" in output
+    assert "Alpha ID: alpha-opt-id" in output
+
+
+def test_print_recent_sorts_descending() -> None:
+    """print_recent must display most recent observations first."""
+    obs_list = [
+        {"id": "o1", "name": "first_node", "type": "SPAN", "startTime": "2026-10-19T01:00:00Z"},
+        {"id": "o2", "name": "latest_node", "type": "SPAN", "startTime": "2026-10-19T03:00:00Z", "output": {"status": "RUNNING"}},
+        {"id": "o3", "name": "middle_node", "type": "SPAN", "startTime": "2026-10-19T02:00:00Z"},
+    ]
+
+    f = io.StringIO()
+    with redirect_stdout(f):
+        print_recent(obs_list, count=2)
+    output = f.getvalue()
+
+    assert "latest_node" in output
+    assert "middle_node" in output
+    assert "first_node" not in output

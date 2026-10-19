@@ -16,6 +16,7 @@ import sys
 import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
+from pathlib import Path
 from typing import Any, cast
 
 from dotenv import dotenv_values
@@ -179,6 +180,15 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
     opts_detail = f" (Variants Tested: {len(opt_variants)})" if opt_variants else ""
     print(f"  Optimizer Steps Run       : {len(opts)}{opts_detail}")
 
+    alpha_ids_by_candidate: dict[str, str] = {}
+    for s in sims:
+        raw_s_out = s.get("output")
+        if isinstance(raw_s_out, dict):
+            aid = raw_s_out.get("alpha_id")
+            s_name = str(s.get("name", "")).replace("simulate_alpha:", "")
+            if aid and s_name:
+                alpha_ids_by_candidate[s_name] = str(aid)
+
     eval_data: list[tuple[str, bool, float | None, float | None, float | None, float | None, list[str]]] = []
     for ev in evals:
         raw_ev_out = ev.get("output")
@@ -213,7 +223,60 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
             to_str = f"{to*100:.1f}%" if to is not None else "N/A"
             sh_str = f"{sh:.2f}" if sh is not None else "N/A"
             fit_str = f"{fit:.2f}" if fit is not None else "N/A"
-            print(f"  [{verdict:<4}] {cid:<40} Sharpe: {sh_str:<5} | Fitness: {fit_str:<5} | Ret: {ret_str:<6} | TO: {to_str:<6} {r_str}")
+            aid = alpha_ids_by_candidate.get(cid)
+            aid_str = f" | Alpha ID: {aid}" if aid else ""
+            print(f"  [{verdict:<4}] {cid:<40} Sharpe: {sh_str:<5} | Fitness: {fit_str:<5} | Ret: {ret_str:<6} | TO: {to_str:<6}{aid_str} {r_str}")
+
+    # Aggregate Top Optimizer & Robustness Variants
+    variant_data: list[dict[str, Any]] = []
+    seen_var_ids: set[str] = set()
+    for s in sims:
+        s_name = str(s.get("name", "")).replace("simulate_alpha:", "")
+        if "-opt-" in s_name or "robustness:" in s_name:
+            s_out = s.get("output")
+            if isinstance(s_out, dict):
+                m = s_out.get("metrics")
+                if isinstance(m, dict) and m.get("sharpe") is not None:
+                    seen_var_ids.add(s_name)
+                    variant_data.append({
+                        "id": s_name,
+                        "alpha_id": s_out.get("alpha_id"),
+                        "sharpe": float(m.get("sharpe") or 0.0),
+                        "fitness": float(m.get("fitness") or 0.0),
+                        "turnover": float(m.get("turnover") or 0.0),
+                        "returns": float(m.get("returns") or 0.0),
+                        "margin": float(m.get("margin") or 0.0),
+                        "status": str(s_out.get("status", "SUCCEEDED")),
+                    })
+    for v in opt_variants:
+        v_name = str(v.get("name", "")).replace("optimizer:variant:", "")
+        if v_name not in seen_var_ids:
+            v_out = v.get("output")
+            if isinstance(v_out, dict) and v_out.get("sharpe") is not None:
+                seen_var_ids.add(v_name)
+                variant_data.append({
+                    "id": v_name,
+                    "alpha_id": alpha_ids_by_candidate.get(v_name),
+                    "sharpe": float(v_out.get("sharpe") or 0.0),
+                    "fitness": float(v_out.get("fitness") or 0.0),
+                    "turnover": float(v_out.get("turnover") or 0.0),
+                    "returns": float(v_out.get("returns") or 0.0),
+                    "margin": float(v_out.get("margin") or 0.0),
+                    "status": str(v_out.get("status", "EVALUATED")),
+                })
+
+    if variant_data:
+        print("\nTOP OPTIMIZER & ROBUSTNESS VARIANTS (Ranked by Sharpe):")
+        sorted_variants = sorted(variant_data, key=lambda x: x["sharpe"], reverse=True)
+        for var in sorted_variants[:8]:
+            v_sh = f"{var['sharpe']:.2f}"
+            v_fit = f"{var['fitness']:.2f}"
+            v_ret = f"{var['returns']*100:.1f}%" if var['returns'] else "N/A"
+            v_to = f"{var['turnover']*100:.1f}%" if var['turnover'] else "N/A"
+            v_mar = f"{var['margin']*10000:.1f} bps" if var['margin'] else "N/A"
+            aid = var.get("alpha_id")
+            aid_str = f" | Alpha ID: {aid}" if aid else ""
+            print(f"  • {var['id']:<46} Sharpe: {v_sh:<5} | Fitness: {v_fit:<5} | Ret: {v_ret:<6} | TO: {v_to:<6} | Margin: {v_mar:<9}{aid_str}")
 
     print("=" * 84)
 
@@ -356,6 +419,19 @@ def print_candidate_flow(obs_list: list[dict[str, Any]], candidate_id: str) -> N
             details.append(f"Fitness: {out['fitness']}")
         if "turnover" in out and out["turnover"] is not None:
             details.append(f"Turnover: {out['turnover']}")
+        if "metrics" in out and isinstance(out["metrics"], dict):
+            m = out["metrics"]
+            if "sharpe" in m and m["sharpe"] is not None:
+                details.append(f"Sharpe: {m['sharpe']}")
+            if "fitness" in m and m["fitness"] is not None:
+                details.append(f"Fitness: {m['fitness']}")
+            if "turnover" in m and m["turnover"] is not None:
+                details.append(f"Turnover: {m['turnover']}")
+            if "returns" in m and m["returns"] is not None:
+                details.append(f"Ret: {m['returns']*100:.1f}%")
+        if "alpha_id" in out and out["alpha_id"]:
+            aid = str(out["alpha_id"])
+            details.append(f"alpha_id: {aid} (https://platform.worldquantbrain.com/alphas/{aid})")
         if "rejection_reasons" in out and out["rejection_reasons"]:
             r_list = out["rejection_reasons"] if isinstance(out["rejection_reasons"], list) else [str(out["rejection_reasons"])]
             details.append(f"reasons: {r_list[:2]}")
@@ -367,6 +443,48 @@ def print_candidate_flow(obs_list: list[dict[str, Any]], candidate_id: str) -> N
         det_str = f" | {', '.join(details)}" if details else ""
         print(f"[{st[:8]}] [{ntype:<10}] {name:<46} ({oid}, {format_duration(lat)}){det_str}")
 
+    print("=" * 84)
+
+
+def print_recent(obs_list: list[dict[str, Any]], count: int = 10) -> None:
+    """Print the N most recent observations sorted by startTime descending."""
+    sorted_obs = sorted(
+        obs_list,
+        key=lambda o: str(o.get("startTime") or o.get("endTime") or ""),
+        reverse=True,
+    )
+    recent = sorted_obs[:count]
+    print("=" * 84)
+    print(f"MOST RECENT OBSERVATIONS (Showing latest {len(recent)} of {len(obs_list)} total):")
+    print("-" * 84)
+    for idx, o in enumerate(recent, 1):
+        oid = str(o.get("id", ""))[:8]
+        ntype = str(o.get("type", "SPAN"))
+        name = str(o.get("name", "unnamed"))
+        lat = format_duration(float(o.get("latency") or 0.0))
+        st = str(o.get("startTime") or "").split("T")[-1].replace("Z", "")[:8]
+        raw_out = o.get("output")
+        out: dict[str, Any] = cast(dict[str, Any], raw_out) if isinstance(raw_out, dict) else {}
+        status = str(out.get("status") or ("COMPLETED" if o.get("endTime") else "RUNNING"))
+
+        detail_items: list[str] = []
+        if "alpha_id" in out and out["alpha_id"]:
+            detail_items.append(f"alpha_id={out['alpha_id']}")
+        if "metrics" in out and isinstance(out["metrics"], dict):
+            m = out["metrics"]
+            if "sharpe" in m and m["sharpe"] is not None:
+                detail_items.append(f"Sharpe={m['sharpe']}")
+            if "fitness" in m and m["fitness"] is not None:
+                detail_items.append(f"Fit={m['fitness']}")
+        elif "sharpe" in out and out["sharpe"] is not None:
+            detail_items.append(f"Sharpe={out['sharpe']}")
+            if "fitness" in out and out["fitness"] is not None:
+                detail_items.append(f"Fit={out['fitness']}")
+        if "error_code" in out and out["error_code"]:
+            detail_items.append(f"error={str(out['error_code'])[:35]}")
+
+        det_str = f" | {', '.join(detail_items)}" if detail_items else ""
+        print(f"[{idx:2d}] [{st}] [{ntype:<10}] {name:<46} ({oid}, {lat}) [{status}]{det_str}")
     print("=" * 84)
 
 
@@ -724,6 +842,7 @@ def main() -> None:
     parser.add_argument("--tree", "-t", action="store_true", help="Display ASCII hierarchical execution tree")
     parser.add_argument("--depth", "-d", type=int, default=None, help="Maximum tree depth level")
     parser.add_argument("--candidate", "-c", type=str, default=None, help="Filter and display lifecycle of a specific candidate_id")
+    parser.add_argument("--recent", "-r", type=int, nargs="?", const=10, default=None, help="Display the N most recent observations (default 10)")
     parser.add_argument("--errors", "-e", action="store_true", help="Filter and display only errors, timeouts, and check failures")
     parser.add_argument("--llm", action="store_true", help="List and summarize all LLM generation calls across the trace")
     parser.add_argument("--obs", type=str, default=None, help="Inspect a specific observation ID inside the trace")
@@ -742,6 +861,7 @@ def main() -> None:
 
     trace_data: dict[str, Any] | None = None
     obs_data: dict[str, Any] | None = None
+    last_trace_path = Path(".local/artifacts/last_trace_id.txt")
 
     if len(target_id) == 16:
         obs_data = fetch_observation(target_id, host, auth)
@@ -758,9 +878,31 @@ def main() -> None:
                 if trace_id:
                     trace_data = fetch_trace(str(trace_id), host, auth)
 
+    # Short prefix resolution using last cached trace
+    if not trace_data and not obs_data and len(target_id) < 32 and last_trace_path.is_file():
+        saved_tid = last_trace_path.read_text(encoding="utf-8").strip()
+        if saved_tid:
+            candidate_trace = fetch_trace(saved_tid, host, auth)
+            if candidate_trace:
+                matched_obs = next(
+                    (o for o in candidate_trace.get("observations", []) if str(o.get("id", "")).startswith(target_id)),
+                    None,
+                )
+                if matched_obs:
+                    trace_data = candidate_trace
+                    obs_data = matched_obs
+
     if not trace_data and not obs_data:
         print(f"Error: Target ID '{target_id}' not found as Trace or Observation in Langfuse.", file=sys.stderr)
         sys.exit(1)
+
+    # Persist active trace ID for subsequent short ID lookups
+    if trace_data and "id" in trace_data:
+        try:
+            last_trace_path.parent.mkdir(parents=True, exist_ok=True)
+            last_trace_path.write_text(str(trace_data["id"]).strip(), encoding="utf-8")
+        except Exception:
+            pass
 
     # If user provided observation ID directly and requested standalone inspection
     if obs_data and not any([args.summary, args.tree, args.candidate, args.errors, args.ancestors, args.children, args.llm]):
@@ -821,6 +963,10 @@ def main() -> None:
         matched_obs = next((o for o in obs_list if str(o.get("id", "")).startswith(target_oid)), None)
         resolved_id = str(matched_obs.get("id")) if matched_obs else target_oid
         print_children(obs_list, resolved_id)
+        return
+
+    if args.recent is not None:
+        print_recent(obs_list, count=args.recent)
         return
 
     if args.candidate:
