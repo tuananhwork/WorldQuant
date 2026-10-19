@@ -1271,4 +1271,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 logger = logging.getLogger(__name__)
-app = create_app()
+
+_app: FastAPI | None = None
+
+
+def __getattr__(name: str) -> Any:
+    global _app
+    if name == "app":
+        if _app is None:
+            _app = create_app()
+        return _app
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+

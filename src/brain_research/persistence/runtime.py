@@ -213,7 +213,11 @@ def initialize_database(
 ) -> None:
     """Initialize SQLite/PostgreSQL schema, creating tables and auto-migrating missing columns."""
 
-    Base.metadata.create_all(engine)
+    try:
+        Base.metadata.create_all(engine)
+    except Exception as exc:
+        if "already exists" not in str(exc).lower():
+            raise
     _auto_migrate_missing_columns(engine)
     if enable_foreign_keys and engine.url.get_backend_name() == "sqlite":
         enable_sqlite_foreign_keys(engine)

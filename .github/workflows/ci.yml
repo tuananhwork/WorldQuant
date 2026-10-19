@@ -128,11 +128,4 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build production container image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          load: true
-          tags: brain-research:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        run: docker build -t brain-research:ci .
