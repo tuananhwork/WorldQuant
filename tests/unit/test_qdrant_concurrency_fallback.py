@@ -12,8 +12,10 @@ def test_get_vector_store_client_falls_back_when_file_locked() -> None:
     """Verify that get_vector_store_client creates an in-memory instance if disk directory is locked."""
     with patch("os.makedirs"):
         with patch("qdrant_client.QdrantClient.__init__", side_effect=[RuntimeError("Storage folder is already accessed"), None]):
-            client = get_vector_store_client(path="/tmp/mock_locked_qdrant_path")
-            assert client is not None
+            with patch("brain_research.adapters.vector_store.ensure_catalog_indexed") as mock_index:
+                client = get_vector_store_client(path="/tmp/mock_locked_qdrant_path")
+                assert client is not None
+                mock_index.assert_called_once()
 
 
 def test_strategist_system_prompt_has_objective_turnover_tradeoff_guidance() -> None:
