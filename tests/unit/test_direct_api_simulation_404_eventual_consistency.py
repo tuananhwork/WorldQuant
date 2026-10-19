@@ -14,8 +14,7 @@ def test_api_get_retries_on_404_for_simulations_endpoint() -> None:
     """_api_get must retry on 404 when querying /simulations/{id} to tolerate eventual consistency."""
     settings = Settings(
         wqb_api_base_url="https://api.worldquantbrain.com",
-        wqb_email="user@example.com",
-        wqb_password="password",
+        wqb_cookie_string="mock_cookie=1",
     )
     adapter = BrainDirectApiAdapter(settings=settings)
 

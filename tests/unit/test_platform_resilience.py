@@ -23,7 +23,7 @@ def test_config_resilience_defaults(monkeypatch):
 
 
 def test_rate_limit_retry_after_handling():
-    s = Settings()
+    s = Settings(wqb_cookie_string="mock_cookie=1")
     memory = ResearchMemory()
     mock_http = MagicMock()
     adapter = BrainDirectApiAdapter(s, http_client=mock_http, research_memory=memory)
@@ -47,7 +47,7 @@ def test_rate_limit_retry_after_handling():
 
 
 def test_correlation_feedback_ingestion_on_403():
-    s = Settings()
+    s = Settings(wqb_cookie_string="mock_cookie=1")
     memory = ResearchMemory()
     mock_http = MagicMock()
     adapter = BrainDirectApiAdapter(
