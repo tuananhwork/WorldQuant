@@ -1431,8 +1431,8 @@ class ExperimentPlanner:
             candidates.append(
                 (
                     "winsorize",
-                    f"winsorize({base_exp}, 3)",
-                    {"operator": "winsorize", "std_dev_limit": 3},
+                    f"winsorize({base_exp})",
+                    {"operator": "winsorize"},
                 )
             )
         return candidates

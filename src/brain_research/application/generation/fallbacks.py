@@ -526,7 +526,7 @@ def _catalog_fallback_expressions(
         generators.append(lambda f, idx: f"rank({f})")
     # 5. Primary robust bounding
     if "winsorize" in operators:
-        generators.append(lambda f, idx: f"winsorize({f}, 3)")
+        generators.append(lambda f, idx: f"winsorize({f})")
     # 6. Secondary smoothing
     if "ts_mean" in operators:
         generators.append(

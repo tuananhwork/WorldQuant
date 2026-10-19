@@ -229,7 +229,15 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
     known = _KNOWN_OPERATORS_MAP.get(op.name.lower())
     if not known:
         if op.name.lower() in ("winsorize", "scale"):
-            return op.model_copy(update={"min_args": 1, "max_args": 1})
+            op_lower = op.name.lower()
+            return op.model_copy(
+                update={
+                    "min_args": 1,
+                    "max_args": 1,
+                    "signature": f"{op_lower}(x)",
+                    "definition": f"{op_lower}(x)",
+                }
+            )
         return op
     is_default_arity = op.min_args == 0 and op.max_args == 16
     min_args = (
@@ -263,6 +271,10 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
         if (op.definition and op.definition.strip())
         else (known.get("definition") or known.get("signature") or op.definition)
     )
+    if op.name.lower() in ("winsorize", "scale"):
+        op_lower = op.name.lower()
+        signature = f"{op_lower}(x)"
+        definition = f"{op_lower}(x)"
     example = (
         op.example
         if (op.example and op.example.strip())

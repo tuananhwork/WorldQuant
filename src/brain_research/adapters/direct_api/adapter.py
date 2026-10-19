@@ -1787,11 +1787,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
         if self._resolved_catalog_cache_path().is_file():
             try:
                 cached = self._read_catalog_cache()
-                if not _is_rich_catalog(cached):
-                    enriched_ops = [
-                        enrich_catalog_operator(op) for op in cached.operators
-                    ]
-                    cached = cached.model_copy(update={"operators": enriched_ops})
+                enriched_ops = [
+                    enrich_catalog_operator(op) for op in cached.operators
+                ]
+                cached = cached.model_copy(update={"operators": enriched_ops})
                 if _is_rich_catalog(cached):
                     return cached
             except Exception as exc:
@@ -1819,6 +1818,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
         ):
             if self._resolved_catalog_cache_path().is_file():
                 cached = self._read_catalog_cache()
+                enriched_ops = [
+                    enrich_catalog_operator(op) for op in cached.operators
+                ]
+                cached = cached.model_copy(update={"operators": enriched_ops})
                 if _is_rich_catalog(cached):
                     return cached
             raise

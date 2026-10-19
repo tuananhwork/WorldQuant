@@ -110,6 +110,39 @@ def test_winsorize_and_scale_arity_enforcement(compiler: ExpressionCompiler) -> 
     assert v4.valid is True
 
 
+def test_active_catalog_winsorize_and_scale_single_arity() -> None:
+    """Active catalog snapshot must enforce 1 argument for winsorize and scale, matching WQB runtime."""
+    from brain_research.domain.alpha import resolve_active_catalog
+
+    cat = resolve_active_catalog()
+    assert "winsorize" in cat.operator_map
+    w_op = cat.operator_map["winsorize"]
+    assert w_op.min_args == 1
+    assert w_op.max_args == 1
+    assert w_op.signature == "winsorize(x)"
+
+    assert "scale" in cat.operator_map
+    s_op = cat.operator_map["scale"]
+    assert s_op.min_args == 1
+    assert s_op.max_args == 1
+    assert s_op.signature == "scale(x)"
+
+    active_compiler = ExpressionCompiler(cat)
+    v1 = active_compiler.validate("winsorize(close, 3)")
+    assert v1.valid is False
+    assert any("ARITY_MISMATCH" in err for err in v1.errors)
+
+    v2 = active_compiler.validate("winsorize(close)")
+    assert v2.valid is True
+
+    v3 = active_compiler.validate("scale(close, 1)")
+    assert v3.valid is False
+    assert any("ARITY_MISMATCH" in err for err in v3.errors)
+
+    v4 = active_compiler.validate("scale(close)")
+    assert v4.valid is True
+
+
 def test_ast_depth_limit_is_10(compiler: ExpressionCompiler) -> None:
     """Expressions with depth 9 or 10 are valid, not capped by local 6 or 8 limits."""
     # Construct an expression of depth 9:

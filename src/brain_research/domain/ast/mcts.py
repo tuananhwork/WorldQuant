@@ -127,7 +127,7 @@ class MCTSMutationEngine:
                         if c_val.valid:
                             candidates.append(c_val.normalized_expression)
             for robust_cand in [
-                f"winsorize({expr}, 3)",
+                f"winsorize({expr})",
                 f"clip({expr}, -2.5, 2.5)",
                 f"scale({expr})",
                 f"signed_power({expr}, 2)",

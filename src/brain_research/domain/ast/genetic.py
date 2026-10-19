@@ -547,7 +547,7 @@ class ASTGeneticEngine:
                 candidates.append(f"{s_op}({clean_expr}, 10)")
                 candidates.append(f"{s_op}({clean_expr}, 20)")
             if bounding_ops and "winsorize" in bounding_ops:
-                candidates.append(f"winsorize({clean_expr}, 3)")
+                candidates.append(f"winsorize({clean_expr})")
             if "multiply" in avail_ops and "ts_rank" in avail_ops and vol_field:
                 vol_weighted = f"multiply({base_arg}, ts_rank({vol_field}, 10))"
                 candidates.append(vol_weighted)
@@ -573,7 +573,7 @@ class ASTGeneticEngine:
                 candidates.append(f"divide({clean_expr}, {price_field})")
                 if "winsorize" in bounding_ops:
                     candidates.append(
-                        f"winsorize(divide({clean_expr}, {price_field}), 3)"
+                        f"winsorize(divide({clean_expr}, {price_field}))"
                     )
 
         # 3. Concentrated weight / sub-universe risk
@@ -583,10 +583,10 @@ class ASTGeneticEngine:
                     candidates.append(f"{g_op}({clean_expr}, {target_group})")
             if bounding_ops:
                 if "winsorize" in bounding_ops:
-                    candidates.append(f"winsorize({clean_expr}, 3)")
+                    candidates.append(f"winsorize({clean_expr})")
                     if group_ops and target_group:
                         candidates.append(
-                            f"winsorize({group_ops[0]}({clean_expr}, {target_group}), 3)"
+                            f"winsorize({group_ops[0]}({clean_expr}, {target_group}))"
                         )
                 if "clip" in bounding_ops:
                     candidates.append(f"clip({clean_expr}, -2.5, 2.5)")
@@ -601,7 +601,7 @@ class ASTGeneticEngine:
                 candidates.append(f"{g_op}({clean_expr}, {target_group})")
         if not has_turnover and bounding_ops:
             if "winsorize" in bounding_ops:
-                candidates.append(f"winsorize({clean_expr}, 3)")
+                candidates.append(f"winsorize({clean_expr})")
             if "clip" in bounding_ops:
                 candidates.append(f"clip({clean_expr}, -2.5, 2.5)")
         for cs_op in cs_ops:
