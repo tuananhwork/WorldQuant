@@ -224,9 +224,11 @@ class AlphaModeler:
             "over ambiguous parenthesized infix arithmetic to guarantee valid AST compilation.\n"
             "   - Grouping Field Arity: Group operators strictly require a valid categorical grouping field identifier from the provided allowed grouping fields list as their classification parameter. "
             "Never pass continuous transformation expressions as the group classification parameter.\n"
+            "   - Quantile Homogeneity: When combining factors via arithmetic add or subtract, ensure both operands share the same distribution space (e.g. both rank-normalized via group_rank/rank, or both standardized via group_zscore). Never subtract or add an unranked continuous product or variable directly with a bounded group_rank [0, 1].\n"
+            "   - Dimensional Consistency: Never subtract or add a per-share metric (e.g. cash flow per share, EPS, price) directly with an aggregate financial total (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n"
             "8. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension. "
-            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
+            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension: wrap denominator in max(abs(denom), 1e-4) or add(abs(denom), 1e-4). "
+            "Bare unconstrained denominators (like divide(x, close) or divide(x, cap)) fail preflight validation and are never simulated.\n"
             "9. Diversity & Pure Formulations: Provide 3 to 4 distinct, highly creative mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
             "10. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
@@ -407,6 +409,20 @@ class AlphaModeler:
             rejection_reasons=eval_reasons,
             failed_checks_raw=failed_checks_raw,
         )
+        if units_warning and units_warning not in ("CLEAR", "PASS"):
+            if not any("UNIT" in str(c.get("check_name", "")).upper() for c in formatted_failed_checks):
+                formatted_failed_checks.append({
+                    "check_name": "UNITS_DIMENSIONAL_INCOMPATIBILITY",
+                    "observed_value": units_warning,
+                    "required_threshold": "PASS",
+                    "severity": "WARNING",
+                    "economic_diagnostic": (
+                        f"WorldQuant Brain reported unit incompatibility: '{units_warning}'. "
+                        "Never perform direct arithmetic (add/subtract) between per-share metrics (e.g. cash flow per share, eps, price) "
+                        "and aggregate financial totals (e.g. gross capex, total assets, debt, market cap). "
+                        "Either evaluate both as dimensionless cross-sectional ratios or harmonize them to the same dimensional basis before combining."
+                    ),
+                })
 
         formatted_prior_variants: list[dict[str, Any]] = []
         if negative_memory_prior_variants:
@@ -506,9 +522,9 @@ class AlphaModeler:
             "2. STRICT FUNCTIONAL PREFIX OPERATORS: NEVER use infix arithmetic (+, -, *, /). Always use explicit functional prefix operators: "
             "add(a, b), subtract(a, b), multiply(a, b), divide(a, b).\n"
             "3. MAX GROUP OPERATOR DEPTH <= 2: Do NOT nest group operators (group_rank, group_neutralize, group_zscore) more than 2 layers deep.\n"
-            "4. QUANTILE HOMOGENEITY: Never subtract a bounded cross-sectional rank [0, 1] from an unbounded z-score without scaling.\n"
-            "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division "
-            "using non-zero lower bounds or dimensionally consistent bounding. Bare unconstrained denominators crash simulations.\n\n"
+            "4. QUANTILE HOMOGENEITY: Never combine a bounded cross-sectional rank [0, 1] with an unranked continuous product or variable via add/subtract. Align both terms into homogeneous quantile space using group_rank/rank before combining, or combine raw factors before ranking.\n"
+            "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division: wrap denominator in max(abs(denom), 1e-4) or add(abs(denom), 1e-4). Bare unconstrained denominators like divide(x, close) or divide(x, cap) fail preflight validation and are never simulated.\n"
+            "6. DIMENSIONAL UNIT CONSISTENCY: Never subtract or add per-share metrics (e.g. cash flow per share, EPS, price) directly with aggregate financial totals (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n\n"
             "CORE QUANTITATIVE PRINCIPLES:\n"
             "1. Signal-to-Noise Maximization: Address the root quantitative bottleneck identified in the mathematical diagnostic directive.\n"
             "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial redundant templates or excessive nested rank layers.\n"
@@ -882,6 +898,19 @@ class AlphaModeler:
                     hints.append(
                         "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
+                if any("HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors):
+                    hints.append(
+                        "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
+                        "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
+                        "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
+                        "or combine raw factors before final ranking."
+                    )
+                if any("INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper() for e in val.errors):
+                    hints.append(
+                        "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
+                        "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
+                        "Normalize both terms into dimensionless ratios or scale to the same basis."
+                    )
 
                 try:
                     repair_task = SyntaxRepairTask()
@@ -1170,6 +1199,21 @@ class AlphaModeler:
             rejection_reasons=eval_reasons,
             failed_checks_raw=failed_checks_raw,
         )
+        u_warn = sim_metrics.get("units_warning") or sim_metrics.get("unitsWarning")
+        if u_warn and u_warn not in ("CLEAR", "PASS"):
+            if not any("UNIT" in str(c.get("check_name", "")).upper() for c in formatted_failed_checks):
+                formatted_failed_checks.append({
+                    "check_name": "UNITS_DIMENSIONAL_INCOMPATIBILITY",
+                    "observed_value": u_warn,
+                    "required_threshold": "PASS",
+                    "severity": "WARNING",
+                    "economic_diagnostic": (
+                        f"WorldQuant Brain reported unit incompatibility: '{u_warn}'. "
+                        "Never perform direct arithmetic (add/subtract) between per-share metrics (e.g. cash flow per share, eps, price) "
+                        "and aggregate financial totals (e.g. gross capex, total assets, debt, market cap). "
+                        "Either evaluate both as dimensionless cross-sectional ratios or harmonize them to the same dimensional basis before combining."
+                    ),
+                })
 
         formatted_prior_variants: list[dict[str, Any]] = []
         if negative_memory_prior_variants:
@@ -1379,6 +1423,19 @@ class AlphaModeler:
                 if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
                     hints.append(
                         "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
+                    )
+                if any("HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors):
+                    hints.append(
+                        "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
+                        "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
+                        "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
+                        "or combine raw factors before final ranking."
+                    )
+                if any("INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper() for e in val.errors):
+                    hints.append(
+                        "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
+                        "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
+                        "Normalize both terms into dimensionless ratios or scale to the same basis."
                     )
 
                 try:

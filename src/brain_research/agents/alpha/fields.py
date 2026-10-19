@@ -5,7 +5,49 @@ from __future__ import annotations
 import logging
 from typing import Any, Sequence
 
+from brain_research.domain.alpha import EVENT_TYPE_FIELDS
+from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
+
 logger = logging.getLogger(__name__)
+
+
+def _is_invalid_thematic_field(name: str, obj: Any = None) -> bool:
+    """[GUARD:THEMATIC_FIELDS] Filter out event fields, synthetic rank derivatives, and noisy datasets."""
+    if obj is not None and not is_valid_alpha_matrix_field(obj, min_coverage=0.65):
+        return True
+    f_low = name.lower().strip()
+    if (
+        name in EVENT_TYPE_FIELDS
+        or f_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
+        or f_low.endswith((
+            "_flag",
+            "_ft",
+            "_currency",
+            "_code",
+            "_person",
+            "_bk",
+            "_company_count",
+            "_rank_derivative",
+            "_derivative",
+        ))
+        or "deferred_tax" in f_low
+    ):
+        return True
+    if obj is not None:
+        ds_id = str(getattr(obj, "dataset_id", "") or "").lower()
+        subcat = str(getattr(obj, "subcategory", "") or "").lower()
+        desc_low = str(getattr(obj, "description", "") or "").lower()
+        cat_low = str(getattr(obj, "category", "") or "").lower()
+        if (
+            ds_id == "fundamental2"
+            or ds_id == "model16"
+            or ds_id.startswith("model")
+            or "footnote" in subcat
+            or "forecast type" in desc_low
+            or (cat_low == "model" and f_low.endswith("_derivative"))
+        ):
+            return True
+    return False
 
 def _curate_grouping_fields(catalog: Any, max_fields: int = 8) -> list[str]:
     """Curate a concise list of common categorical grouping fields to prevent token bloat.
@@ -62,8 +104,6 @@ def _resolve_thematic_fields(
     """Resolve thematic fields using Vector/Hybrid semantic search and strict blacklisting."""
     if catalog is None:
         return []
-
-    from brain_research.domain.alpha import EVENT_TYPE_FIELDS
 
     field_map = getattr(catalog, "field_map", {})
     all_names = sorted(list(getattr(catalog, "field_names", [])))
@@ -133,26 +173,6 @@ def _resolve_thematic_fields(
         CANONICAL_FUNDAMENTAL_FIELDS,
         _metric_stem,
     )
-    from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
-
-    def _is_invalid_thematic_field(name: str, obj: Any) -> bool:
-        if obj is not None and not is_valid_alpha_matrix_field(obj, min_coverage=0.65):
-            return True
-        f_low = name.lower()
-        if (
-            name in EVENT_TYPE_FIELDS
-            or f_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
-            or f_low.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
-            or "deferred_tax" in f_low
-        ):
-            return True
-        if obj is not None:
-            ds_id = str(getattr(obj, "dataset_id", "") or "").lower()
-            subcat = str(getattr(obj, "subcategory", "") or "").lower()
-            desc_low = str(getattr(obj, "description", "") or "").lower()
-            if ds_id == "fundamental2" or "footnote" in subcat or "forecast type" in desc_low:
-                return True
-        return False
 
     target_cats: set[str] = set()
     if hypothesis:
