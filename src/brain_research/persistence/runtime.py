@@ -871,12 +871,16 @@ class DomainStateRepository:
         self, *, candidate_id: str, decision: EvaluationDecision
     ) -> None:
         with Session(self.engine) as session, session.begin():
-            existing = session.execute(
-                select(EvaluationRecord)
-                .where(EvaluationRecord.candidate_id == candidate_id)
-                .where(EvaluationRecord.policy_version == decision.policy_version)
-                .limit(1)
-            ).scalars().first()
+            existing = (
+                session.execute(
+                    select(EvaluationRecord)
+                    .where(EvaluationRecord.candidate_id == candidate_id)
+                    .where(EvaluationRecord.policy_version == decision.policy_version)
+                    .limit(1)
+                )
+                .scalars()
+                .first()
+            )
             if existing is not None:
                 # Update if new decision has passed=True or more recent outcome
                 if decision.passed or not existing.passed:
@@ -1122,7 +1126,9 @@ class DomainStateRepository:
             patterns = list(record.patterns_json or [])
 
             if category is not None:
-                cat_str = category.value if hasattr(category, "value") else str(category)
+                cat_str = (
+                    category.value if hasattr(category, "value") else str(category)
+                )
                 cat_clean = cat_str.strip().lower()
                 patterns = [
                     p
@@ -1231,6 +1237,32 @@ class DomainStateRepository:
                     )
                 )
 
+    def load_historical_hypothesis_signatures(
+        self,
+        *,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        """Load lightweight historical hypothesis signatures for long-horizon deduplication (ADR-215)."""
+        with Session(self.engine) as session:
+            stmt = (
+                select(
+                    ResearchHypothesisRecord.hypothesis_id,
+                    ResearchHypothesisRecord.title,
+                    ResearchHypothesisRecord.statement,
+                )
+                .order_by(ResearchHypothesisRecord.created_at.desc())
+                .limit(limit)
+            )
+            rows = session.execute(stmt).all()
+            return [
+                {
+                    "hypothesis_id": str(r[0]),
+                    "title": str(r[1] or ""),
+                    "statement": str(r[2] or ""),
+                }
+                for r in rows
+            ]
+
     def load_research_memory(
         self,
         *,
@@ -1252,7 +1284,10 @@ class DomainStateRepository:
             if category_str:
                 findings_stmt = findings_stmt.where(
                     (ResearchFindingRecord.category == category_str)
-                    | (func.lower(ResearchFindingRecord.category) == category_str.lower())
+                    | (
+                        func.lower(ResearchFindingRecord.category)
+                        == category_str.lower()
+                    )
                 )
             findings_stmt = findings_stmt.order_by(
                 ResearchFindingRecord.created_at.desc()

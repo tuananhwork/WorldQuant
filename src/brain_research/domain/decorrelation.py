@@ -18,14 +18,41 @@ ADR-215: Extracted into independent domain module.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from brain_research.domain.models import DecorrelationPreCheckResult
 
+GROUPING_FIELDS: frozenset[str] = frozenset(
+    {"subindustry", "industry", "sector", "country", "market", "exchange"}
+)
+
+
+def _extract_fields_from_expr(expr: str) -> list[str]:
+    """Safely extract factor datafields from an expression using AST evaluator."""
+    if not expr or not isinstance(expr, str):
+        return []
+    try:
+        from brain_research.domain.ast_evaluator import extract_field_nodes, parse_ast
+
+        tree = parse_ast(expr)
+        return [
+            f.name
+            for f in extract_field_nodes(tree)
+            if f.name and f.name.lower() not in GROUPING_FIELDS
+        ]
+    except Exception:
+        import re
+
+        tokens = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", expr)
+        return [
+            t for t in tokens if t.lower() not in GROUPING_FIELDS and not t.isdigit()
+        ]
+
 
 def check_in_memory_decorrelation(
     candidate_fields: list[str],
-    submitted_alphas: list[dict[str, Any]],
+    submitted_alphas: Sequence[dict[str, Any] | Any],
     max_allowed_jaccard: float = 0.60,
 ) -> DecorrelationPreCheckResult:
     """Pre-check Jaccard field similarity against submitted alphas in memory.
@@ -36,7 +63,7 @@ def check_in_memory_decorrelation(
 
     Args:
         candidate_fields: Data fields used by the candidate alpha.
-        submitted_alphas: Historical submitted alphas with their field sets.
+        submitted_alphas: Historical submitted alphas with their field sets or expressions.
         max_allowed_jaccard: Maximum allowed Jaccard similarity threshold.
 
     Returns:
@@ -44,7 +71,9 @@ def check_in_memory_decorrelation(
         and conflict details if any.
     """
     candidate_set = {
-        f.strip().lower() for f in candidate_fields if isinstance(f, str) and f.strip()
+        f.strip().lower()
+        for f in candidate_fields
+        if isinstance(f, str) and f.strip() and f.strip().lower() not in GROUPING_FIELDS
     }
 
     if not candidate_set or not submitted_alphas:
@@ -61,21 +90,52 @@ def check_in_memory_decorrelation(
     worst_conflicts: list[str] = []
 
     for submitted in submitted_alphas:
-        alpha_id = str(
-            submitted.get("alpha_id")
-            or submitted.get("id")
-            or submitted.get("candidate_id")
-            or "unknown"
-        )
-        raw_fields = (
-            submitted.get("fields")
-            or submitted.get("candidate_fields")
-            or submitted.get("used_fields")
-            or submitted.get("data_fields")
-            or []
-        )
+        if isinstance(submitted, dict):
+            alpha_id = str(
+                submitted.get("alpha_id")
+                or submitted.get("id")
+                or submitted.get("candidate_id")
+                or "unknown"
+            )
+            raw_fields = (
+                submitted.get("fields")
+                or submitted.get("candidate_fields")
+                or submitted.get("used_fields")
+                or submitted.get("data_fields")
+                or []
+            )
+            expr = submitted.get("expression")
+        elif isinstance(submitted, str):
+            alpha_id = "submitted_expr"
+            raw_fields = []
+            expr = submitted
+        else:
+            alpha_id = str(
+                getattr(submitted, "alpha_id", None)
+                or getattr(submitted, "external_id", None)
+                or getattr(submitted, "candidate_id", None)
+                or getattr(submitted, "id", None)
+                or getattr(submitted, "operation_key", None)
+                or "unknown"
+            )
+            raw_fields = (
+                getattr(submitted, "fields", None)
+                or getattr(submitted, "candidate_fields", None)
+                or getattr(submitted, "used_fields", None)
+                or getattr(submitted, "data_fields", None)
+                or []
+            )
+            expr = getattr(submitted, "expression", None)
+
+        if not raw_fields and expr and isinstance(expr, str):
+            raw_fields = _extract_fields_from_expr(expr)
+
         submitted_set = {
-            f.strip().lower() for f in raw_fields if isinstance(f, str) and f.strip()
+            f.strip().lower()
+            for f in raw_fields
+            if isinstance(f, str)
+            and f.strip()
+            and f.strip().lower() not in GROUPING_FIELDS
         }
 
         intersection = candidate_set & submitted_set
