@@ -32,8 +32,8 @@ def test_fitness_diagnostic_identifies_return_deficit_when_turnover_low() -> Non
     # R_req = (1.0^2 * 0.125) / 1.25^2 = 0.125 / 1.5625 = 0.080 (8.0%)
     assert pytest.approx(diag.required_returns, rel=1e-3) == 0.080
     assert pytest.approx(diag.return_deficit, rel=1e-3) == 0.015
-    assert "DO NOT increase decay smoothing" in diag.mathematical_directive
-    assert "signed_power" in diag.mathematical_directive
+    assert "RETURN DEFICIT" in diag.mathematical_directive
+    assert "Trade-off analysis" in diag.mathematical_directive
 
 
 def test_fitness_diagnostic_identifies_turnover_churn_when_turnover_high() -> None:
@@ -178,7 +178,10 @@ def test_modeler_refinement_prompt_contains_exact_mathematical_diagnostic() -> N
 
     # 2. User prompt must contain exact mathematical diagnostic and required returns
     assert "mathematical_fitness_diagnostic" in user_prompt
-    assert "DO NOT increase decay smoothing" in user_prompt or "RETURN DEFICIT" in user_prompt
+    assert (
+        "DO NOT increase decay smoothing" in user_prompt
+        or "RETURN DEFICIT" in user_prompt
+    )
 
 
 def test_optimizer_engine_generates_deterministic_grid_variants() -> None:
@@ -238,5 +241,3 @@ def test_pure_llm_zero_theme_sovereignty_adr218() -> None:
         assert any("export.arxiv.org" in s for s in resolved_sources)
     finally:
         service.close()
-
-

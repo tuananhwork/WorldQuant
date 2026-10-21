@@ -43,6 +43,7 @@ def _get_dynamic_prompt_fields() -> tuple[str, ...]:
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = _get_dynamic_prompt_fields()
 
+
 def _legacy_select_prompt_fields(
     catalog: BrainCatalog | Any,
     packet: ResearchPacket,
@@ -147,8 +148,7 @@ def _legacy_select_prompt_fields(
 
     short_horizon = is_short_horizon_context(topic=candidate_topic, packet=packet)
     catalog_meta_dict = {
-        getattr(f, "name", str(f)): f
-        for f in getattr(catalog, "fields", []) or []
+        getattr(f, "name", str(f)): f for f in getattr(catalog, "fields", []) or []
     }
 
     def add_catalog_field(field_name: str) -> None:
@@ -251,7 +251,6 @@ def _legacy_select_prompt_fields(
     return sorted(selected_set)[:64]
 
 
-
 def _resolve_catalog_fields(
     catalog: BrainCatalog | Any,
     field_names: Any,
@@ -333,8 +332,20 @@ def _resolve_catalog_fields(
             clean_fname = re.sub(r"[^a-z0-9]", "", fname_low)
 
             if (
-                fname_low.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
-                or fname_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
+                fname_low.endswith(
+                    (
+                        "_flag",
+                        "_ft",
+                        "_currency",
+                        "_code",
+                        "_person",
+                        "_bk",
+                        "_company_count",
+                    )
+                )
+                or fname_low.startswith(
+                    ("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_")
+                )
                 or "forecast type" in fdesc_low
             ):
                 continue
@@ -433,7 +444,9 @@ def _select_prompt_fields(
             raise CatalogContextUnsupportedError(
                 "Vector retrieval returned fewer than four fields satisfying the catalog gates"
             )
-        has_opt_risk, opt_risk_fields = check_options_coverage_sparsity(vfr_fields, catalog)
+        has_opt_risk, opt_risk_fields = check_options_coverage_sparsity(
+            vfr_fields, catalog
+        )
         compatibility = {
             "compatibility_score": 1.0,
             "is_supported": True,
@@ -541,7 +554,9 @@ def _format_prompt_operators(
         if isinstance(op, dict):
             definition = op.get("signature") or op.get("definition")
 
-        if definition and str(definition).strip():
+        if name in ("winsorize", "scale"):
+            rendered = f"{name}(x)"
+        elif definition and str(definition).strip():
             rendered = str(definition).strip()
         else:
             min_args = (
@@ -789,7 +804,13 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
     slots = organize_structural_field_slots(field_names, catalog)
     slots_header = format_structural_slots_for_prompt(slots)
 
-    return "Allowed fields by Category:\n" + "\n".join(lines) + "\n\n" + slots_header + "\n"
+    return (
+        "Allowed fields by Category:\n"
+        + "\n".join(lines)
+        + "\n\n"
+        + slots_header
+        + "\n"
+    )
 
 
 @dataclass
@@ -820,13 +841,35 @@ def organize_structural_field_slots(
     economic signals from scale normalizers, liquidity interactions, and group anchors.
     """
     scale_normalizer_terms = (
-        "cap", "enterprise_value", "assets", "sales", "revenue",
-        "equity", "debt", "invested_capital", "ebitda", "ebit",
+        "cap",
+        "enterprise_value",
+        "assets",
+        "sales",
+        "revenue",
+        "equity",
+        "debt",
+        "invested_capital",
+        "ebitda",
+        "ebit",
     )
     interaction_terms = (
-        "adv", "volume", "sharesout", "shares", "turnover", "returns",
-        "vwap", "open", "close", "high", "low", "volatility", "risk",
-        "beta", "corr", "skew", "kurtosis",
+        "adv",
+        "volume",
+        "sharesout",
+        "shares",
+        "turnover",
+        "returns",
+        "vwap",
+        "open",
+        "close",
+        "high",
+        "low",
+        "volatility",
+        "risk",
+        "beta",
+        "corr",
+        "skew",
+        "kurtosis",
     )
     grouping_canonical = ["subindustry", "industry", "sector", "market"]
 
@@ -861,7 +904,13 @@ def organize_structural_field_slots(
         if name_lower in ("country", "exchange"):
             slots.grouping_fields.append(name)
             seen_in_slots.add(name_lower)
-        elif set(name_lower.split("_")) & {"estimate", "stddev", "dispersion", "revision", "revisions"}:
+        elif set(name_lower.split("_")) & {
+            "estimate",
+            "stddev",
+            "dispersion",
+            "revision",
+            "revisions",
+        }:
             slots.signal_fields.append(name)
             seen_in_slots.add(name_lower)
         elif _matches_terms(name_lower, scale_normalizer_terms):
@@ -875,6 +924,7 @@ def organize_structural_field_slots(
             seen_in_slots.add(name_lower)
 
     return slots
+
 
 def format_structural_slots_for_prompt(slots: StructuralFieldSlots) -> str:
     """Format structural functional slots into clear role-based expression guidance (ADR-165)."""

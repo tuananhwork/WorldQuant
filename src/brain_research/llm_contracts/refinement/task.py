@@ -55,8 +55,12 @@ class SyntaxRepairTask(BaseLLMTask[SyntaxRepairInput, SyntaxRepairResponse]):
         strict_schema: bool = True,
     ) -> SyntaxRepairResponse:
         result = super().execute(
-            client, input_data, temperature=temperature, max_tokens=max_tokens,
-            metadata=metadata, strict_schema=strict_schema,
+            client,
+            input_data,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            metadata=metadata,
+            strict_schema=strict_schema,
         )
         _validate_syntax_repair_boundary(
             input_data.broken_expression,
@@ -91,7 +95,9 @@ def _validate_syntax_repair_boundary(
     group_fields = {"subindustry", "industry", "sector", "market"}
     hints = hints or []
     err_text = f"{syntax_error_message} {' '.join(hints)}".lower()
-    is_arity_error = "arity" in err_text or "argument" in err_text or "winsorize" in err_text
+    is_arity_error = (
+        "arity" in err_text or "argument" in err_text or "winsorize" in err_text
+    )
 
     # Extract non-group financial field names in order
     def _extract_ordered_fields(expr: str) -> list[str]:
@@ -112,7 +118,9 @@ def _validate_syntax_repair_boundary(
 
     # 1. Non-group economic data dependencies must be preserved in order
     if broken_fields != repaired_fields:
-        raise ValueError("Syntax repair requires semantic redesign; return to the modeler")
+        raise ValueError(
+            "Syntax repair requires semantic redesign; return to the modeler"
+        )
 
     # 2. Extract numeric parameters
     def _extract_numbers(expr: str) -> list[Decimal]:
@@ -126,7 +134,9 @@ def _validate_syntax_repair_boundary(
         for num in broken_nums:
             if num not in repaired_nums:
                 if not is_arity_error:
-                    raise ValueError("Syntax repair requires semantic redesign; return to the modeler")
+                    raise ValueError(
+                        "Syntax repair requires semantic redesign; return to the modeler"
+                    )
 
     # 3. Detect unauthorized operator substitutions on simple binary formulas
     broken_ops = re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(", broken)
@@ -139,4 +149,6 @@ def _validate_syntax_repair_boundary(
             and r_root in {"divide", "multiply", "add", "subtract"}
             and b_root != r_root
         ):
-            raise ValueError("Syntax repair requires semantic redesign; return to the modeler")
+            raise ValueError(
+                "Syntax repair requires semantic redesign; return to the modeler"
+            )

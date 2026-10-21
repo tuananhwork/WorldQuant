@@ -107,6 +107,31 @@ def test_research_agent_propagates_simulation_settings_to_goal() -> None:
     assert goal_dict["target_region"] == "USA"
 
 
+def test_research_agent_passes_derived_goal_to_resolve_packet() -> None:
+    """_research_agent passes derived goal from simulation_settings to resolve_packet."""
+    packet = _make_sample_packet()
+    mock_research_agent = MagicMock()
+    mock_research_agent.resolve_packet.return_value = packet
+
+    state = initial_state(
+        run_id="run-test-resolve",
+        iteration_id="iteration-1",
+        simulation_settings={"region": "USA", "universe": "TOP200", "delay": "1"},
+    )
+    state["research_topic"] = "value"
+
+    node_fn = _research_agent(provider=None, seed_packet=None, research_agent=mock_research_agent)
+    _ = node_fn(state)
+
+    assert mock_research_agent.resolve_packet.called
+    kwargs = mock_research_agent.resolve_packet.call_args[1]
+    passed_goal = kwargs.get("goal")
+    assert passed_goal is not None
+    assert getattr(passed_goal, "target_universe", None) == "TOP200"
+    assert getattr(passed_goal, "target_region", None) == "USA"
+
+
+
 def test_expression_agent_uses_experiment_plan_universe() -> None:
     """_expression_agent respects target_universe from experiment_plan over default."""
     packet = _make_sample_packet()

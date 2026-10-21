@@ -63,6 +63,35 @@ def _research_agent(
         import brain_research.graph.autonomous as auto
 
         mem_dict = auto._ensure_research_memory_loaded(current)
+        target_univ = (
+            current.simulation_settings.get("universe")
+            if current.simulation_settings
+            else None
+        ) or (
+            current.research_goal.target_universe
+            if current.research_goal
+            else "TOP3000"
+        ) or "TOP3000"
+        target_reg = (
+            current.simulation_settings.get("region")
+            if current.simulation_settings
+            else None
+        ) or (
+            current.research_goal.target_region
+            if current.research_goal
+            else "USA"
+        ) or "USA"
+        goal = current.research_goal or ResearchGoal(
+            goal_id=f"goal-{current.run_id}",
+            description=(
+                f"Autonomous quantitative research for '{current.research_topic}'"
+                if current.research_topic
+                else "Autonomous data-driven quantitative alpha research"
+            ),
+            target_universe=target_univ,
+            target_region=target_reg,
+        )
+
         if research_agent is not None:
             eval_reasons = (
                 current.evaluation.rejection_reasons if current.evaluation else None
@@ -74,7 +103,7 @@ def _research_agent(
                 provider=provider,
                 rejection_reasons=eval_reasons or current.errors,
                 memory=mem_dict or current.research_memory,
-                goal=current.research_goal,
+                goal=goal,
                 catalog=current.catalog,
             )
         else:
@@ -92,27 +121,6 @@ def _research_agent(
 
         if mem_dict and packet is not None:
             packet = _inject_memory_lessons_into_packet(packet, mem_dict)
-
-        target_univ = (
-            current.simulation_settings.get("universe")
-            if current.simulation_settings
-            else "TOP3000"
-        ) or "TOP3000"
-        target_reg = (
-            current.simulation_settings.get("region")
-            if current.simulation_settings
-            else "USA"
-        ) or "USA"
-        goal = current.research_goal or ResearchGoal(
-            goal_id=f"goal-{current.run_id}",
-            description=(
-                f"Autonomous quantitative research for '{current.research_topic}'"
-                if current.research_topic
-                else "Autonomous data-driven quantitative alpha research"
-            ),
-            target_universe=target_univ,
-            target_region=target_reg,
-        )
 
         output = _with_event(
             current,

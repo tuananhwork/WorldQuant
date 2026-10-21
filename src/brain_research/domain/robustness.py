@@ -338,6 +338,8 @@ class RobustnessAnalyzer:
         experiments: list[CandidateExperiment] | list[Experiment] | Any,
         total_trials: int = 1,
         all_trial_sharpes: list[float] | None = None,
+        base_sharpe: float | None = None,
+        max_drop_tolerance: float = 0.30,
         min_configurations: int = 2,
         min_pass_rate: float = 0.75,
         ledger: GlobalExperimentLedger | Sequence[LedgerEntry] | None = None,
@@ -359,8 +361,23 @@ class RobustnessAnalyzer:
         sharpe_values: list[float] = []
         turnover_values: list[float] = []
         all_failures: list[str] = []
-        passed_count = 0
 
+        for exp in experiments:
+            metrics = exp.metrics if hasattr(exp, "metrics") else {}
+            s = metrics.get("sharpe")
+            if s is not None and isinstance(s, (int, float)):
+                sharpe_values.append(float(s))
+            t = metrics.get("turnover")
+            if t is not None and isinstance(t, (int, float)):
+                turnover_values.append(float(t))
+
+        effective_base_sharpe = (
+            base_sharpe
+            if base_sharpe is not None
+            else (sharpe_values[0] if sharpe_values else 1.25)
+        )
+
+        passed_count = 0
         for exp in experiments:
             metrics = exp.metrics if hasattr(exp, "metrics") else {}
             passed = (
@@ -368,6 +385,26 @@ class RobustnessAnalyzer:
                 if (hasattr(exp, "evaluation") and exp.evaluation)
                 else False
             )
+            s = metrics.get("sharpe")
+            # If not passed under strict IS qualification policy, check relative drop tolerance
+            # for robustness variants (parameter perturbation, decay variations).
+            # A parameter perturbation is robust if it preserves positive Sharpe and does not drop
+            # by more than max_drop_tolerance (e.g. 30%) from base_sharpe.
+            if (
+                not passed
+                and test_type in (
+                    RobustnessTestType.PARAMETER_PERTURBATION,
+                    RobustnessTestType.DECAY,
+                )
+                and s is not None
+                and isinstance(s, (int, float))
+            ):
+                s_float = float(s)
+                if s_float > 0.0 and effective_base_sharpe > 0.0:
+                    rel_drop = (effective_base_sharpe - s_float) / effective_base_sharpe
+                    if rel_drop <= max_drop_tolerance:
+                        passed = True
+
             if passed:
                 passed_count += 1
             rej_reasons = (
@@ -376,13 +413,6 @@ class RobustnessAnalyzer:
             for r in rej_reasons:
                 if r not in all_failures:
                     all_failures.append(r)
-
-            s = metrics.get("sharpe")
-            if s is not None and isinstance(s, (int, float)):
-                sharpe_values.append(float(s))
-            t = metrics.get("turnover")
-            if t is not None and isinstance(t, (int, float)):
-                turnover_values.append(float(t))
 
             cfg_dict = getattr(exp, "experiment_config", {}) or {}
             cfg_name = cfg_dict.get(
@@ -463,7 +493,7 @@ class RobustnessAnalyzer:
                     )
                 )
 
-        base_sharpe = sharpe_values[0] if sharpe_values else 1.25
+        base_sharpe = effective_base_sharpe
         global_report = DeflatedSharpeCalculator.compute_dsr_with_ledger(
             observed_sharpe=base_sharpe,
             ledger=ledger_obj,
@@ -502,7 +532,10 @@ class RobustnessAnalyzer:
                 f"(std={std_s:.2f}), DSR={dsr:.2f}."
             )
         elif (
-            ((metric_stability.get("mean_sharpe", 0.0) >= 1.70) or (bool(sharpe_values) and max(sharpe_values) >= 1.80))
+            (
+                (metric_stability.get("mean_sharpe", 0.0) >= 1.70)
+                or (bool(sharpe_values) and max(sharpe_values) >= 1.80)
+            )
             and pass_rate >= 0.60
             and not cliff_detected
             and dsr >= 0.80

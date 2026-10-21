@@ -229,7 +229,9 @@ class RobustnessService:
                 try:
                     univ_obs.update(
                         output={
-                            "status": univ_sim.status.value if hasattr(univ_sim.status, "value") else str(univ_sim.status),
+                            "status": univ_sim.status.value
+                            if hasattr(univ_sim.status, "value")
+                            else str(univ_sim.status),
                             "passed": univ_eval.passed,
                             "sharpe": (univ_sim.metrics or {}).get("sharpe"),
                             "fitness": (univ_sim.metrics or {}).get("fitness"),
@@ -378,11 +380,19 @@ class RobustnessService:
                     var_sim = browser.simulate(var_req)
                     if remaining is not None:
                         remaining -= 1
+                    rob_eval_policy = eval_policy
+                    if base_sharpe > 0:
+                        rob_eval_policy = eval_policy.model_copy(
+                            update={
+                                "min_sharpe": max(0.60, base_sharpe * (1.0 - 0.30)),
+                                "min_fitness": 0.50,
+                            }
+                        )
                     var_eval = evaluate_simulation(
                         candidate_id=var.candidate_id,
                         metrics=var_sim.metrics,
                         metric_sets=var_sim.metric_sets,
-                        policy=eval_policy,
+                        policy=rob_eval_policy,
                         metrics_source=var_sim.metrics_source,
                         quality_grade=var_sim.quality_grade,
                         checks=var_sim.checks,
@@ -392,7 +402,9 @@ class RobustnessService:
                         try:
                             var_obs.update(
                                 output={
-                                    "status": var_sim.status.value if hasattr(var_sim.status, "value") else str(var_sim.status),
+                                    "status": var_sim.status.value
+                                    if hasattr(var_sim.status, "value")
+                                    else str(var_sim.status),
                                     "passed": var_eval.passed,
                                     "sharpe": (var_sim.metrics or {}).get("sharpe"),
                                     "fitness": (var_sim.metrics or {}).get("fitness"),
@@ -433,6 +445,7 @@ class RobustnessService:
             experiments=experiments,
             total_trials=max(len(trial_sharpes or []), len(experiments)),
             all_trial_sharpes=trial_sharpes,
+            base_sharpe=base_sharpe,
         )
         if early_stopped_variant:
             report.details["early_stopped"] = True
@@ -450,6 +463,8 @@ class RobustnessService:
         experiments: list[CandidateExperiment] | list[Experiment] | Any,
         total_trials: int = 1,
         all_trial_sharpes: list[float] | None = None,
+        base_sharpe: float | None = None,
+        max_drop_tolerance: float = 0.30,
     ) -> RobustnessReport:
         """Synthesize multi-configuration evidence into an authoritative report."""
         return self.analyzer.analyze(
@@ -459,4 +474,6 @@ class RobustnessService:
             experiments=experiments,
             total_trials=total_trials,
             all_trial_sharpes=all_trial_sharpes,
+            base_sharpe=base_sharpe,
+            max_drop_tolerance=max_drop_tolerance,
         )

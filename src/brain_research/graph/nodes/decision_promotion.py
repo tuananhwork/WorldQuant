@@ -93,8 +93,14 @@ def _optimize_agent(
     from brain_research.config import load_settings
 
     settings = load_settings()
-    active_modeler = modeler or (getattr(alpha_agent, "modeler", None) if alpha_agent else None)
-    if active_modeler is None and optimizer_engine is not None and getattr(optimizer_engine, "modeler", None) is not None:
+    active_modeler = modeler or (
+        getattr(alpha_agent, "modeler", None) if alpha_agent else None
+    )
+    if (
+        active_modeler is None
+        and optimizer_engine is not None
+        and getattr(optimizer_engine, "modeler", None) is not None
+    ):
         active_modeler = optimizer_engine.modeler
     if active_modeler is None:
         try:
@@ -143,10 +149,18 @@ def _optimize_agent(
             else 0.0
         )
         min_sh_policy = float(
-            getattr(current.evaluation_policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25
+            getattr(
+                current.evaluation_policy, "min_sharpe", settings.evaluation_min_sharpe
+            )
+            or 1.25
         )
         min_fit_policy = float(
-            getattr(current.evaluation_policy, "min_fitness", settings.evaluation_min_fitness) or 1.0
+            getattr(
+                current.evaluation_policy,
+                "min_fitness",
+                settings.evaluation_min_fitness,
+            )
+            or 1.0
         )
 
         # ADR-124 & ADR-154 Strict Viability Gate:
@@ -161,17 +175,17 @@ def _optimize_agent(
                 or eval_sharpe >= 1.00
                 or eval_sharpe >= 1.20
                 or eval_sharpe >= 0.95 * min_sh_policy
-                or (eval_sharpe >= 0.90 * min_sh_policy and eval_fitness >= 0.70 * min_fit_policy)
+                or (
+                    eval_sharpe >= 0.90 * min_sh_policy
+                    and eval_fitness >= 0.70 * min_fit_policy
+                )
                 or (cand_pnl >= 1000000.0 and eval_sharpe >= 1.00)
                 or (
                     cand_pnl > 1000000.0
                     and eval_sharpe >= 0.50 * min_sh_policy
                     and cand_turnover <= 0.35
                 )
-                or (
-                    eval_sharpe <= -0.90 * min_sh_policy
-                    and abs(cand_pnl) >= 1000000.0
-                )
+                or (eval_sharpe <= -0.90 * min_sh_policy and abs(cand_pnl) >= 1000000.0)
             )
         )
         if (
@@ -183,6 +197,16 @@ def _optimize_agent(
             return state
 
         opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+        if current.simulation and current.simulation.settings:
+            opt_settings.update(dict(current.simulation.settings))
+        elif current.candidate:
+            cand_settings = getattr(current.candidate, "simulation_settings", None)
+            if isinstance(cand_settings, dict):
+                opt_settings.update(dict(cand_settings))
+
+        # [GUARD:PRESERVE_SIMULATION_SETTINGS] Preserve candidate's verified universe and decay!
+        # Do not override candidate's universe (e.g. TOP200, TOP1000) with settings.optimized_universe (TOP3000),
+        # as cross-universe transfer dilutes factor effectiveness and breaks targeted anomalies.
         if (
             eval_sharpe >= float(settings.evaluation_min_sharpe or 1.25)
             or cand_pnl > settings.elite_alpha_pnl_threshold
@@ -192,13 +216,19 @@ def _optimize_agent(
                 and cand_turnover < settings.churn_turnover_tier2_threshold
             )
         ):
-            opt_settings["universe"] = settings.optimized_universe
-            opt_settings["decay"] = settings.optimized_decay
-            opt_settings["truncation"] = str(settings.optimized_truncation)
+            if not opt_settings.get("universe"):
+                opt_settings["universe"] = settings.optimized_universe
+            if "decay" not in opt_settings:
+                opt_settings["decay"] = settings.optimized_decay
+            if settings.optimized_truncation:
+                opt_settings["truncation"] = str(settings.optimized_truncation)
             opt_settings["pasteurization"] = "ON"
             opt_settings["nan_handling"] = "OFF"
             opt_settings["nanHandling"] = "OFF"
-            opt_settings["neutralization"] = settings.optimized_neutralization
+            if settings.optimized_neutralization and not opt_settings.get(
+                "neutralization"
+            ):
+                opt_settings["neutralization"] = settings.optimized_neutralization
 
         deadline_at = current.started_at + timedelta(
             seconds=current.policy.limits.max_duration_seconds
@@ -221,7 +251,11 @@ def _optimize_agent(
                 parallel_workers=getattr(settings, "optimizer_parallel_simulations", 4),
                 hypothesis=(
                     getattr(current, "current_hypothesis", None)
-                    or (current.hypotheses[0] if getattr(current, "hypotheses", None) else None)
+                    or (
+                        current.hypotheses[0]
+                        if getattr(current, "hypotheses", None)
+                        else None
+                    )
                 ),
                 packet=getattr(current, "seed_packet", None),
                 initial_variants=(
@@ -305,10 +339,13 @@ def _optimize_agent(
                 CandidateExperiment,
                 CandidateStatus,
             )
+
             eval_status = (
                 CandidateStatus.EVALUATED
                 if result.best_evaluation is not None
-                else getattr(result.best_candidate, "status", CandidateStatus.STATIC_VALID)
+                else getattr(
+                    result.best_candidate, "status", CandidateStatus.STATIC_VALID
+                )
             )
             best_cand = result.best_candidate.model_copy(update={"status": eval_status})
             output["candidate"] = best_cand.model_dump(mode="json")
@@ -325,7 +362,9 @@ def _optimize_agent(
             )
             existing_exps = list(current.experiments or [])
             formatted_exps: list[dict[str, Any]] = [
-                e.model_dump(mode="json") if hasattr(e, "model_dump") else cast(dict[str, Any], e)
+                e.model_dump(mode="json")
+                if hasattr(e, "model_dump")
+                else cast(dict[str, Any], e)
                 for e in existing_exps
             ]
             formatted_exps.append(opt_exp.model_dump(mode="json"))
@@ -350,10 +389,21 @@ def _robustness_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        cand_expr = getattr(current.candidate, "expression", None) if current.candidate else None
-        if current.candidate is None or not cand_expr or cand_expr == "PENDING_GENERATION":
+        cand_expr = (
+            getattr(current.candidate, "expression", None)
+            if current.candidate
+            else None
+        )
+        if (
+            current.candidate is None
+            or not cand_expr
+            or cand_expr == "PENDING_GENERATION"
+        ):
             output = _with_event(
-                current, "robustness_agent", "ROBUSTNESS_SKIPPED", reason="NO_VALID_CANDIDATE"
+                current,
+                "robustness_agent",
+                "ROBUSTNESS_SKIPPED",
+                reason="NO_VALID_CANDIDATE",
             )
             output["status"] = RunStatus.RUNNING.value
             output["robustness_report"] = None
@@ -403,7 +453,9 @@ def _robustness_agent(
 
         # ADR-192: Synchronize Robustness Simulation Settings with Candidate / Optimizer
         # Prefer the candidate's actual simulation settings (decay=0, truncation=0.05) over stale defaults
-        effective_base_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
+        effective_base_settings = dict(
+            current.simulation_settings or DEFAULT_SIMULATION_SETTINGS
+        )
         if current.simulation and current.simulation.settings:
             effective_base_settings.update(dict(current.simulation.settings))
         elif current.candidate:
@@ -446,7 +498,10 @@ def _robustness_agent(
             experiments: list[CandidateExperiment] = []
             early_stopped = False
             for idx, variant in enumerate(robustness_variants, 1):
-                clean_var_expr, clean_var_settings = variant.expression, dict(effective_base_settings)
+                clean_var_expr, clean_var_settings = (
+                    variant.expression,
+                    dict(effective_base_settings),
+                )
                 if expression_validation_errors(
                     clean_var_expr, current.catalog or default_catalog()
                 ):
@@ -488,12 +543,22 @@ def _robustness_agent(
                         early_stopped = True
                         if rob_test_obs is not None and hasattr(rob_test_obs, "update"):
                             try:
-                                rob_test_obs.update(output={"status": "TIMEOUT", "error": str(exc)})
+                                rob_test_obs.update(
+                                    output={"status": "TIMEOUT", "error": str(exc)}
+                                )
                             except Exception:
                                 pass
                         break
+                    rob_eval_policy = current.evaluation_policy
+                    if current.evaluation_policy and base_sharpe > 0:
+                        rob_eval_policy = current.evaluation_policy.model_copy(
+                            update={
+                                "min_sharpe": max(0.60, base_sharpe * (1.0 - 0.30)),
+                                "min_fitness": 0.50,
+                            }
+                        )
                     eval_dec = evaluate_simulation(
-                        policy=current.evaluation_policy,
+                        policy=rob_eval_policy,
                         metrics=sim_res.metrics,
                         metric_sets=sim_res.metric_sets,
                         metrics_source=sim_res.metrics_source,
@@ -578,6 +643,7 @@ def _robustness_agent(
                 experiments=experiments,
                 total_trials=max(len(trial_sharpes), len(experiments)),
                 all_trial_sharpes=trial_sharpes if trial_sharpes else None,
+                base_sharpe=base_sharpe,
             )
             if early_stopped:
                 report.details["early_stopped"] = True
@@ -793,7 +859,10 @@ def _submit_preflight_full(
         return output
     if current.candidate is None:
         output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="MISSING_CANDIDATE"
+            current,
+            "submit_preflight",
+            "SUBMISSION_BLOCKED",
+            reason="MISSING_CANDIDATE",
         )
         output["status"] = RunStatus.BLOCKED.value
         return output
@@ -883,13 +952,24 @@ def _submit_preflight_full(
                 promising_alphas.append(active_candidate.expression)
             mem_dict["promising_alphas"] = promising_alphas
 
-            sh_val = float((current.simulation.metrics if current.simulation else {}).get("sharpe", 0.0) or 0.0)
-            fit_val = float((current.simulation.metrics if current.simulation else {}).get("fitness", 0.0) or 0.0)
+            sh_val = float(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "sharpe", 0.0
+                )
+                or 0.0
+            )
+            fit_val = float(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "fitness", 0.0
+                )
+                or 0.0
+            )
             findings_list = list(mem_dict.get("findings") or [])
             findings_list.append(
                 {
                     "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
-                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None) or "hyp-harvested",
+                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
+                    or "hyp-harvested",
                     "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
                     "failure_patterns": [],
                 }
@@ -1025,6 +1105,7 @@ def _make_submit_preflight_node(
     submission_store: SubmissionStore | None = None,
 ) -> Callable[[GraphState], GraphState]:
     """ADR-204: Create submit_preflight node bound with submission_store to persist harvested alphas."""
+
     def node(state: GraphState) -> GraphState:
         return _submit_preflight_full(state, submission_store=submission_store)
 
@@ -1270,13 +1351,18 @@ def _browser_submit(
                         from brain_research.persistence.runtime import (
                             create_runtime_engine,
                         )
+
                         settings_cfg = load_settings()
                         metrics_map = (
                             current.simulation.metrics if current.simulation else {}
                         )
                         sim_settings = dict(
                             current.simulation_settings
-                            or (current.simulation.settings if current.simulation else {})
+                            or (
+                                current.simulation.settings
+                                if current.simulation
+                                else {}
+                            )
                             or {}
                         )
                         region_val = str(sim_settings.get("region", "USA"))

@@ -312,6 +312,65 @@ def test_promotion_policy_rejects_on_parameter_cliff() -> None:
     )
 
 
+def test_robustness_analyzer_accepts_variants_within_drop_tolerance() -> None:
+    """Verify that parameter perturbation variants with moderate drop (e.g. 1.17 from 1.29, <30% drop)
+    are treated as passing the robustness sensitivity test and validated as ROBUST.
+    """
+    analyzer = RobustnessAnalyzer()
+    base_expr = "group_neutralize(signed_power(ts_decay_linear(winsorize(close), 8), 1.3), subindustry)"
+
+    # Variant 1: Lookback perturbed (+20%), Sharpe 1.17 (drop from 1.29 is 9.3% <= 30%)
+    exp1 = CandidateExperiment(
+        candidate=AlphaCandidate(
+            candidate_id="cand-base-is-passed_p-lb-151",
+            expression=base_expr,
+            fingerprint="fp-p1",
+        ),
+        experiment_id="exp-p-151",
+        metrics={"sharpe": 1.17, "fitness": 1.02, "turnover": 0.136},
+        evaluation=EvaluationDecision(
+            candidate_id="cand-base-is-passed_p-lb-151",
+            policy_version="strict-is-v1",
+            passed=False,  # Failed absolute 1.25 hurdle
+            scorecard={"sharpe": 1.17, "fitness": 1.02},
+            rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+        ),
+    )
+
+    # Variant 2: Lookback perturbed (-20%), Sharpe 1.22 (drop from 1.29 is 5.4% <= 30%)
+    exp2 = CandidateExperiment(
+        candidate=AlphaCandidate(
+            candidate_id="cand-base-is-passed_p-lb-101",
+            expression=base_expr,
+            fingerprint="fp-p2",
+        ),
+        experiment_id="exp-p-101",
+        metrics={"sharpe": 1.22, "fitness": 1.08, "turnover": 0.142},
+        evaluation=EvaluationDecision(
+            candidate_id="cand-base-is-passed_p-lb-101",
+            policy_version="strict-is-v1",
+            passed=False,  # Failed absolute 1.25 hurdle
+            scorecard={"sharpe": 1.22, "fitness": 1.08},
+            rejection_reasons=["THRESHOLD_FAILED:sharpe"],
+        ),
+    )
+
+    report = analyzer.analyze(
+        candidate_id="cand-base-is-passed",
+        base_expression=base_expr,
+        test_type=RobustnessTestType.PARAMETER_PERTURBATION,
+        experiments=[exp1, exp2],
+        base_sharpe=1.29,
+        max_drop_tolerance=0.30,
+        total_trials=2,
+    )
+
+    assert report.passed is True
+    assert report.status == RobustnessStatus.ROBUST
+    assert report.pass_rate == 1.0
+    assert report.parameter_cliff_detected is False
+
+
 # ==============================================================================
 # 6. RobustnessService Explicit-Only Suite Generation Tests
 # ==============================================================================

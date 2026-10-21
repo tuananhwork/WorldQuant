@@ -96,35 +96,33 @@ def compute_fitness_mathematical_diagnostic(
             f"Fitness ({fitness:.2f}) meet or exceed policy requirements. Maintain core factor structure."
         )
     elif safe_to <= 0.18:
-        # Turnover is already controlled/optimal. Increasing decay will only destroy returns!
+        # Turnover is already controlled/optimal. Increasing decay further suppresses return magnitude.
         b_type = FitnessBottleneckType.RETURN_DEFICIT
-        title = "RETURN_DEFICIT_TURNOVER_ALREADY_OPTIMAL"
+        title = "RETURN_DEFICIT_TURNOVER_CONTROLLED"
         directive = (
-            f"QUANTITATIVE DIAGNOSTIC (RETURN DEFICIT): Observed Turnover ({safe_to*100:.1f}%) is already "
-            f"within the optimal range (<= 18%). DO NOT increase decay smoothing or lengthen lookbacks, "
-            f"as further smoothing will depress returns and destroy Sharpe ratio! "
-            f"Observed Annualized Return ({safe_ret*100:.1f}%) is below the required {req_returns*100:.1f}% "
+            f"QUANTITATIVE DIAGNOSTIC (RETURN DEFICIT): Observed Turnover ({safe_to * 100:.1f}%) is controlled "
+            f"(<= 18%), but Annualized Return ({safe_ret * 100:.1f}%) is below the required {req_returns * 100:.1f}% "
             f"needed to achieve Target Fitness >= {target_fitness:.2f} at current Sharpe ({sharpe:.2f}). "
-            f"You MUST amplify predictive return spread across deciles using tail-conviction transformations "
-            f"(e.g. non-linear continuous power scaling `signed_power(..., 1.25 - 1.45)` or liquidity conditioning) "
-            f"to boost Annualized Returns from {safe_ret*100:.1f}% to >= {req_returns*100:.1f}%."
+            f"Trade-off analysis: Excessive temporal smoothing tends to compress return magnitude alongside turnover. "
+            f"Consider exploring conviction scaling, non-linear cross-sectional separation, or refining signal interaction "
+            f"to boost Annualized Returns from {safe_ret * 100:.1f}% to >= {req_returns * 100:.1f}%."
         )
     elif safe_to > 0.20 and to_excess > 0:
         if safe_ret < 0.04:
             b_type = FitnessBottleneckType.DUAL_DEFICIT
             title = "DUAL_RETURN_AND_TURNOVER_DEFICIT"
             directive = (
-                f"QUANTITATIVE DIAGNOSTIC (DUAL DEFICIT): Both Annualized Return ({safe_ret*100:.1f}%) "
-                f"and Turnover ({safe_to*100:.1f}% vs maximum {max_to*100:.1f}%) are sub-optimal. "
+                f"QUANTITATIVE DIAGNOSTIC (DUAL DEFICIT): Both Annualized Return ({safe_ret * 100:.1f}%) "
+                f"and Turnover ({safe_to * 100:.1f}% vs maximum {max_to * 100:.1f}%) are sub-optimal. "
                 f"Prioritize signal purity and filter out noisy low-conviction transactions."
             )
         else:
             b_type = FitnessBottleneckType.TURNOVER_CHURN
             title = "EXCESS_TURNOVER_CHURN"
             directive = (
-                f"QUANTITATIVE DIAGNOSTIC (TURNOVER CHURN): Observed Annualized Return ({safe_ret*100:.1f}%) is healthy, "
-                f"but Turnover ({safe_to*100:.1f}%) excessively dampens Fitness via the square root denominator. "
-                f"To achieve Target Fitness >= {target_fitness:.2f}, you MUST compress turnover below {max_to*100:.1f}% "
+                f"QUANTITATIVE DIAGNOSTIC (TURNOVER CHURN): Observed Annualized Return ({safe_ret * 100:.1f}%) is healthy, "
+                f"but Turnover ({safe_to * 100:.1f}%) excessively dampens Fitness via the square root denominator. "
+                f"To achieve Target Fitness >= {target_fitness:.2f}, you MUST compress turnover below {max_to * 100:.1f}% "
                 f"by extending lookback differentials (e.g. ts_delta from 5 to 15-25 days) or introducing "
                 f"temporal decay smoothing (`ts_decay_linear`)."
             )
@@ -133,7 +131,7 @@ def compute_fitness_mathematical_diagnostic(
         title = "NEAR_PASS_FINE_TUNING"
         directive = (
             f"QUANTITATIVE DIAGNOSTIC (NEAR PASS): Observed Sharpe ({sharpe:.2f}) and Fitness ({fitness:.2f}) "
-            f"are within near-pass tolerances. A slight return enhancement (+{(req_returns-safe_ret)*100:.1f}%) "
+            f"are within near-pass tolerances. A slight return enhancement (+{(req_returns - safe_ret) * 100:.1f}%) "
             f"or minor turnover compression will satisfy criteria."
         )
 

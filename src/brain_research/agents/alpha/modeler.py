@@ -62,17 +62,37 @@ def _compute_differential_lineage_contrast(
             c_obj: dict[str, Any] = c_raw if isinstance(c_raw, dict) else {}
             cid = exp.get("candidate_id") or c_obj.get("candidate_id")
             expr = exp.get("expression") or c_obj.get("expression")
-            sim_m = exp.get("metrics") or ((exp.get("simulation") or {}).get("metrics") if isinstance(exp.get("simulation"), dict) else {}) or {}
+            sim_m = (
+                exp.get("metrics")
+                or (
+                    (exp.get("simulation") or {}).get("metrics")
+                    if isinstance(exp.get("simulation"), dict)
+                    else {}
+                )
+                or {}
+            )
         else:
             c_obj_cand = getattr(exp, "candidate", None)
-            cid = getattr(c_obj_cand, "candidate_id", None) if c_obj_cand else getattr(exp, "candidate_id", None)
-            expr = getattr(c_obj_cand, "expression", None) if c_obj_cand else getattr(exp, "expression", None)
+            cid = (
+                getattr(c_obj_cand, "candidate_id", None)
+                if c_obj_cand
+                else getattr(exp, "candidate_id", None)
+            )
+            expr = (
+                getattr(c_obj_cand, "expression", None)
+                if c_obj_cand
+                else getattr(exp, "expression", None)
+            )
             sim_obj = getattr(exp, "simulation", None)
-            sim_m = getattr(exp, "metrics", {}) or (getattr(sim_obj, "metrics", {}) if sim_obj else {}) or {}
+            sim_m = (
+                getattr(exp, "metrics", {})
+                or (getattr(sim_obj, "metrics", {}) if sim_obj else {})
+                or {}
+            )
 
         try:
             sh = float(sim_m.get("sharpe", -999.0) or -999.0)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             sh = -999.0
 
         if cid and cid != curr_cid and sh > peak_sh:
@@ -90,7 +110,7 @@ def _compute_differential_lineage_contrast(
             if v is not None:
                 try:
                     return float(v)
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     pass
         return 0.0
 
@@ -181,7 +201,6 @@ class RefinementService:
 
 
 class AlphaModeler:
-
     def __init__(
         self,
         *,
@@ -227,8 +246,8 @@ class AlphaModeler:
             "   - Quantile Homogeneity: When combining factors via arithmetic add or subtract, ensure both operands share the same distribution space (e.g. both rank-normalized via group_rank/rank, or both standardized via group_zscore). Never subtract or add an unranked continuous product or variable directly with a bounded group_rank [0, 1].\n"
             "   - Dimensional Consistency: Never subtract or add a per-share metric (e.g. cash flow per share, EPS, price) directly with an aggregate financial total (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n"
             "8. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension: wrap denominator in max(abs(denom), 1e-4) or add(abs(denom), 1e-4). "
-            "Bare unconstrained denominators (like divide(x, close) or divide(x, cap)) fail preflight validation and are never simulated.\n"
+            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension: wrap denominator in max(abs(denom), 1e-4) or ensure the denominator is bounded away from zero. "
+            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "9. Diversity & Pure Formulations: Provide 3 to 4 distinct, highly creative mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
             "10. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
         )
@@ -272,9 +291,17 @@ class AlphaModeler:
             if isinstance(candidate, AlphaCandidate)
             else str(candidate.get("expression", ""))
         )
-        raw_min_fit = getattr(policy, "min_fitness", None) or getattr(settings, "evaluation_min_fitness", 1.0) or 1.0
+        raw_min_fit = (
+            getattr(policy, "min_fitness", None)
+            or getattr(settings, "evaluation_min_fitness", 1.0)
+            or 1.0
+        )
         target_min_fit = float(raw_min_fit)
-        raw_min_sh = getattr(policy, "min_sharpe", None) or getattr(settings, "evaluation_min_sharpe", 1.25) or 1.25
+        raw_min_sh = (
+            getattr(policy, "min_sharpe", None)
+            or getattr(settings, "evaluation_min_sharpe", 1.25)
+            or 1.25
+        )
         target_min_sh = float(raw_min_sh)
         cand_hyp_id = (
             candidate.hypothesis_id
@@ -312,13 +339,25 @@ class AlphaModeler:
         sub_universe_sharpe = float(
             sim_metrics.get("sub_universe_sharpe")
             or sim_metrics.get("subUniverseSharpe")
-            or (evaluation.scorecard.get("sub_universe_sharpe") if evaluation and hasattr(evaluation, "scorecard") and evaluation.scorecard else 0.0)
+            or (
+                evaluation.scorecard.get("sub_universe_sharpe")
+                if evaluation
+                and hasattr(evaluation, "scorecard")
+                and evaluation.scorecard
+                else 0.0
+            )
             or 0.0
         )
         max_weight = float(
             sim_metrics.get("max_weight")
             or sim_metrics.get("maxWeight")
-            or (evaluation.scorecard.get("max_weight") if evaluation and hasattr(evaluation, "scorecard") and evaluation.scorecard else 0.0)
+            or (
+                evaluation.scorecard.get("max_weight")
+                if evaluation
+                and hasattr(evaluation, "scorecard")
+                and evaluation.scorecard
+                else 0.0
+            )
             or 0.0
         )
 
@@ -410,19 +449,24 @@ class AlphaModeler:
             failed_checks_raw=failed_checks_raw,
         )
         if units_warning and units_warning not in ("CLEAR", "PASS"):
-            if not any("UNIT" in str(c.get("check_name", "")).upper() for c in formatted_failed_checks):
-                formatted_failed_checks.append({
-                    "check_name": "UNITS_DIMENSIONAL_INCOMPATIBILITY",
-                    "observed_value": units_warning,
-                    "required_threshold": "PASS",
-                    "severity": "WARNING",
-                    "economic_diagnostic": (
-                        f"WorldQuant Brain reported unit incompatibility: '{units_warning}'. "
-                        "Never perform direct arithmetic (add/subtract) between per-share metrics (e.g. cash flow per share, eps, price) "
-                        "and aggregate financial totals (e.g. gross capex, total assets, debt, market cap). "
-                        "Either evaluate both as dimensionless cross-sectional ratios or harmonize them to the same dimensional basis before combining."
-                    ),
-                })
+            if not any(
+                "UNIT" in str(c.get("check_name", "")).upper()
+                for c in formatted_failed_checks
+            ):
+                formatted_failed_checks.append(
+                    {
+                        "check_name": "UNITS_DIMENSIONAL_INCOMPATIBILITY",
+                        "observed_value": units_warning,
+                        "required_threshold": "PASS",
+                        "severity": "WARNING",
+                        "economic_diagnostic": (
+                            f"WorldQuant Brain reported unit incompatibility: '{units_warning}'. "
+                            "Never perform direct arithmetic (add/subtract) between per-share metrics (e.g. cash flow per share, eps, price) "
+                            "and aggregate financial totals (e.g. gross capex, total assets, debt, market cap). "
+                            "Either evaluate both as dimensionless cross-sectional ratios or harmonize them to the same dimensional basis before combining."
+                        ),
+                    }
+                )
 
         formatted_prior_variants: list[dict[str, Any]] = []
         if negative_memory_prior_variants:
@@ -523,25 +567,27 @@ class AlphaModeler:
             "add(a, b), subtract(a, b), multiply(a, b), divide(a, b).\n"
             "3. MAX GROUP OPERATOR DEPTH <= 2: Do NOT nest group operators (group_rank, group_neutralize, group_zscore) more than 2 layers deep.\n"
             "4. QUANTILE HOMOGENEITY: Never combine a bounded cross-sectional rank [0, 1] with an unranked continuous product or variable via add/subtract. Align both terms into homogeneous quantile space using group_rank/rank before combining, or combine raw factors before ranking.\n"
-            "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division: wrap denominator in max(abs(denom), 1e-4) or add(abs(denom), 1e-4). Bare unconstrained denominators like divide(x, close) or divide(x, cap) fail preflight validation and are never simulated.\n"
+            "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division: wrap denominator in max(abs(denom), 1e-4) or ensure the denominator is bounded away from zero. Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "6. DIMENSIONAL UNIT CONSISTENCY: Never subtract or add per-share metrics (e.g. cash flow per share, EPS, price) directly with aggregate financial totals (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n\n"
             "CORE QUANTITATIVE PRINCIPLES:\n"
             "1. Signal-to-Noise Maximization: Address the root quantitative bottleneck identified in the mathematical diagnostic directive.\n"
             "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial redundant templates or excessive nested rank layers.\n"
             "3. Nonlinear Factor Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or power transformations.\n"
             f"4. Analytical Fitness Tradeoff: {math_diag.directive_title}. "
-            f"Required Annualized Return: {math_diag.required_returns*100:.1f}%, Max Tolerable Turnover: {math_diag.max_tolerable_turnover*100:.1f}%.\n"
+            f"Required Annualized Return: {math_diag.required_returns * 100:.1f}%, Max Tolerable Turnover: {math_diag.max_tolerable_turnover * 100:.1f}%.\n"
             "5. Diversity: Provide 4 to 6 distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR JSON syntax.\n"
             "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
         )
 
         has_sub_universe_failure = any(
             "SUB_UNIVERSE" in str(item).upper() or "SUBUNIVERSE" in str(item).upper()
-            for item in list(eval_reasons) + [chk.get("name", "") for chk in failed_checks_raw]
+            for item in list(eval_reasons)
+            + [chk.get("name", "") for chk in failed_checks_raw]
         )
         has_units_failure = any(
             "UNIT" in str(item).upper()
-            for item in list(eval_reasons) + [chk.get("name", "") for chk in failed_checks_raw]
+            for item in list(eval_reasons)
+            + [chk.get("name", "") for chk in failed_checks_raw]
         )
 
         if (
@@ -555,7 +601,7 @@ class AlphaModeler:
                 "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
             )
         elif math_diag.bottleneck == FitnessBottleneckType.RETURN_DEFICIT:
-            directive_str = "RETURN_DEFICIT_AMPLIFY_CONVICTION_NO_DECAY"
+            directive_str = "RETURN_DEFICIT_AMPLIFY_CONVICTION"
             specific_bottleneck_directive = math_diag.mathematical_directive
         elif math_diag.bottleneck == FitnessBottleneckType.TURNOVER_CHURN:
             directive_str = "EXCESS_TURNOVER_COMPRESSION_SMOOTHING"
@@ -786,7 +832,11 @@ class AlphaModeler:
                     excluded_set.add(expr_str.strip())
 
         client = self.client
-        if client is None and getattr(self, "generator", None) is not None and hasattr(self.generator, "client"):
+        if (
+            client is None
+            and getattr(self, "generator", None) is not None
+            and hasattr(self.generator, "client")
+        ):
             client = getattr(self.generator, "client")
 
         if client is None or not hasattr(client, "complete_json"):
@@ -822,7 +872,12 @@ class AlphaModeler:
                 "response_model": AlphaRefinementResponse,
                 "temperature": temperature,
             }
-            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()) or "name" in sig_params:
+            if (
+                any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                )
+                or "name" in sig_params
+            ):
                 call_kwargs["name"] = "llm:AlphaRefinementResponse"
             response = client.complete_json(**call_kwargs)
         except Exception as exc:
@@ -887,6 +942,11 @@ class AlphaModeler:
                         "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
                         "Ensure single-argument operators do not receive secondary threshold parameters."
                     )
+                    if "winsorize" in raw_expr.lower():
+                        hints.append(
+                            "SINGLE-ARITY 'winsorize': 'winsorize' strictly accepts only 1 argument in WorldQuant Brain FASTEXPR: winsorize(x). "
+                            "Strip the second threshold argument (e.g. replace 'winsorize(expr, 0.02)' with 'winsorize(expr)')."
+                        )
                 if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(
                     getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO"
                     for d in getattr(val, "error_details", [])
@@ -894,18 +954,26 @@ class AlphaModeler:
                     hints.append(
                         "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
                     )
-                if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
+                if any(
+                    "exceeds limit" in str(e).lower() or "depth" in str(e).lower()
+                    for e in val.errors
+                ):
                     hints.append(
                         "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
-                if any("HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors):
+                if any(
+                    "HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors
+                ):
                     hints.append(
                         "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
                         "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
                         "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
                         "or combine raw factors before final ranking."
                     )
-                if any("INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper() for e in val.errors):
+                if any(
+                    "INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper()
+                    for e in val.errors
+                ):
                     hints.append(
                         "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
                         "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
@@ -1040,8 +1108,6 @@ class AlphaModeler:
 
         return refined_candidates
 
-
-
     def refine_with_strategic_directive(
         self,
         decision: SynthesisReflectionDecision,
@@ -1118,7 +1184,11 @@ class AlphaModeler:
                     excluded_set.add(expr_str.strip())
 
         client = self.client
-        if client is None and getattr(self, "generator", None) is not None and hasattr(self.generator, "client"):
+        if (
+            client is None
+            and getattr(self, "generator", None) is not None
+            and hasattr(self.generator, "client")
+        ):
             client = getattr(self.generator, "client")
 
         if client is None or not hasattr(client, "complete_json"):
@@ -1201,19 +1271,24 @@ class AlphaModeler:
         )
         u_warn = sim_metrics.get("units_warning") or sim_metrics.get("unitsWarning")
         if u_warn and u_warn not in ("CLEAR", "PASS"):
-            if not any("UNIT" in str(c.get("check_name", "")).upper() for c in formatted_failed_checks):
-                formatted_failed_checks.append({
-                    "check_name": "UNITS_DIMENSIONAL_INCOMPATIBILITY",
-                    "observed_value": u_warn,
-                    "required_threshold": "PASS",
-                    "severity": "WARNING",
-                    "economic_diagnostic": (
-                        f"WorldQuant Brain reported unit incompatibility: '{u_warn}'. "
-                        "Never perform direct arithmetic (add/subtract) between per-share metrics (e.g. cash flow per share, eps, price) "
-                        "and aggregate financial totals (e.g. gross capex, total assets, debt, market cap). "
-                        "Either evaluate both as dimensionless cross-sectional ratios or harmonize them to the same dimensional basis before combining."
-                    ),
-                })
+            if not any(
+                "UNIT" in str(c.get("check_name", "")).upper()
+                for c in formatted_failed_checks
+            ):
+                formatted_failed_checks.append(
+                    {
+                        "check_name": "UNITS_DIMENSIONAL_INCOMPATIBILITY",
+                        "observed_value": u_warn,
+                        "required_threshold": "PASS",
+                        "severity": "WARNING",
+                        "economic_diagnostic": (
+                            f"WorldQuant Brain reported unit incompatibility: '{u_warn}'. "
+                            "Never perform direct arithmetic (add/subtract) between per-share metrics (e.g. cash flow per share, eps, price) "
+                            "and aggregate financial totals (e.g. gross capex, total assets, debt, market cap). "
+                            "Either evaluate both as dimensionless cross-sectional ratios or harmonize them to the same dimensional basis before combining."
+                        ),
+                    }
+                )
 
         formatted_prior_variants: list[dict[str, Any]] = []
         if negative_memory_prior_variants:
@@ -1302,7 +1377,9 @@ class AlphaModeler:
             },
             "simulation_settings": (
                 dict(simulation.settings)
-                if simulation and hasattr(simulation, "settings") and simulation.settings
+                if simulation
+                and hasattr(simulation, "settings")
+                and simulation.settings
                 else (
                     simulation.get("settings")
                     if isinstance(simulation, dict) and simulation.get("settings")
@@ -1348,7 +1425,12 @@ class AlphaModeler:
                 "response_model": AlphaRefinementResponse,
                 "temperature": temperature,
             }
-            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()) or "name" in sig_params:
+            if (
+                any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                )
+                or "name" in sig_params
+            ):
                 call_kwargs["name"] = "llm:AlphaRefinementResponse"
             response = client.complete_json(**call_kwargs)
         except Exception as exc:
@@ -1413,6 +1495,11 @@ class AlphaModeler:
                         "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
                         "Ensure single-argument operators do not receive secondary threshold parameters."
                     )
+                    if "winsorize" in raw_expr.lower():
+                        hints.append(
+                            "SINGLE-ARITY 'winsorize': 'winsorize' strictly accepts only 1 argument in WorldQuant Brain FASTEXPR: winsorize(x). "
+                            "Strip the second threshold argument (e.g. replace 'winsorize(expr, 0.02)' with 'winsorize(expr)')."
+                        )
                 if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(
                     getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO"
                     for d in getattr(val, "error_details", [])
@@ -1420,18 +1507,26 @@ class AlphaModeler:
                     hints.append(
                         "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
                     )
-                if any("exceeds limit" in str(e).lower() or "depth" in str(e).lower() for e in val.errors):
+                if any(
+                    "exceeds limit" in str(e).lower() or "depth" in str(e).lower()
+                    for e in val.errors
+                ):
                     hints.append(
                         "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
                     )
-                if any("HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors):
+                if any(
+                    "HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors
+                ):
                     hints.append(
                         "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
                         "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
                         "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
                         "or combine raw factors before final ranking."
                     )
-                if any("INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper() for e in val.errors):
+                if any(
+                    "INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper()
+                    for e in val.errors
+                ):
                     hints.append(
                         "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
                         "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
@@ -1565,4 +1660,3 @@ class AlphaModeler:
                 break
 
         return refined_candidates
-

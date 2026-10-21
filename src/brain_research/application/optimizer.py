@@ -131,7 +131,9 @@ class AlphaOptimizerEngine:
 
         app_settings = load_settings()
         limit_val: int = int(
-            max_variants or getattr(app_settings, "optimizer_max_variants_per_step", 6) or 6
+            max_variants
+            or getattr(app_settings, "optimizer_max_variants_per_step", 6)
+            or 6
         )
 
         unique_variants: list[str] = []
@@ -139,7 +141,11 @@ class AlphaOptimizerEngine:
 
         # If we have an active LLM modeler, prioritize LLM structural refinement variants
         active_modeler = modeler or self.modeler
-        if active_modeler is not None and hasattr(active_modeler, "refine_candidate_with_llm") and len(unique_variants) < limit_val:
+        if (
+            active_modeler is not None
+            and hasattr(active_modeler, "refine_candidate_with_llm")
+            and len(unique_variants) < limit_val
+        ):
             # Prepare Candidate object
             if candidate is not None:
                 cand = candidate
@@ -147,7 +153,9 @@ class AlphaOptimizerEngine:
                 cand = self.compiler.compile(
                     candidate_id="cand-opt",
                     expression=val.normalized_expression,
-                    hypothesis_id=getattr(hypothesis, "hypothesis_id", "hyp-opt") if hypothesis else "hyp-opt",
+                    hypothesis_id=getattr(hypothesis, "hypothesis_id", "hyp-opt")
+                    if hypothesis
+                    else "hyp-opt",
                     lineage=["opt"],
                 )
 
@@ -158,10 +166,17 @@ class AlphaOptimizerEngine:
                 sim_metrics = dict(simulation.metrics or {})
                 if simulation.checks:
                     if isinstance(simulation.checks, list):
-                        checks_list = [dict(c) for c in simulation.checks if isinstance(c, dict)]
+                        checks_list = [
+                            dict(c) for c in simulation.checks if isinstance(c, dict)
+                        ]
                     elif isinstance(simulation.checks, dict):
                         checks_list = [
-                            {"name": str(k), "result": "FAIL" if "FAIL" in str(v).upper() else "PASS"}
+                            {
+                                "name": str(k),
+                                "result": "FAIL"
+                                if "FAIL" in str(v).upper()
+                                else "PASS",
+                            }
                             for k, v in simulation.checks.items()
                         ]
             else:
@@ -169,7 +184,7 @@ class AlphaOptimizerEngine:
                     sim_metrics["sharpe"] = observed_sharpe
                 if observed_turnover is not None:
                     sim_metrics["turnover"] = observed_turnover
-                for fc in (failing_checks or []):
+                for fc in failing_checks or []:
                     checks_list.append({"name": str(fc), "result": "FAIL"})
 
             # Prepare evaluation reasons & scorecard
@@ -183,11 +198,11 @@ class AlphaOptimizerEngine:
                     if rr not in eval_reasons:
                         eval_reasons.append(rr)
 
-            # ADR-207: When candidate has high Sharpe but turnover > 20%, explicitly guide turnover compression
+            # ADR-207: When candidate has high Sharpe but turnover > 20%, guide turnover compression
             cur_sh = float(sim_metrics.get("sharpe", 0.0) or 0.0)
             cur_to = float(sim_metrics.get("turnover", 0.0) or 0.0)
             if cur_sh >= 1.25 and cur_to > 0.20:
-                compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: Expand time-series lookbacks (e.g. ts_delta 15-22) and apply ts_decay_linear to compress turnover below 20% to reach target Fitness >= 1.00."
+                compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: High turnover is suppressing fitness. Consider expanding lookback horizons or smoothing signal changes to compress turnover below 20% while preserving predictive direction."
                 if compression_hint not in eval_reasons:
                     eval_reasons.append(compression_hint)
 
@@ -218,7 +233,9 @@ class AlphaOptimizerEngine:
             )
             eval_obj = CandidateEvaluation(
                 candidate_id=cand.candidate_id,
-                policy_version=getattr(policy, "version", "default") if policy else "default",
+                policy_version=getattr(policy, "version", "default")
+                if policy
+                else "default",
                 passed=bool(evaluation.passed if evaluation else False),
                 scorecard=float_metrics,
                 rejection_reasons=eval_reasons,
@@ -347,7 +364,8 @@ class AlphaOptimizerEngine:
                 curr_failing_checks = [
                     str(k)
                     for k, v in curr_checks.items()
-                    if "FAIL" in str(v.get("result") if isinstance(v, dict) else v).upper()
+                    if "FAIL"
+                    in str(v.get("result") if isinstance(v, dict) else v).upper()
                 ]
             else:
                 curr_failing_checks = []
@@ -393,7 +411,9 @@ class AlphaOptimizerEngine:
                             observed_sharpe=curr_sh,
                         )
                     except TypeError:
-                        variants = self.generate_optimization_variants(best_cand.expression)
+                        variants = self.generate_optimization_variants(
+                            best_cand.expression
+                        )
 
             if not variants:
                 logger.info(
@@ -417,8 +437,13 @@ class AlphaOptimizerEngine:
             step_best_metrics = best_metrics
 
             from brain_research.config import load_settings
+
             app_settings = load_settings()
-            batch_size = parallel_workers if parallel_workers is not None else getattr(app_settings, "optimizer_parallel_simulations", 4)
+            batch_size = (
+                parallel_workers
+                if parallel_workers is not None
+                else getattr(app_settings, "optimizer_parallel_simulations", 4)
+            )
 
             with LangfuseTracer.trace_span(
                 name=f"optimizer:step:{step}",
@@ -440,7 +465,9 @@ class AlphaOptimizerEngine:
                 },
             ) as step_obs:
                 # 1. Compile and gate candidate variants
-                prepared_variants: list[tuple[int, str, AlphaCandidate, dict[str, Any], SimulationRequest]] = []
+                prepared_variants: list[
+                    tuple[int, str, AlphaCandidate, dict[str, Any], SimulationRequest]
+                ] = []
                 for var_idx, var_expr in enumerate(variants):
                     var_cand_id = f"{candidate.candidate_id}-opt-s{step}v{var_idx}"
                     try:
@@ -482,7 +509,9 @@ class AlphaOptimizerEngine:
                     has_concentrated = any(
                         "CONCENTRATED_WEIGHT" in str(r).upper()
                         or "WEIGHT_CONCENTRATION" in str(r).upper()
-                        for r in (getattr(initial_evaluation, "rejection_reasons", []) or [])
+                        for r in (
+                            getattr(initial_evaluation, "rejection_reasons", []) or []
+                        )
                     )
                     cand_sharpe = float(initial_metrics.get("sharpe", 0.0) or 0.0)
                     if (
@@ -502,12 +531,25 @@ class AlphaOptimizerEngine:
                         req_settings["nanHandling"] = "OFF"
                         req_settings["neutralization"] = "SUBINDUSTRY"
 
-                    # DECAY COHERENCE GATE: Avoid double-decay lag if AST already has smoothing
-                    ast_smoothing = _find_smoothing_call(var_expr)
-                    if ast_smoothing is not None:
-                        req_settings["decay"] = "0"
-                    elif "decay" not in req_settings or req_settings["decay"] == "0":
-                        req_settings["decay"] = "4"
+                    # DECAY COHERENCE GATE: Inherit parent decay setting if specified,
+                    # avoiding double-decay lag only when decay is unspecified.
+                    parent_decay = None
+                    if base_settings and "decay" in base_settings:
+                        parent_decay = base_settings["decay"]
+                    elif (
+                        initial_simulation.settings
+                        and "decay" in initial_simulation.settings
+                    ):
+                        parent_decay = initial_simulation.settings["decay"]
+
+                    if parent_decay is not None:
+                        req_settings["decay"] = str(parent_decay)
+                    else:
+                        ast_smoothing = _find_smoothing_call(var_expr)
+                        if ast_smoothing is not None:
+                            req_settings["decay"] = "0"
+                        elif "decay" not in req_settings or str(req_settings["decay"]) == "0":
+                            req_settings["decay"] = "4"
 
                     req = SimulationRequest(
                         operation_key=f"sim-opt-{run_id}-{iteration_id}-{var_cand_id}",
@@ -515,7 +557,9 @@ class AlphaOptimizerEngine:
                         expression=var_expr,
                         settings=req_settings,
                     )
-                    prepared_variants.append((var_idx, var_expr, var_cand, req_settings, req))
+                    prepared_variants.append(
+                        (var_idx, var_expr, var_cand, req_settings, req)
+                    )
 
                 # 2. Chunk into parallel simulation batches respecting max_simulations and deadline
                 early_exit_triggered = False
@@ -527,7 +571,10 @@ class AlphaOptimizerEngine:
                         termination_reason = "DEADLINE_EXCEEDED"
                         variants_skipped += len(prepared_variants) - var_ptr
                         break
-                    if max_simulations is not None and simulations_run >= max_simulations:
+                    if (
+                        max_simulations is not None
+                        and simulations_run >= max_simulations
+                    ):
                         break
 
                     remaining_quota = (
@@ -535,7 +582,14 @@ class AlphaOptimizerEngine:
                         if max_simulations is not None
                         else len(prepared_variants) - var_ptr
                     )
-                    curr_batch_size = max(1, min(batch_size, remaining_quota, len(prepared_variants) - var_ptr))
+                    curr_batch_size = max(
+                        1,
+                        min(
+                            batch_size,
+                            remaining_quota,
+                            len(prepared_variants) - var_ptr,
+                        ),
+                    )
                     batch = prepared_variants[var_ptr : var_ptr + curr_batch_size]
                     var_ptr += curr_batch_size
 
@@ -543,10 +597,16 @@ class AlphaOptimizerEngine:
                     batch_sim_results: list[SimulationResult | None] = []
 
                     # Fast-path: Use browser.simulate_batch if available and returns list
-                    if hasattr(browser, "simulate_batch") and callable(getattr(browser, "simulate_batch")) and len(batch) > 1:
+                    if (
+                        hasattr(browser, "simulate_batch")
+                        and callable(getattr(browser, "simulate_batch"))
+                        and len(batch) > 1
+                    ):
                         try:
                             res = browser.simulate_batch(batch_requests)
-                            if isinstance(res, list) and len(res) == len(batch_requests):
+                            if isinstance(res, list) and len(res) == len(
+                                batch_requests
+                            ):
                                 simulations_run += len(batch_requests)
                                 batch_sim_results = res
                         except Exception as batch_exc:
@@ -557,12 +617,19 @@ class AlphaOptimizerEngine:
 
                     if not batch_sim_results:
                         if len(batch) > 1 and batch_size > 1:
-                            with ThreadPoolExecutor(max_workers=min(batch_size, len(batch))) as executor:
-                                def _run_single(r: SimulationRequest) -> SimulationResult | None:
+                            with ThreadPoolExecutor(
+                                max_workers=min(batch_size, len(batch))
+                            ) as executor:
+
+                                def _run_single(
+                                    r: SimulationRequest,
+                                ) -> SimulationResult | None:
                                     if deadline_reached():
                                         return None
                                     try:
-                                        sim_res: SimulationResult | None = browser.simulate(r)
+                                        sim_res: SimulationResult | None = (
+                                            browser.simulate(r)
+                                        )
                                         return sim_res
                                     except BrowserOperationTimeoutError as ex:
                                         logger.warning(
@@ -575,7 +642,10 @@ class AlphaOptimizerEngine:
                                         )
                                         return None
 
-                                futures = [executor.submit(_run_single, r) for r in batch_requests]
+                                futures = [
+                                    executor.submit(_run_single, r)
+                                    for r in batch_requests
+                                ]
                                 for f in futures:
                                     res = f.result()
                                     if res is None:
@@ -588,9 +658,14 @@ class AlphaOptimizerEngine:
                                 if deadline_reached():
                                     deadline_exceeded = True
                                     termination_reason = "DEADLINE_EXCEEDED"
-                                    variants_skipped += len(batch_requests) - len(batch_sim_results)
+                                    variants_skipped += len(batch_requests) - len(
+                                        batch_sim_results
+                                    )
                                     break
-                                if max_simulations is not None and simulations_run >= max_simulations:
+                                if (
+                                    max_simulations is not None
+                                    and simulations_run >= max_simulations
+                                ):
                                     break
                                 try:
                                     simulations_run += 1
@@ -609,7 +684,13 @@ class AlphaOptimizerEngine:
                                     batch_sim_results.append(None)
 
                     # 3. Process simulation results and update metrics
-                    for (var_idx, var_expr, var_cand, req_settings, req), sim_res in zip(batch, batch_sim_results):
+                    for (
+                        var_idx,
+                        var_expr,
+                        var_cand,
+                        req_settings,
+                        req,
+                    ), sim_res in zip(batch, batch_sim_results):
                         var_cand_id = var_cand.candidate_id
                         if sim_res is None or not isinstance(sim_res, SimulationResult):
                             continue
@@ -656,9 +737,16 @@ class AlphaOptimizerEngine:
 
                         if is_base_unpassed and is_variant_passed:
                             variant_improved = True
-                        elif is_variant_passed and var_score >= (step_best_score * (1.0 + self.min_improvement)):
+                        elif is_variant_passed and var_score >= (
+                            step_best_score * (1.0 + self.min_improvement)
+                        ):
                             variant_improved = True
-                        elif is_base_unpassed and not is_variant_passed and var_score >= (step_best_score * (1.0 + self.min_improvement)):
+                        elif (
+                            is_base_unpassed
+                            and not is_variant_passed
+                            and var_score
+                            >= (step_best_score * (1.0 + self.min_improvement))
+                        ):
                             variant_improved = True
                         else:
                             variant_improved = False
@@ -681,7 +769,9 @@ class AlphaOptimizerEngine:
                                 "variant_count": len(variants),
                             },
                         ) as variant_obs:
-                            if variant_obs is not None and hasattr(variant_obs, "update"):
+                            if variant_obs is not None and hasattr(
+                                variant_obs, "update"
+                            ):
                                 try:
                                     variant_obs.update(
                                         output={
@@ -699,7 +789,9 @@ class AlphaOptimizerEngine:
 
                             # Record Root Trace Evaluation Scores in Langfuse
                             try:
-                                verdict_str = "PASSED" if eval_res.passed else "REJECTED"
+                                verdict_str = (
+                                    "PASSED" if eval_res.passed else "REJECTED"
+                                )
                                 obs_id = (
                                     getattr(variant_obs, "id", None)
                                     or getattr(variant_obs, "observation_id", None)
@@ -823,40 +915,76 @@ class AlphaOptimizerEngine:
                             step_improved = True
 
                             is_elite_peak = bool(
-                                getattr(app_settings, "optimizer_elite_fast_track_enabled", True)
+                                getattr(
+                                    app_settings,
+                                    "optimizer_elite_fast_track_enabled",
+                                    True,
+                                )
                                 and eval_res.passed
                                 and float(var_metrics.get("sharpe", 0.0) or 0.0)
-                                >= getattr(app_settings, "optimizer_elite_sharpe_threshold", 2.50)
+                                >= getattr(
+                                    app_settings,
+                                    "optimizer_elite_sharpe_threshold",
+                                    2.50,
+                                )
                                 and float(var_metrics.get("fitness", 0.0) or 0.0)
-                                >= getattr(app_settings, "optimizer_elite_fitness_threshold", 1.30)
-                                and (float(var_metrics.get("margin", 0.0) or 0.0) * 10000)
-                                >= getattr(app_settings, "optimizer_elite_margin_bps_threshold", 10.0)
+                                >= getattr(
+                                    app_settings,
+                                    "optimizer_elite_fitness_threshold",
+                                    1.30,
+                                )
+                                and (
+                                    float(var_metrics.get("margin", 0.0) or 0.0) * 10000
+                                )
+                                >= getattr(
+                                    app_settings,
+                                    "optimizer_elite_margin_bps_threshold",
+                                    10.0,
+                                )
                             )
                             if is_elite_peak:
                                 logger.info(
                                     f"[Optimizer] Elite peak reached by variant {var_cand_id}: "
                                     f"Sharpe={var_metrics.get('sharpe', 0.0):.2f}, Fitness={var_metrics.get('fitness', 0.0):.2f}, "
-                                    f"Margin={(var_metrics.get('margin', 0.0) or 0.0)*10000:.1f} bps. Triggering Fast-Track Early Exit."
+                                    f"Margin={(var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Triggering Fast-Track Early Exit."
                                 )
                                 termination_reason = "ELITE_PEAK_REACHED"
                                 early_exit_triggered = True
 
                             # ADR-127 / ADR-129: Pass-First Step Early Exit (Stop remaining batches for this step)
                             is_pass_step_exit = bool(
-                                getattr(app_settings, "optimizer_pass_early_exit_enabled", True)
+                                getattr(
+                                    app_settings,
+                                    "optimizer_pass_early_exit_enabled",
+                                    True,
+                                )
                                 and eval_res.passed
                                 and float(var_metrics.get("sharpe", 0.0) or 0.0)
-                                >= getattr(app_settings, "optimizer_pass_early_exit_sharpe", 1.70)
+                                >= getattr(
+                                    app_settings,
+                                    "optimizer_pass_early_exit_sharpe",
+                                    1.70,
+                                )
                                 and float(var_metrics.get("fitness", 0.0) or 0.0)
-                                >= getattr(app_settings, "optimizer_pass_early_exit_fitness", 1.00)
-                                and (float(var_metrics.get("margin", 0.0) or 0.0) * 10000)
-                                >= getattr(app_settings, "optimizer_pass_early_exit_margin_bps", 5.0)
+                                >= getattr(
+                                    app_settings,
+                                    "optimizer_pass_early_exit_fitness",
+                                    1.00,
+                                )
+                                and (
+                                    float(var_metrics.get("margin", 0.0) or 0.0) * 10000
+                                )
+                                >= getattr(
+                                    app_settings,
+                                    "optimizer_pass_early_exit_margin_bps",
+                                    5.0,
+                                )
                             )
                             if is_pass_step_exit:
                                 logger.info(
                                     f"[Optimizer] Step {step} reached pass early exit hurdle with variant {var_cand_id}: "
                                     f"Sharpe={var_metrics.get('sharpe', 0.0):.2f}, Fitness={var_metrics.get('fitness', 0.0):.2f}, "
-                                    f"Margin={(var_metrics.get('margin', 0.0) or 0.0)*10000:.1f} bps. Terminating remaining batches for this step."
+                                    f"Margin={(var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Terminating remaining batches for this step."
                                 )
                                 early_exit_triggered = True
 

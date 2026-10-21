@@ -21,18 +21,20 @@ Rules (LLM_PROMPT_RULES & ADR-176 & ADR-212):
 5. Numerical Constant Discipline: Never multiply factors or signals by arbitrary decimal constants or fractional scaling weights. Combine orthogonal factors additively or via rank-average, or use signed_power(factor, exponent) for non-linear weighting.
 6. Cadence Alignment: Match time-series lookback horizons to the reporting cadence of the underlying datafields so low-frequency disclosures are compared across meaningful reporting intervals.
 7. Turnover & Fitness Trade-off: Balance signal responsiveness against portfolio turnover according to the active evaluation policy thresholds provided in the user payload.
-8. Dimensional Homogeneity & Mandatory Denominator Guards: Every operand in arithmetic expressions must be dimensionally consistent. Never subtract or add a per-share metric (e.g. cash flow per share, EPS, price) directly with an aggregate financial total (e.g. gross capex, total assets, debt, market cap); either evaluate both as dimensionless cross-sectional ratios (e.g. divide each by total assets or cap before ranking), or scale both to the same per-share or aggregate monetary basis before subtraction. Every division denominator must be explicitly bounded away from zero using non-zero offset bounds: wrap any denominator expression in max(denominator, 1e-4) or add(abs(denominator), 1e-4). Never emit naked or unconstrained division.
+8. Dimensional Homogeneity & Mandatory Denominator Guards: Every operand in arithmetic expressions must be dimensionally consistent. Never subtract or add a per-share metric (e.g. cash flow per share, EPS, price) directly with an aggregate financial total (e.g. gross capex, total assets, debt, market cap); either evaluate both as dimensionless cross-sectional ratios (e.g. divide each by total assets or cap before ranking), or scale both to the same per-share or aggregate monetary basis before subtraction. Every division denominator must be explicitly bounded away from zero using non-zero offset bounds: wrap any denominator expression in max(denominator, 1e-4) or ensure the denominator is bounded away from zero. Never emit naked or unconstrained division.
 9. Group Hierarchy Alignment: For broad market or option-implied metrics with sparse cross-sectional coverage across micro-industries, prefer broader group neutralization (sector or market) over granular subindustry to preserve sub-universe stability and prevent LOW_SUB_UNIVERSE_SHARPE.
 10. Positional Syntax: All operator arguments must be strictly positional (never use '=' keyword arguments).
 11. Distribution & Execution Hygiene: Maintain balanced cross-sectional weight distributions and avoid applying change-detection operators directly around backfilled series.
 12. Prefix Operator Hygiene: In nested expressions, never use raw infix mathematical operators ('-', '/', '+'); always use available FASTEXPR prefix functional operators (subtract, divide, add) with positional arguments to eliminate ambiguous syntax parsing.
 13. Quantile Homogeneity: When combining factors via arithmetic add or subtract, ensure both operands share the same distribution space (e.g. both rank-normalized via group_rank/rank, or both standardized via group_zscore). Never subtract or add an unranked continuous product or variable directly with a bounded group_rank [0, 1].
+14. Strict Single-Arity Operators: Operators such as 'winsorize(x)' and 'scale(x)' strictly accept exactly 1 argument. Never pass secondary thresholds or scale arguments (e.g. 'winsorize(x, 0.02)' is illegal; use 'winsorize(x)' or 'truncate(x, max_percent)').
 Return only valid JSON matching AlphaRefinementResponse."""
 
 SYNTAX_REPAIR_SYSTEM_PROMPT = """You are a WorldQuant Brain FASTEXPR syntax repair specialist.
 Fix the syntax, arity, lookback window, or type errors in the provided expression using only allowed catalog operators.
 All operator arguments must be strictly positional (no '=' keyword arguments).
 Never use raw infix mathematical operators ('-', '/', '+') in nested sub-expressions; always use prefix functional operators (subtract, divide, add).
+Strip illegal secondary arguments from single-arity operators (e.g. replace 'winsorize(x, 0.02)' with 'winsorize(x)', and 'scale(x, 1.0)' with 'scale(x)').
 Keep AST depth <= 9 (maximum tree depth limit is 10). Flatten redundant outer wrappers.
 Maximum 4 rank operations per expression. Never stack rank within rank.
 Never use arbitrary float or decimal multipliers to scale signals.
@@ -62,9 +64,13 @@ def build_refinement_user_prompt(payload: RefinementInput) -> str:
     if payload.forbidden_motifs:
         user_payload["forbidden_motifs"] = payload.forbidden_motifs
     if payload.operator_signatures:
-        user_payload["available_catalog_context"]["operator_signatures"] = payload.operator_signatures
+        user_payload["available_catalog_context"]["operator_signatures"] = (
+            payload.operator_signatures
+        )
     if payload.field_cadences:
-        user_payload["available_catalog_context"]["field_cadences"] = payload.field_cadences
+        user_payload["available_catalog_context"]["field_cadences"] = (
+            payload.field_cadences
+        )
 
     return json.dumps(user_payload, indent=2)
 
@@ -72,7 +78,9 @@ def build_refinement_user_prompt(payload: RefinementInput) -> str:
 def build_syntax_repair_user_prompt(payload: SyntaxRepairInput) -> str:
     hints_text = ""
     if payload.repair_hints:
-        hints_text = "\n\nRepair Hints:\n" + "\n".join(f"- {h}" for h in payload.repair_hints)
+        hints_text = "\n\nRepair Hints:\n" + "\n".join(
+            f"- {h}" for h in payload.repair_hints
+        )
 
     ops_text = ""
     if payload.allowed_operators:
