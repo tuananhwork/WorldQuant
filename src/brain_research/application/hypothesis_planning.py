@@ -302,7 +302,9 @@ def build_evidence_dossier(packet: ResearchPacket) -> EvidenceDossier:
         source_manifest=list(packet.source_manifest),
         claims=claims,
         data_intents=_safe_intents(intents),
-        source_horizon=packet.hypothesis_payload.horizon if packet.hypothesis_payload else packet.horizon,
+        source_horizon=packet.hypothesis_payload.horizon
+        if packet.hypothesis_payload
+        else packet.horizon,
     )
 
 
@@ -325,9 +327,38 @@ def normalize_expected_direction(value: object) -> str:
     raise ValueError("hypothesis proposal has an unsupported expected direction")
 
 
+def normalize_hypothesis_universe(
+    text: str,
+    target_universe: str | None = None,
+) -> str:
+    """Reconcile conflicting universe mentions against runtime universe (ADR-202)."""
+    if not target_universe or not text:
+        return text
+    known_universes = [
+        "TOP200",
+        "TOP500",
+        "TOP1000",
+        "TOP2000",
+        "TOP3000",
+        "MINVOL1000",
+    ]
+    norm_text = text
+    for univ in known_universes:
+        if univ.lower() != target_universe.lower():
+            norm_text = re.sub(
+                rf"\b{re.escape(univ)}\b",
+                target_universe,
+                norm_text,
+                flags=re.IGNORECASE,
+            )
+    return norm_text
+
+
 def normalize_hypothesis_formulation(
     formulation: HypothesisFormulation,
     dossier: EvidenceDossier,
+    *,
+    target_universe: str | None = None,
 ) -> HypothesisFormulation:
     """Normalize compatible provider prose and validate any returned citations."""
 
@@ -346,15 +377,31 @@ def normalize_hypothesis_formulation(
     supporting_claim_ids = list(dict.fromkeys(provided_ids))[:8]
     source_horizon = dossier.source_horizon
     if source_horizon is not None:
-        proposed_days = (formulation.get("holding_horizon_days", 20) if isinstance(formulation, dict)
-                         else formulation.holding_horizon_days)
+        proposed_days = (
+            formulation.get("holding_horizon_days", 20)
+            if isinstance(formulation, dict)
+            else formulation.holding_horizon_days
+        )
         if source_horizon.unit.value != "days" or source_horizon.value != proposed_days:
-            reason = (formulation.get("horizon_change_reason", "") if isinstance(formulation, dict)
-                      else formulation.horizon_change_reason)
+            reason = (
+                formulation.get("horizon_change_reason", "")
+                if isinstance(formulation, dict)
+                else formulation.horizon_change_reason
+            )
             if not str(reason).strip():
-                raise ValueError("Horizon change requires an explicit horizon_change_reason")
+                raise ValueError(
+                    "Horizon change requires an explicit horizon_change_reason"
+                )
             change = f"Horizon change: {source_horizon.value} {source_horizon.unit.value} -> {proposed_days} days: {str(reason).strip()}"
-            assumptions = [change, *[item for item in assumptions if item != change]][:8]
+            assumptions = [change, *[item for item in assumptions if item != change]][
+                :8
+            ]
+
+    if target_universe:
+        assumptions = [
+            normalize_hypothesis_universe(str(item), target_universe)
+            for item in assumptions
+        ]
 
     if isinstance(formulation, dict):
         rationale = str(
@@ -364,11 +411,15 @@ def normalize_hypothesis_formulation(
         proxies = list(
             formulation.get("target_proxies") or formulation.get("target_intents") or []
         )
+        raw_statement = str(formulation.get("statement") or "")
+        if target_universe:
+            raw_statement = normalize_hypothesis_universe(raw_statement, target_universe)
         if not rationale:
             raise ValueError("hypothesis proposal is missing an economic rationale")
         form_dict = dict(formulation)
         form_dict.update(
             {
+                "statement": raw_statement,
                 "rationale": rationale,
                 "expected_direction": normalize_expected_direction(exp_dir),
                 "target_proxies": proxies[:32],
@@ -380,10 +431,14 @@ def normalize_hypothesis_formulation(
 
     rationale = formulation.rationale.strip() or (formulation.mechanism or "").strip()
     target_proxies = list(formulation.target_proxies or formulation.target_intents)
+    statement = formulation.statement
+    if target_universe:
+        statement = normalize_hypothesis_universe(statement, target_universe)
     if not rationale:
         raise ValueError("hypothesis proposal is missing an economic rationale")
     return formulation.model_copy(
         update={
+            "statement": statement,
             "rationale": rationale,
             "expected_direction": normalize_expected_direction(
                 formulation.expected_direction
@@ -438,11 +493,15 @@ def compact_historical_experiments(
             )
             passed = exp_eval.passed if exp_eval else False
             exp_id = exp.experiment_id
-            exp_cat = getattr(exp, "category", None) or (getattr(exp_cand, "category", None) if exp_cand else None)
+            exp_cat = getattr(exp, "category", None) or (
+                getattr(exp_cand, "category", None) if exp_cand else None
+            )
         elif isinstance(exp, dict):
             raw_cand = exp.get("candidate")
             if isinstance(raw_cand, dict):
-                cand_id = str(raw_cand.get("candidate_id") or exp.get("candidate_id", ""))
+                cand_id = str(
+                    raw_cand.get("candidate_id") or exp.get("candidate_id", "")
+                )
                 expr = str(raw_cand.get("expression") or exp.get("expression", ""))
                 cand_cat = raw_cand.get("category")
             else:
@@ -465,40 +524,45 @@ def compact_historical_experiments(
 
         try:
             sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             sharpe = 0.0
 
         expr_str = expr
         tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
-        function_names = {match.group(1).lower() for match in _FORMULA_CALL_START.finditer(expr_str)}
-        field_tokens = sorted({
-            t.lower()
-            for t in tokens
-            if t.lower() not in function_names and t.lower()
-            not in {
-                "group_neutralize",
-                "ts_decay_linear",
-                "signed_power",
-                "group_rank",
-                "rank",
-                "zscore",
-                "ts_zscore",
-                "ts_delta",
-                "ts_mean",
-                "ts_backfill",
-                "multiply",
-                "divide",
-                "subtract",
-                "add",
-                "max",
-                "min",
-                "abs",
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
+        function_names = {
+            match.group(1).lower() for match in _FORMULA_CALL_START.finditer(expr_str)
+        }
+        field_tokens = sorted(
+            {
+                t.lower()
+                for t in tokens
+                if t.lower() not in function_names
+                and t.lower()
+                not in {
+                    "group_neutralize",
+                    "ts_decay_linear",
+                    "signed_power",
+                    "group_rank",
+                    "rank",
+                    "zscore",
+                    "ts_zscore",
+                    "ts_delta",
+                    "ts_mean",
+                    "ts_backfill",
+                    "multiply",
+                    "divide",
+                    "subtract",
+                    "add",
+                    "max",
+                    "min",
+                    "abs",
+                    "subindustry",
+                    "industry",
+                    "sector",
+                    "market",
+                }
             }
-        })
+        )
 
         record: dict[str, Any] = {
             "experiment_id": exp_id,

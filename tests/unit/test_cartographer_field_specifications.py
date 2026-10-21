@@ -9,17 +9,38 @@ from brain_research.llm_contracts.cartography.schemas import DataCartographyCont
 
 
 def test_cartographer_preserves_verified_metadata_and_unknowns() -> None:
-    catalog = default_catalog().model_copy(update={"fields": [
-        CatalogField(name="anl4_metric", category="analyst", unit="RATIO", update_frequency="DAILY"),
-        CatalogField(name="sales", category="fundamental"),
-    ]})
+    catalog = default_catalog().model_copy(
+        update={
+            "fields": [
+                CatalogField(
+                    name="anl4_metric",
+                    category="analyst",
+                    unit="RATIO",
+                    update_frequency="DAILY",
+                ),
+                CatalogField(name="sales", category="fundamental"),
+            ]
+        }
+    )
     contract = DataCartographyContract(
-        mapped_concepts=[{"concept_name": "measurements", "selected_fields": ["anl4_metric", "sales"]}],
+        mapped_concepts=[
+            {
+                "concept_name": "measurements",
+                "selected_fields": ["anl4_metric", "sales"],
+            }
+        ],
         final_selected_fields=["anl4_metric", "sales"],
     )
     client = MagicMock()
-    client.chat_turn.return_value = StepResult(content=contract.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop")
-    result = DataCartographerAgent(client, catalog).explore_and_map({"statement": "Measurements"})
+    client.chat_turn.return_value = StepResult(
+        content=contract.model_dump_json(),
+        tool_calls=[],
+        assistant_message={},
+        finish_reason="stop",
+    )
+    result = DataCartographerAgent(client, catalog).explore_and_map(
+        {"statement": "Measurements"}
+    )
     assert result.field_specifications["anl4_metric"].cadence == "DAILY"
     assert result.field_specifications["anl4_metric"].unit == "RATIO"
     assert result.field_specifications["sales"].cadence == "UNKNOWN"

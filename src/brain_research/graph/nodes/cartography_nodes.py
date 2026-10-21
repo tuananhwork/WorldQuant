@@ -109,6 +109,33 @@ def _data_cartographer_agent(
                 current.hypothesis_card.required_intents
             )
 
+        # [GUARD:CARTOGRAPHY_DIVERSITY_INJECTION] Build dynamic saturation feedback from submitted OS alphas
+        saturation_feedback: str | None = None
+        mem = current.research_memory
+        os_field_set: set[str] = set()
+        submitted_pool: list[Any] = []
+        if hasattr(mem, "submitted_alphas") and mem.submitted_alphas:
+            submitted_pool = list(mem.submitted_alphas)
+        elif isinstance(mem, dict) and mem.get("submitted_alphas"):
+            submitted_pool = list(mem["submitted_alphas"])
+
+        for sa in submitted_pool:
+            if isinstance(sa, dict):
+                for f in sa.get("fields", []):
+                    if isinstance(f, str) and f.strip():
+                        os_field_set.add(f.strip().lower())
+            elif hasattr(sa, "fields"):
+                for f in getattr(sa, "fields", []):
+                    if isinstance(f, str) and f.strip():
+                        os_field_set.add(f.strip().lower())
+
+        if os_field_set:
+            top_sat = sorted(list(os_field_set))[:15]
+            saturation_feedback = (
+                f"Saturated / Highly Utilized Fields across submitted alphas: {', '.join(top_sat)}. "
+                "Where the economic hypothesis permits, prioritize orthogonal catalog fields with adequate cross-sectional coverage to avoid self-correlation."
+            )
+
         # Execute autonomous exploration
         contract: DataCartographyContract | None = None
         failure_details: dict[str, Any] = {}
@@ -118,6 +145,7 @@ def _data_cartographer_agent(
                     hypothesis=hyp_dict,
                     allocation_contract=alloc_dict,
                     runtime_environment=runtime_env,
+                    saturation_feedback=saturation_feedback,
                 )
             except Exception as agent_exc:
                 if isinstance(agent_exc, CartographyMappingError):
@@ -128,7 +156,7 @@ def _data_cartographer_agent(
                 contract = None
 
         if contract is None or not contract.final_selected_fields:
-            # [GUARD:FAIL_CLOSED] Fail-closed: Record cartography failure event and continue cleanly (ADR-212)
+            # [GUARD:FAIL_CLOSED] Fail-closed: Record cartography failure event and continue cleanly to next hypothesis (ADR-212)
             output = _with_event(
                 current,
                 "data_cartographer_agent",
@@ -141,6 +169,9 @@ def _data_cartographer_agent(
             output["selected_prompt_fields"] = []
             output["data_cartography_contract"] = None
             output["cartography_context_hash"] = None
+            output["candidate"] = None
+            output["candidate_batch"] = []
+            output["candidate_queue"] = []
             output["status"] = RunStatus.BLOCKED.value
             return dict(output)
 

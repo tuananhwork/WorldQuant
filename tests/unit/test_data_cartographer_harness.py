@@ -81,7 +81,9 @@ def test_tools_search_fields_by_exact_terms():
     catalog = _build_test_catalog()
     tools = DataCartographerTools(catalog)
 
-    results = tools.search_fields_by_exact_terms(terms="volume adv20", category="PRICE_VOLUME")
+    results = tools.search_fields_by_exact_terms(
+        terms="volume adv20", category="PRICE_VOLUME"
+    )
     assert len(results) >= 2
     names = [r["name"] for r in results]
     assert "volume" in names
@@ -104,7 +106,9 @@ def test_tools_inspect_field_specs():
     catalog = _build_test_catalog()
     tools = DataCartographerTools(catalog)
 
-    specs = tools.inspect_field_specs(field_names=["volume", "implied_volatility_mean_skew_20", "non_existent_field"])
+    specs = tools.inspect_field_specs(
+        field_names=["volume", "implied_volatility_mean_skew_20", "non_existent_field"]
+    )
     assert len(specs) == 3
     assert specs[0]["is_valid_catalog_field"] is True
     assert specs[0]["is_regular_compatible"] is True
@@ -134,7 +138,12 @@ def test_data_cartography_contract_schema_validation():
                 rationale="Measures downside tail risk asymmetry",
             ),
         ],
-        final_selected_fields=["volume", "adv20", "implied_volatility_mean_skew_20", "cap"],
+        final_selected_fields=[
+            "volume",
+            "adv20",
+            "implied_volatility_mean_skew_20",
+            "cap",
+        ],
         suggested_grouping_field="subindustry",
     )
 
@@ -163,5 +172,56 @@ def test_data_cartographer_agent_fallback_synthesis():
     }
 
     import pytest
+
     with pytest.raises(RuntimeError, match="without a verified mapping"):
         agent.explore_and_map(hypothesis=hypothesis)
+
+
+def test_cartography_node_injects_saturation_feedback():
+    """Verify that cartography node builds and injects saturation feedback from research_memory."""
+    from unittest.mock import MagicMock
+
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models import DataCartographyContract, ResearchHypothesis
+    from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
+    from brain_research.graph.state import GraphStateModel
+
+    mock_agent = MagicMock()
+    from brain_research.domain.models import DataCartographyConceptMapping
+
+    mock_agent.explore_and_map.return_value = DataCartographyContract(
+        cartography_status="COMPLETED",
+        mapped_concepts=[
+            DataCartographyConceptMapping(
+                concept_name="Capital expenditures",
+                selected_fields=["capex"],
+                rationale="direct measurement",
+            )
+        ],
+        final_selected_fields=["capex", "subindustry"],
+        suggested_grouping_field="subindustry",
+    )
+
+    memory = ResearchMemory()
+    memory.submitted_alphas = [{"alpha_id": "OS_1", "fields": ["volume", "returns"]}]
+
+    hyp = ResearchHypothesis(
+        hypothesis_id="hyp-test",
+        title="Test Anomaly",
+        statement="Test statement",
+    )
+
+    state = GraphStateModel(
+        run_id="test-run-sat",
+        current_hypothesis=hyp,
+        research_memory=memory,
+    )
+
+    node_fn = _data_cartographer_agent(agent=mock_agent)
+    _ = node_fn(state.to_state())
+
+    assert mock_agent.explore_and_map.called
+    kwargs = mock_agent.explore_and_map.call_args[1]
+    assert kwargs.get("saturation_feedback") is not None
+    assert "returns" in kwargs["saturation_feedback"]
+    assert "volume" in kwargs["saturation_feedback"]

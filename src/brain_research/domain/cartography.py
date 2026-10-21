@@ -245,9 +245,7 @@ class FactorCartography(StrictModel):
         arch = self.get_archetype(expression)
         sub = self.get_sub_category(expression)
 
-        self.sub_category_coverage[sub] = (
-            self.sub_category_coverage.get(sub, 0) + 1
-        )
+        self.sub_category_coverage[sub] = self.sub_category_coverage.get(sub, 0) + 1
         self.archetype_coverage[arch] = self.archetype_coverage.get(arch, 0) + 1
         self.record_promoted_alpha(key, expression=expression)
 

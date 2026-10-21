@@ -816,7 +816,8 @@ def _hypothesis_agent(
                 "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
                 "You MUST select target_categories ONLY from the available platform dataset categories list above. "
                 "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
-                f"All hypotheses must target cross-sectional equity alphas for the active universe ({prompt_target_univ})."
+                f"UNIVERSE PARITY MANDATE: All hypotheses must target cross-sectional equity alphas strictly for the active universe ({prompt_target_univ}). "
+                f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when active universe is {prompt_target_univ})."
             )
             diag_feedback_lines = []
             if current.reflection_directives:
@@ -916,7 +917,9 @@ def _hypothesis_agent(
             if pivot_formulation is not None:
                 try:
                     pivot_formulation = normalize_hypothesis_formulation(
-                        pivot_formulation, build_evidence_dossier(current_packet)
+                        pivot_formulation,
+                        build_evidence_dossier(current_packet),
+                        target_universe=prompt_target_univ,
                     )
                     pivot_formulation = _reconcile_formulation_intents(
                         pivot_formulation, current.catalog
@@ -928,7 +931,9 @@ def _hypothesis_agent(
             for extra_f in extra_formulations:
                 try:
                     norm_extra = normalize_hypothesis_formulation(
-                        extra_f, build_evidence_dossier(current_packet)
+                        extra_f,
+                        build_evidence_dossier(current_packet),
+                        target_universe=prompt_target_univ,
                     )
                     norm_extra = _reconcile_formulation_intents(
                         norm_extra, current.catalog
@@ -1283,7 +1288,8 @@ def _hypothesis_agent(
                     "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
                     "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
                     "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
-                    f"The hypothesis must target cross-sectional equities in {prompt_target_univ} ({prompt_target_reg}). "
+                    f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {prompt_target_univ} ({prompt_target_reg}). "
+                    f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when targeting {prompt_target_univ}). "
                     f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
                     "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
                     "Do not use pure macro series as single-stock features. "
@@ -1332,7 +1338,9 @@ def _hypothesis_agent(
                         for extra_f in batch_res.hypotheses[1:]:
                             try:
                                 norm_extra = normalize_hypothesis_formulation(
-                                    extra_f, build_evidence_dossier(current_packet)
+                                    extra_f,
+                                    build_evidence_dossier(current_packet),
+                                    target_universe=prompt_target_univ,
                                 )
                                 norm_extra = _reconcile_formulation_intents(
                                     norm_extra, current.catalog
@@ -1377,7 +1385,9 @@ def _hypothesis_agent(
             if formulation is not None:
                 try:
                     formulation = normalize_hypothesis_formulation(
-                        formulation, build_evidence_dossier(current_packet)
+                        formulation,
+                        build_evidence_dossier(current_packet),
+                        target_universe=prompt_target_univ,
                     )
                     formulation = _reconcile_formulation_intents(
                         formulation, current.catalog

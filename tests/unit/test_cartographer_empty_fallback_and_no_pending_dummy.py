@@ -22,7 +22,9 @@ def test_cartography_task_invokes_fallback_when_llm_returns_empty_fields() -> No
 
     # LLM chat turn returns nothing, complete_json fails due to empty fields min_length
     mock_client.chat_turn.return_value = MagicMock(tool_calls=[], content="")
-    mock_client.complete_json.side_effect = ValueError("final_selected_fields must have at least 1 item")
+    mock_client.complete_json.side_effect = ValueError(
+        "final_selected_fields must have at least 1 item"
+    )
 
     payload = CartographyInput(
         hypothesis_statement="Test momentum reversal hypothesis",

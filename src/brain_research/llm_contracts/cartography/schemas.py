@@ -12,7 +12,9 @@ from brain_research.llm_contracts.base import StrictContractModel
 class DataCartographyConceptMapping(StrictContractModel):
     """Mapping of a single economic concept to catalog datafields."""
 
-    concept_name: str = Field(..., description="Name or description of the economic concept")
+    concept_name: str = Field(
+        ..., description="Name or description of the economic concept"
+    )
     selected_fields: list[str] = Field(
         ...,
         min_length=1,
@@ -29,10 +31,25 @@ class FieldSpecification(StrictContractModel):
     """Enriched datafield specification carrying cadence, unit, and sub-universe suitability (ADR-206)."""
 
     name: str = Field(description="Catalog datafield name")
-    cadence: str = Field(default="UNKNOWN", description="Catalog-verified update frequency, or UNKNOWN")
-    unit: str = Field(default="UNKNOWN", description="Measurement unit: DOLLAR_PER_SHARE, CURRENCY, RATIO, VOLATILITY_POINT, SHARE_COUNT, PERCENT, UNKNOWN")
-    is_event: bool = Field(default=False, description="Whether field is event-driven discrete data")
-    subuniverse_suitability: str = Field(default="UNKNOWN", description="Verified subuniverse suitability, or UNKNOWN")
+    cadence: str = Field(
+        default="UNKNOWN", description="Catalog-verified update frequency, or UNKNOWN"
+    )
+    unit: str = Field(
+        default="UNKNOWN",
+        description="Measurement unit: DOLLAR_PER_SHARE, CURRENCY, RATIO, VOLATILITY_POINT, SHARE_COUNT, PERCENT, UNKNOWN",
+    )
+    is_event: bool = Field(
+        default=False, description="Whether field is event-driven discrete data"
+    )
+    subuniverse_suitability: str = Field(
+        default="UNKNOWN", description="Verified subuniverse suitability, or UNKNOWN"
+    )
+    coverage: float = Field(
+        default=1.0, description="Cross-sectional coverage ratio in active universe"
+    )
+    is_sparse: bool = Field(
+        default=False, description="True if cross-sectional coverage is sparse (< 0.70)"
+    )
 
 
 class DataCartographyContract(StrictContractModel):
@@ -79,9 +96,13 @@ class CartographyInput(StrictContractModel):
     allocation_contract: dict[str, Any] = Field(default_factory=dict)
     saturation_feedback: str | None = None
     target_region: str = Field(default="USA", description="Active simulation region")
-    target_universe: str = Field(default="TOP3000", description="Active simulation universe")
+    target_universe: str = Field(
+        default="TOP3000", description="Active simulation universe"
+    )
     market_delay: int = Field(default=1, ge=0, description="Active execution delay")
-    min_required_coverage: float = Field(default=0.65, ge=0, le=1, description="Required field coverage")
+    min_required_coverage: float = Field(
+        default=0.65, ge=0, le=1, description="Required field coverage"
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -93,3 +114,32 @@ class CartographyInput(StrictContractModel):
                 contract.pop("selected_theme", None)
                 data["allocation_contract"] = contract
         return data
+
+
+class ThematicFieldRole(StrictContractModel):
+    """Semantic role assignment for a curated datafield."""
+
+    field: str = Field(min_length=1, description="Catalog field name")
+    role: str = Field(
+        description="Role: CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, EXHAUSTION_SIGNAL, etc."
+    )
+    rationale: str = Field(
+        default="", description="Economic and financial rationale for role assignment"
+    )
+
+
+class ThematicDatafieldSelection(StrictContractModel):
+    """Structured curation response from LLM Data Architect."""
+
+    selected_fields: list[str] = Field(
+        default_factory=list, description="Curated catalog datafields"
+    )
+    field_roles: list[ThematicFieldRole] = Field(
+        default_factory=list, description="Assigned roles for each field"
+    )
+    recommended_grouping_fields: list[str] = Field(
+        default_factory=list, description="Recommended grouping/neutralization fields"
+    )
+    thematic_summary: str = Field(
+        default="", description="Summary of the thematic selection"
+    )

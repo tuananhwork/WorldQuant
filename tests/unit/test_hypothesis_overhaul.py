@@ -128,7 +128,9 @@ def test_hypothesis_agent_initial_formulation_assigns_theme_tag_and_persists_sta
     client = MockLLMClient(formulation)
     state = initial_state()
     packet = _make_dummy_packet()
-    client.response = formulation.model_copy(update={"supporting_claim_ids": [packet.claims[0].claim_id]})
+    client.response = formulation.model_copy(
+        update={"supporting_claim_ids": [packet.claims[0].claim_id]}
+    )
     state["research_packet"] = packet.model_dump(mode="json")
 
     output = _hypothesis_agent(state, llm_client=client)
@@ -187,7 +189,12 @@ def test_hypothesis_agent_pivot_calls_llm_with_prior_falsification_reflection() 
 
     state = initial_state()
     packet = _make_dummy_packet()
-    client.response = pivoted_formulation.model_copy(update={"supporting_claim_ids": [packet.claims[0].claim_id], "horizon_change_reason": "Explore one-day microstructure rather than the source horizon"})
+    client.response = pivoted_formulation.model_copy(
+        update={
+            "supporting_claim_ids": [packet.claims[0].claim_id],
+            "horizon_change_reason": "Explore one-day microstructure rather than the source horizon",
+        }
+    )
     state["research_packet"] = packet.model_dump(mode="json")
     state["current_hypothesis"] = prior_hyp.model_dump(mode="json")
     state["hypotheses"] = [prior_hyp.model_dump(mode="json")]

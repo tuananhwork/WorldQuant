@@ -62,11 +62,13 @@ class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch])
             if accepts_kwargs or "name" in params:
                 kwargs["name"] = name
         except Exception:
-            kwargs.update({
-                "metadata": metadata,
-                "strict_schema": False,
-                "name": name,
-            })
+            kwargs.update(
+                {
+                    "metadata": metadata,
+                    "strict_schema": False,
+                    "name": name,
+                }
+            )
         return client.complete_json(**kwargs)
 
     def execute_with_fallback(
@@ -119,4 +121,6 @@ class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch])
                 hypotheses=[HypothesisFormulation.model_validate(single)]
             )
         except Exception as exc:
-            raise RuntimeError(f"Hypothesis formulation failed across all schemas: {exc}") from exc
+            raise RuntimeError(
+                f"Hypothesis formulation failed across all schemas: {exc}"
+            ) from exc

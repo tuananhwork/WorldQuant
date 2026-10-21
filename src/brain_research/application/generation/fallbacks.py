@@ -604,5 +604,3 @@ def _catalog_fallback_expressions(
             if len(candidates) >= candidate_capacity:
                 break
     return finalize_candidates()
-
-

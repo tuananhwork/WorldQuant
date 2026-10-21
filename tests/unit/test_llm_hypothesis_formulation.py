@@ -148,7 +148,11 @@ def test_hypothesis_agent_with_llm_generates_active_hypothesis():
     packet = ResearchPacketBuilder().build(
         [_make_artifact()], "Initial seed hypothesis"
     )
-    client = DummyLLMClient(formulation.model_copy(update={"supporting_claim_ids": [packet.claims[0].claim_id]}))
+    client = DummyLLMClient(
+        formulation.model_copy(
+            update={"supporting_claim_ids": [packet.claims[0].claim_id]}
+        )
+    )
     state = initial_state()
     state["research_packet"] = packet.model_dump(mode="json")
 

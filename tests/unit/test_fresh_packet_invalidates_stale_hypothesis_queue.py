@@ -70,5 +70,7 @@ def test_fresh_packet_invalidates_stale_hypothesis_queue() -> None:
     # Must formulate from new packet, NOT pop the stale hypothesis from packet 1
     curr_h = output.get("current_hypothesis", {})
     assert curr_h.get("packet_id") == "pkt-brand-new-packet-2"
-    assert "delta-hedging" in curr_h.get("statement", "") or "Brand new" in curr_h.get("title", "")
+    assert "delta-hedging" in curr_h.get("statement", "") or "Brand new" in curr_h.get(
+        "title", ""
+    )
     assert curr_h.get("hypothesis_id") != "hyp-stale-packet-1"

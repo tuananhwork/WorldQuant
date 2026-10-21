@@ -705,13 +705,9 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_fitness=1.0,
     )
     assert (
-        "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits."
-        in cw_feedback
+        "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits." in cw_feedback
     )
-    assert (
-        "Field sparsity is unverified"
-        in cw_feedback
-    )
+    assert "Field sparsity is unverified" in cw_feedback
     assert (
         "Incorporate group neutralization to balance portfolio exposure"
         not in cw_feedback
@@ -807,7 +803,9 @@ def test_hypothesis_system_prompt_hurdle_language() -> None:
     assert "(e.g. Sharpe < 1.25, Turnover > 0.70)" not in source
 
 
-def test_finding_synthesizer_does_not_requalify_failed_evaluation_with_new_thresholds() -> None:
+def test_finding_synthesizer_does_not_requalify_failed_evaluation_with_new_thresholds() -> (
+    None
+):
     """A policy change cannot qualify an experiment without reevaluation."""
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-dynamic-1",

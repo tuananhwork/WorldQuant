@@ -35,10 +35,22 @@ Return only valid JSON matching GeneratedAlphaBatch."""
 
 def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
     """Build technical English user prompt from structured AlphaGenerationInput."""
+    polarity_rule = (
+        "TRADE POLARITY CONVENTION: Expected Direction = POSITIVE. Assets with HIGHER calculated factor values must receive HIGHER algebraic scores (Long priority)."
+        if payload.expected_direction == "POSITIVE"
+        else (
+            "TRADE POLARITY CONVENTION: Expected Direction = NEGATIVE. Assets with HIGHER calculated factor values must receive LOWER algebraic scores (Short priority / inverse ranking)."
+            if payload.expected_direction == "NEGATIVE"
+            else "TRADE POLARITY CONVENTION: Expected Direction = NEUTRAL. Formulate relative dislocation or symmetric dispersion."
+        )
+    )
+
     user_payload: dict[str, Any] = {
         "hypothesis": {
             "statement": payload.hypothesis_statement,
             "hypothesis_id": payload.hypothesis_id,
+            "expected_direction": payload.expected_direction,
+            "trade_polarity_directive": polarity_rule,
             "lineage_id": payload.lineage_id,
             "context_snapshot_hash": payload.context_snapshot_hash,
         },
@@ -53,8 +65,15 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
             "grouping_fields": payload.grouping_fields,
         },
     }
+    if payload.concept_mappings:
+        user_payload["available_catalog_context"]["concept_to_field_mapping"] = (
+            payload.concept_mappings
+        )
     if payload.field_specifications:
-        user_payload["available_catalog_context"]["field_specifications"] = {name: spec.model_dump(mode="json") for name, spec in payload.field_specifications.items()}
+        user_payload["available_catalog_context"]["field_specifications"] = {
+            name: spec.model_dump(mode="json")
+            for name, spec in payload.field_specifications.items()
+        }
     if payload.reflection_directives:
         user_payload["strategic_reflection_directives"] = payload.reflection_directives
     if payload.prior_experiments:
@@ -73,5 +92,6 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
     return (
         f"Generate 2 to 4 orthogonal FASTEXPR expressions for the following hypothesis context:\n"
         f"{json.dumps(user_payload, indent=2)}\n\n"
+        f"{polarity_rule}\n\n"
         "Return valid JSON matching GeneratedAlphaBatch with expressions strictly adhering to FASTEXPR grammar."
     )

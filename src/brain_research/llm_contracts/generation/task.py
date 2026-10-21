@@ -58,10 +58,13 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
             meta = {
                 **payload.prompt_metadata,
                 "reprompt_iteration": attempt,
-                "prompt_hash": hashlib.sha256(json.dumps(
-                    {"system": system_prompt, "user": current_user_prompt},
-                    sort_keys=True, separators=(",", ":"),
-                ).encode()).hexdigest(),
+                "prompt_hash": hashlib.sha256(
+                    json.dumps(
+                        {"system": system_prompt, "user": current_user_prompt},
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode()
+                ).hexdigest(),
             }
             call_kwargs: dict[str, Any] = {
                 "system": system_prompt,

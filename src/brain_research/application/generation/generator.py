@@ -1,21 +1,21 @@
 """Alpha Generation Service Module Flow Map:
-  [GenerationRequest / ResearchPacket + Cartography Fields]
-                              │
-                              ▼
-             [Compile System Prompt & User Prompt]
-             (100% Pure English, Zero Sample Alphas)
-                              │
-                              ▼
-         AlphaGenerationTask.execute_with_reprompt()
-         • ExpressionStabilizer.validate_and_diagnose()
-         • Self-correction reprompt loop (NO AST mutation)
-                              │
-               ┌──────────────┴──────────────┐
-               ▼                             ▼
-      [Valid Expressions]           [0 Valid Expressions]
-               │                             │
-               ▼                             ▼
-     (GenerationResult)         [FAIL-CLOSED: Empty Result]
+[GenerationRequest / ResearchPacket + Cartography Fields]
+                            │
+                            ▼
+           [Compile System Prompt & User Prompt]
+           (100% Pure English, Zero Sample Alphas)
+                            │
+                            ▼
+       AlphaGenerationTask.execute_with_reprompt()
+       • ExpressionStabilizer.validate_and_diagnose()
+       • Self-correction reprompt loop (NO AST mutation)
+                            │
+             ┌──────────────┴──────────────┐
+             ▼                             ▼
+    [Valid Expressions]           [0 Valid Expressions]
+             │                             │
+             ▼                             ▼
+   (GenerationResult)         [FAIL-CLOSED: Empty Result]
 """
 
 from __future__ import annotations
@@ -94,6 +94,7 @@ from brain_research.llm_contracts.generation import (
 )
 
 logger = logging.getLogger(__name__)
+
 
 class AlphaGenerator:
     """Ask the LLM for ideas, then make the local compiler the source of truth."""
@@ -314,6 +315,8 @@ class AlphaGenerator:
                 "quarantined_fields": req.quarantined_fields,
                 "selected_prompt_fields": req.selected_prompt_fields,
                 "force_subspace": req.force_subspace,
+                "expected_direction": req.expected_direction,
+                "concept_mappings": req.concept_mappings,
                 **kwargs,
             }
         else:
@@ -337,7 +340,9 @@ class AlphaGenerator:
         is_exploitation = mode == "exploitation"
         evidence_section = compress_research_evidence(actual_packet)
         hypothesis_id = getattr(actual_packet, "hypothesis_id", None)
-        lineage_id = getattr(actual_packet, "lineage_id", None) or actual_packet.packet_id
+        lineage_id = (
+            getattr(actual_packet, "lineage_id", None) or actual_packet.packet_id
+        )
         context_snapshot_hash = getattr(actual_packet, "context_snapshot_hash", None)
         if context_snapshot_hash is None:
             context_snapshot_hash = hashlib.sha256(
@@ -392,10 +397,24 @@ class AlphaGenerator:
         )
         # ADR-185: Determine if topic is strictly pure liquidity without fundamental/valuation dimensions
         topic_str = str(topic or "").lower()
-        cats_str = " ".join(str(c).lower() for c in getattr(actual_packet, "target_categories", []) or [])
+        cats_str = " ".join(
+            str(c).lower()
+            for c in getattr(actual_packet, "target_categories", []) or []
+        )
         combined_topic = f"{topic_str} {cats_str}"
-        is_pure_liq = any(k in combined_topic for k in ("liquidity", "turnover", "order_flow")) and not any(
-            k in combined_topic for k in ("fundamental", "value", "growth", "earnings", "profitability", "quality", "analyst")
+        is_pure_liq = any(
+            k in combined_topic for k in ("liquidity", "turnover", "order_flow")
+        ) and not any(
+            k in combined_topic
+            for k in (
+                "fundamental",
+                "value",
+                "growth",
+                "earnings",
+                "profitability",
+                "quality",
+                "analyst",
+            )
         )
 
         allocation_candidate_fields, unresolved_allocation_fields = (
@@ -408,10 +427,16 @@ class AlphaGenerator:
             cleaned_alloc: list[str] = []
             for name in allocation_candidate_fields:
                 meta = next(
-                    (item for item in self.compiler.catalog.fields if item.name == name),
+                    (
+                        item
+                        for item in self.compiler.catalog.fields
+                        if item.name == name
+                    ),
                     None,
                 )
-                if is_field_incompatible_with_short_horizon(name, meta, is_pure_liquidity_topic=is_pure_liq):
+                if is_field_incompatible_with_short_horizon(
+                    name, meta, is_pure_liquidity_topic=is_pure_liq
+                ):
                     if name not in unresolved_allocation_fields:
                         unresolved_allocation_fields.append(name)
                 else:
@@ -454,7 +479,8 @@ class AlphaGenerator:
         # to eliminate low-coverage datafields that cause NaN dropping on large cross-sections.
         default_min_cov = (
             0.65
-            if str(sim_universe).upper() in ("TOP3000", "TOP2000", "TOP1000", "TOP500", "")
+            if str(sim_universe).upper()
+            in ("TOP3000", "TOP2000", "TOP1000", "TOP500", "")
             else 0.50
         )
         sim_min_cov = kwargs.get("min_coverage", default_min_cov)
@@ -506,7 +532,9 @@ class AlphaGenerator:
             # [GUARD:QUARANTINE] Purge effective exclusions including quarantined fields
             effective_lower = {str(f).strip().lower() for f in effective_excluded}
             filtered_custom = [
-                str(f) for f in raw_custom if str(f).strip().lower() not in effective_lower
+                str(f)
+                for f in raw_custom
+                if str(f).strip().lower() not in effective_lower
             ]
 
         if filtered_custom:
@@ -581,10 +609,16 @@ class AlphaGenerator:
                             incompatible_required_intent_fields.append(name)
                         continue
                     meta = next(
-                        (item for item in self.compiler.catalog.fields if item.name == name),
+                        (
+                            item
+                            for item in self.compiler.catalog.fields
+                            if item.name == name
+                        ),
                         None,
                     )
-                    if short_horizon and is_field_incompatible_with_short_horizon(name, meta):
+                    if short_horizon and is_field_incompatible_with_short_horizon(
+                        name, meta
+                    ):
                         continue
                     if name not in prompt_contract_fields:
                         prompt_contract_fields.append(name)
@@ -646,9 +680,7 @@ class AlphaGenerator:
         max_prompt_cap = 20
         vfr_field_list = list(prompt_fields)[:max_prompt_cap]
 
-        prompt_fields = CompatibleFieldList(
-            vfr_field_list, compatibility=compatibility
-        )
+        prompt_fields = CompatibleFieldList(vfr_field_list, compatibility=compatibility)
         raw_prompt_field_set = {
             str(field).lower() for field in raw_selected_prompt_fields
         }
@@ -778,7 +810,8 @@ class AlphaGenerator:
             )
             if feedback_section:
                 feedback_section = (
-                    "Prior Simulation Results & Metric Feedback:\nPrior Simulation Telemetry:\n" + feedback_section
+                    "Prior Simulation Results & Metric Feedback:\nPrior Simulation Telemetry:\n"
+                    + feedback_section
                 )
 
             # ADR-177: Compute empirical field-pair exhaustion and saturation map
@@ -786,7 +819,9 @@ class AlphaGenerator:
                 prior_experiments=prior_experiments,
                 active_fields=prompt_fields,
             )
-            exhaustion_map_section = build_field_exhaustion_feedback(exhaustion_analysis)
+            exhaustion_map_section = build_field_exhaustion_feedback(
+                exhaustion_analysis
+            )
 
         corr_data = known_correlations
         if corr_data is None and memory is not None:
@@ -890,15 +925,50 @@ class AlphaGenerator:
             ]
             prompt_field_set_lower = {str(f).lower() for f in prompt_fields}
             visible_allocation_candidate_fields = [
-                f for f in regular_allocation_candidate_fields
+                f
+                for f in regular_allocation_candidate_fields
                 if str(f).lower() in prompt_field_set_lower
-                and (not short_horizon or not is_field_incompatible_with_short_horizon(f, next((item for item in self.compiler.catalog.fields if item.name == f), None)))
+                and (
+                    not short_horizon
+                    or not is_field_incompatible_with_short_horizon(
+                        f,
+                        next(
+                            (
+                                item
+                                for item in self.compiler.catalog.fields
+                                if item.name == f
+                            ),
+                            None,
+                        ),
+                    )
+                )
             ] or [
-                str(f) for f in prompt_fields
-                if str(f).lower() not in {
-                    "subindustry", "industry", "sector", "market", "exchange", "country", "currency"
+                str(f)
+                for f in prompt_fields
+                if str(f).lower()
+                not in {
+                    "subindustry",
+                    "industry",
+                    "sector",
+                    "market",
+                    "exchange",
+                    "country",
+                    "currency",
                 }
-                and (not short_horizon or not is_field_incompatible_with_short_horizon(str(f), next((item for item in self.compiler.catalog.fields if item.name == str(f)), None)))
+                and (
+                    not short_horizon
+                    or not is_field_incompatible_with_short_horizon(
+                        str(f),
+                        next(
+                            (
+                                item
+                                for item in self.compiler.catalog.fields
+                                if item.name == str(f)
+                            ),
+                            None,
+                        ),
+                    )
+                )
             ][:6]
             allocation_contract_section = (
                 "IMMUTABLE OPPORTUNITY ALLOCATION CONTRACT:\n"
@@ -912,8 +982,6 @@ class AlphaGenerator:
         dynamic_exploration_section = build_dynamic_exploration_guidance(
             self.compiler.catalog, prompt_fields
         )
-
-
 
         active_policy = policy if policy is not None else kwargs.get("policy")
         min_sh = float(getattr(active_policy, "min_sharpe", 1.25) or 1.25)
@@ -965,11 +1033,19 @@ class AlphaGenerator:
             "do not assume static lookback recipes."
         )
 
-        curated_groups = getattr(self.compiler.catalog, "curated_grouping_fields", None) or [
-            g
-            for g in getattr(self.compiler.catalog, "grouping_fields", ["subindustry", "industry", "sector"])
-            if not str(g).lower().startswith("pv13_")
-        ][:8] or ["subindustry", "industry", "sector"]
+        curated_groups = (
+            getattr(self.compiler.catalog, "curated_grouping_fields", None)
+            or [
+                g
+                for g in getattr(
+                    self.compiler.catalog,
+                    "grouping_fields",
+                    ["subindustry", "industry", "sector"],
+                )
+                if not str(g).lower().startswith("pv13_")
+            ][:8]
+            or ["subindustry", "industry", "sector"]
+        )
 
         user_prompt_parts = [
             f"Prompt version: {self.prompt_version}",
@@ -1003,6 +1079,121 @@ class AlphaGenerator:
             f"- Execution Engine Decay: Portfolio-level linear smoothing of {decay_val} trading days is automatically applied by the simulator."
         )
         user_prompt_parts.append(runtime_env_section)
+
+        # Determine normalized trade polarity (ADR-202)
+        raw_direction = kwargs.get("expected_direction")
+        if raw_direction is None and actual_packet is not None:
+            raw_direction = getattr(actual_packet, "expected_direction", None)
+        if raw_direction is None and kwargs.get("canonical_hypothesis_card"):
+            raw_direction = getattr(
+                kwargs["canonical_hypothesis_card"], "expected_direction", None
+            )
+
+        effective_direction: Literal["POSITIVE", "NEGATIVE", "NEUTRAL"] = "POSITIVE"
+        if raw_direction is not None:
+            dir_str = (
+                getattr(raw_direction, "value", str(raw_direction)).strip().lower()
+            )
+            if dir_str == "negative":
+                effective_direction = "NEGATIVE"
+            elif dir_str in ("neutral", "null"):
+                effective_direction = "NEUTRAL"
+            else:
+                effective_direction = "POSITIVE"
+
+        if effective_direction == "NEGATIVE":
+            polarity_directive = (
+                "TRADE POLARITY DIRECTIVE [GUARD:TRADE_POLARITY]:\n"
+                "- Expected Direction: NEGATIVE (Short / Inverse Return Target).\n"
+                "- Formula Requirement: Assets with HIGHER calculated factor values or positive anomalies must receive LOWER algebraic output scores (rank reversal, negative scale, or subtract from benchmark). High values imply underperformance."
+            )
+        elif effective_direction == "NEUTRAL":
+            polarity_directive = (
+                "TRADE POLARITY DIRECTIVE [GUARD:TRADE_POLARITY]:\n"
+                "- Expected Direction: NEUTRAL (Dispersion / Relative Dislocation Target).\n"
+                "- Formula Requirement: Model relative deviation from group mean, distance from rolling median, or symmetric dislocation rather than directional trend."
+            )
+        else:
+            polarity_directive = (
+                "TRADE POLARITY DIRECTIVE [GUARD:TRADE_POLARITY]:\n"
+                "- Expected Direction: POSITIVE (Long / Direct Return Target).\n"
+                "- Formula Requirement: Assets with HIGHER calculated factor values must receive HIGHER algebraic output scores (Long priority). High values imply outperformance."
+            )
+        user_prompt_parts.append(polarity_directive)
+
+        # Concept-to-Datafield Interaction Mapping (ADR-202)
+        raw_concept_mappings = kwargs.get("concept_mappings")
+        concept_mappings: dict[str, list[str]] = (
+            dict(raw_concept_mappings) if isinstance(raw_concept_mappings, dict) else {}
+        )
+        if not concept_mappings and cartography is not None:
+            mapped = getattr(cartography, "mapped_concepts", None)
+            if isinstance(mapped, list):
+                concept_mappings = {
+                    str(getattr(m, "concept_name", f"concept_{i}")): [
+                        str(f) for f in getattr(m, "selected_fields", [])
+                    ]
+                    for i, m in enumerate(mapped)
+                    if getattr(m, "concept_name", None)
+                    and getattr(m, "selected_fields", None)
+                }
+
+        if concept_mappings:
+            mapping_lines = [
+                f"  - Concept '{c_name}': {', '.join(fields)}"
+                for c_name, fields in concept_mappings.items()
+            ]
+            concept_mapping_section = (
+                "CONCEPT-TO-DATAFIELD INTERACTION MAP [GUARD:CONCEPT_MAPPINGS]:\n"
+                "The following semantic concepts were mapped by the Data Cartographer to represent the core economic intuition:\n"
+                + "\n".join(mapping_lines)
+                + "\n- Mathematical Guidance: Express the interaction, ratio, or relative spread between distinct concepts "
+                "(e.g., Concept A relative to Concept B) rather than grouping unrelated fields or isolating a single variable."
+            )
+            user_prompt_parts.append(concept_mapping_section)
+
+        # Cross-Sectional Sparsity & Concentration Guard (ADR-202)
+        sparse_fields: list[str] = []
+        raw_specs = (
+            getattr(cartography, "field_specifications", {})
+            if cartography is not None
+            else {}
+        )
+        for f in prompt_fields:
+            spec = raw_specs.get(f) if isinstance(raw_specs, dict) else None
+            is_f_sparse = False
+            if spec is not None:
+                is_f_sparse = bool(getattr(spec, "is_sparse", False))
+                cov = getattr(spec, "coverage", 1.0)
+                if cov is not None and float(cov) < 0.70:
+                    is_f_sparse = True
+            elif self.compiler and self.compiler.catalog:
+                cat_field = next(
+                    (
+                        item
+                        for item in self.compiler.catalog.fields
+                        if item.name == f
+                    ),
+                    None,
+                )
+                if cat_field:
+                    cov = float(getattr(cat_field, "coverage", 1.0) or 1.0)
+                    is_evt = bool(getattr(cat_field, "is_event", False))
+                    if cov < 0.70 or is_evt:
+                        is_f_sparse = True
+            if is_f_sparse:
+                sparse_fields.append(f)
+
+        if len(sparse_fields) >= 2:
+            concentration_guard_section = (
+                "CROSS-SECTIONAL SPARSITY & CONCENTRATION GUARD [GUARD:CONCENTRATION]:\n"
+                f"- The following fields exhibit sparse cross-sectional coverage (<70% or event-driven): {', '.join(sparse_fields)}.\n"
+                "- MANDATORY ANTI-CONCENTRATION CONSTRAINT: Do NOT cross-multiply raw ranks or scores of multiple sparse fields "
+                "(e.g. avoid 'rank(sparse_a) * rank(sparse_b)'), which collapses active portfolio breadth and causes CONCENTRATED_WEIGHT failures.\n"
+                "- Required Formulation: Combine sparse fields additively (e.g. 'rank(sparse_a) + rank(sparse_b)') or use conditional gating / ts_backfill "
+                "to maintain portfolio stock breadth >= 300 stocks across the active universe."
+            )
+            user_prompt_parts.append(concentration_guard_section)
         if allocation_contract_section:
             user_prompt_parts.append(allocation_contract_section)
         if intent_contract_section:
@@ -1138,17 +1329,22 @@ class AlphaGenerator:
             "is_supported": is_supported,
             "catalog_supported": compat_dict.get("catalog_supported", False),
             "catalog_support_basis": compat_dict.get("catalog_support_basis"),
-            "field_intent_map_status": intent_map_status or compat_dict.get("field_intent_map_status"),
+            "field_intent_map_status": intent_map_status
+            or compat_dict.get("field_intent_map_status"),
             "mandatory_status": compat_dict.get("mandatory_status", {}),
             "matched_proxies": compat_dict.get("matched_proxies", []),
             "unmatched_proxies": compat_dict.get("unmatched_proxies", []),
             "required_intent_fields": list(required_intent_fields),
-            "incompatible_required_intent_fields": list(incompatible_required_intent_fields),
+            "incompatible_required_intent_fields": list(
+                incompatible_required_intent_fields
+            ),
             "allocation_candidate_fields": list(regular_allocation_candidate_fields),
             "unresolved_allocation_fields": list(unresolved_allocation_fields),
             "allocation_diagnostics": list(allocation_diagnostics),
             "authoritative_scope_fields": list(
-                dict.fromkeys([*required_intent_fields, *regular_allocation_candidate_fields])
+                dict.fromkeys(
+                    [*required_intent_fields, *regular_allocation_candidate_fields]
+                )
             ),
             "allocation_contract": {
                 **allocation_contract_data,
@@ -1163,7 +1359,9 @@ class AlphaGenerator:
         )
         if isinstance(raw_field_specs, dict) and raw_field_specs:
             field_specs_data = {
-                name: spec.model_dump(mode="json") if hasattr(spec, "model_dump") else spec
+                name: spec.model_dump(mode="json")
+                if hasattr(spec, "model_dump")
+                else spec
                 for name, spec in raw_field_specs.items()
             }
         raw_packet_id = getattr(actual_packet, "packet_id", None)
@@ -1181,10 +1379,12 @@ class AlphaGenerator:
         gen_input = AlphaGenerationInput(
             hypothesis_statement=str(actual_packet.hypothesis or ""),
             hypothesis_id=safe_hyp_id,
+            expected_direction=effective_direction,
             lineage_id=safe_lin_id,
             context_snapshot_hash=safe_ctx_hash,
             packet_id=safe_packet_id,
             candidate_fields=list(prompt_fields),
+            concept_mappings=concept_mappings,
             allowed_operators=sorted(self.compiler.catalog.operator_map.keys()),
             grouping_fields=["subindustry", "industry", "sector"],
             field_specifications=field_specs_data,
@@ -1199,10 +1399,16 @@ class AlphaGenerator:
             effective_temperature=effective_temperature,
         )
         task = AlphaGenerationTask()
-        prompt_hash = hashlib.sha256(json.dumps(
-            {"system": task.build_system_prompt(gen_input), "user": task.build_user_prompt(gen_input)},
-            sort_keys=True, separators=(",", ":"),
-        ).encode()).hexdigest()
+        prompt_hash = hashlib.sha256(
+            json.dumps(
+                {
+                    "system": task.build_system_prompt(gen_input),
+                    "user": task.build_user_prompt(gen_input),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode()
+        ).hexdigest()
         response = task.execute_with_reprompt(
             self.client,
             gen_input,
@@ -1257,7 +1463,9 @@ class AlphaGenerator:
             _record_rejection(None, reason, detail)
 
         seen: set[str] = set()
-        raw_expressions = [str(expr) for expr in response.expressions] if response is not None else []
+        raw_expressions = (
+            [str(expr) for expr in response.expressions] if response is not None else []
+        )
 
         # Deterministic topology priors must obey the same historical
         # exclusions as provider-generated expressions. Otherwise every new
@@ -1525,9 +1733,7 @@ class AlphaGenerator:
             "canary",
             "enforced",
         }:
-            semantic_gate = feasibility_gate_cls(
-                self.compiler.catalog, mode=gate_mode
-            )
+            semantic_gate = feasibility_gate_cls(self.compiler.catalog, mode=gate_mode)
             semantically_admitted: list[str] = []
             for expression in selected_exprs:
                 result = semantic_gate.check(
@@ -1666,12 +1872,8 @@ class AlphaGenerator:
                 selected_exprs = []
 
         for index, expression in enumerate(selected_exprs):
-            # ADR-204: Protect against CONCENTRATED_WEIGHT via anti-concentration rank shielding
-            from brain_research.domain.ast.stabilizers import (
-                ensure_anti_concentration_bounds,
-            )
-            safe_expr = ensure_anti_concentration_bounds(expression)
-            val = self.compiler.validate(safe_expr)
+            # ADR-212: Pure LLM formula sovereignty (never mechanically mutate LLM expression)
+            val = self.compiler.validate(expression)
             if val.valid:
                 expression = val.normalized_expression
 
@@ -1787,9 +1989,7 @@ class AlphaGenerator:
         expression_coverage: ExpressionCoverage | None = None
         card = kwargs.get("canonical_hypothesis_card")
         if isinstance(card, CanonicalHypothesisCard) and candidates:
-            gate = feasibility_gate_cls(
-                self.compiler.catalog, mode=gate_mode
-            ).check(
+            gate = feasibility_gate_cls(self.compiler.catalog, mode=gate_mode).check(
                 card,
                 candidates[0].expression,
                 field_intent_map=kwargs.get("field_intent_map"),

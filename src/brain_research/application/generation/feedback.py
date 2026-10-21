@@ -526,7 +526,7 @@ def _build_prior_feedback(
             if value is not None:
                 try:
                     threshold_values[attr] = float(value)
-                except (TypeError, ValueError):
+                except TypeError, ValueError:
                     pass
         max_turnover = threshold_values["max_turnover"]
         min_turnover = threshold_values["min_turnover"]
@@ -696,19 +696,59 @@ def _build_prior_feedback(
 # Factor Cluster Exhaustion & Saturated Map (ADR-177)
 # ============================================================================
 
-_EXCLUDED_GROUP_TOKENS: frozenset[str] = frozenset({
-    "subindustry", "industry", "sector", "market", "exchange",
-    "country", "currency", "group", "subindustry_id", "sector_id",
-})
+_EXCLUDED_GROUP_TOKENS: frozenset[str] = frozenset(
+    {
+        "subindustry",
+        "industry",
+        "sector",
+        "market",
+        "exchange",
+        "country",
+        "currency",
+        "group",
+        "subindustry_id",
+        "sector_id",
+    }
+)
 
-_FASTEXPR_OPERATOR_NAMES: frozenset[str] = frozenset({
-    "rank", "group_rank", "group_neutralize", "group_zscore", "zscore",
-    "ts_rank", "ts_zscore", "ts_delta", "ts_decay_linear", "ts_mean",
-    "ts_std_dev", "ts_backfill", "ts_av_diff", "ts_max", "ts_min",
-    "divide", "multiply", "add", "subtract", "max", "min", "abs",
-    "if_else", "greater", "less", "equals", "trade_when", "densify",
-    "quantile", "clip", "winsorize", "log", "exp", "sqrt",
-})
+_FASTEXPR_OPERATOR_NAMES: frozenset[str] = frozenset(
+    {
+        "rank",
+        "group_rank",
+        "group_neutralize",
+        "group_zscore",
+        "zscore",
+        "ts_rank",
+        "ts_zscore",
+        "ts_delta",
+        "ts_decay_linear",
+        "ts_mean",
+        "ts_std_dev",
+        "ts_backfill",
+        "ts_av_diff",
+        "ts_max",
+        "ts_min",
+        "divide",
+        "multiply",
+        "add",
+        "subtract",
+        "max",
+        "min",
+        "abs",
+        "if_else",
+        "greater",
+        "less",
+        "equals",
+        "trade_when",
+        "densify",
+        "quantile",
+        "clip",
+        "winsorize",
+        "log",
+        "exp",
+        "sqrt",
+    }
+)
 
 
 def extract_expression_field_tokens(expression: str) -> list[str]:
@@ -737,6 +777,7 @@ def extract_expression_field_tokens(expression: str) -> list[str]:
 @dataclass(frozen=True)
 class FieldClusterItem:
     """Statistics for a specific combination of fields tested across iterations."""
+
     fields: tuple[str, ...]
     attempts: int
     best_sharpe: float
@@ -748,6 +789,7 @@ class FieldClusterItem:
 @dataclass(frozen=True)
 class FieldClusterAnalysis:
     """Classification of empirical factor space exploration into saturated, elite, and unexplored."""
+
     saturated_clusters: list[FieldClusterItem] = dc_field(default_factory=list)
     elite_anchors: list[FieldClusterItem] = dc_field(default_factory=list)
     unexplored_fields: list[str] = dc_field(default_factory=list)
@@ -826,7 +868,10 @@ def analyze_field_cluster_exhaustion(
             best_return=stat["best_return"],
             best_margin=stat["best_margin"],
         )
-        if item.attempts >= min_saturation_attempts and item.best_sharpe < saturation_sharpe_ceiling:
+        if (
+            item.attempts >= min_saturation_attempts
+            and item.best_sharpe < saturation_sharpe_ceiling
+        ):
             saturated_list.append(item)
         if item.best_sharpe >= elite_sharpe_threshold:
             elite_list.append(item)
@@ -835,7 +880,7 @@ def analyze_field_cluster_exhaustion(
     elite_list.sort(key=lambda x: x.best_sharpe, reverse=True)
 
     unexplored: list[str] = []
-    for f in (active_fields or []):
+    for f in active_fields or []:
         f_str = str(f).strip()
         if (
             f_str
@@ -874,16 +919,24 @@ def build_field_exhaustion_feedback(analysis: FieldClusterAnalysis) -> str:
             )
 
     if analysis.elite_anchors:
-        lines.append("- High-Performance Anchor Combinations (Observed Sharpe >= 1.00):")
+        lines.append(
+            "- High-Performance Anchor Combinations (Observed Sharpe >= 1.00):"
+        )
         for elite in analysis.elite_anchors[:2]:
             fields_str = ", ".join(elite.fields)
             telemetry_parts = [f"Best Sharpe: {elite.best_sharpe:.2f}"]
             if elite.best_return is not None:
                 telemetry_parts.append(f"Return: {elite.best_return:.2%}")
             if elite.best_margin is not None:
-                mbps = elite.best_margin * 10000 if abs(elite.best_margin) < 0.1 else elite.best_margin
+                mbps = (
+                    elite.best_margin * 10000
+                    if abs(elite.best_margin) < 0.1
+                    else elite.best_margin
+                )
                 telemetry_parts.append(f"Margin: {mbps:.2f} bps")
-            lines.append(f"  * [{fields_str}]: {elite.attempts} attempts ({', '.join(telemetry_parts)})")
+            lines.append(
+                f"  * [{fields_str}]: {elite.attempts} attempts ({', '.join(telemetry_parts)})"
+            )
 
     if analysis.unexplored_fields:
         lines.append(
@@ -891,4 +944,3 @@ def build_field_exhaustion_feedback(analysis: FieldClusterAnalysis) -> str:
         )
 
     return "\n".join(lines)
-

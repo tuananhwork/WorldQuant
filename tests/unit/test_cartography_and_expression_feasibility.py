@@ -45,9 +45,19 @@ from brain_research.llm_contracts.cartography.schemas import (
 def _dummy_catalog() -> BrainCatalog:
     base = default_catalog()
     extra_fields = [
-        CatalogField(name="operating_profit_before_interest_tax", category="Fundamental", data_type="matrix"),
-        CatalogField(name="scl12_sentiment_fast_d1", category="News", data_type="matrix"),
-        CatalogField(name="implied_volatility_mean_skew_30", category="Option", data_type="matrix"),
+        CatalogField(
+            name="operating_profit_before_interest_tax",
+            category="Fundamental",
+            data_type="matrix",
+        ),
+        CatalogField(
+            name="scl12_sentiment_fast_d1", category="News", data_type="matrix"
+        ),
+        CatalogField(
+            name="implied_volatility_mean_skew_30",
+            category="Option",
+            data_type="matrix",
+        ),
         CatalogField(name="pcr_vol_all", category="Option", data_type="matrix"),
     ]
     return base.model_copy(update={"fields": list(base.fields) + extra_fields})
@@ -229,7 +239,10 @@ def test_intent_alignment_token_matching_for_compound_keywords() -> None:
     res = gate.check(card, expr, field_intent_map=intent_map)
 
     # Must NOT contain false INTENT_ALIGNMENT_LOW
-    assert "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis" not in res.reasons
+    assert (
+        "INTENT_ALIGNMENT_LOW:referenced_fields_disjoint_from_hypothesis"
+        not in res.reasons
+    )
 
 
 def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None:
@@ -242,7 +255,9 @@ def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None
     mock_client.current_model_name = "test-model"
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Test hypothesis",
-        expressions=["group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"],
+        expressions=[
+            "group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"
+        ],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=catalog)
@@ -275,16 +290,23 @@ def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None
         captured_prompt_fields = list(payload.candidate_fields)
         return GeneratedAlphaBatch(
             hypothesis="Test hypothesis",
-            expressions=["group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"],
+            expressions=[
+                "group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"
+            ],
         )
 
     with MagicMock() as mock_task:
         mock_task.execute_with_reprompt = mock_execute_with_reprompt
         from brain_research.llm_contracts.generation.task import AlphaGenerationTask
+
         mock_task.build_system_prompt = AlphaGenerationTask().build_system_prompt
         mock_task.build_user_prompt = AlphaGenerationTask().build_user_prompt
         from unittest.mock import patch
-        with patch("brain_research.application.generation.generator.AlphaGenerationTask", return_value=mock_task):
+
+        with patch(
+            "brain_research.application.generation.generator.AlphaGenerationTask",
+            return_value=mock_task,
+        ):
             generator.generate(
                 packet,
                 selected_prompt_fields=custom_fields,

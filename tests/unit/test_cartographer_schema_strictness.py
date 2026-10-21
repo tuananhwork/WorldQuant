@@ -40,14 +40,19 @@ def test_reasoning_summary_does_not_substitute_for_verified_mapping() -> None:
 
     hypothesis = {
         "statement": "Price momentum with volatility skew.",
-        "target_data_descriptions": ["30-day option implied volatility", "Daily trading volume"],
+        "target_data_descriptions": [
+            "30-day option implied volatility",
+            "Daily trading volume",
+        ],
     }
 
     with pytest.raises(RuntimeError, match="No verified concept mapping"):
         agent._sanitize_and_verify_contract(contract, hypothesis)
 
 
-def test_search_fields_by_exact_terms_filters_out_common_stopwords_in_multiword_query() -> None:
+def test_search_fields_by_exact_terms_filters_out_common_stopwords_in_multiword_query() -> (
+    None
+):
     """Verify lexical search does not match unrelated fields like 'equity' when query has multiple words."""
     catalog = default_catalog()
     tools = DataCartographerTools(catalog)

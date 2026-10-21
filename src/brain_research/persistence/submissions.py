@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
@@ -12,6 +13,8 @@ from sqlalchemy.orm import Session
 from brain_research.application.contracts import SubmissionStore
 from brain_research.domain.models import SubmissionRecord, SubmissionStatus, utc_now
 from brain_research.persistence.models import SubmissionOperationRecord
+
+logger = logging.getLogger(__name__)
 
 
 class SqlAlchemySubmissionStore(SubmissionStore):
@@ -79,7 +82,18 @@ class SqlAlchemySubmissionStore(SubmissionStore):
             return self._to_domain(row) if row is not None else None
 
     def list_submitted(self) -> list[SubmissionRecord]:
-        """Return all submitted alpha records (status=SUCCEEDED, stage=OS, or date_submitted present)."""
+        """Return all submitted alpha records (status=SUCCEEDED, stage=OS, or date_submitted present),
+
+        incorporating both SubmissionOperationRecord and KnownOsDailyPnlRecord.
+        """
+        records: list[SubmissionRecord] = []
+        seen_alpha_ids: set[str] = set()
+
+        def utc_aware(value: datetime) -> datetime:
+            if value.tzinfo is None:
+                return value.replace(tzinfo=timezone.utc)
+            return value.astimezone(timezone.utc)
+
         with Session(self._engine) as session:
             stmt = select(SubmissionOperationRecord).where(
                 (SubmissionOperationRecord.status == SubmissionStatus.SUCCEEDED.value)
@@ -87,7 +101,68 @@ class SqlAlchemySubmissionStore(SubmissionStore):
                 | (SubmissionOperationRecord.date_submitted.is_not(None))
             )
             rows = session.execute(stmt).scalars().all()
-            return [self._to_domain(r) for r in rows]
+            for r in rows:
+                dom_rec = self._to_domain(r)
+                records.append(dom_rec)
+                if dom_rec.alpha_id:
+                    seen_alpha_ids.add(dom_rec.alpha_id)
+                if dom_rec.external_id:
+                    seen_alpha_ids.add(dom_rec.external_id)
+
+            # [GUARD:OS_ALPHA_HYDRATION] Hydrate live/synced OS stage alphas from known_os_daily_pnl (ADR-117)
+            try:
+                from brain_research.persistence.models import KnownOsDailyPnlRecord
+
+                os_stmt = select(KnownOsDailyPnlRecord)
+                os_rows = session.execute(os_stmt).scalars().all()
+                for os_rec in os_rows:
+                    if not os_rec.alpha_id or os_rec.alpha_id in seen_alpha_ids:
+                        continue
+                    seen_alpha_ids.add(os_rec.alpha_id)
+
+                    ds = (
+                        utc_aware(os_rec.date_submitted)
+                        if os_rec.date_submitted
+                        else None
+                    )
+                    pnl_vals: list[float] = []
+                    if isinstance(os_rec.daily_pnl_json, dict):
+                        pnl_vals = [
+                            float(v)
+                            for v in os_rec.daily_pnl_json.values()
+                            if v is not None
+                        ]
+
+                    records.append(
+                        SubmissionRecord(
+                            operation_key=f"os:{os_rec.alpha_id}",
+                            candidate_id=os_rec.alpha_id,
+                            candidate_fingerprint=f"os-fp-{os_rec.alpha_id}",
+                            request_hash=f"req-os-{os_rec.alpha_id}",
+                            status=SubmissionStatus.SUCCEEDED,
+                            external_id=os_rec.alpha_id,
+                            alpha_id=os_rec.alpha_id,
+                            stage="OS",
+                            date_submitted=ds,
+                            sharpe=os_rec.sharpe,
+                            fitness=os_rec.fitness,
+                            turnover=os_rec.turnover,
+                            returns=os_rec.returns,
+                            expression=os_rec.expression,
+                            self_correlation=os_rec.self_correlation,
+                            settings={
+                                "region": os_rec.region,
+                                "universe": os_rec.universe,
+                            },
+                            pnl_series=pnl_vals,
+                            created_at=ds or utc_now(),
+                            updated_at=utc_now(),
+                        )
+                    )
+            except Exception as exc:
+                logger.debug("KnownOsDailyPnlRecord hydration skipped: %s", exc)
+
+        return records
 
     def get_submitted_alphas(self) -> list[SubmissionRecord]:
         """Alias for list_submitted for compatibility."""

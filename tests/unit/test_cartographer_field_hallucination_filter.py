@@ -18,10 +18,18 @@ def test_cartographer_filters_out_hallucinated_fields() -> None:
     in the catalog, preventing uncataloged fields (e.g. actual_eps, eps_mean) from entering
     the authoritative contract.
     """
-    valid_fields = ["anl4_afv4_eps_mean", "implied_volatility_put_30", "volume", "subindustry"]
+    valid_fields = [
+        "anl4_afv4_eps_mean",
+        "implied_volatility_put_30",
+        "volume",
+        "subindustry",
+    ]
     catalog = BrainCatalog(
         catalog_version="test-catalog",
-        fields=[CatalogField(name=name, category="ANALYST", is_event=False) for name in valid_fields],
+        fields=[
+            CatalogField(name=name, category="ANALYST", is_event=False)
+            for name in valid_fields
+        ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
 

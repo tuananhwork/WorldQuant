@@ -89,7 +89,9 @@ def test_search_fields_by_exact_terms_filters_event_fields_by_default() -> None:
     assert len(results) == 0
 
     # When explicitly allowing non-regular/event fields (filter_regular=False)
-    unfiltered = tools.search_fields_by_exact_terms(terms="sentiment score", filter_regular=False)
+    unfiltered = tools.search_fields_by_exact_terms(
+        terms="sentiment score", filter_regular=False
+    )
     assert len(unfiltered) >= 1
     unfiltered_names = [f["name"] for f in unfiltered]
     assert "equity_sentiment_score" in unfiltered_names
@@ -115,13 +117,20 @@ def test_explore_dataset_catalog_filters_event_fields_by_default() -> None:
     tools = DataCartographerTools(catalog)
 
     # news1 dataset contains only event fields
-    regular_results = tools.explore_dataset_catalog(dataset_id="news1", filter_regular=True)
+    regular_results = tools.explore_dataset_catalog(
+        dataset_id="news1", filter_regular=True
+    )
     assert len(regular_results) == 0
 
     # When filter_regular=False, should return the event fields
-    all_results = tools.explore_dataset_catalog(dataset_id="news1", filter_regular=False)
+    all_results = tools.explore_dataset_catalog(
+        dataset_id="news1", filter_regular=False
+    )
     assert len(all_results) >= 1
-    assert all_results[0]["name"] in ["equity_sentiment_score", "composite_sentiment_score_2"]
+    assert all_results[0]["name"] in [
+        "equity_sentiment_score",
+        "composite_sentiment_score_2",
+    ]
     assert all_results[0]["is_event_field"] is True
     assert all_results[0]["is_regular_compatible"] is False
 
@@ -132,8 +141,12 @@ def test_find_fields_by_semantic_concept_hybrid_preserves_regular_filter() -> No
     tools = DataCartographerTools(catalog)
 
     # Mock vector search to return empty so hybrid lexical search kicks in
-    with patch("brain_research.adapters.vector_store.search_vector_datafields", return_value=[]):
-        results = tools.find_fields_by_semantic_concept("qualitative news sentiment score")
+    with patch(
+        "brain_research.adapters.vector_store.search_vector_datafields", return_value=[]
+    ):
+        results = tools.find_fields_by_semantic_concept(
+            "qualitative news sentiment score"
+        )
         # Lexical search must NOT return event fields
         matched_names = [r["name"] for r in results]
         assert "equity_sentiment_score" not in matched_names

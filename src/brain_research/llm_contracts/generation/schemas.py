@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -31,22 +31,31 @@ class GeneratedAlphaBatch(StrictContractModel):
     rationale: str | list[str] | None = Field(default=None)
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
-    context_snapshot_hash: str | None = Field(
-        default=None, max_length=64
-    )
+    context_snapshot_hash: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="before")
     @classmethod
     def sync_expressions_and_candidates(cls, data: Any) -> Any:
         if isinstance(data, dict):
-            if "candidates" in data and isinstance(data["candidates"], list) and data["candidates"]:
+            if (
+                "candidates" in data
+                and isinstance(data["candidates"], list)
+                and data["candidates"]
+            ):
                 if not data.get("expressions"):
                     data["expressions"] = [
-                        c.get("expression") if isinstance(c, dict) else getattr(c, "expression", "")
+                        c.get("expression")
+                        if isinstance(c, dict)
+                        else getattr(c, "expression", "")
                         for c in data["candidates"]
-                        if (isinstance(c, dict) and c.get("expression")) or getattr(c, "expression", None)
+                        if (isinstance(c, dict) and c.get("expression"))
+                        or getattr(c, "expression", None)
                     ]
-            elif "expressions" in data and isinstance(data["expressions"], list) and data["expressions"]:
+            elif (
+                "expressions" in data
+                and isinstance(data["expressions"], list)
+                and data["expressions"]
+            ):
                 if not data.get("candidates"):
                     data["candidates"] = [
                         {"expression": str(e).strip()}
@@ -61,7 +70,11 @@ class GeneratedAlphaBatch(StrictContractModel):
         schema = super().model_json_schema(*args, **kwargs)
         if "properties" in schema and "expressions" in schema["properties"]:
             schema["properties"].pop("expressions", None)
-        if "required" in schema and isinstance(schema["required"], list) and "expressions" in schema["required"]:
+        if (
+            "required" in schema
+            and isinstance(schema["required"], list)
+            and "expressions" in schema["required"]
+        ):
             schema["required"].remove("expressions")
         return schema
 
@@ -71,7 +84,9 @@ class AlphaGenerationInput(StrictContractModel):
 
     hypothesis_statement: str
     hypothesis_id: str | None = None
+    expected_direction: Literal["POSITIVE", "NEGATIVE", "NEUTRAL"] = "POSITIVE"
     candidate_fields: list[str] = Field(default_factory=list)
+    concept_mappings: dict[str, list[str]] = Field(default_factory=dict)
     allowed_operators: list[str] = Field(default_factory=list)
     grouping_fields: list[str] = Field(default_factory=list)
     field_specifications: dict[str, FieldSpecification] = Field(default_factory=dict)

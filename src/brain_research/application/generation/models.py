@@ -105,7 +105,8 @@ class GenerationRequest(StrictContractModel):
     quarantined_fields: list[str] | None = None
     selected_prompt_fields: list[str] | None = None
     force_subspace: str | None = None
-
+    expected_direction: str | None = None
+    concept_mappings: dict[str, list[str]] | None = None
 
 
 class CatalogContextUnsupportedError(ValueError):
@@ -129,4 +130,3 @@ class GenerationScopeUnsupportedError(CatalogContextUnsupportedError):
         )
         self.unresolved_allocation_fields = list(unresolved_allocation_fields or [])
         self.allocation_diagnostics = list(allocation_diagnostics or [])[:8]
-

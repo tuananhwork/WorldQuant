@@ -25,7 +25,9 @@ class DataCartographyTask(BaseAgenticTask[CartographyInput, DataCartographyContr
     max_turns = 6
     default_temperature = 0.2
 
-    def __init__(self, tools: list[BaseTool[Any, Any]], fallback_synthesizer: Any = None) -> None:
+    def __init__(
+        self, tools: list[BaseTool[Any, Any]], fallback_synthesizer: Any = None
+    ) -> None:
         super().__init__(tools)
         self._fallback_synthesizer = fallback_synthesizer
 

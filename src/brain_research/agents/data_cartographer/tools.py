@@ -66,7 +66,11 @@ class DataCartographerTools:
                 model=model,
             )
             for item in raw_vfr:
-                fname = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+                fname = (
+                    item.get("name")
+                    if isinstance(item, dict)
+                    else getattr(item, "name", None)
+                )
                 if not fname:
                     continue
                 f_meta = self._field_map.get(str(fname).lower())
@@ -90,10 +94,14 @@ class DataCartographerTools:
                         "name": f_meta.name,
                         "category": str(f_meta.category or ""),
                         "dataset_id": str(getattr(f_meta, "dataset_id", "") or ""),
-                        "coverage": float(f_meta.coverage) if f_meta.coverage is not None else 1.0,
+                        "coverage": float(f_meta.coverage)
+                        if f_meta.coverage is not None
+                        else 1.0,
                         "data_type": str(f_meta.data_type or "matrix"),
                         "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
-                        "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
+                        "update_frequency": str(
+                            getattr(f_meta, "update_frequency", "") or "daily"
+                        ),
                         "description": str(f_meta.description or ""),
                         "similarity_score": round(score, 4),
                     }
@@ -101,7 +109,10 @@ class DataCartographerTools:
                 if len(results) >= top_k:
                     break
         except Exception as exc:
-            logger.debug("DataCartographerTools: semantic search exception (%s), falling back to lexical", exc)
+            logger.debug(
+                "DataCartographerTools: semantic search exception (%s), falling back to lexical",
+                exc,
+            )
 
         # Hybrid Search: prioritize exact term matches (e.g. 'volume' in query matches 'volume' field)
         lexical_matches = self.search_fields_by_exact_terms(
@@ -166,22 +177,49 @@ class DataCartographerTools:
 
             # Score match relevance: exact name match > name token match > description match
             common_generic_terms = {
-                "equity", "price", "return", "returns", "option", "options",
-                "volume", "day", "days", "trailing", "quarterly", "annual",
-                "rate", "value", "total", "ratio", "share", "shares",
+                "equity",
+                "price",
+                "return",
+                "returns",
+                "option",
+                "options",
+                "volume",
+                "day",
+                "days",
+                "trailing",
+                "quarterly",
+                "annual",
+                "rate",
+                "value",
+                "total",
+                "ratio",
+                "share",
+                "shares",
+                "open",
+                "close",
+                "high",
+                "low",
             }
             match_score = 0
             is_exact = any(t == name_low for t in clean_terms)
             if is_exact:
-                if len(clean_terms) >= 3 and name_low in common_generic_terms:
+                if len(clean_terms) >= 2 and name_low in common_generic_terms:
                     match_score += 5
                 else:
                     match_score += 100
             if all(t in name_low for t in clean_terms):
                 match_score += 50
-            elif not is_exact and any(t in name_low or (len(t) >= 4 and name_low in t) for t in clean_terms):
+            elif not is_exact and any(
+                t in name_low or (len(t) >= 4 and name_low in t) for t in clean_terms
+            ):
                 match_score += 30
-            if any(t in desc for t in clean_terms if len(t) >= 4):
+
+            clean_phrase = " ".join(clean_terms)
+            if len(clean_phrase) >= 6 and clean_phrase in desc:
+                match_score += 90
+            elif all(t in desc for t in clean_terms if len(t) >= 4):
+                match_score += 40
+            elif any(t in desc for t in clean_terms if len(t) >= 4):
                 match_score += 10
 
             if match_score > 0:
@@ -197,8 +235,12 @@ class DataCartographerTools:
                             "data_type": str(f_meta.data_type or "matrix"),
                             "is_event_field": is_ev,
                             "is_regular_compatible": not is_ev,
-                            "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
-                            "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
+                            "nature": str(
+                                getattr(f_meta, "nature", "") or "MARKET_DAILY"
+                            ),
+                            "update_frequency": str(
+                                getattr(f_meta, "update_frequency", "") or "daily"
+                            ),
                             "description": str(f_meta.description or ""),
                             "match_relevance": match_score,
                             "similarity_score": round(match_score / 100.0, 4),
@@ -252,7 +294,9 @@ class DataCartographerTools:
                         "is_event_field": is_ev,
                         "is_regular_compatible": not is_ev,
                         "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
-                        "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
+                        "update_frequency": str(
+                            getattr(f_meta, "update_frequency", "") or "daily"
+                        ),
                         "description": str(f_meta.description or ""),
                     }
                 )
@@ -300,14 +344,17 @@ class DataCartographerTools:
                     "data_type": dtype,
                     "is_matrix": dtype == "matrix",
                     "is_vector": dtype in ("vector", "vector_aggregate"),
-                    "requires_vector_aggregation": dtype in ("vector", "vector_aggregate"),
+                    "requires_vector_aggregation": dtype
+                    in ("vector", "vector_aggregate"),
                     "is_event_field": is_ev,
                     "is_regular_compatible": not is_ev,
                     "coverage": float(cov) if cov is not None else 1.0,
                     "delay": getattr(f_meta, "delay", 1),
                     "universe": str(getattr(f_meta, "universe", "") or "TOP3000"),
                     "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
-                    "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
+                    "update_frequency": str(
+                        getattr(f_meta, "update_frequency", "") or "daily"
+                    ),
                     "unit": str(getattr(f_meta, "unit", "") or "dimensionless"),
                     "description": str(f_meta.description or ""),
                 }

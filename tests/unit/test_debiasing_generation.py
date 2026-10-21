@@ -91,7 +91,6 @@ def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constra
     assert "e.g. ts_decay_linear" not in system_prompt
 
 
-
 def test_expression_priority_does_not_favor_named_operators() -> None:
     """Verify _expression_priority does not favor specific named operators over others
     in the same category/family when AST structure and inputs are identical.
@@ -1135,7 +1134,6 @@ def test_system_prompt_complete_debiasing_no_named_operators() -> None:
         assert op not in system_prompt, (
             f"Operator '{op}' must NOT appear in system prompt"
         )
-
 
 
 def test_prior_feedback_masks_passed_expression() -> None:

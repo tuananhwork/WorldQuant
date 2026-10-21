@@ -122,7 +122,9 @@ class HypothesisFormulation(StrictContractModel):
                 or []
             )
             if isinstance(legacy_concepts, list) and legacy_concepts:
-                clean_legacy = [str(x).strip() for x in legacy_concepts if str(x).strip()]
+                clean_legacy = [
+                    str(x).strip() for x in legacy_concepts if str(x).strip()
+                ]
                 data["target_concepts"] = list(clean_legacy)
                 if not data.get("target_data_descriptions"):
                     data["target_data_descriptions"] = list(clean_legacy)
@@ -137,7 +139,9 @@ class HypothesisFormulation(StrictContractModel):
         if "target_atomic_concepts" in data:
             raw_c = data["target_atomic_concepts"]
             if isinstance(raw_c, list):
-                data["target_atomic_concepts"] = [str(x).strip() for x in raw_c if str(x).strip()]
+                data["target_atomic_concepts"] = [
+                    str(x).strip() for x in raw_c if str(x).strip()
+                ]
         elif data.get("target_data_descriptions"):
             data["target_atomic_concepts"] = list(data["target_data_descriptions"])
         if "target_intents" in data and isinstance(data["target_intents"], list):
@@ -149,9 +153,7 @@ class HypothesisFormulation(StrictContractModel):
     rationale: str = Field(default="", max_length=2048)
     mechanism: str | None = Field(default=None, max_length=2048)
     lineage_id: str | None = Field(default=None, max_length=128)
-    context_snapshot_hash: str | None = Field(
-        default=None, max_length=64
-    )
+    context_snapshot_hash: str | None = Field(default=None, max_length=64)
     target_proxies: list[str] = Field(default_factory=list, max_length=32)
     expected_direction: str = Field(default="positive", max_length=256)
     holding_horizon_days: int = Field(default=20, ge=1, le=10_000)

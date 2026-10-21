@@ -40,8 +40,11 @@ def build_cartography_user_prompt(payload: CartographyInput) -> str:
 
     concepts_list_str = ""
     if payload.target_concepts:
-        concepts_list_str = "\n\nRequired Atomic Concepts Checklist (Must map ALL):\n" + "\n".join(
-            f"  {idx + 1}. {c}" for idx, c in enumerate(payload.target_concepts)
+        concepts_list_str = (
+            "\n\nRequired Atomic Concepts Checklist (Must map ALL):\n"
+            + "\n".join(
+                f"  {idx + 1}. {c}" for idx, c in enumerate(payload.target_concepts)
+            )
         )
 
     return (
@@ -50,3 +53,6 @@ def build_cartography_user_prompt(payload: CartographyInput) -> str:
         "Explore the catalog using tools to identify candidate fields for EVERY numbered concept above, "
         "inspect their specs, and synthesize the final DataCartographyContract."
     )
+
+
+DATA_CARTOGRAPHER_SYSTEM_PROMPT = CARTOGRAPHY_SYSTEM_PROMPT

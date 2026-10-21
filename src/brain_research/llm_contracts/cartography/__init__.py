@@ -5,6 +5,8 @@ from brain_research.llm_contracts.cartography.schemas import (
     DataCartographyConceptMapping,
     DataCartographyContract,
     FieldSpecification,
+    ThematicDatafieldSelection,
+    ThematicFieldRole,
 )
 from brain_research.llm_contracts.cartography.task import DataCartographyTask
 from brain_research.llm_contracts.cartography.tools import (
@@ -24,4 +26,6 @@ __all__ = [
     "ExactSearchTool",
     "FieldSpecification",
     "InspectSpecsTool",
+    "ThematicDatafieldSelection",
+    "ThematicFieldRole",
 ]

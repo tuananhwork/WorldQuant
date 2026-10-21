@@ -132,19 +132,33 @@ def test_redact_balanced_formula_calls_preserves_english_parentheticals():
 def test_source_horizon_drift_requires_explicit_justification():
     from brain_research.domain.models import ResearchHypothesisPayload
 
-    packet = _packet().model_copy(update={"hypothesis_payload": ResearchHypothesisPayload(
-        anomaly_name="Momentum", economic_mechanism="Delayed diffusion",
-        horizon={"value": 25, "unit": "days"},
-    )})
+    packet = _packet().model_copy(
+        update={
+            "hypothesis_payload": ResearchHypothesisPayload(
+                anomaly_name="Momentum",
+                economic_mechanism="Delayed diffusion",
+                horizon={"value": 25, "unit": "days"},
+            )
+        }
+    )
     dossier = build_evidence_dossier(packet)
-    proposal = HypothesisFormulation(title="Momentum", statement="Momentum persists",
-                                    rationale="Diffusion", holding_horizon_days=21)
+    proposal = HypothesisFormulation(
+        title="Momentum",
+        statement="Momentum persists",
+        rationale="Diffusion",
+        holding_horizon_days=21,
+    )
     with pytest.raises(ValueError, match="Horizon change requires"):
         normalize_hypothesis_formulation(proposal, dossier)
-    justified = HypothesisFormulation.model_validate({
-        **proposal.model_dump(), "horizon_change_reason": "Test sensitivity at a shorter forward window",
-    })
+    justified = HypothesisFormulation.model_validate(
+        {
+            **proposal.model_dump(),
+            "horizon_change_reason": "Test sensitivity at a shorter forward window",
+        }
+    )
     normalized = normalize_hypothesis_formulation(justified, dossier)
     assert normalized.holding_horizon_days == 21
-    assert any("25 days -> 21 days" in assumption for assumption in normalized.assumptions)
+    assert any(
+        "25 days -> 21 days" in assumption for assumption in normalized.assumptions
+    )
     assert packet.hypothesis_payload.horizon.value == 25
