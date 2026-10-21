@@ -82,9 +82,18 @@ def test_motif_stagnation_circuit_breaker_forces_new_hypothesis() -> None:
     result = _research_decision(state_dict)
 
     # Must NOT route to optimizer again
-    assert result.get("research_decision_reason") != "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER"
-    assert result.get("research_decision") in ("NEW_HYPOTHESIS", "EXPLOITATION_EXHAUSTED", "ABANDON_HYPOTHESIS")
-    assert "CIRCUIT_BREAKER" in str(result.get("research_decision_reason")) or "EXHAUSTED" in str(result.get("research_decision_reason"))
+    assert (
+        result.get("research_decision_reason")
+        != "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER"
+    )
+    assert result.get("research_decision") in (
+        "NEW_HYPOTHESIS",
+        "EXPLOITATION_EXHAUSTED",
+        "ABANDON_HYPOTHESIS",
+    )
+    assert "CIRCUIT_BREAKER" in str(
+        result.get("research_decision_reason")
+    ) or "EXHAUSTED" in str(result.get("research_decision_reason"))
 
 
 def test_soft_robustness_parity_accepts_elite_alpha_with_60pct_pass_rate() -> None:
@@ -155,7 +164,9 @@ def test_soft_robustness_parity_accepts_elite_alpha_with_60pct_pass_rate() -> No
     )
 
     assert report.pass_rate >= 0.60
-    assert report.passed is True, f"Expected passed=True for elite alpha with 4/6 passes, got {report.passed} ({report.summary})"
+    assert report.passed is True, (
+        f"Expected passed=True for elite alpha with 4/6 passes, got {report.passed} ({report.summary})"
+    )
     assert report.status == RobustnessStatus.ROBUST
 
 
@@ -169,6 +180,7 @@ def test_deterministic_safe_denominator_patch() -> None:
     patched_expr = auto_patch_safe_denominators(raw_expr)
     assert has_unconstrained_divide(patched_expr) is False
     assert "add(" in patched_expr or "max(" in patched_expr
+
 
 def test_adaptive_robustness_early_stopping_on_third_failure() -> None:
     """Verify that when 3 tests fail out of 6 variants, the adaptive early-stopping
@@ -213,6 +225,7 @@ def test_adaptive_robustness_early_stopping_on_third_failure() -> None:
     report_dict = res.get("robustness_report", {})
 
     # Expected early stopping at test 3
-    assert mock_browser.simulate.call_count == 3, f"Expected exactly 3 simulations before early stopping, got {mock_browser.simulate.call_count}"
+    assert mock_browser.simulate.call_count == 3, (
+        f"Expected exactly 3 simulations before early stopping, got {mock_browser.simulate.call_count}"
+    )
     assert report_dict.get("details", {}).get("early_stopped") is True
-

@@ -71,16 +71,28 @@ def test_manager_opportunity_engine_uses_valid_dataset_categories():
 
     # Valid dataset categories from datasets.json
     allowed_categories = {
-        "fundamental", "analyst", "news", "pv", "model", "option", "socialmedia",
+        "fundamental",
+        "analyst",
+        "news",
+        "pv",
+        "model",
+        "option",
+        "socialmedia",
         # Also accept legacy WQ Brain display names in case catalog supplies them
-        "Fundamental", "Analyst", "News", "Price Volume", "Model", "Option", "Social Media",
+        "Fundamental",
+        "Analyst",
+        "News",
+        "Price Volume",
+        "Model",
+        "Option",
+        "Social Media",
     }
     engine = ResearchOpportunityEngine()
     cartography = FactorCartography()
     memory = ResearchMemory()
     opps = engine.discover_and_rank(cartography=cartography, memory=memory)
     for opp in opps:
-        for c in (opp.target_categories or []):
+        for c in opp.target_categories or []:
             assert c in allowed_categories, (
                 f"Invalid category '{c}' in opportunity for category {opp.category}. "
                 f"Must be a valid WQ Brain dataset category."

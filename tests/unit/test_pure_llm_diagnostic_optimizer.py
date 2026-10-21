@@ -110,7 +110,9 @@ def test_pass_first_promotion_breaks_deadlock() -> None:
     )
     mock_browser.simulate.return_value = variant_sim_result
 
-    eval_policy = EvaluationPolicy(version="test-policy", min_sharpe=1.25, min_fitness=1.0)
+    eval_policy = EvaluationPolicy(
+        version="test-policy", min_sharpe=1.25, min_fitness=1.0
+    )
     result = engine.optimize(
         candidate=base_candidate,
         initial_evaluation=initial_evaluation,
@@ -145,12 +147,16 @@ def test_diagnostic_aware_variant_ordering_prioritizes_remediation() -> None:
 
     # Case 1: Failing CONCENTRATED_WEIGHT
     weight_variants = engine.generate_optimization_variants(
-        expr, failing_checks=["CONCENTRATED_WEIGHT"], rejection_reasons=["CONCENTRATED_WEIGHT"]
+        expr,
+        failing_checks=["CONCENTRATED_WEIGHT"],
+        rejection_reasons=["CONCENTRATED_WEIGHT"],
     )
     assert len(weight_variants) > 0
     assert mock_modeler.refine_candidate_with_llm.called
     call_kwargs = mock_modeler.refine_candidate_with_llm.call_args[1]
-    assert call_kwargs["failed_checks"] == [{"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}]
+    assert call_kwargs["failed_checks"] == [
+        {"name": "CONCENTRATED_WEIGHT", "result": "FAIL"}
+    ]
     assert call_kwargs["rejection_reasons"] == ["CONCENTRATED_WEIGHT"]
 
     # Case 2: Zero mechanical wrappers when no modeler is present; parameter grid sweep is used instead (ADR-216)
@@ -216,6 +222,7 @@ def test_decay_coherence_gate_prevents_double_decay_lag() -> None:
     for call in mock_browser.simulate.call_args_list:
         req = call[0][0]
         from brain_research.domain.transformations import _find_smoothing_call
+
         if _find_smoothing_call(req.expression) is not None:
             assert req.settings.get("decay") == "0", (
                 f"Expected decay='0' for smoothed expression {req.expression}, got {req.settings.get('decay')}"
@@ -231,7 +238,9 @@ def test_zero_destructive_formula_mangling() -> None:
     catalog = default_catalog()
     engine = AlphaOptimizerEngine(catalog=catalog)
 
-    complex_expr = "subtract(group_zscore(close, subindustry), group_zscore(vwap, subindustry))"
+    complex_expr = (
+        "subtract(group_zscore(close, subindustry), group_zscore(vwap, subindustry))"
+    )
     variants = engine.generate_optimization_variants(complex_expr)
 
     # Verify no variant blindly converts subtractions to divide(close, vwap)

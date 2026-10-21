@@ -40,7 +40,9 @@ def test_route_after_manager_rejects_pending_generation_from_robustness() -> Non
     )
 
     dest = _route_after_manager(state.to_state())
-    assert dest != "robustness_agent", f"Should NOT route ghost candidate to robustness_agent, got {dest}"
+    assert dest != "robustness_agent", (
+        f"Should NOT route ghost candidate to robustness_agent, got {dest}"
+    )
     assert dest == "hypothesis_agent"
 
 
@@ -94,7 +96,10 @@ def test_manager_does_not_allocate_robustness_when_candidate_already_robust() ->
     # Must NOT allocate RUN_ROBUSTNESS
     assert alloc.action != ResearchAction.RUN_ROBUSTNESS
 
-def test_manager_does_not_loop_robustness_when_candidate_tested_in_memory_or_experiments() -> None:
+
+def test_manager_does_not_loop_robustness_when_candidate_tested_in_memory_or_experiments() -> (
+    None
+):
     """Verify ResearchManager does not allocate RUN_ROBUSTNESS if the candidate
     was already tested in experiments history or memory experiments,
     even if latest_robustness is None in the current state.
@@ -129,7 +134,10 @@ def test_manager_does_not_loop_robustness_when_candidate_tested_in_memory_or_exp
             expression="ts_decay_linear(rank(close), 3)",
             fingerprint="fp-v1",
         ),
-        experiment_config={"variant_type": "robustness", "parent_candidate_id": cand.candidate_id},
+        experiment_config={
+            "variant_type": "robustness",
+            "parent_candidate_id": cand.candidate_id,
+        },
     )
 
     # Calling allocate with latest_robustness=None (state had reset)

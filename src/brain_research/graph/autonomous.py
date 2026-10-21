@@ -753,7 +753,9 @@ def build_autonomous_workflow(
                     browser,
                     optimizer_engine,
                     selected_catalog,
-                    modeler=getattr(alpha_agent, "modeler", None) if alpha_agent else None,
+                    modeler=getattr(alpha_agent, "modeler", None)
+                    if alpha_agent
+                    else None,
                     alpha_agent=alpha_agent,
                 )
             ),
@@ -837,7 +839,9 @@ def build_autonomous_workflow(
     builder.add_edge("hypothesis_agent", "data_cartographer_agent")
     builder.add_conditional_edges(
         "data_cartographer_agent",
-        lambda state: "persist_memory" if state.get("status") == "BLOCKED" else "planner_agent",
+        lambda state: (
+            "persist_memory" if state.get("status") == "BLOCKED" else "planner_agent"
+        ),
         {"persist_memory": "persist_memory", "planner_agent": "planner_agent"},
     )
     from brain_research.application.cartography_context import (
@@ -850,18 +854,25 @@ def build_autonomous_workflow(
             return "persist_memory"
         if current.cartography_context_hash and current.current_hypothesis is not None:
             expected = cartography_context_identity(
-                current.current_hypothesis, current.hypothesis_card,
-                resolve_active_catalog(current.catalog), current.simulation_settings,
+                current.current_hypothesis,
+                current.hypothesis_card,
+                resolve_active_catalog(current.catalog),
+                current.simulation_settings,
                 [*current.excluded_field_names, *current.quarantined_fields],
             )
             if expected != current.cartography_context_hash:
                 return "data_cartographer_agent"
         return "expression_agent"
 
-    builder.add_conditional_edges("planner_agent", route_after_planner, {
-        "persist_memory": "persist_memory", "expression_agent": "expression_agent",
-        "data_cartographer_agent": "data_cartographer_agent",
-    })
+    builder.add_conditional_edges(
+        "planner_agent",
+        route_after_planner,
+        {
+            "persist_memory": "persist_memory",
+            "expression_agent": "expression_agent",
+            "data_cartographer_agent": "data_cartographer_agent",
+        },
+    )
     builder.add_conditional_edges(
         "expression_agent",
         _route_after_expression,

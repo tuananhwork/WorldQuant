@@ -92,13 +92,21 @@ def test_simulate_batch_defaults_to_concurrency_2(tmp_path: Path) -> None:
         for i in range(4)
     ]
 
-    with patch.object(adapter, "_worker_pool_concurrency", wraps=adapter._worker_pool_concurrency if hasattr(adapter, "_worker_pool_concurrency") else None) as _:
+    with patch.object(
+        adapter,
+        "_worker_pool_concurrency",
+        wraps=adapter._worker_pool_concurrency
+        if hasattr(adapter, "_worker_pool_concurrency")
+        else None,
+    ) as _:
         results = adapter.simulate_batch(candidates)
         assert len(results) == 4
         assert all(r.status == ExternalOperationStatus.SUCCEEDED for r in results)
 
 
-def test_concurrent_simulation_limit_exceeded_handled_gracefully(tmp_path: Path) -> None:
+def test_concurrent_simulation_limit_exceeded_handled_gracefully(
+    tmp_path: Path,
+) -> None:
     """Verify that HTTP 429 with CONCURRENT_SIMULATION_LIMIT_EXCEEDED is caught and logged clearly."""
     post_attempts = 0
 

@@ -86,8 +86,7 @@ class AlphaGenerationPort(Protocol):
         reflection_directives: list[str] | None = None,
         diagnostic_culprits: list[str] | None = None,
         **kwargs: Any,
-    ) -> GenerationResult:
-        ...
+    ) -> GenerationResult: ...
 
 
 def generate_taxonomy_expressions(
@@ -559,7 +558,9 @@ class AlphaAgent:
             )
         )
 
-        if not isinstance(parent1, AlphaCandidate) or not isinstance(parent2, AlphaCandidate):
+        if not isinstance(parent1, AlphaCandidate) or not isinstance(
+            parent2, AlphaCandidate
+        ):
             res = self.mutation_engine.crossover(p1, p2, max_offspring=max_offspring)
             return [c.expression for c in res]
 
@@ -633,7 +634,10 @@ class AlphaAgent:
 
         mcts_engine = MCTSMutationEngine(self.compiler.catalog)
         best_expr = mcts_engine.mutate(
-            candidate.expression, depth=depth, iterations=iterations, random_seed=random_seed
+            candidate.expression,
+            depth=depth,
+            iterations=iterations,
+            random_seed=random_seed,
         )
         val = self.compiler.validate(best_expr)
         if not val.valid:

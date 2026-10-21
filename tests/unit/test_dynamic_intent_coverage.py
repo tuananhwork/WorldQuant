@@ -46,7 +46,9 @@ def test_dynamic_catalog_intent_resolution_earnings():
 
     result = gate.check(card, expr, field_intent_map=intent_map)
 
-    assert result.passed or result.simulation_allowed, f"Gate failed with reasons: {result.reasons}, blocking_gate: {result.blocking_gate}"
+    assert result.passed or result.simulation_allowed, (
+        f"Gate failed with reasons: {result.reasons}, blocking_gate: {result.blocking_gate}"
+    )
     assert "earnings" in result.coverage.covered_intents
 
 
@@ -68,7 +70,9 @@ def test_dynamic_catalog_intent_resolution_operating_profitability():
 
     result = gate.check(card, expr, field_intent_map=intent_map)
 
-    assert result.passed or result.simulation_allowed, f"Gate failed with reasons: {result.reasons}, blocking_gate: {result.blocking_gate}"
+    assert result.passed or result.simulation_allowed, (
+        f"Gate failed with reasons: {result.reasons}, blocking_gate: {result.blocking_gate}"
+    )
 
 
 def test_bind_candidate_to_current_contract_mutation_inheritance():
@@ -144,5 +148,9 @@ def test_optimizer_generates_step_function_smoothing_variants():
     expr = "group_neutralize(ts_decay_linear(group_rank(ts_backfill(actual_earnings_per_share_value,60),subindustry),5),subindustry)"
     variants = engine.generate_optimization_variants(expr)
 
-    assert any("ts_zscore(ts_backfill(" in v for v in variants), f"Expected ts_zscore variant in: {variants}"
-    assert any("ts_rank(ts_backfill(" in v for v in variants), f"Expected ts_rank variant in: {variants}"
+    assert any("ts_zscore(ts_backfill(" in v for v in variants), (
+        f"Expected ts_zscore variant in: {variants}"
+    )
+    assert any("ts_rank(ts_backfill(" in v for v in variants), (
+        f"Expected ts_rank variant in: {variants}"
+    )

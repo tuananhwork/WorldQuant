@@ -373,12 +373,17 @@ class OpenAICompatibleClient:
             body["max_tokens"] = max_tokens
 
         generation_metadata = {
-            **(metadata or {}), "temperature": temperature, "max_tokens": max_tokens,
-            "tools": tools or [], "resolved_model": self.current_model_name,
+            **(metadata or {}),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "tools": tools or [],
+            "resolved_model": self.current_model_name,
         }
         with LangfuseTracer.trace_generation(
             name=f"llm:{generation_metadata.get('task_name', 'chat_turn')}",
-            model=self.model_name, input_messages=messages, metadata=generation_metadata,
+            model=self.model_name,
+            input_messages=messages,
+            metadata=generation_metadata,
         ) as observation:
             response = self._post_with_retries(body)
             response.raise_for_status()
@@ -392,12 +397,18 @@ class OpenAICompatibleClient:
                         "output": int(self._last_usage.get("completion_tokens", 0)),
                         "total": int(self._last_usage.get("total_tokens", 0)),
                     },
-                    metadata={**generation_metadata, "response_id": payload.get("id"), "response_status": response.status_code},
+                    metadata={
+                        **generation_metadata,
+                        "response_id": payload.get("id"),
+                        "response_status": response.status_code,
+                    },
                 )
 
         choices = payload.get("choices", [])
         if not choices:
-            return StepResult(content=None, tool_calls=[], assistant_message={}, finish_reason="stop")
+            return StepResult(
+                content=None, tool_calls=[], assistant_message={}, finish_reason="stop"
+            )
 
         choice = choices[0]
         msg = choice.get("message", {})
@@ -405,11 +416,13 @@ class OpenAICompatibleClient:
         parsed_tool_calls: list[dict[str, Any]] = []
         for tc in raw_tool_calls:
             fn = tc.get("function", {})
-            parsed_tool_calls.append({
-                "id": tc.get("id", ""),
-                "name": fn.get("name", ""),
-                "arguments": fn.get("arguments", "{}"),
-            })
+            parsed_tool_calls.append(
+                {
+                    "id": tc.get("id", ""),
+                    "name": fn.get("name", ""),
+                    "arguments": fn.get("arguments", "{}"),
+                }
+            )
 
         return StepResult(
             content=msg.get("content"),

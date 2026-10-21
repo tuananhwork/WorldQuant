@@ -99,4 +99,6 @@ def test_dynamic_frequency_catalytic_pairing(monkeypatch):
     # Must contain quarterly fields PLUS at least one daily catalytic metric (returns, volume, adv20, vwap, close)
     assert "sales" in fields
     daily_catalysts = {"returns", "volume", "adv20", "vwap", "close"}
-    assert any(c in fields for c in daily_catalysts), "Must inject at least one daily market catalyst"
+    assert any(c in fields for c in daily_catalysts), (
+        "Must inject at least one daily market catalyst"
+    )

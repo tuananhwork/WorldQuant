@@ -61,18 +61,24 @@ def test_optimizer_records_evaluation_scores_to_langfuse():
     )
     mock_browser.simulate.return_value = mock_sim_result
 
-    with patch("brain_research.application.tracing.LangfuseTracer.record_score") as mock_record_score:
+    with patch(
+        "brain_research.application.tracing.LangfuseTracer.record_score"
+    ) as mock_record_score:
         engine.optimize(
             candidate=cand,
             initial_evaluation=init_eval,
             initial_simulation=init_sim,
             browser=mock_browser,
-            evaluation_policy=EvaluationPolicy(version="eval-v1", min_sharpe=1.25, min_fitness=1.00),
+            evaluation_policy=EvaluationPolicy(
+                version="eval-v1", min_sharpe=1.25, min_fitness=1.00
+            ),
             run_id="run-test-trace-scores",
         )
 
         assert mock_record_score.called
-        recorded_score_names = [call.kwargs.get("name") for call in mock_record_score.call_args_list]
+        recorded_score_names = [
+            call.kwargs.get("name") for call in mock_record_score.call_args_list
+        ]
         assert "evaluation_passed" in recorded_score_names
         assert "evaluation_verdict" in recorded_score_names
         assert "sharpe_ratio" in recorded_score_names

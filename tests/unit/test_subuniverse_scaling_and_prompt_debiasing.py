@@ -18,9 +18,15 @@ from brain_research.domain.models import (
 def test_abstract_math_primitives_contains_subuniverse_scaling():
     """Verify ABSTRACT_MATH_PRIMITIVES contains qualitative sub-universe robustness without formula priming."""
     assert "Sub-Universe Robustness & Anti-Size Bias" in ABSTRACT_MATH_PRIMITIVES
-    assert "Ensure alpha signal variance does not concentrate solely on large-cap stocks" in ABSTRACT_MATH_PRIMITIVES
+    assert (
+        "Ensure alpha signal variance does not concentrate solely on large-cap stocks"
+        in ABSTRACT_MATH_PRIMITIVES
+    )
     assert "0.75 * sqrt" not in ABSTRACT_MATH_PRIMITIVES
-    assert "size-inverting transformations on market capitalization" in ABSTRACT_MATH_PRIMITIVES
+    assert (
+        "size-inverting transformations on market capitalization"
+        in ABSTRACT_MATH_PRIMITIVES
+    )
 
 
 def test_abstract_operator_grammar_contains_no_magic_numbers():
@@ -37,12 +43,18 @@ def test_near_miss_diagnostic_is_non_prescriptive():
     checks = [{"name": "LOW_FITNESS", "result": "FAIL"}]
     diags = build_simulation_diagnostics(checks=checks, scorecard=scorecard)
     near_miss_diag = next(
-        (d for d in diags if d.category == DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN),
+        (
+            d
+            for d in diags
+            if d.category == DiagnosticCategory.NEAR_MISS_FITNESS_TURNOVER_CHURN
+        ),
         None,
     )
     assert near_miss_diag is not None
     assert "1.75x" not in near_miss_diag.summary
-    assert "1.75x" not in str(near_miss_diag.quantitative_evidence.get("actionable_prescription", ""))
+    assert "1.75x" not in str(
+        near_miss_diag.quantitative_evidence.get("actionable_prescription", "")
+    )
 
 
 def test_alpha_agent_refinement_prompt_dynamic_policy_injection():
@@ -59,7 +71,14 @@ def test_alpha_agent_refinement_prompt_dynamic_policy_injection():
         operation_key="op-001",
         status="SUCCEEDED",
         execution_mode="SIMULATED",
-        metrics={"sharpe": 1.80, "fitness": 0.88, "turnover": 0.28, "margin": 0.0006, "pnl": 500000, "returns": 0.12},
+        metrics={
+            "sharpe": 1.80,
+            "fitness": 0.88,
+            "turnover": 0.28,
+            "margin": 0.0006,
+            "pnl": 500000,
+            "returns": 0.12,
+        },
     )
     eval_res = CandidateEvaluation(
         candidate_id="cand-001",
@@ -112,8 +131,10 @@ def test_local_correlation_proxy_supports_sharpe_upgrade_exception():
     assert corr_id == os_alpha_id
 
     # With Sharpe >= 1.10 * 2.00 = 2.20 (e.g. Sharpe 2.30), it qualifies for upgrade exception
-    is_pass_upgraded, corr_upgraded, corr_id_upgraded = proxy.check_candidate_correlation(
-        candidate_pnl, threshold=0.70, candidate_sharpe=2.30
+    is_pass_upgraded, corr_upgraded, corr_id_upgraded = (
+        proxy.check_candidate_correlation(
+            candidate_pnl, threshold=0.70, candidate_sharpe=2.30
+        )
     )
     assert is_pass_upgraded is True
     assert corr_upgraded > 0.95

@@ -1503,7 +1503,11 @@ def _extract_failed_checks_and_cues(
         )
         if val is None and norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
-            val = scorecard.get(field_name) if scorecard.get(field_name) is not None else scorecard.get(norm_key.lower())
+            val = (
+                scorecard.get(field_name)
+                if scorecard.get(field_name) is not None
+                else scorecard.get(norm_key.lower())
+            )
             if limit is None:
                 limit = default_limit
 
@@ -1535,10 +1539,26 @@ def _extract_failed_checks_and_cues(
         elif norm_key == "FITNESS":
             obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
             lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            obs_sh = scorecard.get("is_sharpe") if scorecard.get("is_sharpe") is not None else scorecard.get("sharpe")
-            obs_ret = scorecard.get("is_returns") if scorecard.get("is_returns") is not None else scorecard.get("returns")
-            obs_to = scorecard.get("is_turnover") if scorecard.get("is_turnover") is not None else scorecard.get("turnover")
-            to_info = f" (observed Turnover: {obs_to:.1%})" if isinstance(obs_to, (int, float)) else ""
+            obs_sh = (
+                scorecard.get("is_sharpe")
+                if scorecard.get("is_sharpe") is not None
+                else scorecard.get("sharpe")
+            )
+            obs_ret = (
+                scorecard.get("is_returns")
+                if scorecard.get("is_returns") is not None
+                else scorecard.get("returns")
+            )
+            obs_to = (
+                scorecard.get("is_turnover")
+                if scorecard.get("is_turnover") is not None
+                else scorecard.get("turnover")
+            )
+            to_info = (
+                f" (observed Turnover: {obs_to:.1%})"
+                if isinstance(obs_to, (int, float))
+                else ""
+            )
             diag_parts = [
                 f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
                 "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
@@ -1552,7 +1572,11 @@ def _extract_failed_checks_and_cues(
                 and isinstance(obs_to, (int, float))
                 and obs_to > 0.0
             ):
-                req_fit = float(limit) if isinstance(limit, (int, float)) and limit > 0 else 1.0
+                req_fit = (
+                    float(limit)
+                    if isinstance(limit, (int, float)) and limit > 0
+                    else 1.0
+                )
                 max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
                 to_deficit = max(0.0, obs_to - max_allowed_to)
                 diag_parts.append(
@@ -1589,7 +1613,11 @@ def _extract_failed_checks_and_cues(
         limit = "N/A"
         if norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
-            val = scorecard.get(field_name) if scorecard.get(field_name) is not None else scorecard.get(norm_key.lower())
+            val = (
+                scorecard.get(field_name)
+                if scorecard.get(field_name) is not None
+                else scorecard.get(norm_key.lower())
+            )
             limit = default_limit
 
         if norm_key == "CONCENTRATED_WEIGHT":
@@ -1619,10 +1647,26 @@ def _extract_failed_checks_and_cues(
         elif norm_key == "FITNESS":
             obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
             lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            obs_sh = scorecard.get("is_sharpe") if scorecard.get("is_sharpe") is not None else scorecard.get("sharpe")
-            obs_ret = scorecard.get("is_returns") if scorecard.get("is_returns") is not None else scorecard.get("returns")
-            obs_to = scorecard.get("is_turnover") if scorecard.get("is_turnover") is not None else scorecard.get("turnover")
-            to_info = f" (observed Turnover: {obs_to:.1%})" if isinstance(obs_to, (int, float)) else ""
+            obs_sh = (
+                scorecard.get("is_sharpe")
+                if scorecard.get("is_sharpe") is not None
+                else scorecard.get("sharpe")
+            )
+            obs_ret = (
+                scorecard.get("is_returns")
+                if scorecard.get("is_returns") is not None
+                else scorecard.get("returns")
+            )
+            obs_to = (
+                scorecard.get("is_turnover")
+                if scorecard.get("is_turnover") is not None
+                else scorecard.get("turnover")
+            )
+            to_info = (
+                f" (observed Turnover: {obs_to:.1%})"
+                if isinstance(obs_to, (int, float))
+                else ""
+            )
             diag_parts = [
                 f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
                 "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
@@ -1636,7 +1680,11 @@ def _extract_failed_checks_and_cues(
                 and isinstance(obs_to, (int, float))
                 and obs_to > 0.0
             ):
-                req_fit = float(limit) if isinstance(limit, (int, float)) and limit > 0 else 1.0
+                req_fit = (
+                    float(limit)
+                    if isinstance(limit, (int, float)) and limit > 0
+                    else 1.0
+                )
                 max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
                 to_deficit = max(0.0, obs_to - max_allowed_to)
                 diag_parts.append(

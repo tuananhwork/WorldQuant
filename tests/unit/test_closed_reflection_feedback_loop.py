@@ -292,7 +292,10 @@ def test_analyze_uses_safe_reflection_directives_and_diagnostic_culprits() -> No
     assert "reflection_directives" in output
     assert "diagnostic_culprits" in output
     directives = output["reflection_directives"]
-    assert "Compare observed metrics with active policy thresholds and document the measured trade-offs." in directives
+    assert (
+        "Compare observed metrics with active policy thresholds and document the measured trade-offs."
+        in directives
+    )
     assert not any("signed_power" in directive for directive in directives)
     assert not any("winsorize" in directive for directive in directives)
 

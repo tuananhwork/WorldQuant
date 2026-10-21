@@ -102,7 +102,11 @@ class _FakeClient:
             "holding_horizon_days": 20,
             "required_intents": [intent],
             "target_categories": ["equity"],
-            "supporting_claim_ids": [str(kwargs["user"]).split("Permitted supporting_claim_ids for this turn: [", 1)[1].split("]", 1)[0]],
+            "supporting_claim_ids": [
+                str(kwargs["user"])
+                .split("Permitted supporting_claim_ids for this turn: [", 1)[1]
+                .split("]", 1)[0]
+            ],
             "testable_predictions": [
                 "The effect persists over the proposed holding horizon."
             ],
@@ -174,7 +178,9 @@ def test_five_live_shaped_turns_are_admitted_without_duplicates(tmp_path) -> Non
     assert report_path.is_file()
 
 
-def test_lab_rejects_invented_citation_instead_of_rebinding_single_source(tmp_path) -> None:
+def test_lab_rejects_invented_citation_instead_of_rebinding_single_source(
+    tmp_path,
+) -> None:
     import pytest
 
     class InvalidCitationClient(_FakeClient):
@@ -184,15 +190,35 @@ def test_lab_rejects_invented_citation_instead_of_rebinding_single_source(tmp_pa
             return proposal
 
     def fetch(source) -> SourceArtifact:
-        return SourceArtifact(source_id=source.source_id, uri=source.uri, tier="academic-paper",
-            retrieved_at=utc_now(), content_type="text/plain", sha256="a" * 64,
-            byte_size=80, text="Analyst estimate revisions diffuse unevenly across equity firms.")
+        return SourceArtifact(
+            source_id=source.source_id,
+            uri=source.uri,
+            tier="academic-paper",
+            retrieved_at=utc_now(),
+            content_type="text/plain",
+            sha256="a" * 64,
+            byte_size=80,
+            text="Analyst estimate revisions diffuse unevenly across equity firms.",
+        )
 
-    settings = Settings(_env_file=None, artifact_root=tmp_path / "artifacts",
-                        research_allowed_hosts=["example.org"])
-    lab = ResearchLab(settings, client=InvalidCitationClient(), source_fetcher=fetch,
-                      artifact_store=FileArtifactStore(settings.artifact_root),
-                      generate_expressions=False, max_proposal_attempts=1)
+    settings = Settings(
+        _env_file=None,
+        artifact_root=tmp_path / "artifacts",
+        research_allowed_hosts=["example.org"],
+    )
+    lab = ResearchLab(
+        settings,
+        client=InvalidCitationClient(),
+        source_fetcher=fetch,
+        artifact_store=FileArtifactStore(settings.artifact_root),
+        generate_expressions=False,
+        max_proposal_attempts=1,
+    )
     with pytest.raises(RuntimeError, match="outside the evidence dossier"):
-        lab.run(topic="Equity diffusion", turns=1, run_id="invalid-citation",
-                source_uris=["https://example.org/source"], report_path=tmp_path / "report.json")
+        lab.run(
+            topic="Equity diffusion",
+            turns=1,
+            run_id="invalid-citation",
+            source_uris=["https://example.org/source"],
+            report_path=tmp_path / "report.json",
+        )

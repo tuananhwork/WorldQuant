@@ -22,7 +22,9 @@ from brain_research.graph.nodes.hypothesis_contract import (
 from brain_research.graph.state import GraphStateModel, initial_state
 
 
-def test_allocation_contract_mismatches_ignores_event_fields_present_in_catalog() -> None:
+def test_allocation_contract_mismatches_ignores_event_fields_present_in_catalog() -> (
+    None
+):
     """Verify that _allocation_contract_mismatches does not fail when catalog event fields
 
     are excluded from allocation_candidate_fields by AlphaGenerator.
@@ -38,8 +40,14 @@ def test_allocation_contract_mismatches_ignores_event_fields_present_in_catalog(
     catalog = BrainCatalog(
         catalog_version="live-rich-test",
         fields=[
-            *[CatalogField(name=name, category="FUNDAMENTAL", is_event=False) for name in regular_fields],
-            *[CatalogField(name=name, category="NEWS", is_event=True) for name in event_fields],
+            *[
+                CatalogField(name=name, category="FUNDAMENTAL", is_event=False)
+                for name in regular_fields
+            ],
+            *[
+                CatalogField(name=name, category="NEWS", is_event=True)
+                for name in event_fields
+            ],
         ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
@@ -102,7 +110,9 @@ def test_allocation_contract_mismatches_ignores_event_fields_present_in_catalog(
     )
 
     mismatches = _allocation_contract_mismatches(state)
-    assert mismatches == [], f"Expected no mismatches for excluded event fields, got: {mismatches}"
+    assert mismatches == [], (
+        f"Expected no mismatches for excluded event fields, got: {mismatches}"
+    )
 
 
 def test_assemble_research_packet_filters_out_event_and_footnote_vector_hits() -> None:

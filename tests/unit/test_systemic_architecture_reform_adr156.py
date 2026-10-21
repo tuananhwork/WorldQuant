@@ -46,14 +46,20 @@ def test_system_prompt_compression_and_no_mutation_coercion():
     gen = AlphaGenerator(client=client, catalog=catalog)
     packet = _make_packet()
 
-    sys_prompt = gen._build_system_prompt(packet=packet, prompt_fields=["cashflow_op", "capex"])
+    sys_prompt = gen._build_system_prompt(
+        packet=packet, prompt_fields=["cashflow_op", "capex"]
+    )
 
     # 1. Must be compressed (< 10,500 characters, down from 11,103 characters)
-    assert len(sys_prompt) < 10500, f"System prompt too bloated: {len(sys_prompt)} chars"
+    assert len(sys_prompt) < 10500, (
+        f"System prompt too bloated: {len(sys_prompt)} chars"
+    )
 
     # 2. Must not contain coercive mutation directives
     assert "TRIVIAL PARAMETER MUTATION FORBIDDEN" not in sys_prompt
-    assert "combine components additively or as a controlled difference" not in sys_prompt
+    assert (
+        "combine components additively or as a controlled difference" not in sys_prompt
+    )
 
 
 def test_fastexpr_infix_pre_sanitization():
@@ -104,8 +110,16 @@ def test_new_hypothesis_resets_stale_contracts():
         candidate_id=cand.candidate_id,
         evaluation=eval_dec,
         simulation=sim,
-        allocation_contract={"categories": ["Option"], "keywords": ["implied_volatility_skew"]},
-        field_intent_map={"hypothesis_id": "hyp-old", "card_hash": "hash-old", "status": "SUPPORTED", "bindings": []},
+        allocation_contract={
+            "categories": ["Option"],
+            "keywords": ["implied_volatility_skew"],
+        },
+        field_intent_map={
+            "hypothesis_id": "hyp-old",
+            "card_hash": "hash-old",
+            "status": "SUPPORTED",
+            "bindings": [],
+        },
         selected_prompt_fields=["implied_volatility_skew"],
     ).to_state()
 
@@ -113,7 +127,10 @@ def test_new_hypothesis_resets_stale_contracts():
     decision = output.get("research_decision")
 
     # If new hypothesis is chosen, stale contracts MUST be cleared
-    if decision == ExperimentDecision.NEW_HYPOTHESIS.value or decision == "NEW_HYPOTHESIS":
+    if (
+        decision == ExperimentDecision.NEW_HYPOTHESIS.value
+        or decision == "NEW_HYPOTHESIS"
+    ):
         assert output.get("allocation_contract") == {}
         assert output.get("field_intent_map") is None
         assert output.get("selected_prompt_fields") == []
@@ -165,4 +182,3 @@ def test_refinement_gating_threshold():
     output = _research_decision_impl(state, alpha_agent=mock_agent)
     assert output.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value
     assert output.get("allocation_contract") == {}
-

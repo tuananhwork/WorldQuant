@@ -94,4 +94,7 @@ def test_soft_intent_guidance_does_not_force_irrelevant_fields():
     system_prompt = call_args.kwargs.get("system") or call_args[1].get("system", "")
 
     # Prompt must provide recommended guidance rather than forcing rigid exclusion
-    assert "RECOMMENDED INTENT GUIDANCE" in user_prompt or "RECOMMENDED INTENT GUIDANCE" in system_prompt
+    assert (
+        "RECOMMENDED INTENT GUIDANCE" in user_prompt
+        or "RECOMMENDED INTENT GUIDANCE" in system_prompt
+    )

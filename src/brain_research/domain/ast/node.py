@@ -111,8 +111,6 @@ class ASTNode:
         return copy.deepcopy(self)
 
 
-
-
 def is_complex_subtree(node: ASTNode) -> bool:
     """Check if AST node contains mathematical operators or binary operations forming a complex subterm."""
     val = getattr(node, "value", None) or getattr(node, "name", None)
@@ -130,4 +128,3 @@ def is_complex_subtree(node: ASTNode) -> bool:
         return True
     children = getattr(node, "children", []) or getattr(node, "args", [])
     return any(is_complex_subtree(c) for c in children)
-

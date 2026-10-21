@@ -18,7 +18,7 @@ def test_generate_optimization_variants_subindustry_priority_and_capping():
     mock_modeler.refine_candidate_with_llm.return_value = [
         AlphaCandidate(
             candidate_id=f"cand-opt-{i}",
-            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4 + i}), subindustry)",
             fingerprint=f"fp-{i}",
         )
         for i in range(15)
@@ -68,7 +68,7 @@ def test_optimizer_pass_first_step_early_exit():
     mock_modeler.refine_candidate_with_llm.return_value = [
         AlphaCandidate(
             candidate_id=f"cand-pass-{i}",
-            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4 + i}), subindustry)",
             fingerprint=f"fp-pass-{i}",
         )
         for i in range(8)
@@ -77,7 +77,9 @@ def test_optimizer_pass_first_step_early_exit():
         catalog=default_catalog(), max_steps=1, modeler=mock_modeler
     )
 
-    cand = AlphaCandidate(candidate_id="cand-pass-exit", expression="rank(close)", fingerprint="fp-1")
+    cand = AlphaCandidate(
+        candidate_id="cand-pass-exit", expression="rank(close)", fingerprint="fp-1"
+    )
     init_sim = CandidateSimulation(
         operation_key="op-init",
         candidate_id="cand-pass-exit",
@@ -95,6 +97,7 @@ def test_optimizer_pass_first_step_early_exit():
 
     sim_calls = []
     browser = MagicMock()
+
     # First batch variant passes with Sharpe 1.75, Fitness 1.05, Margin 7.0 bps
     def mock_simulate(req):
         sim_calls.append(req.candidate_id)
@@ -103,13 +106,21 @@ def test_optimizer_pass_first_step_early_exit():
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode="SIMULATED",
-            metrics={"sharpe": 1.75, "fitness": 1.05, "turnover": 0.20, "margin": 0.0007, "pnl": 500000.0, "returns": 0.10},
+            metrics={
+                "sharpe": 1.75,
+                "fitness": 1.05,
+                "turnover": 0.20,
+                "margin": 0.0007,
+                "pnl": 500000.0,
+                "returns": 0.10,
+            },
             checks=[
                 {"name": "LOW_SHARPE", "result": "PASS", "passed": True},
                 {"name": "LOW_FITNESS", "result": "PASS", "passed": True},
                 {"name": "CONCENTRATED_WEIGHT", "result": "PASS", "passed": True},
             ],
         )
+
     browser.simulate.side_effect = mock_simulate
 
     result = engine.optimize(
@@ -127,6 +138,7 @@ def test_optimizer_pass_first_step_early_exit():
     assert result.best_metrics.get("sharpe") == 1.75
     assert len(sim_calls) == 4
 
+
 def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit():
     """Verify that when early exit is met, all simulated variants in the active batch are evaluated
 
@@ -136,7 +148,7 @@ def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit()
     mock_modeler.refine_candidate_with_llm.return_value = [
         AlphaCandidate(
             candidate_id=f"cand-batch-{i}",
-            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4 + i}), subindustry)",
             fingerprint=f"fp-b-{i}",
         )
         for i in range(8)
@@ -145,7 +157,9 @@ def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit()
         catalog=default_catalog(), max_steps=1, modeler=mock_modeler
     )
 
-    cand = AlphaCandidate(candidate_id="cand-batch-eval", expression="rank(close)", fingerprint="fp-batch")
+    cand = AlphaCandidate(
+        candidate_id="cand-batch-eval", expression="rank(close)", fingerprint="fp-batch"
+    )
     init_sim = CandidateSimulation(
         operation_key="op-init",
         candidate_id="cand-batch-eval",
@@ -163,6 +177,7 @@ def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit()
 
     sim_calls = []
     browser = MagicMock()
+
     # Batch has 4 variants, each progressively better
     def mock_simulate(req):
         sim_calls.append(req.candidate_id)
@@ -175,13 +190,21 @@ def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit()
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode="SIMULATED",
-            metrics={"sharpe": round(sh, 2), "fitness": round(fit, 2), "turnover": 0.20, "margin": 0.0008, "pnl": 500000.0, "returns": 0.10},
+            metrics={
+                "sharpe": round(sh, 2),
+                "fitness": round(fit, 2),
+                "turnover": 0.20,
+                "margin": 0.0008,
+                "pnl": 500000.0,
+                "returns": 0.10,
+            },
             checks=[
                 {"name": "LOW_SHARPE", "result": "PASS", "passed": True},
                 {"name": "LOW_FITNESS", "result": "PASS", "passed": True},
                 {"name": "CONCENTRATED_WEIGHT", "result": "PASS", "passed": True},
             ],
         )
+
     browser.simulate.side_effect = mock_simulate
 
     result = engine.optimize(
@@ -202,4 +225,3 @@ def test_optimizer_evaluates_all_simulated_variants_in_batch_before_early_exit()
     # 3. The best variant among the entire batch was chosen (s1v3 with Sharpe 1.90 / Fitness 1.40)
     assert result.best_metrics.get("sharpe") == 1.90
     assert result.best_metrics.get("fitness") == 1.40
-

@@ -30,19 +30,60 @@ def sample_catalog() -> BrainCatalog:
     return BrainCatalog(
         catalog_version="test-cat-153",
         fields=[
-            CatalogField(name="sales", category="FUNDAMENTAL_BASIC", data_type="matrix", coverage=0.85, metadata_status="authoritative"),
-            CatalogField(name="returns", category="PRICE_VOLUME", data_type="matrix", coverage=0.99, metadata_status="authoritative"),
-            CatalogField(name="subindustry", category="GROUP", data_type="group", coverage=1.0, metadata_status="authoritative"),
+            CatalogField(
+                name="sales",
+                category="FUNDAMENTAL_BASIC",
+                data_type="matrix",
+                coverage=0.85,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="returns",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=0.99,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="subindustry",
+                category="GROUP",
+                data_type="group",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
         ],
         operators=[
-            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", signature="rank(x)", metadata_status="authoritative"),
-            CatalogOperator(name="group_neutralize", min_args=2, max_args=2, category="Group", signature="group_neutralize(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2, category="Time Series", signature="ts_decay_linear(x,d)", metadata_status="authoritative"),
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                signature="rank(x)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="group_neutralize",
+                min_args=2,
+                max_args=2,
+                category="Group",
+                signature="group_neutralize(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="ts_decay_linear",
+                min_args=2,
+                max_args=2,
+                category="Time Series",
+                signature="ts_decay_linear(x,d)",
+                metadata_status="authoritative",
+            ),
         ],
     )
 
 
-def test_unsupported_intents_do_not_block_expression_coverage(sample_catalog: BrainCatalog) -> None:
+def test_unsupported_intents_do_not_block_expression_coverage(
+    sample_catalog: BrainCatalog,
+) -> None:
     """An expression covering the catalog-supported intents must NOT be blocked by missing unsupported intents."""
     packet = ResearchPacket(
         packet_id="pkt-153",
@@ -86,8 +127,17 @@ def test_unsupported_intents_do_not_block_expression_coverage(sample_catalog: Br
         covered_intents=["sales"],
         missing_intents=["unsupported_revision_velocity"],
         bindings=[
-            FieldIntentBinding(intent="sales", selected_fields=["sales"], mapping_kind=MappingKind.DIRECT, metadata_authoritative=True),
-            FieldIntentBinding(intent="unsupported_revision_velocity", selected_fields=[], mapping_kind=MappingKind.UNSUPPORTED),
+            FieldIntentBinding(
+                intent="sales",
+                selected_fields=["sales"],
+                mapping_kind=MappingKind.DIRECT,
+                metadata_authoritative=True,
+            ),
+            FieldIntentBinding(
+                intent="unsupported_revision_velocity",
+                selected_fields=[],
+                mapping_kind=MappingKind.UNSUPPORTED,
+            ),
         ],
     )
 
@@ -102,7 +152,9 @@ def test_unsupported_intents_do_not_block_expression_coverage(sample_catalog: Br
         external_simulation=True,
     )
 
-    assert result.simulation_allowed, f"Expected simulation_allowed=True, got reasons: {result.reasons}"
+    assert result.simulation_allowed, (
+        f"Expected simulation_allowed=True, got reasons: {result.reasons}"
+    )
     assert result.blocking_gate != "REQUIRED_INTENT_COVERAGE"
 
 
@@ -150,9 +202,23 @@ def test_missing_supported_intent_still_blocks(sample_catalog: BrainCatalog) -> 
         covered_intents=["sales", "volatility"],
         missing_intents=["unsupported_intent"],
         bindings=[
-            FieldIntentBinding(intent="sales", selected_fields=["sales"], mapping_kind=MappingKind.DIRECT, metadata_authoritative=True),
-            FieldIntentBinding(intent="volatility", selected_fields=["returns"], mapping_kind=MappingKind.APPROVED_PROXY, metadata_authoritative=True),
-            FieldIntentBinding(intent="unsupported_intent", selected_fields=[], mapping_kind=MappingKind.UNSUPPORTED),
+            FieldIntentBinding(
+                intent="sales",
+                selected_fields=["sales"],
+                mapping_kind=MappingKind.DIRECT,
+                metadata_authoritative=True,
+            ),
+            FieldIntentBinding(
+                intent="volatility",
+                selected_fields=["returns"],
+                mapping_kind=MappingKind.APPROVED_PROXY,
+                metadata_authoritative=True,
+            ),
+            FieldIntentBinding(
+                intent="unsupported_intent",
+                selected_fields=[],
+                mapping_kind=MappingKind.UNSUPPORTED,
+            ),
         ],
     )
 
@@ -170,4 +236,6 @@ def test_missing_supported_intent_still_blocks(sample_catalog: BrainCatalog) -> 
 
     assert not result.simulation_allowed
     assert result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
-    assert any("EXPRESSION_MISSING_INTENTS" in r and "volatility" in r for r in result.reasons)
+    assert any(
+        "EXPRESSION_MISSING_INTENTS" in r and "volatility" in r for r in result.reasons
+    )

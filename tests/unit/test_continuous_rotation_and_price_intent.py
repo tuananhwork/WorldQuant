@@ -21,10 +21,18 @@ def test_vwap_matches_returns_and_price_intents():
     catalog = default_catalog()
     gate = ExpressionFeasibilityGate(catalog, mode="enforced")
 
-    assert gate._is_field_matching_intent("vwap", "returns"), "vwap must match returns intent"
-    assert gate._is_field_matching_intent("close", "returns"), "close must match returns intent"
-    assert gate._is_field_matching_intent("returns", "momentum"), "returns must match momentum intent"
-    assert gate._is_field_matching_intent("vwap", "price_volume"), "vwap must match price_volume intent"
+    assert gate._is_field_matching_intent("vwap", "returns"), (
+        "vwap must match returns intent"
+    )
+    assert gate._is_field_matching_intent("close", "returns"), (
+        "close must match returns intent"
+    )
+    assert gate._is_field_matching_intent("returns", "momentum"), (
+        "returns must match momentum intent"
+    )
+    assert gate._is_field_matching_intent("vwap", "price_volume"), (
+        "vwap must match price_volume intent"
+    )
 
 
 def test_price_volume_divergence_passes_gate_with_volume_and_returns_intents():
@@ -47,7 +55,9 @@ def test_price_volume_divergence_passes_gate_with_volume_and_returns_intents():
     expr = "group_rank(subtract(zscore(volume), zscore(divide(subtract(vwap, ts_mean(vwap, 10)), max(abs(parkinson_volatility_20), 0.01)))), market)"
 
     result = gate.check(card, expr, field_intent_map=intent_map)
-    assert result.passed or result.simulation_allowed, f"Gate must pass or allow simulation, reasons: {result.reasons}"
+    assert result.passed or result.simulation_allowed, (
+        f"Gate must pass or allow simulation, reasons: {result.reasons}"
+    )
     assert "volume" in result.coverage.covered_intents
     assert "returns" in result.coverage.covered_intents
 

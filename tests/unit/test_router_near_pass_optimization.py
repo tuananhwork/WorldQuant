@@ -48,7 +48,9 @@ def test_near_pass_candidate_routes_to_optimize_agent_before_new_hypothesis():
         candidate=cand,
         simulation=sim,
         evaluation=ev,
-        evaluation_policy=EvaluationPolicy(version="eval-v1", min_sharpe=1.25, min_fitness=1.00),
+        evaluation_policy=EvaluationPolicy(
+            version="eval-v1", min_sharpe=1.25, min_fitness=1.00
+        ),
         research_decision=ExperimentDecision.NEW_HYPOTHESIS,
     )
 
@@ -93,12 +95,17 @@ def test_already_optimized_candidate_routes_to_research_agent():
         candidate=cand,
         simulation=sim,
         evaluation=ev,
-        evaluation_policy=EvaluationPolicy(version="eval-v1", min_sharpe=1.25, min_fitness=1.00),
+        evaluation_policy=EvaluationPolicy(
+            version="eval-v1", min_sharpe=1.25, min_fitness=1.00
+        ),
         research_decision=ExperimentDecision.NEW_HYPOTHESIS,
     )
 
     state_dict = state_model.model_dump(mode="json")
-    state_dict["optimization_report"] = {"candidate_id": cand.candidate_id, "dummy": True}
+    state_dict["optimization_report"] = {
+        "candidate_id": cand.candidate_id,
+        "dummy": True,
+    }
 
     route = _route_after_research_decision(state_dict)
     assert route == "research_agent", f"Expected research_agent, got {route}"

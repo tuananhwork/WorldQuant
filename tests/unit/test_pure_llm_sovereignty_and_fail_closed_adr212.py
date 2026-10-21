@@ -43,12 +43,16 @@ def test_validate_and_diagnose_accepts_bounded_pure_llm_expression() -> None:
     assert len(res.modifications) == 0
 
 
-def test_generation_task_reprompts_on_unconstrained_divide_for_llm_self_correction() -> None:
+def test_generation_task_reprompts_on_unconstrained_divide_for_llm_self_correction() -> (
+    None
+):
     """Verify AlphaGenerationTask.execute_with_reprompt catches unconstrained divide and lets LLM self-correct."""
     calls: list[str] = []
 
     class FakeClient:
-        def complete_json(self, *, system: str, user: str, response_model: Any, **kwargs: Any) -> Any:
+        def complete_json(
+            self, *, system: str, user: str, response_model: Any, **kwargs: Any
+        ) -> Any:
             calls.append(user)
             if len(calls) == 1:
                 # Attempt 1: Valid syntax, but unconstrained denominator 'vwap'
@@ -111,7 +115,10 @@ def test_refinement_service_never_mechanically_mutates_llm_expression() -> None:
 
     assert len(candidates) == 1
     # Must NOT wrap outer rank(...) around divide(...) or inject add(abs(...), 0.001)
-    assert candidates[0].expression == "group_neutralize(divide(ts_delta(close,10),max(rank(volume),0.01)),subindustry)"
+    assert (
+        candidates[0].expression
+        == "group_neutralize(divide(ts_delta(close,10),max(rank(volume),0.01)),subindustry)"
+    )
     assert "rank(divide(" not in candidates[0].expression
     assert "0.001" not in candidates[0].expression
 
@@ -127,5 +134,9 @@ def test_prompts_adhere_to_pure_english_zero_sample_alpha_rules() -> None:
         "max(abs(denom)",
     ]
     for sample in forbidden_samples:
-        assert sample not in GENERATION_SYSTEM_PROMPT, f"Found forbidden sample '{sample}' in GENERATION_SYSTEM_PROMPT"
-        assert sample not in REFINEMENT_SYSTEM_PROMPT, f"Found forbidden sample '{sample}' in REFINEMENT_SYSTEM_PROMPT"
+        assert sample not in GENERATION_SYSTEM_PROMPT, (
+            f"Found forbidden sample '{sample}' in GENERATION_SYSTEM_PROMPT"
+        )
+        assert sample not in REFINEMENT_SYSTEM_PROMPT, (
+            f"Found forbidden sample '{sample}' in REFINEMENT_SYSTEM_PROMPT"
+        )

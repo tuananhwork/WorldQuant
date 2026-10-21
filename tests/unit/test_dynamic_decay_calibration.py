@@ -73,7 +73,14 @@ def test_alpha_agent_refinement_prompt_injects_near_miss_fitness_directive():
     user_payload = json.loads(user_p)
     assert "specific_bottleneck_directive" in user_payload
     directive = user_payload["specific_bottleneck_directive"]
-    assert "QUANTITATIVE DIAGNOSTIC" in directive or "HIGH_SHARPE_FITNESS_BOTTLENECK" in directive
+    assert (
+        "QUANTITATIVE DIAGNOSTIC" in directive
+        or "HIGH_SHARPE_FITNESS_BOTTLENECK" in directive
+    )
     assert "1.38" in directive or "Turnover" in directive
     assert "0.92" in directive or "Returns" in directive or "Annualized" in directive
-    assert "temporal persistence" in directive or "Fitness" in directive or "Returns" in directive
+    assert (
+        "temporal persistence" in directive
+        or "Fitness" in directive
+        or "Returns" in directive
+    )

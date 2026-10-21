@@ -101,10 +101,7 @@ def test_no_hardcoded_formula_examples_in_prompts() -> None:
     assert "add(abs(denom), 0.001)" not in rem_sys_prompt
     assert "max(abs(denom), 0.001)" not in rem_sys_prompt
     assert "max(abs(x), eps)" not in rem_sys_prompt
-    assert (
-        "SAFE DENOMINATOR PROTECTION"
-        in rem_sys_prompt
-    )
+    assert "SAFE DENOMINATOR PROTECTION" in rem_sys_prompt
 
 
 def test_fitness_mathematical_mechanics_in_prompts() -> None:

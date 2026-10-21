@@ -1282,4 +1282,3 @@ def __getattr__(name: str) -> Any:
             _app = create_app()
         return _app
     raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
-

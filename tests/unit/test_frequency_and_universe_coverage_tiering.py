@@ -48,29 +48,129 @@ def tiered_test_catalog() -> BrainCatalog:
         catalog_version="test-tiered-v1",
         fields=[
             # Price/Volume (Daily - Short Horizon compatible)
-            CatalogField(name="close", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, nature="market_daily"),
-            CatalogField(name="open", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, nature="market_daily"),
-            CatalogField(name="volume", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, nature="market_daily"),
-            CatalogField(name="adv20", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, nature="market_daily"),
-            CatalogField(name="returns", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, nature="market_daily"),
-            CatalogField(name="vwap", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, nature="market_daily"),
+            CatalogField(
+                name="close",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                nature="market_daily",
+            ),
+            CatalogField(
+                name="open",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                nature="market_daily",
+            ),
+            CatalogField(
+                name="volume",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                nature="market_daily",
+            ),
+            CatalogField(
+                name="adv20",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                nature="market_daily",
+            ),
+            CatalogField(
+                name="returns",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                nature="market_daily",
+            ),
+            CatalogField(
+                name="vwap",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                nature="market_daily",
+            ),
             # Group / Classification
-            CatalogField(name="subindustry", category="GROUP", data_type="group", coverage=1.0),
-            CatalogField(name="sector", category="GROUP", data_type="group", coverage=1.0),
+            CatalogField(
+                name="subindustry", category="GROUP", data_type="group", coverage=1.0
+            ),
+            CatalogField(
+                name="sector", category="GROUP", data_type="group", coverage=1.0
+            ),
             # Fundamental (Quarterly - Prohibited for short horizon)
-            CatalogField(name="inventory_turnover", category="FUNDAMENTAL", data_type="matrix", coverage=0.85, nature="flow_quarterly"),
-            CatalogField(name="cashflow_op", category="FUNDAMENTAL", data_type="matrix", coverage=0.85, nature="flow_quarterly"),
-            CatalogField(name="sales", category="FUNDAMENTAL", data_type="matrix", coverage=0.90, nature="flow_quarterly"),
-            CatalogField(name="working_capital", category="FUNDAMENTAL", data_type="matrix", coverage=0.80, nature="flow_quarterly"),
-            CatalogField(name="totassets", category="FUNDAMENTAL", data_type="matrix", coverage=0.90, nature="flow_quarterly"),
+            CatalogField(
+                name="inventory_turnover",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                coverage=0.85,
+                nature="flow_quarterly",
+            ),
+            CatalogField(
+                name="cashflow_op",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                coverage=0.85,
+                nature="flow_quarterly",
+            ),
+            CatalogField(
+                name="sales",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                coverage=0.90,
+                nature="flow_quarterly",
+            ),
+            CatalogField(
+                name="working_capital",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                coverage=0.80,
+                nature="flow_quarterly",
+            ),
+            CatalogField(
+                name="totassets",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                coverage=0.90,
+                nature="flow_quarterly",
+            ),
             # Options (Tenor <= 60 days - Short Horizon compatible)
-            CatalogField(name="implied_volatility_mean_skew_30", category="OPTION", data_type="matrix", coverage=0.75),
-            CatalogField(name="call_breakeven_20", category="OPTION", data_type="matrix", coverage=0.75),
+            CatalogField(
+                name="implied_volatility_mean_skew_30",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.75,
+            ),
+            CatalogField(
+                name="call_breakeven_20",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.75,
+            ),
             # Options (Tenor > 60 days - Prohibited for short horizon)
-            CatalogField(name="implied_volatility_mean_skew_1080", category="OPTION", data_type="matrix", coverage=0.65),
-            CatalogField(name="forward_price_1080", category="OPTION", data_type="matrix", coverage=0.65),
-            CatalogField(name="call_breakeven_90", category="OPTION", data_type="matrix", coverage=0.68),
-            CatalogField(name="call_breakeven_360", category="OPTION", data_type="matrix", coverage=0.65),
+            CatalogField(
+                name="implied_volatility_mean_skew_1080",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.65,
+            ),
+            CatalogField(
+                name="forward_price_1080",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.65,
+            ),
+            CatalogField(
+                name="call_breakeven_90",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.68,
+            ),
+            CatalogField(
+                name="call_breakeven_360",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.65,
+            ),
         ],
         operators=[
             CatalogOperator(name="add", min_args=2, max_args=2),
@@ -108,7 +208,9 @@ def _make_packet(
             )
         ],
         created_at=now,
-        horizon=Horizon(value=horizon_days, unit=HorizonUnit.DAYS) if horizon_days is not None else None,
+        horizon=Horizon(value=horizon_days, unit=HorizonUnit.DAYS)
+        if horizon_days is not None
+        else None,
     )
 
 
@@ -133,8 +235,14 @@ def test_is_short_horizon_context_detection() -> None:
         horizon_days=60,
     )
     assert is_short_horizon_context(packet=packet_long) is False
-    assert is_short_horizon_context(target_horizon_days=45, topic="FUNDAMENTAL_QUALITY") is False
-    assert is_short_horizon_context(packet=packet_long, topic="FUNDAMENTAL_VALUATION") is False
+    assert (
+        is_short_horizon_context(target_horizon_days=45, topic="FUNDAMENTAL_QUALITY")
+        is False
+    )
+    assert (
+        is_short_horizon_context(packet=packet_long, topic="FUNDAMENTAL_VALUATION")
+        is False
+    )
 
 
 def test_field_incompatibility_rules() -> None:
@@ -146,7 +254,10 @@ def test_field_incompatibility_rules() -> None:
     assert is_long_tenor_field("call_breakeven_20") is False
     assert is_long_tenor_field("implied_volatility_mean_skew_30") is False
 
-    assert is_field_incompatible_with_short_horizon("implied_volatility_mean_skew_1080") is True
+    assert (
+        is_field_incompatible_with_short_horizon("implied_volatility_mean_skew_1080")
+        is True
+    )
     assert is_field_incompatible_with_short_horizon("adv20") is False
     assert is_field_incompatible_with_short_horizon("volume") is False
 
@@ -164,7 +275,9 @@ def test_options_sparsity_safeguard_directive_included_when_options_present(
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Option skew reversal",
-            expressions=["group_neutralize(multiply(implied_volatility_mean_skew_30, volume), subindustry)"],
+            expressions=[
+                "group_neutralize(multiply(implied_volatility_mean_skew_30, volume), subindustry)"
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -198,7 +311,9 @@ def test_options_sparsity_safeguard_directive_included_when_options_present(
     assert "OPTIONS UNIVERSE COVERAGE & SPARSITY SAFEGUARD" in user_prompt
     assert "ts_backfill" in user_prompt or "volume" in user_prompt
 
-    directive = build_options_sparsity_safeguard_directive(True, ["implied_volatility_mean_skew_30"])
+    directive = build_options_sparsity_safeguard_directive(
+        True, ["implied_volatility_mean_skew_30"]
+    )
     assert "OPTIONS UNIVERSE COVERAGE & SPARSITY SAFEGUARD" in directive
     assert "implied_volatility_mean_skew_30" in directive
 
@@ -226,6 +341,11 @@ def test_long_horizon_allows_quarterly_fundamental_fields(
 
     selected_names = [str(f) for f in selected]
     # Fundamental fields must be included for long horizon
-    fund_fields = [f for f in selected_names if f in ("cashflow_op", "sales", "working_capital", "totassets")]
-    assert len(fund_fields) > 0, f"Expected fundamental fields for 60-day horizon, got: {selected_names}"
-
+    fund_fields = [
+        f
+        for f in selected_names
+        if f in ("cashflow_op", "sales", "working_capital", "totassets")
+    ]
+    assert len(fund_fields) > 0, (
+        f"Expected fundamental fields for 60-day horizon, got: {selected_names}"
+    )

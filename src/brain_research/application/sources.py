@@ -24,7 +24,9 @@ from brain_research.domain.models import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_ARXIV_QUERY: str = "cat:q-fin.PM AND (alpha OR factor OR cross-sectional OR equity)"
+DEFAULT_ARXIV_QUERY: str = (
+    "cat:q-fin.PM AND (alpha OR factor OR cross-sectional OR equity)"
+)
 DEFAULT_FRED_SERIES: list[str] = ["DTWEXBGS", "T10Y2Y", "VIXCLS"]
 DEFAULT_DIVERSE_SOURCES: list[str] = [
     "https://www.sec.gov/news/pressreleases.rss",
@@ -74,7 +76,11 @@ def build_research_sources(
 ) -> list[str]:
     """Build dynamic source URIs for arXiv, FRED, and financial feeds based on free-form research topic."""
     normalized_allowed: set[str] = (
-        {h.strip().lower().rstrip(".") for h in allowed_hosts if h and isinstance(h, str)}
+        {
+            h.strip().lower().rstrip(".")
+            for h in allowed_hosts
+            if h and isinstance(h, str)
+        }
         if allowed_hosts
         else set()
     )
@@ -96,20 +102,77 @@ def build_research_sources(
 
     # 1. Determine arXiv quantitative query dynamically from keywords / hypothesis / topic
     if dynamic_keywords:
-        kw_terms = " OR ".join(f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords)
+        kw_terms = " OR ".join(
+            f'"{kw}"' if " " in kw else kw for kw in dynamic_keywords
+        )
         arxiv_q = f"cat:q-fin.PM AND ({kw_terms})"
     elif hypothesis:
         normalized_hypothesis = hypothesis.lower()
         words = re.findall(r"\b[a-zA-Z]{3,}\b", normalized_hypothesis)
         stopwords = {
-            "the", "and", "for", "that", "this", "with", "from", "are", "was",
-            "were", "been", "being", "have", "has", "had", "does", "did",
-            "doing", "would", "should", "could", "ought", "than", "then",
-            "when", "where", "which", "who", "whom", "whose", "why", "how",
-            "all", "any", "both", "each", "few", "more", "most", "other",
-            "some", "such", "only", "own", "same", "so", "too", "very",
-            "can", "will", "just", "dont", "should", "now", "alpha", "factor",
-            "signal", "strategy", "using", "used", "based", "high", "low",
+            "the",
+            "and",
+            "for",
+            "that",
+            "this",
+            "with",
+            "from",
+            "are",
+            "was",
+            "were",
+            "been",
+            "being",
+            "have",
+            "has",
+            "had",
+            "does",
+            "did",
+            "doing",
+            "would",
+            "should",
+            "could",
+            "ought",
+            "than",
+            "then",
+            "when",
+            "where",
+            "which",
+            "who",
+            "whom",
+            "whose",
+            "why",
+            "how",
+            "all",
+            "any",
+            "both",
+            "each",
+            "few",
+            "more",
+            "most",
+            "other",
+            "some",
+            "such",
+            "only",
+            "own",
+            "same",
+            "so",
+            "too",
+            "very",
+            "can",
+            "will",
+            "just",
+            "dont",
+            "should",
+            "now",
+            "alpha",
+            "factor",
+            "signal",
+            "strategy",
+            "using",
+            "used",
+            "based",
+            "high",
+            "low",
         }
         filtered_kw = [w for w in words if w not in stopwords]
         if filtered_kw:
@@ -135,12 +198,19 @@ def build_research_sources(
     # 2. Determine FRED Macro Series or Secondary Academic Source
     has_macro_rejection = bool(
         rejection_reasons
-        and any("macro" in str(r).lower() or "t10y2y" in str(r).lower() for r in rejection_reasons)
+        and any(
+            "macro" in str(r).lower() or "t10y2y" in str(r).lower()
+            for r in rejection_reasons
+        )
     )
-    if (not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed) and not has_macro_rejection:
+    if (
+        not normalized_allowed or "fred.stlouisfed.org" in normalized_allowed
+    ) and not has_macro_rejection:
         series_idx = (effective_start // 3) % len(DEFAULT_FRED_SERIES)
         chosen_series = DEFAULT_FRED_SERIES[series_idx]
-        sources.append(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={chosen_series}")
+        sources.append(
+            f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={chosen_series}"
+        )
     elif not normalized_allowed or "export.arxiv.org" in normalized_allowed:
         secondary_query = "cat:q-fin.TR AND (liquidity OR microstructure OR order_flow)"
         sources.append(
@@ -150,17 +220,26 @@ def build_research_sources(
 
     # 3. Diverse secondary news and economic release sources
     candidate_providers = [
-        u for u in DEFAULT_DIVERSE_SOURCES
-        if not normalized_allowed or (urllib.parse.urlparse(u).hostname or "").lower().rstrip(".") in normalized_allowed
+        u
+        for u in DEFAULT_DIVERSE_SOURCES
+        if not normalized_allowed
+        or (urllib.parse.urlparse(u).hostname or "").lower().rstrip(".")
+        in normalized_allowed
     ]
     if candidate_providers:
         topic_lower = str(topic or "").lower()
-        if any(k in topic_lower for k in ("valuation", "fundamental", "accounting", "10-k")):
+        if any(
+            k in topic_lower for k in ("valuation", "fundamental", "accounting", "10-k")
+        ):
             sec_urls = [u for u in candidate_providers if "sec.gov" in u]
             if sec_urls and sec_urls[0] not in sources:
                 sources.append(sec_urls[0])
-        elif any(k in topic_lower for k in ("macro", "yield", "rate", "fed", "central")):
-            macro_urls = [u for u in candidate_providers if "bankofengland" in u] + [u for u in candidate_providers if "federalreserve" in u or "nber" in u]
+        elif any(
+            k in topic_lower for k in ("macro", "yield", "rate", "fed", "central")
+        ):
+            macro_urls = [u for u in candidate_providers if "bankofengland" in u] + [
+                u for u in candidate_providers if "federalreserve" in u or "nber" in u
+            ]
             if macro_urls and macro_urls[0] not in sources:
                 sources.append(macro_urls[0])
         elif any(k in topic_lower for k in ("volatility", "risk")):
@@ -191,20 +270,38 @@ def parse_arxiv_atom(xml_text: str) -> list[dict[str, Any]]:
             published_node = entry.find("atom:published", ns)
             id_node = entry.find("atom:id", ns)
 
-            title = " ".join(title_node.text.split()) if title_node is not None and title_node.text else ""
-            summary = " ".join(summary_node.text.split()) if summary_node is not None and summary_node.text else ""
-            published = published_node.text.strip() if published_node is not None and published_node.text else ""
+            title = (
+                " ".join(title_node.text.split())
+                if title_node is not None and title_node.text
+                else ""
+            )
+            summary = (
+                " ".join(summary_node.text.split())
+                if summary_node is not None and summary_node.text
+                else ""
+            )
+            published = (
+                published_node.text.strip()
+                if published_node is not None and published_node.text
+                else ""
+            )
             link = id_node.text.strip() if id_node is not None and id_node.text else ""
-            categories = [c.attrib.get("term", "") for c in entry.findall("atom:category", ns) if c.attrib.get("term")]
+            categories = [
+                c.attrib.get("term", "")
+                for c in entry.findall("atom:category", ns)
+                if c.attrib.get("term")
+            ]
 
             if title:
-                papers.append({
-                    "title": title,
-                    "summary": summary,
-                    "published": published,
-                    "link": link,
-                    "categories": categories,
-                })
+                papers.append(
+                    {
+                        "title": title,
+                        "summary": summary,
+                        "published": published,
+                        "link": link,
+                        "categories": categories,
+                    }
+                )
     except Exception as exc:
         logger.warning("Failed to parse arXiv Atom XML: %s", exc)
 
@@ -228,20 +325,36 @@ def parse_rss_feed(xml_text: str) -> list[dict[str, Any]]:
                 desc_node = item.find("description")
             pub_node = item.find("pubDate")
 
-            title = " ".join(title_node.text.split()) if title_node is not None and title_node.text else ""
-            link = link_node.text.strip() if link_node is not None and link_node.text else ""
-            raw_desc = desc_node.text.strip() if desc_node is not None and desc_node.text else ""
+            title = (
+                " ".join(title_node.text.split())
+                if title_node is not None and title_node.text
+                else ""
+            )
+            link = (
+                link_node.text.strip()
+                if link_node is not None and link_node.text
+                else ""
+            )
+            raw_desc = (
+                desc_node.text.strip()
+                if desc_node is not None and desc_node.text
+                else ""
+            )
             summary = re.sub("<[^<]+?>", "", raw_desc).strip()
-            published = pub_node.text.strip() if pub_node is not None and pub_node.text else ""
+            published = (
+                pub_node.text.strip() if pub_node is not None and pub_node.text else ""
+            )
 
             if title:
-                papers.append({
-                    "title": title,
-                    "summary": summary,
-                    "published": published,
-                    "link": link,
-                    "categories": ["research-publication"],
-                })
+                papers.append(
+                    {
+                        "title": title,
+                        "summary": summary,
+                        "published": published,
+                        "link": link,
+                        "categories": ["research-publication"],
+                    }
+                )
     except Exception as exc:
         logger.warning("Failed to parse RSS 2.0 XML: %s", exc)
 
@@ -263,19 +376,33 @@ def parse_sec_atom(xml_text: str) -> list[dict[str, Any]]:
             updated_node = entry.find("atom:updated", ns)
             link_node = entry.find("atom:link", ns)
 
-            title = " ".join(title_node.text.split()) if title_node is not None and title_node.text else ""
-            summary = " ".join(summary_node.text.split()) if summary_node is not None and summary_node.text else ""
-            updated = updated_node.text.strip() if updated_node is not None and updated_node.text else ""
+            title = (
+                " ".join(title_node.text.split())
+                if title_node is not None and title_node.text
+                else ""
+            )
+            summary = (
+                " ".join(summary_node.text.split())
+                if summary_node is not None and summary_node.text
+                else ""
+            )
+            updated = (
+                updated_node.text.strip()
+                if updated_node is not None and updated_node.text
+                else ""
+            )
             link = link_node.attrib.get("href", "") if link_node is not None else ""
 
             if title:
-                filings.append({
-                    "title": title,
-                    "summary": summary,
-                    "published": updated,
-                    "link": link,
-                    "categories": ["sec-corporate-filing"],
-                })
+                filings.append(
+                    {
+                        "title": title,
+                        "summary": summary,
+                        "published": updated,
+                        "link": link,
+                        "categories": ["sec-corporate-filing"],
+                    }
+                )
     except Exception as exc:
         logger.warning("Failed to parse SEC EDGAR Atom XML: %s", exc)
 
@@ -298,7 +425,10 @@ def fetch_arxiv_papers(
     """Fetch and parse arXiv papers with dynamic pagination and deduplication against seen titles/IDs."""
     if xml_text is not None:
         if not xml_text or "Rate exceeded" in xml_text or "<feed" not in xml_text:
-            logger.warning("arXiv response indicates rate limit or invalid Atom feed: %s", (xml_text or "")[:200])
+            logger.warning(
+                "arXiv response indicates rate limit or invalid Atom feed: %s",
+                (xml_text or "")[:200],
+            )
             return []
         raw_papers = parse_arxiv_atom(xml_text)
     else:
@@ -321,13 +451,19 @@ def fetch_arxiv_papers(
             with httpx.Client(
                 timeout=timeout_seconds,
                 follow_redirects=True,
-                headers={"User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"},
+                headers={
+                    "User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com)"
+                },
             ) as client:
                 resp = client.get(url)
                 resp.raise_for_status()
                 text = resp.text
                 if "Rate exceeded" in text or "<feed" not in text:
-                    logger.warning("arXiv rate limit or invalid Atom response from %s: %s", url, text[:200])
+                    logger.warning(
+                        "arXiv rate limit or invalid Atom response from %s: %s",
+                        url,
+                        text[:200],
+                    )
                     return []
                 raw_papers = parse_arxiv_atom(text)
         except Exception as exc:
@@ -337,14 +473,23 @@ def fetch_arxiv_papers(
     if not raw_papers:
         return []
 
-    seen_titles_norm = {t.strip().lower() for t in seen_titles if isinstance(t, str)} if seen_titles else set()
-    seen_ids_norm = {i.strip().lower() for i in seen_ids if isinstance(i, str)} if seen_ids else set()
+    seen_titles_norm = (
+        {t.strip().lower() for t in seen_titles if isinstance(t, str)}
+        if seen_titles
+        else set()
+    )
+    seen_ids_norm = (
+        {i.strip().lower() for i in seen_ids if isinstance(i, str)}
+        if seen_ids
+        else set()
+    )
 
     if not seen_titles_norm and not seen_ids_norm:
         return raw_papers
 
     return [
-        p for p in raw_papers
+        p
+        for p in raw_papers
         if p.get("title", "").strip().lower() not in seen_titles_norm
         and p.get("link", "").strip().lower() not in seen_ids_norm
     ]
@@ -354,7 +499,12 @@ def parse_fred_csv(csv_text: str, series_id: str = "") -> dict[str, Any]:
     """Parse FRED CSV series into latest macro observation and regime insight."""
     lines = [line.strip() for line in csv_text.splitlines() if line.strip()]
     if not lines or len(lines) < 2:
-        return {"series_id": series_id, "latest_date": "", "latest_value": None, "regime": "No data"}
+        return {
+            "series_id": series_id,
+            "latest_date": "",
+            "latest_value": None,
+            "regime": "No data",
+        }
 
     header = lines[0].split(",")
     inferred_sid = series_id or (header[1] if len(header) > 1 else "MACRO")
@@ -376,13 +526,26 @@ def parse_fred_csv(csv_text: str, series_id: str = "") -> dict[str, Any]:
     regime = "Neutral"
     if latest_val is not None:
         if inferred_sid == "T10Y2Y":
-            regime = "Normal slope / Low recession risk" if latest_val >= 0 else "Inverted yield curve / High recession risk"
+            regime = (
+                "Normal slope / Low recession risk"
+                if latest_val >= 0
+                else "Inverted yield curve / High recession risk"
+            )
         elif inferred_sid == "VIXCLS":
-            regime = "High market volatility / Stress" if latest_val > 25 else "Low-to-moderate market volatility"
+            regime = (
+                "High market volatility / Stress"
+                if latest_val > 25
+                else "Low-to-moderate market volatility"
+            )
         else:
             regime = f"Latest observation: {latest_val}"
 
-    return {"series_id": inferred_sid, "latest_date": latest_date, "latest_value": latest_val, "regime": regime}
+    return {
+        "series_id": inferred_sid,
+        "latest_date": latest_date,
+        "latest_value": latest_val,
+        "regime": regime,
+    }
 
 
 def parse_sec_facts(json_text: str) -> dict[str, Any]:
@@ -401,7 +564,11 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
                 if u.get("form") in ("10-K", "10-Q") and "val" in u:
                     recent_val = u["val"]
                     recent_fy = u.get("fy")
-                    recent_filed = u.get("filed") or (u.get("acceptanceDateTime", "")[:10] if u.get("acceptanceDateTime") else None)
+                    recent_filed = u.get("filed") or (
+                        u.get("acceptanceDateTime", "")[:10]
+                        if u.get("acceptanceDateTime")
+                        else None
+                    )
                     break
             return {
                 "entity_name": entity_name,
@@ -416,12 +583,20 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
         us_gaap = data.get("facts", {}).get("us-gaap", {})
         rev_val = None
         recent_filed = None
-        rev_key = "Revenues" if "Revenues" in us_gaap else "RevenueFromContractWithCustomerExcludingAssessedTax"
+        rev_key = (
+            "Revenues"
+            if "Revenues" in us_gaap
+            else "RevenueFromContractWithCustomerExcludingAssessedTax"
+        )
         if rev_key in us_gaap:
             for u in reversed(us_gaap[rev_key].get("units", {}).get("USD", [])):
                 if u.get("form") in ("10-K", "10-Q") and "val" in u:
                     rev_val = u["val"]
-                    recent_filed = u.get("filed") or (u.get("acceptanceDateTime", "")[:10] if u.get("acceptanceDateTime") else None)
+                    recent_filed = u.get("filed") or (
+                        u.get("acceptanceDateTime", "")[:10]
+                        if u.get("acceptanceDateTime")
+                        else None
+                    )
                     break
 
         net_val = None
@@ -430,7 +605,11 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
                 if u.get("form") in ("10-K", "10-Q") and "val" in u:
                     net_val = u["val"]
                     if not recent_filed:
-                        recent_filed = u.get("filed") or (u.get("acceptanceDateTime", "")[:10] if u.get("acceptanceDateTime") else None)
+                        recent_filed = u.get("filed") or (
+                            u.get("acceptanceDateTime", "")[:10]
+                            if u.get("acceptanceDateTime")
+                            else None
+                        )
                     break
 
         return {
@@ -443,7 +622,14 @@ def parse_sec_facts(json_text: str) -> dict[str, Any]:
         }
     except Exception as exc:
         logger.warning("Failed to parse SEC facts JSON: %s", exc)
-        return {"entity_name": "Unknown", "tag": "Unknown", "val": None, "revenues": None, "net_income": None, "filed": None}
+        return {
+            "entity_name": "Unknown",
+            "tag": "Unknown",
+            "val": None,
+            "revenues": None,
+            "net_income": None,
+            "filed": None,
+        }
 
 
 def extract_source_evidence(
@@ -456,8 +642,14 @@ def extract_source_evidence(
     patterns: set[str] = set()
     pub_date: datetime | None = None
 
-    seen_titles_norm = {t.strip().lower() for t in (seen_titles or []) if isinstance(t, str) and t.strip()}
-    seen_ids_norm = {i.strip().lower() for i in (seen_ids or []) if isinstance(i, str) and i.strip()}
+    seen_titles_norm = {
+        t.strip().lower()
+        for t in (seen_titles or [])
+        if isinstance(t, str) and t.strip()
+    }
+    seen_ids_norm = {
+        i.strip().lower() for i in (seen_ids or []) if isinstance(i, str) and i.strip()
+    }
 
     def _is_paper_seen(title: str, pid: str = "", plink: str = "") -> bool:
         t_norm = title.strip().lower()
@@ -472,21 +664,37 @@ def extract_source_evidence(
         return False
 
     # Check 1: arXiv Atom XML
-    if "<feed" in text and "<entry" in text and not ("edgar" in uri.lower() or "sec.gov" in uri.lower()):
+    if (
+        "<feed" in text
+        and "<entry" in text
+        and not ("edgar" in uri.lower() or "sec.gov" in uri.lower())
+    ):
         papers = parse_arxiv_atom(text)
         if papers:
-            fresh_papers = [p for p in papers if not _is_paper_seen(p.get("title", ""), p.get("id", ""), p.get("link", ""))]
-            candidate_papers = fresh_papers if (seen_titles_norm or seen_ids_norm) else papers
+            fresh_papers = [
+                p
+                for p in papers
+                if not _is_paper_seen(
+                    p.get("title", ""), p.get("id", ""), p.get("link", "")
+                )
+            ]
+            candidate_papers = (
+                fresh_papers if (seen_titles_norm or seen_ids_norm) else papers
+            )
             if candidate_papers:
                 lines: list[str] = ["[Academic Quantitative Research via arXiv]"]
                 for i, p in enumerate(candidate_papers[:3]):
                     cats = ", ".join(p.get("categories", []))
-                    lines.append(f"- Paper {i + 1}: '{p.get('title', '')}' (Categories: {cats})")
+                    lines.append(
+                        f"- Paper {i + 1}: '{p.get('title', '')}' (Categories: {cats})"
+                    )
                     if p.get("published"):
                         lines.append(f"  Published: {p['published']}")
                         if pub_date is None:
                             try:
-                                pub_date = datetime.fromisoformat(p["published"].replace("Z", "+00:00"))
+                                pub_date = datetime.fromisoformat(
+                                    p["published"].replace("Z", "+00:00")
+                                )
                             except Exception:
                                 pass
                     lines.append(f"  Abstract: {p.get('summary', '')[:1500]}")
@@ -500,7 +708,9 @@ def extract_source_evidence(
         if macro.get("latest_value") is not None:
             if macro.get("latest_date"):
                 try:
-                    pub_date = datetime.fromisoformat(macro["latest_date"]).replace(tzinfo=timezone.utc)
+                    pub_date = datetime.fromisoformat(macro["latest_date"]).replace(
+                        tzinfo=timezone.utc
+                    )
                 except Exception:
                     pass
             evidence = (
@@ -512,12 +722,16 @@ def extract_source_evidence(
             return evidence, patterns, pub_date
 
     # Check 3: SEC Company Facts or Concepts JSON
-    if ('"tag"' in text and '"units"' in text) or ('"facts"' in text and '"us-gaap"' in text):
+    if ('"tag"' in text and '"units"' in text) or (
+        '"facts"' in text and '"us-gaap"' in text
+    ):
         facts = parse_sec_facts(text)
         if facts.get("entity_name") and facts.get("val") is not None:
             if facts.get("filed"):
                 try:
-                    pub_date = datetime.fromisoformat(facts["filed"]).replace(tzinfo=timezone.utc)
+                    pub_date = datetime.fromisoformat(facts["filed"]).replace(
+                        tzinfo=timezone.utc
+                    )
                 except Exception:
                     pass
             filed_info = f" | Filed: {facts['filed']}" if facts.get("filed") else ""
@@ -529,7 +743,9 @@ def extract_source_evidence(
             return sec_text, patterns, pub_date
 
     # Check 4: SEC EDGAR 10-K Atom Feed
-    if "<feed" in text and ("edgar" in uri.lower() or "sec.gov" in uri.lower() or "10-k" in text.lower()):
+    if "<feed" in text and (
+        "edgar" in uri.lower() or "sec.gov" in uri.lower() or "10-k" in text.lower()
+    ):
         filings = parse_sec_atom(text)
         if filings:
             lines = ["[SEC EDGAR Filing Information via Atom Feed]"]
@@ -539,7 +755,9 @@ def extract_source_evidence(
                     lines.append(f"  Filed: {f['published']}")
                     if pub_date is None:
                         try:
-                            pub_date = datetime.fromisoformat(f["published"].replace("Z", "+00:00"))
+                            pub_date = datetime.fromisoformat(
+                                f["published"].replace("Z", "+00:00")
+                            )
                         except Exception:
                             pass
                 lines.append(f"  Summary: {f.get('summary', '')[:500]}")
@@ -602,7 +820,11 @@ def extract_economic_hypothesis(
 ) -> ResearchHypothesisPayload | None:
     """Extract falsifiable economic hypothesis from research text."""
     papers: list[dict[str, Any]] = []
-    if "<feed" in text and "<entry" in text and not ("sec.gov" in uri.lower() or "edgar" in uri.lower()):
+    if (
+        "<feed" in text
+        and "<entry" in text
+        and not ("sec.gov" in uri.lower() or "edgar" in uri.lower())
+    ):
         papers = parse_arxiv_atom(text)
     elif "<rss" in text or "<channel" in text:
         papers = parse_rss_feed(text)
@@ -611,8 +833,12 @@ def extract_economic_hypothesis(
         relevant_papers = [p for p in papers if _is_single_stock_equity_relevant(p)]
         candidate_pool = relevant_papers if relevant_papers else papers
 
-        seen_titles_norm = {t.strip().lower() for t in (seen_titles or []) if isinstance(t, str)}
-        seen_ids_norm = {i.strip().lower() for i in (seen_ids or []) if isinstance(i, str)}
+        seen_titles_norm = {
+            t.strip().lower() for t in (seen_titles or []) if isinstance(t, str)
+        }
+        seen_ids_norm = {
+            i.strip().lower() for i in (seen_ids or []) if isinstance(i, str)
+        }
 
         def _is_paper_seen(cand: dict[str, Any]) -> bool:
             cand_title = cand.get("title", "").strip().lower()
@@ -626,14 +852,20 @@ def extract_economic_hypothesis(
                 return True
             if cand_title and seen_titles_norm:
                 for st in seen_titles_norm:
-                    if len(st) >= 15 and (cand_title.startswith(st) or st in cand_title):
+                    if len(st) >= 15 and (
+                        cand_title.startswith(st) or st in cand_title
+                    ):
                         return True
             return False
 
         fresh_papers = [p for p in candidate_pool if not _is_paper_seen(p)]
         effective_pool = fresh_papers if fresh_papers else candidate_pool
 
-        idx = (selected_index % len(effective_pool)) if selected_index is not None and effective_pool else 0
+        idx = (
+            (selected_index % len(effective_pool))
+            if selected_index is not None and effective_pool
+            else 0
+        )
         paper = effective_pool[idx]
         paper_title = paper.get("title", "Market Inefficiency")
         summary = paper.get("summary", "")

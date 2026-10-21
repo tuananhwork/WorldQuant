@@ -190,7 +190,9 @@ def test_hypothesis_builder_rejects_unknown_claim_alias() -> None:
     )
 
     with pytest.raises(ValueError, match="Unknown supporting claim IDs"):
-        _build_hypothesis_from_formulation(formulation, goal_id="goal-claim-alias", packet=packet, tags=["test"])
+        _build_hypothesis_from_formulation(
+            formulation, goal_id="goal-claim-alias", packet=packet, tags=["test"]
+        )
 
 
 def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> None:

@@ -44,7 +44,10 @@ class DummyClient:
     """Mock client satisfying LLMClientProtocol."""
 
     def __init__(self, response_data: dict[str, Any] | None = None) -> None:
-        self.response_data = response_data or {"summary": "Valid summary", "confidence": 0.95}
+        self.response_data = response_data or {
+            "summary": "Valid summary",
+            "confidence": 0.95,
+        }
         self.last_call: dict[str, Any] = {}
 
     def complete_json(
@@ -77,7 +80,9 @@ class DummyClient:
         temperature: float = 0.2,
         metadata: dict[str, Any] | None = None,
     ) -> StepResult:
-        return StepResult(content='{"summary": "From agentic turn", "confidence": 0.88}')
+        return StepResult(
+            content='{"summary": "From agentic turn", "confidence": 0.88}'
+        )
 
 
 def test_strict_contract_model_validation():
@@ -101,7 +106,9 @@ def test_base_llm_task_execution():
     client = DummyClient({"summary": "Alpha verified", "confidence": 0.99})
     payload = MockInput(query="momentum_acceleration", limit=5)
 
-    result = task.execute(client, payload, temperature=0.7, metadata={"run_id": "test_run"})
+    result = task.execute(
+        client, payload, temperature=0.7, metadata={"run_id": "test_run"}
+    )
 
     assert isinstance(result, MockOutput)
     assert result.summary == "Alpha verified"
@@ -159,7 +166,9 @@ class MockAgenticTask(BaseAgenticTask[MockInput, MockOutput]):
     def build_user_prompt(self, payload: MockInput) -> str:
         return f"Explore tools for: {payload.query}"
 
-    def fallback_synthesis(self, payload: MockInput, observations: list[Any]) -> MockOutput:
+    def fallback_synthesis(
+        self, payload: MockInput, observations: list[Any]
+    ) -> MockOutput:
         return MockOutput(summary="Fallback deterministic summary", confidence=0.5)
 
 

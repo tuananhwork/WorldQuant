@@ -34,7 +34,9 @@ def test_is_invalid_thematic_field_filters_synthetic_derivatives() -> None:
         coverage=1.0,
         description="Ranks stocks by cash flows",
     )
-    assert _is_invalid_thematic_field("cashflow_efficiency_rank_derivative", mock_field_derivative)
+    assert _is_invalid_thematic_field(
+        "cashflow_efficiency_rank_derivative", mock_field_derivative
+    )
 
     mock_field_analyst_deriv = CatalogField(
         name="analyst_revision_rank_derivative",
@@ -45,7 +47,9 @@ def test_is_invalid_thematic_field_filters_synthetic_derivatives() -> None:
         coverage=1.0,
         description="Analyst revision rank derivative",
     )
-    assert _is_invalid_thematic_field("analyst_revision_rank_derivative", mock_field_analyst_deriv)
+    assert _is_invalid_thematic_field(
+        "analyst_revision_rank_derivative", mock_field_analyst_deriv
+    )
 
     mock_field_growth_deriv = CatalogField(
         name="growth_potential_rank_derivative",
@@ -56,7 +60,9 @@ def test_is_invalid_thematic_field_filters_synthetic_derivatives() -> None:
         coverage=1.0,
         description="Growth potential derivative",
     )
-    assert _is_invalid_thematic_field("growth_potential_rank_derivative", mock_field_growth_deriv)
+    assert _is_invalid_thematic_field(
+        "growth_potential_rank_derivative", mock_field_growth_deriv
+    )
 
     # 2. Legitimate fundamental and price volume fields must be accepted
     mock_valid_fcf = CatalogField(
@@ -181,6 +187,7 @@ def test_modeler_build_refinement_prompt_injects_unit_warning_cue() -> None:
     )
 
     import json
+
     user_payload = json.loads(user_prompt_str)
     failed_checks = user_payload.get("failed_checks_and_cues", [])
     has_unit_cue = any(
@@ -189,4 +196,6 @@ def test_modeler_build_refinement_prompt_injects_unit_warning_cue() -> None:
         or "unit" in str(c.get("economic_diagnostic", "")).lower()
         for c in failed_checks
     )
-    assert has_unit_cue, "Expected structured unit incompatibility cue in failed_checks_and_cues"
+    assert has_unit_cue, (
+        "Expected structured unit incompatibility cue in failed_checks_and_cues"
+    )

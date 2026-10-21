@@ -250,8 +250,6 @@ class Horizon(StrictModel):
     unit: HorizonUnit
 
 
-
-
 class FalsificationCriterion(StrictModel):
     """Observable rule that can reject a hypothesis."""
 
@@ -844,9 +842,6 @@ class AlphaCandidate(StrictModel):
     field_intents: list[str] = Field(default_factory=list, max_length=64)
 
 
-
-
-
 class SimulationRequest(StrictModel):
     """Browser simulation input; it contains no credentials or cookies."""
 
@@ -1359,7 +1354,9 @@ class ResearchHypothesis(StrictModel):
             if "target_atomic_concepts" in data:
                 raw_atomic = data["target_atomic_concepts"]
                 if isinstance(raw_atomic, list):
-                    data["target_atomic_concepts"] = [str(x).strip() for x in raw_atomic if str(x).strip()]
+                    data["target_atomic_concepts"] = [
+                        str(x).strip() for x in raw_atomic if str(x).strip()
+                    ]
             elif data.get("target_data_descriptions"):
                 data["target_atomic_concepts"] = list(data["target_data_descriptions"])
         return data

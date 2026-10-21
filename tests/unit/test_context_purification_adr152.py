@@ -25,31 +25,151 @@ def sample_catalog() -> BrainCatalog:
     return BrainCatalog(
         catalog_version="test-cat-152",
         fields=[
-            CatalogField(name="volume", category="PRICE_VOLUME", data_type="matrix", coverage=0.99, metadata_status="authoritative"),
-            CatalogField(name="vwap", category="PRICE_VOLUME", data_type="matrix", coverage=0.99, metadata_status="authoritative"),
-            CatalogField(name="returns", category="PRICE_VOLUME", data_type="matrix", coverage=0.99, metadata_status="authoritative"),
-            CatalogField(name="adv20", category="PRICE_VOLUME", data_type="matrix", coverage=0.99, metadata_status="authoritative"),
-            CatalogField(name="option_breakeven_1080", category="OPTION", data_type="matrix", coverage=0.50, metadata_status="authoritative"),
-            CatalogField(name="forward_price_90", category="OPTION", data_type="matrix", coverage=0.50, metadata_status="authoritative"),
-            CatalogField(name="anl4_fs_detail_estimates_advanced_af_nd_totassets_low", category="ANALYST", data_type="matrix", coverage=0.50, metadata_status="authoritative"),
-            CatalogField(name="subindustry", category="GROUP", data_type="group", coverage=1.0, metadata_status="authoritative"),
+            CatalogField(
+                name="volume",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=0.99,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="vwap",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=0.99,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="returns",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=0.99,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="adv20",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=0.99,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="option_breakeven_1080",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.50,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="forward_price_90",
+                category="OPTION",
+                data_type="matrix",
+                coverage=0.50,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="anl4_fs_detail_estimates_advanced_af_nd_totassets_low",
+                category="ANALYST",
+                data_type="matrix",
+                coverage=0.50,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="subindustry",
+                category="GROUP",
+                data_type="group",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
         ],
         operators=[
-            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", signature="rank(x)", metadata_status="authoritative"),
-            CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic", signature="add(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic", signature="subtract(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="multiply", min_args=2, max_args=2, category="Arithmetic", signature="multiply(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic", signature="divide(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="if_else", min_args=3, max_args=3, category="Logical", signature="if_else(c,t,f)", metadata_status="authoritative"),
-            CatalogOperator(name="greater", min_args=2, max_args=2, category="Logical", signature="greater(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="less", min_args=2, max_args=2, category="Logical", signature="less(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="group_neutralize", min_args=2, max_args=2, category="Group", signature="group_neutralize(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2, category="Time Series", signature="ts_decay_linear(x,d)", metadata_status="authoritative"),
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                signature="rank(x)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="add",
+                min_args=2,
+                max_args=2,
+                category="Arithmetic",
+                signature="add(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="subtract",
+                min_args=2,
+                max_args=2,
+                category="Arithmetic",
+                signature="subtract(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="multiply",
+                min_args=2,
+                max_args=2,
+                category="Arithmetic",
+                signature="multiply(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="divide",
+                min_args=2,
+                max_args=2,
+                category="Arithmetic",
+                signature="divide(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="if_else",
+                min_args=3,
+                max_args=3,
+                category="Logical",
+                signature="if_else(c,t,f)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="greater",
+                min_args=2,
+                max_args=2,
+                category="Logical",
+                signature="greater(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="less",
+                min_args=2,
+                max_args=2,
+                category="Logical",
+                signature="less(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="group_neutralize",
+                min_args=2,
+                max_args=2,
+                category="Group",
+                signature="group_neutralize(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="ts_decay_linear",
+                min_args=2,
+                max_args=2,
+                category="Time Series",
+                signature="ts_decay_linear(x,d)",
+                metadata_status="authoritative",
+            ),
         ],
     )
 
 
-def test_thematic_horizon_filtering_excludes_multi_year_fields_for_volume_liquidity(sample_catalog: BrainCatalog) -> None:
+def test_thematic_horizon_filtering_excludes_multi_year_fields_for_volume_liquidity(
+    sample_catalog: BrainCatalog,
+) -> None:
     """When topic is VOLUME_LIQUIDITY, multi-year and balance sheet fields must be strictly excluded from prompt."""
     packet = ResearchPacket(
         packet_id="pkt-152",
@@ -84,8 +204,9 @@ def test_thematic_horizon_filtering_excludes_multi_year_fields_for_volume_liquid
     assert "option_breakeven_1080" not in selected_names
 
 
-
-def test_ast_validator_rejects_nested_if_else_on_returns(sample_catalog: BrainCatalog) -> None:
+def test_ast_validator_rejects_nested_if_else_on_returns(
+    sample_catalog: BrainCatalog,
+) -> None:
     """AST validator must reject formulas containing excessive piecewise if_else conditioning on returns."""
     validator = StrictAstPreflightValidator(sample_catalog)
 
@@ -102,7 +223,9 @@ def test_ast_validator_rejects_nested_if_else_on_returns(sample_catalog: BrainCa
     assert any("PIECEWISE" in err or "IF_ELSE" in err for err in errors)
 
 
-def test_ast_validator_rejects_arbitrary_magic_weights(sample_catalog: BrainCatalog) -> None:
+def test_ast_validator_rejects_arbitrary_magic_weights(
+    sample_catalog: BrainCatalog,
+) -> None:
     """AST validator must reject formulas using arbitrary magic constant multipliers like multiply(0.7, X)."""
     validator = StrictAstPreflightValidator(sample_catalog)
 
@@ -114,11 +237,17 @@ def test_ast_validator_rejects_arbitrary_magic_weights(sample_catalog: BrainCata
     assert any("MAGIC_WEIGHT" in err or "ARBITRARY_CONSTANT" in err for err in errors)
 
 
-def test_modeler_prompt_bans_magic_weights_and_piecewise_if_else(sample_catalog: BrainCatalog) -> None:
+def test_modeler_prompt_bans_magic_weights_and_piecewise_if_else(
+    sample_catalog: BrainCatalog,
+) -> None:
     """AlphaModeler system prompt must explicitly ban arbitrary magic weights and piecewise step functions."""
     mock_client = MagicMock()
     modeler = AlphaModeler(client=mock_client, catalog=sample_catalog)
 
     sys_prompt = modeler._build_system_prompt()
     assert "MAGIC" in sys_prompt.upper() or "WEIGHT" in sys_prompt.upper()
-    assert "PIECEWISE" in sys_prompt.upper() or "STEP-FUNCTION" in sys_prompt.upper() or "IF_ELSE" in sys_prompt.upper()
+    assert (
+        "PIECEWISE" in sys_prompt.upper()
+        or "STEP-FUNCTION" in sys_prompt.upper()
+        or "IF_ELSE" in sys_prompt.upper()
+    )

@@ -266,7 +266,7 @@ class LocalCorrelationProxy:
         if alpha_id:
             try:
                 self.os_sharpes[str(alpha_id)] = float(sharpe)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 pass
 
     @staticmethod
@@ -352,7 +352,11 @@ class LocalCorrelationProxy:
                 )
                 if alpha_id and pnl and isinstance(pnl, list):
                     self.register_os_pnl(str(alpha_id), pnl)
-                sharpe_val = item.get("sharpe") or (item.get("metrics", {}) or {}).get("sharpe") or item.get("is_sharpe")
+                sharpe_val = (
+                    item.get("sharpe")
+                    or (item.get("metrics", {}) or {}).get("sharpe")
+                    or item.get("is_sharpe")
+                )
                 if alpha_id and sharpe_val is not None:
                     self.register_os_sharpe(str(alpha_id), sharpe_val)
             else:

@@ -14,15 +14,17 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from pydantic import Field
-
 from brain_research.domain.alpha import BrainCatalog, CatalogOperator
-from brain_research.domain.models import ResearchClaim, ResearchPacket, StrictModel
+from brain_research.domain.models import ResearchClaim, ResearchPacket
 from brain_research.domain.transformations import (
     extract_expression_skeleton,
 )
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,
+)
+from brain_research.llm_contracts.cartography.schemas import (
+    ThematicDatafieldSelection,
+    ThematicFieldRole,
 )
 
 logger = logging.getLogger(__name__)
@@ -296,15 +298,9 @@ def is_short_horizon_context(
         if isinstance(h_days, int) and h_days <= 30:
             return True
         p_topic = getattr(packet, "topic", None)
-        if p_topic and any(
-            t in str(p_topic).upper()
-            for t in SHORT_HORIZON_TOPICS
-        ):
+        if p_topic and any(t in str(p_topic).upper() for t in SHORT_HORIZON_TOPICS):
             return True
-    if topic and any(
-        t in str(topic).upper()
-        for t in SHORT_HORIZON_TOPICS
-    ):
+    if topic and any(t in str(topic).upper() for t in SHORT_HORIZON_TOPICS):
         return True
     return False
 
@@ -340,7 +336,10 @@ def is_quarterly_or_fundamental_field(name: str, meta: Any | None = None) -> boo
             return True
         if cat in ("FUNDAMENTAL", "FUNDAMENTAL_BASIC") or "FUNDAMENTAL" in cat:
             return True
-    if name_low in CANONICAL_FUNDAMENTAL_FIELDS or name_low in CORE_CANONICAL_FUNDAMENTAL_FIELDS:
+    if (
+        name_low in CANONICAL_FUNDAMENTAL_FIELDS
+        or name_low in CORE_CANONICAL_FUNDAMENTAL_FIELDS
+    ):
         return True
     if any(
         term in name_low
@@ -389,10 +388,7 @@ def check_options_coverage_sparsity(
         (has_options_risk, options_field_names)
     """
     catalog_fields = list(getattr(catalog, "fields", ()) or ())
-    field_meta = {
-        getattr(f, "name", str(f)): f
-        for f in catalog_fields
-    }
+    field_meta = {getattr(f, "name", str(f)): f for f in catalog_fields}
     opt_fields: list[str] = []
     for f in fields:
         f_str = str(f)
@@ -892,25 +888,6 @@ def summarize_catalog_capabilities(catalog: BrainCatalog | Any) -> dict[str, Any
     }
 
 
-class ThematicFieldRole(StrictModel):
-    """Semantic role assignment for a curated datafield."""
-
-    field: str = Field(min_length=1)
-    role: str = Field(
-        description="Role: CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, EXHAUSTION_SIGNAL, etc."
-    )
-    rationale: str = Field(default="")
-
-
-class ThematicDatafieldSelection(StrictModel):
-    """Structured curation response from LLM Data Architect."""
-
-    selected_fields: list[str] = Field(default_factory=list)
-    field_roles: list[ThematicFieldRole] = Field(default_factory=list)
-    recommended_grouping_fields: list[str] = Field(default_factory=list)
-    thematic_summary: str = Field(default="")
-
-
 class SemanticFieldSelection(list[str]):
     """Backward-compatible field list carrying retrieval diagnostics."""
 
@@ -1133,6 +1110,7 @@ CONCEPT_SYNONYMS: dict[str, tuple[str, ...]] = {
         "interest_expense",
     ),
 }
+
 
 def _field_matches_concept(
     name: str, description: str, category: str, concept: str
@@ -1424,7 +1402,11 @@ def _atomize_data_descriptions(descriptions: Sequence[str]) -> list[str]:
         for p in parts:
             if " and " in p and not any(
                 term in p.lower()
-                for term in ("profit and loss", "research and development", "bid and ask")
+                for term in (
+                    "profit and loss",
+                    "research and development",
+                    "bid and ask",
+                )
             ):
                 expanded_parts.extend(re.split(r"\s+and\s+", p, flags=re.IGNORECASE))
             else:
@@ -1433,10 +1415,16 @@ def _atomize_data_descriptions(descriptions: Sequence[str]) -> list[str]:
         for p in expanded_parts:
             p_strip = p.strip()
             p_strip = re.sub(
-                r"^(?:and|with|as well as|alongside|or)\s+", "", p_strip, flags=re.IGNORECASE
+                r"^(?:and|with|as well as|alongside|or)\s+",
+                "",
+                p_strip,
+                flags=re.IGNORECASE,
             ).strip()
             p_strip = re.sub(
-                r"\s+(?:and|with|as well as|alongside|or)$", "", p_strip, flags=re.IGNORECASE
+                r"\s+(?:and|with|as well as|alongside|or)$",
+                "",
+                p_strip,
+                flags=re.IGNORECASE,
             ).strip()
             if len(p_strip) >= 6:
                 atomic_queries.append(p_strip)
@@ -1496,9 +1484,14 @@ def retrieve_fields_by_vector_descriptions(
     excluded_set = {str(f).lower() for f in (excluded_field_names or [])}
 
     raw_descriptions: list[str] = []
-    if hasattr(packet, "target_field_descriptions") and packet.target_field_descriptions:
+    if (
+        hasattr(packet, "target_field_descriptions")
+        and packet.target_field_descriptions
+    ):
         raw_descriptions.extend(str(d) for d in packet.target_field_descriptions if d)
-    elif hasattr(packet, "target_data_descriptions") and packet.target_data_descriptions:
+    elif (
+        hasattr(packet, "target_data_descriptions") and packet.target_data_descriptions
+    ):
         raw_descriptions.extend(str(d) for d in packet.target_data_descriptions if d)
     elif hasattr(packet, "target_field_keywords") and packet.target_field_keywords:
         raw_descriptions.extend(str(k) for k in packet.target_field_keywords if k)
@@ -1511,6 +1504,7 @@ def retrieve_fields_by_vector_descriptions(
         get_vector_store_client,
         search_vector_datafields,
     )
+
     catalog_fields = list(getattr(catalog, "fields", ()) or ())
     field_meta_by_name: dict[str, Any] = {}
     for item in catalog_fields:
@@ -1540,10 +1534,17 @@ def retrieve_fields_by_vector_descriptions(
     max_fields_per_dataset = 4
 
     def field_value(meta: Any, key: str, default: Any = None) -> Any:
-        return meta.get(key, default) if isinstance(meta, dict) else getattr(meta, key, default)
+        return (
+            meta.get(key, default)
+            if isinstance(meta, dict)
+            else getattr(meta, key, default)
+        )
 
     pure_liquidity = bool(
-        any(term in str(topic or "").upper() for term in ("VOLUME_LIQUIDITY", "INTRADAY"))
+        any(
+            term in str(topic or "").upper()
+            for term in ("VOLUME_LIQUIDITY", "INTRADAY")
+        )
         or any(
             term in str(getattr(packet, "topic", "") or "").upper()
             for term in ("VOLUME_LIQUIDITY", "INTRADAY")
@@ -1574,7 +1575,9 @@ def retrieve_fields_by_vector_descriptions(
         if region:
             field_region = field_value(meta_item, "region")
             if not field_region or str(field_region).upper() not in {
-                str(region).upper(), "GLO", "GLOBAL"
+                str(region).upper(),
+                "GLO",
+                "GLOBAL",
             }:
                 return False
         if delay is not None:
@@ -1583,9 +1586,17 @@ def retrieve_fields_by_vector_descriptions(
             max_delay = field_value(meta_item, "max_delay")
             if field_delay is not None and int(field_delay) != int(delay):
                 return False
-            if field_delay is None and min_delay is not None and int(delay) < int(min_delay):
+            if (
+                field_delay is None
+                and min_delay is not None
+                and int(delay) < int(min_delay)
+            ):
                 return False
-            if field_delay is None and max_delay is not None and int(delay) > int(max_delay):
+            if (
+                field_delay is None
+                and max_delay is not None
+                and int(delay) > int(max_delay)
+            ):
                 return False
             if field_delay is None and min_delay is None and max_delay is None:
                 return False
@@ -1603,7 +1614,9 @@ def retrieve_fields_by_vector_descriptions(
         ):
             return False
         canonical_name = str(
-            field_value(meta_item, "name") or field_value(meta_item, "field_name") or f_clean
+            field_value(meta_item, "name")
+            or field_value(meta_item, "field_name")
+            or f_clean
         )
         selected.append(canonical_name)
         seen.add(f_low)
@@ -1639,7 +1652,11 @@ def retrieve_fields_by_vector_descriptions(
                         model=vs_model,
                     )
                     for item in results:
-                        fname = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+                        fname = (
+                            item.get("name")
+                            if isinstance(item, dict)
+                            else getattr(item, "name", None)
+                        )
                         if fname and try_add(fname):
                             picked_for_desc += 1
                             if picked_for_desc >= 2:
@@ -1683,7 +1700,11 @@ def retrieve_fields_by_vector_descriptions(
         fcat = str(field_value(item, "category", "") or "").upper()
         frole = str(field_value(item, "field_role", "") or "").upper()
         ftype = str(field_value(item, "data_type", "") or "").upper()
-        if fcat in {"CLASSIFICATION", "GROUP"} or frole in {"GROUP", "CLASSIFICATION"} or ftype == "GROUP":
+        if (
+            fcat in {"CLASSIFICATION", "GROUP"}
+            or frole in {"GROUP", "CLASSIFICATION"}
+            or ftype == "GROUP"
+        ):
             group_names.add(fname.lower())
 
     has_group = any(s.lower() in group_names for s in selected)
@@ -1697,8 +1718,10 @@ def retrieve_fields_by_vector_descriptions(
     # ensure at least one daily catalytic market metric (returns, volume, vwap, adv20) is present
     # to provide timing catalysts and avoid tied-rank flatlines.
     from brain_research.domain.catalog_data import infer_field_frequency
+
     has_low_freq = any(
-        infer_field_frequency(s) in ("quarterly", "monthly", "low", "semi_annual", "annual")
+        infer_field_frequency(s)
+        in ("quarterly", "monthly", "low", "semi_annual", "annual")
         for s in selected
     )
     has_daily_catalyst = any(
@@ -1720,6 +1743,7 @@ def retrieve_fields_by_vector_descriptions(
 
     # Return between 4 and 8 fields for balanced, parsimonious context
     return selected[:8]
+
 
 def retrieve_semantic_fields(
     catalog: BrainCatalog | Any,
@@ -1846,7 +1870,17 @@ def retrieve_semantic_fields(
                 f_ds == "fundamental2"
                 or "footnote" in f_subcat
                 or name_low_s1.startswith(("fn_", "fnd6_new", "fnd6_cptnew", "pv13_"))
-                or name_low_s1.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
+                or name_low_s1.endswith(
+                    (
+                        "_flag",
+                        "_ft",
+                        "_currency",
+                        "_code",
+                        "_person",
+                        "_bk",
+                        "_company_count",
+                    )
+                )
                 or "deferred_tax" in name_low_s1
                 or "forecast type" in f_desc_low
             ) and name_low_s1 not in req_intent_set:
@@ -1854,17 +1888,32 @@ def retrieve_semantic_fields(
 
             # ADR-160: Enforce strict frequency and universe coverage tiering for short horizons
             is_pure_liq_stage1 = bool(
-                (topic and any(t in str(topic).upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
-                or (hasattr(packet, "topic") and any(t in str(packet.topic or "").upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
+                (
+                    topic
+                    and any(
+                        t in str(topic).upper()
+                        for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                    )
+                )
+                or (
+                    hasattr(packet, "topic")
+                    and any(
+                        t in str(packet.topic or "").upper()
+                        for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                    )
+                )
             )
-            if short_horizon and is_field_incompatible_with_short_horizon(name, item, is_pure_liquidity_topic=is_pure_liq_stage1):
+            if short_horizon and is_field_incompatible_with_short_horizon(
+                name, item, is_pure_liquidity_topic=is_pure_liq_stage1
+            ):
                 continue
             # Check coverage threshold with ADR-132 canonical fundamental6 calibration
             f_cov = getattr(item, "coverage", None)
             if min_coverage is not None and f_cov is not None:
                 eff_cov = (
                     0.90
-                    if name_low_s1 in CANONICAL_FUNDAMENTAL_FIELDS and float(f_cov) >= 0.50
+                    if name_low_s1 in CANONICAL_FUNDAMENTAL_FIELDS
+                    and float(f_cov) >= 0.50
                     else float(f_cov)
                 )
                 if eff_cov < float(min_coverage):
@@ -1915,7 +1964,9 @@ def retrieve_semantic_fields(
         " ".join(effective_keywords),
         " ".join(target_data_descs),
     ]
-    query = tokens(" ".join(query_parts)) - COMMON_STOPWORDS - DOMAIN_SCAFFOLDING_STOPWORDS
+    query = (
+        tokens(" ".join(query_parts)) - COMMON_STOPWORDS - DOMAIN_SCAFFOLDING_STOPWORDS
+    )
 
     # Calculate token document frequency for BM25-like weighting
     documents: dict[str, set[str]] = {}
@@ -1966,7 +2017,11 @@ def retrieve_semantic_fields(
 
         # Coverage bonus (favour high universe coverage; ADR-132 calibrates canonical fundamental6 0.50 placeholder to 0.90)
         cov_val = getattr(meta, "coverage", None) if has_meta else None
-        if cov_val is not None and name.lower() in CANONICAL_FUNDAMENTAL_FIELDS and float(cov_val) >= 0.50:
+        if (
+            cov_val is not None
+            and name.lower() in CANONICAL_FUNDAMENTAL_FIELDS
+            and float(cov_val) >= 0.50
+        ):
             cov_val = 0.90
         if cov_val is not None:
             score += 2.0 * float(cov_val)
@@ -2029,14 +2084,25 @@ def retrieve_semantic_fields(
         if target_horizon_days is not None and has_meta:
             freq = str(getattr(meta, "update_frequency", "") or "").lower()
             nature = str(getattr(meta, "nature", "") or "").lower()
-            is_daily = "daily" in freq or "market_daily" in nature or cat in {"PRICE VOLUME", "MODEL"}
-            is_quarterly = "quarterly" in freq or "flow_quarterly" in nature or "fundamental" in cat.lower()
+            is_daily = (
+                "daily" in freq
+                or "market_daily" in nature
+                or cat in {"PRICE VOLUME", "MODEL"}
+            )
+            is_quarterly = (
+                "quarterly" in freq
+                or "flow_quarterly" in nature
+                or "fundamental" in cat.lower()
+            )
 
             if target_horizon_days <= 10:
                 # Short horizon: boost daily market/model signals, penalize static quarterly fields
                 if is_daily:
                     score += 3.5
-                elif is_quarterly and not any(term in name_lower for term in ("revision", "surprise", "velocity", "drift")):
+                elif is_quarterly and not any(
+                    term in name_lower
+                    for term in ("revision", "surprise", "velocity", "drift")
+                ):
                     score -= 2.5
             elif target_horizon_days >= 30:
                 # Long horizon: boost structural fundamental quality anchors
@@ -2046,10 +2112,15 @@ def retrieve_semantic_fields(
         # ADR-131: Hard Low-Coverage Health Exclusion
         # In WorldQuant Brain cross-sectional alphas, fields with coverage < 0.65 cause fatal NaN dropouts.
         # Penalize with -100.0 so that keyword matching cannot overcome low coverage, unless explicitly required.
-        if cov_val is not None and float(cov_val) < 0.65 and name_lower not in req_intent_set:
+        if (
+            cov_val is not None
+            and float(cov_val) < 0.65
+            and name_lower not in req_intent_set
+        ):
             score -= 100.0
 
         return score
+
     # Deterministic semantic projection: expand controlled concept aliases and
     # compare them with field metadata. RRF combines this rank with the
     # lexical/BM25-like rank without adding a model/dependency to retrieval.
@@ -2485,9 +2556,17 @@ def retrieve_semantic_fields(
             ) and f_low_try not in req_intent_set:
                 return False
         cov_f = getattr(meta_f, "coverage", None) if meta_f else None
-        if cov_f is not None and f_low_try in CANONICAL_FUNDAMENTAL_FIELDS and float(cov_f) >= 0.50:
+        if (
+            cov_f is not None
+            and f_low_try in CANONICAL_FUNDAMENTAL_FIELDS
+            and float(cov_f) >= 0.50
+        ):
             cov_f = 0.90
-        if cov_f is not None and float(cov_f) < 0.65 and f_low_try not in req_intent_set:
+        if (
+            cov_f is not None
+            and float(cov_f) < 0.65
+            and f_low_try not in req_intent_set
+        ):
             return False
         s_stem = _simple_stem(f)
         if simple_stem_counts.get(s_stem, 0) >= 3:
@@ -2571,7 +2650,11 @@ def retrieve_semantic_fields(
                 f_desc = (
                     str(getattr(meta, "description", "") or "").lower() if meta else ""
                 )
-                if kw_clean in f_low or (kw_snake and kw_snake in f_low) or kw_clean in f_desc:
+                if (
+                    kw_clean in f_low
+                    or (kw_snake and kw_snake in f_low)
+                    or kw_clean in f_desc
+                ):
                     cov = float(getattr(meta, "coverage", 0.0) or 0.0) if meta else 0.0
                     if f_low in CANONICAL_FUNDAMENTAL_FIELDS and cov >= 0.50:
                         cov = max(cov, 0.90)
@@ -2581,7 +2664,13 @@ def retrieve_semantic_fields(
                     elif (
                         f_low.startswith(kw_clean + "_")
                         or f_low.endswith("_" + kw_clean)
-                        or (kw_snake and (f_low.startswith(kw_snake + "_") or f_low.endswith("_" + kw_snake)))
+                        or (
+                            kw_snake
+                            and (
+                                f_low.startswith(kw_snake + "_")
+                                or f_low.endswith("_" + kw_snake)
+                            )
+                        )
                     ):
                         kw_score += 5.0
                     elif kw_clean in f_low or (kw_snake and kw_snake in f_low):
@@ -2952,12 +3041,26 @@ def retrieve_semantic_fields(
     result = [f for f in selected if f.lower() not in excluded_set]
     if short_horizon:
         is_pure_liq_final = bool(
-            (topic and any(t in str(topic).upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
-            or (hasattr(packet, "topic") and any(t in str(packet.topic or "").upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")))
+            (
+                topic
+                and any(
+                    t in str(topic).upper() for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                )
+            )
+            or (
+                hasattr(packet, "topic")
+                and any(
+                    t in str(packet.topic or "").upper()
+                    for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                )
+            )
         )
         result = [
-            f for f in result
-            if not is_field_incompatible_with_short_horizon(f, metadata.get(f), is_pure_liquidity_topic=is_pure_liq_final)
+            f
+            for f in result
+            if not is_field_incompatible_with_short_horizon(
+                f, metadata.get(f), is_pure_liquidity_topic=is_pure_liq_final
+            )
         ]
     telemetry = compute_semantic_compatibility(
         target_keywords=list(dict.fromkeys(effective_keywords)),
@@ -3169,7 +3272,9 @@ def curate_thematic_datafields_with_llm(
             if isinstance(res, ThematicDatafieldSelection) and res.selected_fields:
                 return res
         except Exception as exc:
-            logger.warning("LLM Data Architect curation failed, falling back to heuristic: %s", exc)
+            logger.warning(
+                "LLM Data Architect curation failed, falling back to heuristic: %s", exc
+            )
 
     selected: list[str] = []
     roles: list[ThematicFieldRole] = []

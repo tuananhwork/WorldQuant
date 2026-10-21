@@ -10,6 +10,7 @@ import time
 
 logger = logging.getLogger(__name__)
 
+
 class ApiRatePacer:
     """Thread-safe client-side rate pacer combining a leaky bucket (minimum inter-request interval),
     a token bucket (hourly sustained limit), and global backoff synchronization with jitter."""
@@ -134,5 +135,3 @@ class _PoolRateLimiter:
     def reset(self) -> None:
         with self._lock:
             self._backoff = self._initial_backoff
-
-

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import MagicMock, call, patch
 
 from brain_research.application.tracing import (
@@ -641,7 +642,6 @@ def test_telemetry_matrix_nodes() -> None:
     assert out["remediation_variants"] == ["variant_1"]
     assert out["findings_count"] == 1
 
-
     # 10. research_decision
     inp = _extract_node_input_summary(
         "research_decision",
@@ -755,3 +755,53 @@ def test_browser_submit_summary_keeps_submission_decision_evidence() -> None:
     assert summary["pending_checks"] == ["LOW_SHARPE"]
     assert summary["sharpe"] == 0.4
     assert summary["evidence_ref_count"] == 1
+
+
+def test_opentelemetry_cross_context_safety_suppression() -> None:
+    """Verify that OpenTelemetry cross-context detachment is safely handled without noisy tracebacks."""
+    import logging
+    import threading
+
+    import opentelemetry.context
+
+    from brain_research.application.tracing import (
+        _configure_opentelemetry_context_safety,
+    )
+
+    _configure_opentelemetry_context_safety()
+
+    captured_records: list[logging.LogRecord] = []
+
+    class RecordCatcher(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            captured_records.append(record)
+
+    catcher = RecordCatcher()
+    otel_logger = logging.getLogger("opentelemetry.context")
+    otel_logger.addHandler(catcher)
+
+    try:
+        token_holder: list[Any] = []
+
+        def attach_in_thread():
+            # Attach a context token in worker thread
+            token = opentelemetry.context.attach(opentelemetry.context.Context({"test": 123}))
+            token_holder.append(token)
+
+        t = threading.Thread(target=attach_in_thread)
+        t.start()
+        t.join()
+
+        assert len(token_holder) == 1
+        worker_token = token_holder[0]
+
+        # Detach in main thread (cross-context)
+        opentelemetry.context.detach(worker_token)
+
+        # Ensure no "Failed to detach context" exception was logged to records
+        for rec in captured_records:
+            assert "Failed to detach context" not in rec.getMessage()
+            if rec.exc_info and len(rec.exc_info) > 1:
+                assert not isinstance(rec.exc_info[1], ValueError)
+    finally:
+        otel_logger.removeHandler(catcher)

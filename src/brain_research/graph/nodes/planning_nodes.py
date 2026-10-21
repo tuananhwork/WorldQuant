@@ -74,6 +74,7 @@ def _planner_agent(
     [EVENTS]:
       - PLANNER_SKIPPED, PLAN_FORMULATED
     """
+
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:
         if current.current_hypothesis is None:
@@ -98,12 +99,19 @@ def _planner_agent(
                 current.hypothesis_card, resolve_active_catalog(current.catalog)
             )
             if not feasible:
-                blocked_output: dict[str, Any] = dict(_with_event(current, "planner_agent", "PLANNER_BLOCKED", reason=reason))
+                blocked_output: dict[str, Any] = dict(
+                    _with_event(
+                        current, "planner_agent", "PLANNER_BLOCKED", reason=reason
+                    )
+                )
                 blocked_output["status"] = RunStatus.BLOCKED.value
                 return blocked_output
 
         intent_map = current.field_intent_map
-        if current.hypothesis_card is not None and current.data_cartography_contract is None:
+        if (
+            current.hypothesis_card is not None
+            and current.data_cartography_contract is None
+        ):
             mode_str = (
                 effective_mode.value
                 if hasattr(effective_mode, "value")
@@ -183,7 +191,10 @@ def _planner_agent(
             )
 
             if card_intents_total > 0:
-                if supported_bindings_count == 0 and len(unresolved_intents_set) >= card_intents_total:
+                if (
+                    supported_bindings_count == 0
+                    and len(unresolved_intents_set) >= card_intents_total
+                ):
                     _intent_map_unsupported = True
 
         popped_hypothesis_update = {}
@@ -359,7 +370,9 @@ def _planner_agent(
                         if current.candidate is not None
                         else None
                     ),
-                    "candidate_id": current.candidate.candidate_id if current.candidate is not None else None,
+                    "candidate_id": current.candidate.candidate_id
+                    if current.candidate is not None
+                    else None,
                     "errors": bound_errors(
                         [
                             *current.errors,

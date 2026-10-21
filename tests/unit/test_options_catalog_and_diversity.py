@@ -78,7 +78,12 @@ def test_select_prompt_fields_includes_options() -> None:
 
     with patch(
         "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",
-        return_value=["iv_skew", "implied_volatility_call_30", "option_volume", "subindustry"],
+        return_value=[
+            "iv_skew",
+            "implied_volatility_call_30",
+            "option_volume",
+            "subindustry",
+        ],
     ):
         selected = _select_prompt_fields(cat, packet, max_fields=60)
     assert len(selected) > 0
@@ -136,7 +141,12 @@ def test_prompt_expression_neutrality() -> None:
     )
     with patch(
         "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",
-        return_value=["iv_skew", "implied_volatility_call_30", "option_volume", "subindustry"],
+        return_value=[
+            "iv_skew",
+            "implied_volatility_call_30",
+            "option_volume",
+            "subindustry",
+        ],
     ):
         generator.generate(packet)
 
@@ -149,4 +159,3 @@ def test_prompt_expression_neutrality() -> None:
     assert "Archetype 1" not in system_prompt
     assert "Archetype 2" not in system_prompt
     assert "without requiring any named semantic archetype" in user_prompt
-

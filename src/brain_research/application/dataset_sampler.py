@@ -147,7 +147,9 @@ class DatasetReservoirSampler:
             try:
                 meta = DatasetMeta.from_dict(entry)
             except (KeyError, ValueError, TypeError) as exc:
-                logger.debug("DatasetReservoirSampler: skipping malformed entry: %s", exc)
+                logger.debug(
+                    "DatasetReservoirSampler: skipping malformed entry: %s", exc
+                )
                 continue
             if not meta.dataset_id or meta.dataset_id in seen_ids:
                 continue
@@ -199,7 +201,9 @@ class DatasetReservoirSampler:
         pool = [d for d in datasets if d.dataset_id not in exclude_ids]
         if not pool:
             return None
-        weights = [self.compute_novelty_score(d.dataset_id, d.alpha_count) for d in pool]
+        weights = [
+            self.compute_novelty_score(d.dataset_id, d.alpha_count) for d in pool
+        ]
         total = sum(weights)
         if total <= 0:
             return rng.choice(pool)
@@ -270,12 +274,20 @@ class DatasetReservoirSampler:
 
         # Exclude the primary from auxiliary pool for orthogonality
         aux_exclude = exclude | {primary.dataset_id}
-        aux_pool = auxiliaries if auxiliaries else [d for d in datasets if d.dataset_id != primary.dataset_id]
+        aux_pool = (
+            auxiliaries
+            if auxiliaries
+            else [d for d in datasets if d.dataset_id != primary.dataset_id]
+        )
         auxiliary = self._weighted_sample(aux_pool, aux_exclude, rng)
 
         if auxiliary is None:
             # Last resort: pick any dataset different from primary
-            fallback_pool = [d for d in datasets if d.dataset_id != primary.dataset_id and d.dataset_id not in exclude]
+            fallback_pool = [
+                d
+                for d in datasets
+                if d.dataset_id != primary.dataset_id and d.dataset_id not in exclude
+            ]
             if not fallback_pool:
                 raise ValueError(
                     "DatasetReservoirSampler: cannot sample auxiliary dataset — "

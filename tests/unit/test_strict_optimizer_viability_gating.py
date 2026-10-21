@@ -18,7 +18,9 @@ def test_optimizer_gate_rejects_weak_candidates():
     optimizer_engine = MagicMock()
     opt_node = _optimize_agent(browser=browser, optimizer_engine=optimizer_engine)
 
-    cand = AlphaCandidate(candidate_id="cand-weak-1", expression="rank(close)", fingerprint="fp-1")
+    cand = AlphaCandidate(
+        candidate_id="cand-weak-1", expression="rank(close)", fingerprint="fp-1"
+    )
     sim = CandidateSimulation(
         operation_key="op-weak-1",
         candidate_id="cand-weak-1",
@@ -53,7 +55,9 @@ def test_optimizer_gate_accepts_near_pass_candidate():
     browser = MagicMock()
     optimizer_engine = MagicMock()
 
-    cand = AlphaCandidate(candidate_id="cand-near-1", expression="rank(close)", fingerprint="fp-2")
+    cand = AlphaCandidate(
+        candidate_id="cand-near-1", expression="rank(close)", fingerprint="fp-2"
+    )
     sim = CandidateSimulation(
         operation_key="op-near-1",
         candidate_id="cand-near-1",
@@ -104,7 +108,9 @@ def test_optimizer_gate_accepts_passed_candidate():
     browser = MagicMock()
     optimizer_engine = MagicMock()
 
-    cand = AlphaCandidate(candidate_id="cand-passed-1", expression="rank(close)", fingerprint="fp-3")
+    cand = AlphaCandidate(
+        candidate_id="cand-passed-1", expression="rank(close)", fingerprint="fp-3"
+    )
     sim = CandidateSimulation(
         operation_key="op-passed-1",
         candidate_id="cand-passed-1",

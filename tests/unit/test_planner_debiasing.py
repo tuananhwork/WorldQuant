@@ -104,9 +104,7 @@ def test_planner_portfolio_saturation_orthogonal_operators():
     planner = ExperimentPlanner(catalog=catalog)
     cartography = FactorCartography()
 
-    cartography.record_promoted_alpha(
-        "PRICE_MOMENTUM_REVERSAL", "ts_rank(close, 5)"
-    )
+    cartography.record_promoted_alpha("PRICE_MOMENTUM_REVERSAL", "ts_rank(close, 5)")
 
     observed_ops: set[str] = set()
     for i in range(10):

@@ -38,7 +38,9 @@ from brain_research.llm_contracts.hypothesis.schemas import (
 )
 
 
-def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_coverage() -> None:
+def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_coverage() -> (
+    None
+):
     """Verify _bind_candidate_to_current_contract admits candidate with partial intent coverage."""
     card = CanonicalHypothesisCard(
         hypothesis_id="hyp-active-intents",
@@ -88,13 +90,17 @@ def test_bind_candidate_inherits_active_intent_map_and_admits_relaxed_intent_cov
     bound = _bind_candidate_to_current_contract(
         state, candidate, active_intent_map=intent_map
     )
-    assert bound is not None, "Candidate must not be blocked when active_intent_map has partial coverage"
+    assert bound is not None, (
+        "Candidate must not be blocked when active_intent_map has partial coverage"
+    )
     assert bound.hypothesis_id == card.hypothesis_id
     assert bound.card_hash == card.card_hash
 
     # Calling rebinding without explicit active_intent_map should inherit state.field_intent_map
     bound_from_state = _bind_candidate_to_current_contract(state, candidate)
-    assert bound_from_state is not None, "Candidate must inherit state.field_intent_map when omitted"
+    assert bound_from_state is not None, (
+        "Candidate must inherit state.field_intent_map when omitted"
+    )
 
 
 def test_bind_candidate_preserves_cartography_primacy_guard() -> None:
@@ -140,7 +146,9 @@ def test_bind_candidate_preserves_cartography_primacy_guard() -> None:
     )
 
     bound = _bind_candidate_to_current_contract(state, candidate)
-    assert bound is not None, "Cartography primacy must prevent rejection during rebinding"
+    assert bound is not None, (
+        "Cartography primacy must prevent rejection during rebinding"
+    )
 
 
 def test_cartographer_prompt_and_schema_purge_legacy_selected_theme() -> None:
@@ -211,8 +219,12 @@ def test_schema_consolidation_and_generated_alpha_batch_token_optimization() -> 
     # 2. GeneratedAlphaBatch validation schema does not duplicate expressions
     validation_schema = GeneratedAlphaBatch.model_json_schema(mode="validation")
     val_properties = validation_schema.get("properties", {})
-    assert "candidates" in val_properties, "candidates array must be in validation schema"
-    assert "expressions" not in val_properties, "duplicate expressions array must be excluded from validation schema"
+    assert "candidates" in val_properties, (
+        "candidates array must be in validation schema"
+    )
+    assert "expressions" not in val_properties, (
+        "duplicate expressions array must be excluded from validation schema"
+    )
 
     # 3. GeneratedAlphaBatch still provides .expressions property and model_dump serialization
     batch = GeneratedAlphaBatch(

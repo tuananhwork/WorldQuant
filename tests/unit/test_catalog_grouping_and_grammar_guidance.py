@@ -123,10 +123,7 @@ def test_system_prompts_contain_fastexpr_grammar_standards():
     sys_prompt, _ = agent._build_refinement_prompt(
         candidate=cand,
     )
-    assert (
-        "Functional Formulation" in sys_prompt
-        or "functional" in sys_prompt.lower()
-    )
+    assert "Functional Formulation" in sys_prompt or "functional" in sys_prompt.lower()
     assert "Safe Denominator" in sys_prompt or "denominator" in sys_prompt.lower()
     assert "Grouping Field" in sys_prompt or "group" in sys_prompt.lower()
 
@@ -152,6 +149,7 @@ def test_opportunity_engine_no_exchange_keywords_in_opportunities():
     engine = ResearchOpportunityEngine()
     from brain_research.domain.cartography import FactorCartography
     from brain_research.domain.memory import ResearchMemory
+
     cartography = FactorCartography()
     memory = ResearchMemory()
     opps = engine.discover_and_rank(cartography=cartography, memory=memory)

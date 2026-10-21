@@ -32,6 +32,8 @@ def is_file_logging_enabled() -> bool:
         return bool(getattr(Settings(), "enable_file_logging", False))
     except Exception:
         return False
+
+
 _SECRET_KEY = re.compile(
     r"(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|cookie|set-cookie)",
     re.IGNORECASE,
@@ -68,7 +70,9 @@ def prune_state_for_logging(state: Any) -> Any:
             pruned["catalog"] = {
                 "catalog_version": cat.get("catalog_version"),
                 "field_count": len(fields) if isinstance(fields, list) else None,
-                "operator_count": len(operators) if isinstance(operators, list) else None,
+                "operator_count": len(operators)
+                if isinstance(operators, list)
+                else None,
             }
         elif hasattr(cat, "catalog_version"):
             pruned["catalog"] = {
@@ -89,18 +93,32 @@ def prune_state_for_logging(state: Any) -> Any:
         elif hasattr(mem, "findings"):
             pruned["research_memory"] = {
                 "findings_count": len(getattr(mem, "findings", [])),
-                "snapshot_count": len(getattr(mem, "snapshots", [])) if hasattr(mem, "snapshots") else 0,
+                "snapshot_count": len(getattr(mem, "snapshots", []))
+                if hasattr(mem, "snapshots")
+                else 0,
             }
 
     # 3. Prune bulky audit events
-    if "audit_events" in pruned and isinstance(pruned["audit_events"], list) and len(pruned["audit_events"]) > 5:
+    if (
+        "audit_events" in pruned
+        and isinstance(pruned["audit_events"], list)
+        and len(pruned["audit_events"]) > 5
+    ):
         total_evts = len(pruned["audit_events"])
-        pruned["audit_events"] = [{"total_events": total_evts}] + pruned["audit_events"][-3:]
+        pruned["audit_events"] = [{"total_events": total_evts}] + pruned[
+            "audit_events"
+        ][-3:]
 
     # 4. Prune bulky experiments list
-    if "experiments" in pruned and isinstance(pruned["experiments"], list) and len(pruned["experiments"]) > 5:
+    if (
+        "experiments" in pruned
+        and isinstance(pruned["experiments"], list)
+        and len(pruned["experiments"]) > 5
+    ):
         total_exps = len(pruned["experiments"])
-        pruned["experiments"] = [{"total_experiments": total_exps}] + pruned["experiments"][-3:]
+        pruned["experiments"] = [{"total_experiments": total_exps}] + pruned[
+            "experiments"
+        ][-3:]
 
     return pruned
 
@@ -196,7 +214,9 @@ class RunLog:
         sanitized_fields = dict(fields)
         for state_key in ("input_state", "output_state", "output_delta"):
             if state_key in sanitized_fields:
-                sanitized_fields[state_key] = prune_state_for_logging(sanitized_fields[state_key])
+                sanitized_fields[state_key] = prune_state_for_logging(
+                    sanitized_fields[state_key]
+                )
         self._write_raw(
             {
                 "event": event,
@@ -239,7 +259,10 @@ def activate_run_log(log: RunLog) -> contextvars.Token[RunLog | None]:
 
 
 def reset_run_log(token: contextvars.Token[RunLog | None]) -> None:
-    _ACTIVE_RUN_LOG.reset(token)
+    try:
+        _ACTIVE_RUN_LOG.reset(token)
+    except Exception:
+        pass
 
 
 def active_run_log() -> RunLog | None:

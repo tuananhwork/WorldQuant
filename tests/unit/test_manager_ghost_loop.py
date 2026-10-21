@@ -9,6 +9,7 @@ causing the robustness gate to fire every iteration.
 
 These tests follow TDD Red-Green-Refactor pattern.
 """
+
 from brain_research.application.manager import ResearchManager
 from brain_research.domain.manager import ResearchAction
 from brain_research.domain.models import (

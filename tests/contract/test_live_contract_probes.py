@@ -29,13 +29,37 @@ def test_probe_catalog_controlled_mock(tmp_path: Path) -> None:
     cat = BrainCatalog(
         catalog_version="mock-1",
         fields=[
-            CatalogField(name=f, category="price", description=f, data_type="matrix", metadata_status="authoritative")
+            CatalogField(
+                name=f,
+                category="price",
+                description=f,
+                data_type="matrix",
+                metadata_status="authoritative",
+            )
             for f in ["close", "open", "volume", "returns"]
         ],
         operators=[
-            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", description="rank"),
-            CatalogOperator(name="ts_delta", min_args=2, max_args=2, category="Time Series", description="delta"),
-            CatalogOperator(name="group_neutralize", min_args=2, max_args=2, category="Group", description="neutralize"),
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                description="rank",
+            ),
+            CatalogOperator(
+                name="ts_delta",
+                min_args=2,
+                max_args=2,
+                category="Time Series",
+                description="delta",
+            ),
+            CatalogOperator(
+                name="group_neutralize",
+                min_args=2,
+                max_args=2,
+                category="Group",
+                description="neutralize",
+            ),
         ],
     )
     (artifacts_dir / "catalog_snapshot.json").write_text(cat.model_dump_json())
@@ -247,13 +271,26 @@ def test_probe_run_all_probes_summary(tmp_path: Path) -> None:
     artifacts_dir = tmp_path / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+
     cat = BrainCatalog(
         catalog_version="mock-all",
         fields=[
-            CatalogField(name="close", category="price", description="close", data_type="matrix", metadata_status="authoritative")
+            CatalogField(
+                name="close",
+                category="price",
+                description="close",
+                data_type="matrix",
+                metadata_status="authoritative",
+            )
         ],
         operators=[
-            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", description="rank")
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                description="rank",
+            )
         ],
     )
     (artifacts_dir / "catalog_snapshot.json").write_text(cat.model_dump_json())

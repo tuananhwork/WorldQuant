@@ -41,6 +41,7 @@ from brain_research.domain.models import StrictModel
 
 logger = logging.getLogger(__name__)
 
+
 class TransformationResult(StrictModel):
     """Result of an applied expression transformation."""
 
@@ -837,8 +838,6 @@ def remediate_near_pass_candidate(
             if (validation := compiler.validate(candidate)).valid
         )
     )
-
-
 
 
 def transform_multiply_rank_normalization(

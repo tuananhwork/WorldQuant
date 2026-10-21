@@ -31,16 +31,65 @@ def _build_test_catalog() -> BrainCatalog:
     return BrainCatalog(
         catalog_version="v_adr182_test",
         fields=[
-            CatalogField(name="volume", category="PRICE_VOLUME", data_type="matrix", dataset_id="pv1", coverage=1.0),
-            CatalogField(name="adv20", category="PRICE_VOLUME", data_type="matrix", dataset_id="pv1", coverage=1.0),
-            CatalogField(name="cap", category="PRICE_VOLUME", data_type="matrix", dataset_id="pv1", coverage=1.0),
-            CatalogField(name="implied_volatility_mean_skew_20", category="OPTION", data_type="matrix", dataset_id="option8", coverage=0.95),
-            CatalogField(name="anl4_eps_mean", category="ANALYST", data_type="matrix", dataset_id="analyst4", coverage=0.98),
-            CatalogField(name="event_earnings", category="ANALYST", data_type="event", dataset_id="analyst4", is_event=True, coverage=0.98),
-            CatalogField(name="sparse_field", category="FUNDAMENTAL", data_type="matrix", dataset_id="fund1", coverage=0.30),
+            CatalogField(
+                name="volume",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                dataset_id="pv1",
+                coverage=1.0,
+            ),
+            CatalogField(
+                name="adv20",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                dataset_id="pv1",
+                coverage=1.0,
+            ),
+            CatalogField(
+                name="cap",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                dataset_id="pv1",
+                coverage=1.0,
+            ),
+            CatalogField(
+                name="implied_volatility_mean_skew_20",
+                category="OPTION",
+                data_type="matrix",
+                dataset_id="option8",
+                coverage=0.95,
+            ),
+            CatalogField(
+                name="anl4_eps_mean",
+                category="ANALYST",
+                data_type="matrix",
+                dataset_id="analyst4",
+                coverage=0.98,
+            ),
+            CatalogField(
+                name="event_earnings",
+                category="ANALYST",
+                data_type="event",
+                dataset_id="analyst4",
+                is_event=True,
+                coverage=0.98,
+            ),
+            CatalogField(
+                name="sparse_field",
+                category="FUNDAMENTAL",
+                data_type="matrix",
+                dataset_id="fund1",
+                coverage=0.30,
+            ),
         ],
         operators=[
-            CatalogOperator(name="rank", category="Cross Sectional", min_args=1, max_args=1, signature="rank(x)")
+            CatalogOperator(
+                name="rank",
+                category="Cross Sectional",
+                min_args=1,
+                max_args=1,
+                signature="rank(x)",
+            )
         ],
     )
 
@@ -52,13 +101,19 @@ def test_schema_driven_field_validation():
 
     # Matrix field with high coverage should pass
     assert is_valid_alpha_matrix_field(field_map["volume"]) is True
-    assert is_valid_alpha_matrix_field(field_map["implied_volatility_mean_skew_20"]) is True
+    assert (
+        is_valid_alpha_matrix_field(field_map["implied_volatility_mean_skew_20"])
+        is True
+    )
 
     # Event field should be rejected
     assert is_valid_alpha_matrix_field(field_map["event_earnings"]) is False
 
     # Low coverage field should be rejected
-    assert is_valid_alpha_matrix_field(field_map["sparse_field"], min_coverage=0.65) is False
+    assert (
+        is_valid_alpha_matrix_field(field_map["sparse_field"], min_coverage=0.65)
+        is False
+    )
 
 
 def test_align_hypothesis_preserves_llm_keywords_via_union():
@@ -130,8 +185,14 @@ def test_cartography_nodes_updates_both_candidate_and_allocation_candidate_field
     result = node_fn(state)
 
     updated_alloc = result.get("allocation_contract", {})
-    assert updated_alloc.get("candidate_fields") == ["volume", "implied_volatility_mean_skew_20"]
-    assert updated_alloc.get("allocation_candidate_fields") == ["volume", "implied_volatility_mean_skew_20"]
+    assert updated_alloc.get("candidate_fields") == [
+        "volume",
+        "implied_volatility_mean_skew_20",
+    ]
+    assert updated_alloc.get("allocation_candidate_fields") == [
+        "volume",
+        "implied_volatility_mean_skew_20",
+    ]
 
 
 def test_generator_consumes_selected_prompt_fields_directly():
@@ -143,6 +204,7 @@ def test_generator_consumes_selected_prompt_fields_directly():
     mock_client = MagicMock()
     # Mock LLM generation output
     from brain_research.application.generation.models import GeneratedAlphaBatch
+
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Skew momentum signal",
         expressions=["rank(implied_volatility_mean_skew_20)"],
@@ -150,6 +212,7 @@ def test_generator_consumes_selected_prompt_fields_directly():
 
     generator = AlphaGenerator(client=mock_client, catalog=catalog)
     from datetime import datetime, timezone
+
     packet = ResearchPacket(
         packet_id="pkt-test-1",
         hypothesis="Skew momentum signal",

@@ -576,7 +576,8 @@ def check_event_operator_compatibility(
             if is_event_field(fld):
                 is_event = True
             elif getattr(fld, "data_type", "") == "vector" and (
-                "event" in field_name or getattr(fld, "category", "").lower() in ("news", "event")
+                "event" in field_name
+                or getattr(fld, "category", "").lower() in ("news", "event")
             ):
                 is_event = True
         if not is_event:
@@ -652,7 +653,8 @@ def has_incompatible_vector_operator(
         op_name = (node.value or node.name or "").strip()
         op_lower = op_name.lower()
         is_op = (
-            getattr(node, "kind", "") in ("function", "operator", "binary_op", "unary_op")
+            getattr(node, "kind", "")
+            in ("function", "operator", "binary_op", "unary_op")
             or getattr(node, "node_type", "") == "operator"
             or bool(children)
         )
@@ -689,7 +691,11 @@ def has_incompatible_vector_operator(
 
 def check_piecewise_returns_conditioning(expression: str) -> tuple[bool, str | None]:
     """Detect and reject formulas containing excessive or nested piecewise if_else conditioning on returns."""
-    if not expression or "if_else" not in expression.lower() or "returns" not in expression.lower():
+    if (
+        not expression
+        or "if_else" not in expression.lower()
+        or "returns" not in expression.lower()
+    ):
         return False, None
     try:
         ast = parse_fast_expr(expression)
@@ -796,7 +802,18 @@ def _get_node_metric_space(node: ASTNode) -> str:
         return "SCALED"
 
     # Neutral and shape-preserving wrappers inherit metric space of principal child
-    if val in ("ts_decay_linear", "ts_backfill", "reverse", "abs", "signed_power", "group_neutralize") and children:
+    if (
+        val
+        in (
+            "ts_decay_linear",
+            "ts_backfill",
+            "reverse",
+            "abs",
+            "signed_power",
+            "group_neutralize",
+        )
+        and children
+    ):
         return _get_node_metric_space(children[0])
 
     # Arithmetic additions/subtractions propagate dominant space
@@ -819,7 +836,9 @@ def _get_node_metric_space(node: ASTNode) -> str:
 
 def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | None]:
     """Reject expressions performing addition/subtraction between bounded quantile space and raw unranked continuous metrics (ADR-168)."""
-    if not expression or not any(op in expression.lower() for op in ("subtract", "add")):
+    if not expression or not any(
+        op in expression.lower() for op in ("subtract", "add")
+    ):
         return False, None
     try:
         ast = parse_fast_expr(expression)
@@ -829,7 +848,11 @@ def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | N
     errors: list[str] = []
 
     def _walk(node: ASTNode) -> None:
-        val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+        val = (
+            str(getattr(node, "value", None) or getattr(node, "name", ""))
+            .lower()
+            .strip()
+        )
         children = getattr(node, "children", None) or getattr(node, "args", []) or []
         if val in ("subtract", "add") and len(children) >= 2:
             left_space = _get_node_metric_space(children[0])
@@ -840,7 +863,9 @@ def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | N
             is_left_raw = left_space in ("CONTINUOUS_RAW", "CONTINUOUS_PRODUCT")
             is_right_raw = right_space in ("CONTINUOUS_RAW", "CONTINUOUS_PRODUCT")
 
-            if (is_left_quantile and is_right_raw) or (is_right_quantile and is_left_raw):
+            if (is_left_quantile and is_right_raw) or (
+                is_right_quantile and is_left_raw
+            ):
                 msg = (
                     f"HETEROGENEOUS_QUANTILE_ALIGNMENT: Arithmetic '{val}' combines bounded quantile rank space "
                     f"with unranked continuous variable (left={left_space}, right={right_space}). "
@@ -873,11 +898,19 @@ def check_days_from_last_change_composition(
         return False, None
 
     def _walk(node: ASTNode) -> tuple[bool, str | None]:
-        val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+        val = (
+            str(getattr(node, "value", None) or getattr(node, "name", ""))
+            .lower()
+            .strip()
+        )
         children = getattr(node, "children", None) or getattr(node, "args", []) or []
         if val == "days_from_last_change" and children:
             child = children[0]
-            c_val = str(getattr(child, "value", None) or getattr(child, "name", "")).lower().strip()
+            c_val = (
+                str(getattr(child, "value", None) or getattr(child, "name", ""))
+                .lower()
+                .strip()
+            )
             if c_val == "ts_backfill":
                 return True, (
                     "INVALID_OPERATOR_COMPOSITION: days_from_last_change must not wrap ts_backfill; "
@@ -894,6 +927,7 @@ def check_days_from_last_change_composition(
 
 class StrictAstPreflightValidator:
     """Preflight AST & semantic validator enforcing operator signatures, arity, and grouping fields."""
+
     def __init__(self, catalog: BrainCatalog | None = None) -> None:
         self.catalog = catalog if catalog is not None else default_catalog()
 
@@ -903,7 +937,9 @@ class StrictAstPreflightValidator:
         Returns:
             (is_valid, list_of_error_messages)
         """
-        has_days_backfill_err, days_backfill_msg = check_days_from_last_change_composition(expression)
+        has_days_backfill_err, days_backfill_msg = (
+            check_days_from_last_change_composition(expression)
+        )
         if has_days_backfill_err and days_backfill_msg:
             return False, [days_backfill_msg]
 
@@ -921,7 +957,9 @@ class StrictAstPreflightValidator:
         if has_magic_err and magic_err:
             return False, [magic_err]
 
-        has_quantile_mismatch, quantile_mismatch_msg = check_homogeneous_quantile_alignment(expression)
+        has_quantile_mismatch, quantile_mismatch_msg = (
+            check_homogeneous_quantile_alignment(expression)
+        )
         if has_quantile_mismatch and quantile_mismatch_msg:
             return False, [quantile_mismatch_msg]
 
@@ -947,7 +985,9 @@ class StrictAstPreflightValidator:
         if has_grp_unit_err and grp_unit_err:
             return False, [grp_unit_err]
 
-        has_grp_nest_err, grp_nest_msg = check_group_operator_nesting(expression, max_depth=2)
+        has_grp_nest_err, grp_nest_msg = check_group_operator_nesting(
+            expression, max_depth=2
+        )
         if has_grp_nest_err and grp_nest_msg:
             return False, [grp_nest_msg]
 
@@ -1087,4 +1127,3 @@ def detect_unconstrained_denominators(
             denominators.append(denom)
 
     return denominators
-

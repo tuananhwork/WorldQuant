@@ -50,6 +50,7 @@ class ResearchOpportunityEngine:
 
     def __init__(self, datasets_path: str = "data/datasets/datasets.json") -> None:
         from brain_research.application.dataset_sampler import DatasetReservoirSampler
+
         self._sampler = DatasetReservoirSampler(datasets_path=datasets_path)
 
     def discover_and_rank(
@@ -152,9 +153,16 @@ class ResearchOpportunityEngine:
                         or (f_obj.get("category") if isinstance(f_obj, dict) else None)
                         or ""
                     )
-                    f_cat = str(
-                        f_cat_raw.value if hasattr(f_cat_raw, "value") else f_cat_raw
-                    ).lower().replace("-", "_").replace(" ", "_")
+                    f_cat = (
+                        str(
+                            f_cat_raw.value
+                            if hasattr(f_cat_raw, "value")
+                            else f_cat_raw
+                        )
+                        .lower()
+                        .replace("-", "_")
+                        .replace(" ", "_")
+                    )
                     if any(tc in f_cat for tc in cat_norms) or not cat_norms:
                         if f_name not in cand_fields:
                             cand_fields.append(str(f_name))
@@ -226,7 +234,9 @@ class ResearchOpportunityEngine:
             # Dataset Novelty Bonus: boost under-explored datasets (up to +0.10)
             dataset_novelty_bonus = 0.0
             if cat_datasets:
-                avg_alpha_count = sum(d.alpha_count for d in cat_datasets) / len(cat_datasets)
+                avg_alpha_count = sum(d.alpha_count for d in cat_datasets) / len(
+                    cat_datasets
+                )
                 novelty_score = self._sampler.compute_novelty_score(
                     cat, alpha_count=int(avg_alpha_count)
                 )
@@ -271,9 +281,14 @@ class ResearchOpportunityEngine:
                     if aux_dataset
                     else f"{primary_dataset.name} Signal"
                 )
-                economic_rationale = self._sampler.get_dataset_capabilities_brief(primary_dataset)
+                economic_rationale = self._sampler.get_dataset_capabilities_brief(
+                    primary_dataset
+                )
                 if aux_dataset:
-                    economic_rationale += " | " + self._sampler.get_dataset_capabilities_brief(aux_dataset)
+                    economic_rationale += (
+                        " | "
+                        + self._sampler.get_dataset_capabilities_brief(aux_dataset)
+                    )
             else:
                 title = f"{cat.upper()} Research Opportunity"
                 economic_rationale = f"Cross-sectional factor research in {cat} domain."
@@ -451,7 +466,9 @@ class ResearchManager:
         if experiments:
             latest_exp = experiments[-1]
             if latest_exp.evaluation and latest_exp.evaluation.passed:
-                cand_id = latest_exp.candidate.candidate_id if latest_exp.candidate else None
+                cand_id = (
+                    latest_exp.candidate.candidate_id if latest_exp.candidate else None
+                )
                 cand_expr = latest_exp.expression if latest_exp.candidate else None
                 # Ghost Candidate Guard: Skip robustness for pending/ghost candidates.
                 # When a new iteration starts, the candidate expression may be
@@ -471,15 +488,36 @@ class ResearchManager:
                         latest_robustness is not None
                         and getattr(latest_robustness, "candidate_id", None) == cand_id
                     )
-                    rob_status = getattr(latest_robustness, "status", None) if is_same_candidate else None
+                    rob_status = (
+                        getattr(latest_robustness, "status", None)
+                        if is_same_candidate
+                        else None
+                    )
                     # ADR-193: Check if this candidate was already tested in experiments history or memory
                     already_tested_in_history = bool(
                         cand_id
                         and any(
-                            (getattr(e, "experiment_id", "") or "").startswith(f"rob-{cand_id}")
-                            or (getattr(e, "candidate", None) and getattr(e.candidate, "candidate_id", "").startswith(f"rob-{cand_id}"))
-                            or (isinstance(getattr(e, "experiment_config", None), dict) and getattr(e, "experiment_config", {}).get("variant_type") == "robustness" and cand_id in (getattr(e, "experiment_id", "") or ""))
-                            for e in (list(experiments or []) + list(getattr(self.memory, "experiments", []) or []))
+                            (getattr(e, "experiment_id", "") or "").startswith(
+                                f"rob-{cand_id}"
+                            )
+                            or (
+                                getattr(e, "candidate", None)
+                                and getattr(e.candidate, "candidate_id", "").startswith(
+                                    f"rob-{cand_id}"
+                                )
+                            )
+                            or (
+                                isinstance(getattr(e, "experiment_config", None), dict)
+                                and getattr(e, "experiment_config", {}).get(
+                                    "variant_type"
+                                )
+                                == "robustness"
+                                and cand_id in (getattr(e, "experiment_id", "") or "")
+                            )
+                            for e in (
+                                list(experiments or [])
+                                + list(getattr(self.memory, "experiments", []) or [])
+                            )
                         )
                     )
                     if (
@@ -489,7 +527,8 @@ class ResearchManager:
                             or not is_same_candidate
                             or rob_status == RobustnessStatus.NOT_TESTED
                         )
-                        and rob_status not in (
+                        and rob_status
+                        not in (
                             RobustnessStatus.ROBUST,
                             RobustnessStatus.FRAGILE,
                             RobustnessStatus.INCONCLUSIVE,
@@ -517,7 +556,11 @@ class ResearchManager:
                         )
 
                 # Check Portfolio fit (only for non-ghost candidates)
-                if not _is_ghost_candidate and latest_robustness is not None and latest_robustness.status == RobustnessStatus.ROBUST:
+                if (
+                    not _is_ghost_candidate
+                    and latest_robustness is not None
+                    and latest_robustness.status == RobustnessStatus.ROBUST
+                ):
                     if latest_portfolio is None:
                         return ResearchAllocation(
                             allocation_id=alloc_id,
@@ -568,7 +611,11 @@ class ResearchManager:
             == "NEW_HYPOTHESIS"
         )
         is_fresh_packet_exploration = is_new_hypothesis_decision
-        if not is_fresh_packet_exploration and packet is not None and getattr(packet, "packet_id", None):
+        if (
+            not is_fresh_packet_exploration
+            and packet is not None
+            and getattr(packet, "packet_id", None)
+        ):
             known_packet_ids = {
                 getattr(h, "packet_id", None)
                 for h in hypotheses
@@ -606,7 +653,11 @@ class ResearchManager:
                     portfolio=latest_portfolio,
                     catalog=catalog,
                 )
-                target_pref = preferred_category or (getattr(packet, "category", None) if packet else None) or topic
+                target_pref = (
+                    preferred_category
+                    or (getattr(packet, "category", None) if packet else None)
+                    or topic
+                )
                 if target_pref:
                     preferred_key = str(target_pref).strip().upper()
                     matched_opps = [
@@ -646,14 +697,22 @@ class ResearchManager:
                 elif not preferred_category and not topic and hypotheses:
                     # Category saturation penalty - actively diversify across recent categories
                     recent_categories = {
-                        str(getattr(h, "target_categories", [""])[0] if getattr(h, "target_categories", None) else "").strip().upper()
+                        str(
+                            getattr(h, "target_categories", [""])[0]
+                            if getattr(h, "target_categories", None)
+                            else ""
+                        )
+                        .strip()
+                        .upper()
                         for h in hypotheses[-2:]
                         if getattr(h, "target_categories", None)
                     }
                     if recent_categories:
                         unrepresented = [
-                            o for o in ranked_opps
-                            if str(getattr(o, "category", "")).upper() not in recent_categories
+                            o
+                            for o in ranked_opps
+                            if str(getattr(o, "category", "")).upper()
+                            not in recent_categories
                         ]
                         if unrepresented:
                             ranked_opps = unrepresented
@@ -662,7 +721,11 @@ class ResearchManager:
                 top_opp_id = top_opp.opportunity_id if top_opp else None
                 top_category = (
                     getattr(top_opp, "category", None)
-                    or (getattr(top_opp, "target_categories", [None])[0] if getattr(top_opp, "target_categories", None) else None)
+                    or (
+                        getattr(top_opp, "target_categories", [None])[0]
+                        if getattr(top_opp, "target_categories", None)
+                        else None
+                    )
                     or "general"
                 )
                 opp_title = top_opp.title if top_opp else "Autonomous Discovery"
@@ -694,28 +757,42 @@ class ResearchManager:
                         opp_updates: dict[str, Any] = {}
                         # Always preserve dataset allocation tokens from top_opp
                         if top_opp.target_datasets:
-                            opp_updates["target_datasets"] = list(top_opp.target_datasets)
+                            opp_updates["target_datasets"] = list(
+                                top_opp.target_datasets
+                            )
                         if top_opp.dataset_capabilities_brief:
-                            opp_updates["dataset_capabilities_brief"] = top_opp.dataset_capabilities_brief
+                            opp_updates["dataset_capabilities_brief"] = (
+                                top_opp.dataset_capabilities_brief
+                            )
                         if pkt_cats:
                             combined_cats = (
                                 list(dict.fromkeys(list(pkt_cats)))
                                 if pkt_category_explicit
-                                else list(dict.fromkeys(list(pkt_cats) + list(top_opp.target_categories)))
+                                else list(
+                                    dict.fromkeys(
+                                        list(pkt_cats) + list(top_opp.target_categories)
+                                    )
+                                )
                             )
                             opp_updates["target_categories"] = combined_cats
                         if pkt_kws:
                             combined_kws = (
                                 list(dict.fromkeys(list(pkt_kws)))
                                 if pkt_category_explicit
-                                else list(dict.fromkeys(list(pkt_kws) + list(top_opp.target_keywords)))
+                                else list(
+                                    dict.fromkeys(
+                                        list(pkt_kws) + list(top_opp.target_keywords)
+                                    )
+                                )
                             )
                             opp_updates["target_keywords"] = combined_kws
                         if opp_updates:
                             top_opp = top_opp.model_copy(update=opp_updates)
                             opp_metadata.update(opp_updates)
 
-                selected_cat = target_pref or (top_category if top_category != "general" else None)
+                selected_cat = target_pref or (
+                    top_category if top_category != "general" else None
+                )
                 return ResearchAllocation(
                     allocation_id=alloc_id,
                     action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
@@ -858,8 +935,14 @@ def enforce_non_price_field_quota(
         if len(non_price_fields) >= min_non_price
         else non_price_fields
     )
-    if sample_size is None and len(non_price_fields) < min_non_price and chosen_non_price:
-        max_allowed_price = math.floor(len(chosen_non_price) * (1.0 - min_ratio) / min_ratio)
+    if (
+        sample_size is None
+        and len(non_price_fields) < min_non_price
+        and chosen_non_price
+    ):
+        max_allowed_price = math.floor(
+            len(chosen_non_price) * (1.0 - min_ratio) / min_ratio
+        )
         chosen_price = price_fields[:max_allowed_price]
     else:
         remaining_needed = target_size - len(chosen_non_price)
@@ -872,4 +955,3 @@ def enforce_non_price_field_quota(
         result.extend(leftover_non_price[: target_size - len(result)])
 
     return result
-

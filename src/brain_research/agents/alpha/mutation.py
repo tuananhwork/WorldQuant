@@ -40,6 +40,7 @@ from brain_research.domain.transformations import (
 
 logger = logging.getLogger(__name__)
 
+
 def _replace_expression_fields(
     expression: str,
     replacements: dict[str, str] | None,
@@ -213,8 +214,6 @@ FUNDAMENTAL_TAXONOMY: dict[str, list[str]] = {
 }
 
 
-
-
 class ASTDecorrelator:
     def __init__(self, catalog: BrainCatalog | None = None) -> None:
         self.catalog = catalog
@@ -340,10 +339,7 @@ class ASTDecorrelator:
         return results
 
 
-
-
 class AlphaMutationEngine:
-
     def __init__(
         self,
         catalog: BrainCatalog | None = None,
@@ -1056,11 +1052,11 @@ class AlphaMutationEngine:
         )
         try:
             long_num = float(long_count) if long_count is not None else None
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             long_num = None
         try:
             short_num = float(short_count) if short_count is not None else None
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             short_num = None
         has_low_stock_count = (long_num is not None and long_num < 20) or (
             short_num is not None and short_num < 20

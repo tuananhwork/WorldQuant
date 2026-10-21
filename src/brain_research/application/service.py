@@ -114,7 +114,9 @@ class AutonomousRunService:
             stale_threshold_seconds=threshold
         )
 
-    def _seed_historical_excluded_expressions(self, state: GraphState | dict[str, Any]) -> None:
+    def _seed_historical_excluded_expressions(
+        self, state: GraphState | dict[str, Any]
+    ) -> None:
         """Seed generation exclusions without weakening the downstream dedupe gate."""
         state["excluded_expressions"] = (
             self.repository.list_recent_candidate_expressions(
@@ -260,8 +262,10 @@ class AutonomousRunService:
                         output={
                             "run_id": run_id,
                             "iteration_id": iteration_id,
+                            "cycle_type": "HARVEST_CYCLE",
                             "status": result.status.value,
                             "current_node": result.current_node,
+                            "final_inner_generation": result.iteration_id,
                             "catalog_version": (
                                 result.catalog.catalog_version
                                 if result.catalog is not None
@@ -562,10 +566,19 @@ class AutonomousRunService:
                 settings=self.settings,
                 catalog=selected_catalog,
             )
+            historical_hypotheses: list[dict[str, Any]] = []
+            try:
+                historical_hypotheses = (
+                    self.repository.load_historical_hypothesis_signatures(limit=500)
+                )
+            except Exception as exc:
+                logger.debug("Failed to load historical hypothesis signatures: %s", exc)
+
             research_dedup = SemanticResearchDeduplicator(
                 memory=memory,
                 threshold=self.settings.research_semantic_dedup_threshold,
                 max_retries=self.settings.research_max_dedup_retries,
+                existing_items=historical_hypotheses,
             )
             self.research_agent.research_generator = research_gen
             self.research_agent.research_deduplicator = research_dedup
@@ -749,13 +762,10 @@ class AutonomousRunService:
                         e.evaluation and getattr(e.evaluation, "passed", False)
                         for e in result_model.experiments
                     )
-                    is_promote_decision = (
-                        result_model.research_decision
-                        in (
-                            ExperimentDecision.PROMOTE,
-                            ExperimentDecision.PROMOTE.value,
-                            "PROMOTE",
-                        )
+                    is_promote_decision = result_model.research_decision in (
+                        ExperimentDecision.PROMOTE,
+                        ExperimentDecision.PROMOTE.value,
+                        "PROMOTE",
                     )
                     has_successful_submission = (
                         result_model.submission is not None
@@ -934,6 +944,12 @@ class AutonomousRunService:
                     mode=self.settings.wqb_universe_routing_mode,
                     step_index=index - 1,
                 )
+                logger.info(
+                    "🔄 [HARVEST CYCLE %d/%d] Starting research harvest cycle (iteration_id=iteration-%d)...",
+                    index,
+                    iteration_limit,
+                    index,
+                )
                 result = self.run_once(
                     source_uris=source_uris,
                     run_id=run_identifier,
@@ -946,6 +962,15 @@ class AutonomousRunService:
                     _trace_run=False,
                 )
                 results.append(result)
+                logger.info(
+                    "🏁 [HARVEST CYCLE %d/%d] Cycle completed with status=%s (inner generation=%s, experiments=%d, findings=%d).",
+                    index,
+                    iteration_limit,
+                    result.status.value,
+                    result.iteration_id,
+                    len(result.experiments),
+                    len(result.findings),
+                )
                 if result.experiments:
                     seen_cids = {
                         getattr(e.candidate, "candidate_id", None)
@@ -979,8 +1004,13 @@ class AutonomousRunService:
                     is_policy_submit_blocked = (
                         result.status == RunStatus.BLOCKED
                         and any(
-                            (isinstance(e, dict) and (e.get("payload", {}) or {}).get("reason") == "POLICY_DISABLED")
-                            or (getattr(e, "payload", {}) or {}).get("reason") == "POLICY_DISABLED"
+                            (
+                                isinstance(e, dict)
+                                and (e.get("payload", {}) or {}).get("reason")
+                                == "POLICY_DISABLED"
+                            )
+                            or (getattr(e, "payload", {}) or {}).get("reason")
+                            == "POLICY_DISABLED"
                             for e in (result.audit_events or [])
                         )
                     )
@@ -1174,8 +1204,7 @@ class AutonomousRunService:
             ):
                 self.repository.save_simulation(
                     simulation_id=(
-                        state.simulation.external_id
-                        or state.simulation.operation_key
+                        state.simulation.external_id or state.simulation.operation_key
                     ),
                     candidate_id=state.candidate.candidate_id,
                     operation_key=state.simulation.operation_key,
@@ -1212,11 +1241,7 @@ class AutonomousRunService:
             hypotheses_to_persist.append(state.current_hypothesis)
         persisted_hypothesis_ids = {hyp.hypothesis_id for hyp in hypotheses_to_persist}
         rp = state.research_packet
-        packet_hypothesis = (
-            rp.hypothesis_id
-            if rp is not None
-            else None
-        )
+        packet_hypothesis = rp.hypothesis_id if rp is not None else None
         if packet_hypothesis and rp is not None:
             for experiment in experiments:
                 if (
@@ -1285,12 +1310,13 @@ class AutonomousRunService:
                     else None
                 )
             if not raw_f_cat and state.research_allocation:
-                raw_f_cat = state.research_allocation.category or state.research_allocation.metadata.get("category")
+                raw_f_cat = (
+                    state.research_allocation.category
+                    or state.research_allocation.metadata.get("category")
+                )
             if raw_f_cat is not None:
                 f_category = (
-                    raw_f_cat.value
-                    if hasattr(raw_f_cat, "value")
-                    else str(raw_f_cat)
+                    raw_f_cat.value if hasattr(raw_f_cat, "value") else str(raw_f_cat)
                 )
 
             f_failure_mode = getattr(finding, "failure_mode", None)
@@ -1326,12 +1352,13 @@ class AutonomousRunService:
                     else None
                 )
             if not raw_e_cat and state.research_allocation:
-                raw_e_cat = state.research_allocation.category or state.research_allocation.metadata.get("category")
+                raw_e_cat = (
+                    state.research_allocation.category
+                    or state.research_allocation.metadata.get("category")
+                )
             if raw_e_cat is not None:
                 e_category = (
-                    raw_e_cat.value
-                    if hasattr(raw_e_cat, "value")
-                    else str(raw_e_cat)
+                    raw_e_cat.value if hasattr(raw_e_cat, "value") else str(raw_e_cat)
                 )
 
             exp_dec_str = None

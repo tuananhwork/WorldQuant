@@ -23,6 +23,7 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     SimulationResult,
 )
+from brain_research.llm_contracts.base import LLMClientProtocol
 
 
 @pytest.fixture
@@ -244,9 +245,7 @@ def test_llm_action_recipes_are_not_persisted_or_forwarded(
     received_directives: list[list[str] | None] = []
     original_decide = ExperimentController.decide
 
-    def capture_controller_directives(
-        self: ExperimentController, **kwargs: Any
-    ) -> Any:
+    def capture_controller_directives(self: ExperimentController, **kwargs: Any) -> Any:
         received_directives.append(kwargs.get("branch_directives"))
         return original_decide(self, **kwargs)
 
@@ -397,7 +396,9 @@ def test_deterministic_fallback_actions_are_objective(
         assert prescription not in finding.evidence_summary
 
     successful_synthesizer = FindingSynthesizer()
-    successful_finding = successful_synthesizer.synthesize(hypothesis, passed_experiments)
+    successful_finding = successful_synthesizer.synthesize(
+        hypothesis, passed_experiments
+    )
     assert successful_finding is not None
     assert passed_experiments[0].expression not in successful_finding.conclusion
 
@@ -431,8 +432,12 @@ def test_mocked_llm_reflection_with_model(
     assert finding.confidence == 0.89
     assert finding.evidence_summary == mock_reflection.evidence_summary
     assert finding.tags == mock_reflection.tags
-    assert "Switch universe to large-cap (TOP500)" not in finding.recommended_next_actions
-    assert "Introduce volume-weighted entry filter" not in finding.recommended_next_actions
+    assert (
+        "Switch universe to large-cap (TOP500)" not in finding.recommended_next_actions
+    )
+    assert (
+        "Introduce volume-weighted entry filter" not in finding.recommended_next_actions
+    )
     assert finding.hypothesis_id == hypothesis.hypothesis_id
     # Underlying experiment attribution remains accurate
     assert len(finding.failure_patterns) >= 1
@@ -461,7 +466,10 @@ def test_mocked_llm_reflection_with_dict(
     assert "weekly reversal cycles" in finding.conclusion
     assert finding.confidence == 0.92
     assert "weekly_reversal" in finding.tags
-    assert "Proceed to sub-universe robustness sweep across EUR/ASIA regions" not in finding.recommended_next_actions
+    assert (
+        "Proceed to sub-universe robustness sweep across EUR/ASIA regions"
+        not in finding.recommended_next_actions
+    )
 
 
 def test_mocked_llm_reflection_with_complete_json(
@@ -469,7 +477,7 @@ def test_mocked_llm_reflection_with_complete_json(
     high_turnover_experiments: list[Experiment],
 ) -> None:
     """Requirement b: Generator using complete_json interface (e.g. OpenAICompatibleClient)."""
-    mock_client = MagicMock()
+    mock_client = MagicMock(spec=LLMClientProtocol)
     mock_client.complete_json.return_value = SynthesisReflection(
         conclusion="Dynamic reflection from client: Volume spikes decay rapidly.",
         confidence=0.82,
@@ -503,7 +511,7 @@ def test_mocked_llm_reflection_with_json_string(
     }
     markdown_json = f"```json\n{json.dumps(raw_payload)}\n```"
 
-    mock_generator = Mock(return_value=markdown_json)
+    mock_generator = Mock(spec=["__call__"], return_value=markdown_json)
     synthesizer = FindingSynthesizer(generator=mock_generator)
     finding = synthesizer.synthesize(hypothesis, high_turnover_experiments)
 
@@ -633,7 +641,9 @@ def test_mocked_llm_reflection_with_alpha_generator_instance(
     assert finding.confidence == 0.88
     assert finding.evidence_summary == mock_reflection.evidence_summary
     assert finding.tags == mock_reflection.tags
-    assert "Apply ts_decay_linear with window 10" not in finding.recommended_next_actions
+    assert (
+        "Apply ts_decay_linear with window 10" not in finding.recommended_next_actions
+    )
     mock_client.complete_json.assert_called_once()
 
 
@@ -642,7 +652,8 @@ def test_mocked_llm_reflection_with_mock_generator_having_client(
     high_turnover_experiments: list[Experiment],
 ) -> None:
     """Mock generator with a client attribute delegates to client.complete_json."""
-    mock_generator = MagicMock()
+    mock_generator = MagicMock(spec=["client"])
+    mock_generator.client = MagicMock(spec=LLMClientProtocol)
     mock_generator.client.complete_json.return_value = SynthesisReflection(
         conclusion="Reflection via mock.client.complete_json.",
         confidence=0.84,

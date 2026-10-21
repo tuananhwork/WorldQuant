@@ -36,6 +36,7 @@ from brain_research.domain.transformations import (
     extract_denominator_components,
     has_division_operator,
 )
+from brain_research.llm_contracts.base import LLMClientProtocol
 from brain_research.llm_contracts.synthesis import (
     CompactExperimentSignal,
     FindingReflectionInput,
@@ -603,7 +604,7 @@ class AlphaDiagnosticEngine:
             root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {float(settings.evaluation_min_sharpe or 1.25):.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
-                "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and increase ts_decay_linear smoothing window; "
+                "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and evaluate ts_decay_linear temporal persistence; "
                 "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
             )
             culprit_attr.actionable_prescription = actionable_prescription
@@ -755,6 +756,7 @@ class ExperimentAnalyzer:
         hypothesis: ResearchHypothesis | None = None,
         yearly_stats: dict[str, Any] | None = None,
         pnl_series: list[float] | None = None,
+        policy: Any | None = None,
     ) -> ExperimentAnalysisResult:
         metrics = experiment.metrics
         reasons = experiment.rejection_reasons
@@ -766,27 +768,45 @@ class ExperimentAnalyzer:
         turnover = metrics.get("turnover", 0.0)
         fitness = metrics.get("fitness", 0.0)
 
-        # 1. Classify metrics
-        if sharpe >= 1.25:
-            observations.append(
-                f"Strong information ratio (Sharpe: {sharpe:.2f} >= 1.25)"
+        # 1. Classify metrics dynamically against evaluation policy
+        target_policy = (
+            policy
+            or getattr(experiment, "policy", None)
+            or (
+                getattr(experiment.evaluation, "policy", None)
+                if hasattr(experiment, "evaluation") and experiment.evaluation
+                else None
             )
-        elif sharpe >= 0.8:
+        )
+        min_sh = float(getattr(target_policy, "min_sharpe", None) or 1.25)
+        min_fit = float(getattr(target_policy, "min_fitness", None) or 1.0)
+        max_to = float(getattr(target_policy, "max_turnover", None) or 0.70)
+        hurdle_sh = float(getattr(target_policy, "screening_min_sharpe", None) or 0.80)
+
+        if sharpe >= min_sh:
+            observations.append(
+                f"Strong information ratio (Sharpe: {sharpe:.2f} >= {min_sh:.2f})"
+            )
+        elif sharpe >= hurdle_sh:
             observations.append(f"Moderate signal strength (Sharpe: {sharpe:.2f})")
         else:
-            observations.append(f"Weak signal strength (Sharpe: {sharpe:.2f} < 0.80)")
+            observations.append(
+                f"Weak signal strength (Sharpe: {sharpe:.2f} < {hurdle_sh:.2f})"
+            )
             failure_modes.append("LOW_SHARPE")
 
-        if turnover > 0.70:
-            observations.append(f"High portfolio turnover ({turnover:.2f} > 0.70)")
+        if turnover > max_to:
+            observations.append(
+                f"High portfolio turnover ({turnover:.2f} > {max_to:.2f})"
+            )
             failure_modes.append("HIGH_TURNOVER")
         elif turnover > 0.0:
-            observations.append(f"Acceptable turnover ({turnover:.2f} <= 0.70)")
+            observations.append(f"Acceptable turnover ({turnover:.2f} <= {max_to:.2f})")
 
-        if fitness >= 1.0:
-            observations.append(f"Good model fitness ({fitness:.2f} >= 1.0)")
+        if fitness >= min_fit:
+            observations.append(f"Good model fitness ({fitness:.2f} >= {min_fit:.2f})")
         elif fitness > 0.0:
-            observations.append(f"Sub-optimal fitness ({fitness:.2f} < 1.0)")
+            observations.append(f"Sub-optimal fitness ({fitness:.2f} < {min_fit:.2f})")
 
         # Include explicit external check failures
         for r in reasons:
@@ -868,12 +888,6 @@ class ExperimentAnalyzer:
 
 
 logger = logging.getLogger(__name__)
-
-
-def _is_mock(obj: Any) -> bool:
-    """Check if an object is an instance of a unittest.mock class."""
-    return type(obj).__module__.startswith("unittest.mock")
-
 
 
 def _build_reflection_prompt(
@@ -1029,12 +1043,10 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
         raise ValueError("Reflection returned empty string")
 
     # Object with attributes
-    if hasattr(raw, "conclusion") and not _is_mock(raw.conclusion):
-        conclusion_val = str(raw.conclusion)
-        if not conclusion_val:
-            raise ValueError("Reflection response has empty conclusion")
+    conclusion_val = getattr(raw, "conclusion", None)
+    if isinstance(conclusion_val, str) and conclusion_val.strip():
         return SynthesisReflection(
-            conclusion=conclusion_val,
+            conclusion=conclusion_val.strip(),
             confidence=float(getattr(raw, "confidence", 0.7)),
             evidence_summary=str(getattr(raw, "evidence_summary", "")),
             tags=list(getattr(raw, "tags", [])),
@@ -1107,7 +1119,9 @@ class FindingSynthesizer:
             r"\b(apply|use|try|switch|replace|wrap|extend|increase|decrease|reduce|introduce|remove|change|modify|adjust|set)\b"
             r".{0,80}\b[a-z_]\w*\("
         )
-        if re.search(formula_call, text) or re.search(function_recipe, text, re.IGNORECASE):
+        if re.search(formula_call, text) or re.search(
+            function_recipe, text, re.IGNORECASE
+        ):
             return True
         objective_stratification = (
             r"\brobustness checks?\b.{0,40}\bshould use\b.{0,40}"
@@ -1119,9 +1133,7 @@ class FindingSynthesizer:
             r"lookbacks?|windows?|holding\s+horizons?|holding\s+periods?"
             r"|decay|smoothing|normalization"
         )
-        technical_targets = (
-            rf"(?:operator|{parameter_terms}|formula|expression|signal|polarity|direction|sign)"
-        )
+        technical_targets = rf"(?:operator|{parameter_terms}|formula|expression|signal|polarity|direction|sign)"
         action_verbs = (
             r"set|change|modify|adjust|tune|tunes|tuned|optimize|optimizes|optimized"
             r"|recalibrate|recalibrates|recalibrated|calibrate|calibrates|calibrated"
@@ -1167,7 +1179,11 @@ class FindingSynthesizer:
             actions.append(
                 "Collect complete, authoritative evaluation metrics before making a continuation decision."
             )
-        if "THRESHOLD_FAILED" in reasons or "LOW_SHARPE" in reasons or "LOW_FITNESS" in reasons:
+        if (
+            "THRESHOLD_FAILED" in reasons
+            or "LOW_SHARPE" in reasons
+            or "LOW_FITNESS" in reasons
+        ):
             actions.append(
                 "Compare observed metrics with active policy thresholds and document the measured trade-offs."
             )
@@ -1192,20 +1208,26 @@ class FindingSynthesizer:
         gen = self.generator
         if gen is not None:
             catalog = getattr(gen, "catalog", None)
-            if catalog is not None and not type(catalog).__name__.startswith("Mock"):
+            if catalog is not None and hasattr(catalog, "operators"):
                 operators = getattr(catalog, "operators", None)
                 if isinstance(operators, (list, tuple, set)):
-                    return [getattr(op, "name", str(op)) for op in operators]
+                    return [
+                        getattr(op, "name", str(op))
+                        for op in operators
+                        if isinstance(op, (str, object)) and hasattr(op, "name")
+                    ]
         return []
 
     def _catalogued_fields_for_expression(self, expression: str | None) -> list[str]:
         if not expression or self.generator is None:
             return []
         catalog = getattr(self.generator, "catalog", None)
-        if catalog is None or _is_mock(catalog):
+        if catalog is None or not hasattr(catalog, "field_names"):
             return []
         raw_field_names = getattr(catalog, "field_names", ())
-        field_names = raw_field_names() if callable(raw_field_names) else raw_field_names
+        field_names = (
+            raw_field_names() if callable(raw_field_names) else raw_field_names
+        )
         if not isinstance(field_names, (list, tuple, set, frozenset)):
             return []
         canonical_names = {
@@ -1220,7 +1242,6 @@ class FindingSynthesizer:
                 and token.lower() not in operator_names
             )
         )
-
 
     @staticmethod
     def _contains_unverified_or_invalid_claims(
@@ -1254,8 +1275,16 @@ class FindingSynthesizer:
         # Check for quantitative claims of the form "X out of Y"
         pop_matches = re.findall(r"(\w+)\s+out\s+of\s+(\w+)", conc_lower)
         word_to_num = {
-            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+            "one": 1,
+            "two": 2,
+            "three": 3,
+            "four": 4,
+            "five": 5,
+            "six": 6,
+            "seven": 7,
+            "eight": 8,
+            "nine": 9,
+            "ten": 10,
         }
         for x_str, y_str in pop_matches:
             try:
@@ -1498,114 +1527,29 @@ class FindingSynthesizer:
             "experiment_count": len(experiments),
             **(trace_metadata or {}),
         }
+        candidates_to_try: list[Any] = []
 
-        is_mock_obj = _is_mock(gen)
-        mock_children = getattr(gen, "_mock_children", {}) if is_mock_obj else {}
-
-        if is_mock_obj and "reflect" in mock_children:
-            try:
-                raw_response = gen.reflect(
-                    hypothesis=hypothesis,
-                    experiments=experiments,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=failure_reasons,
-                    prompt=user_prompt,
-                )
-            except TypeError:
-                try:
-                    raw_response = gen.reflect(user_prompt)
-                except TypeError:
-                    raw_response = gen.reflect()
-        elif is_mock_obj and "complete_json" in mock_children:
-            try:
-                raw_response = gen.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=SynthesisReflection,
-                    temperature=1.0,
-                    max_tokens=512,
-                    metadata=reflection_metadata,
-                    name="llm:finding_synthesis_reflection",
-                )
-            except TypeError:
-                raw_response = gen.complete_json(
-                    system=system_prompt,
-                    user=user_prompt,
-                    response_model=SynthesisReflection,
-                )
-        elif is_mock_obj and "client" in mock_children:
-            client_child = mock_children["client"]
-            client_mock_children = (
-                getattr(client_child, "_mock_children", {})
-                if _is_mock(client_child)
-                else {}
-            )
-            if "complete_json" in client_mock_children or (
-                hasattr(gen.client, "complete_json")
-                and callable(getattr(gen.client, "complete_json", None))
-            ):
-                try:
-                    raw_response = gen.client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=SynthesisReflection,
-                        temperature=1.0,
-                        max_tokens=2048,
-                        metadata=reflection_metadata,
-                        name="llm:finding_synthesis_reflection",
-                    )
-                except TypeError:
-                    raw_response = gen.client.complete_json(
-                        system=system_prompt,
-                        user=user_prompt,
-                        response_model=SynthesisReflection,
-                    )
-        elif is_mock_obj and "generate" in mock_children:
-            try:
-                raw_response = gen.generate(
-                    hypothesis=hypothesis,
-                    experiments=experiments,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=failure_reasons,
-                    prompt=user_prompt,
-                )
-            except (TypeError, AttributeError):
-                try:
-                    raw_response = gen.generate(user_prompt)
-                except (TypeError, AttributeError):
-                    raw_response = gen.generate()
-        elif (
-            is_mock_obj
-            and callable(gen)
-            and (
-                (
-                    getattr(gen, "return_value", None) is not None
-                    and not _is_mock(gen.return_value)
-                )
-                or getattr(gen, "side_effect", None) is not None
-            )
+        inner_client = getattr(gen, "client", None)
+        if isinstance(inner_client, LLMClientProtocol):
+            candidates_to_try.append(inner_client)
+        if callable(getattr(gen, "complete_json", None)):
+            candidates_to_try.append(gen)
+        if (
+            inner_client is not None
+            and callable(getattr(inner_client, "complete_json", None))
+            and inner_client not in candidates_to_try
         ):
+            candidates_to_try.append(inner_client)
+
+        for candidate_client in candidates_to_try:
             try:
-                raw_response = gen(
-                    hypothesis=hypothesis,
-                    experiments=experiments,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=failure_reasons,
-                    prompt=user_prompt,
-                )
-            except (TypeError, AttributeError):
-                try:
-                    raw_response = gen(user_prompt)
-                except (TypeError, AttributeError):
-                    raw_response = gen()
-        else:
-            client = getattr(gen, "client", gen)
-            if hasattr(client, "complete_json") and callable(getattr(client, "complete_json", None)):
                 hyp_stmt = getattr(hypothesis, "statement", None) or (
-                    hypothesis.get("statement") if isinstance(hypothesis, dict) else str(hypothesis)
+                    hypothesis.get("statement")
+                    if isinstance(hypothesis, dict)
+                    else str(hypothesis)
                 )
                 compact_signals: list[CompactExperimentSignal] = []
-                for exp in (experiments or []):
+                for exp in experiments or []:
                     if hasattr(exp, "experiment_id"):
                         m = getattr(exp, "metrics", {}) or {}
                         rej = getattr(exp, "rejection_reasons", []) or []
@@ -1614,7 +1558,9 @@ class FindingSynthesizer:
                                 experiment_id=str(exp.experiment_id),
                                 expression=str(getattr(exp, "expression", "")),
                                 hypothesis_id=getattr(exp, "hypothesis_id", None),
-                                settings=getattr(getattr(exp, "simulation", None), "settings", {}),
+                                settings=getattr(
+                                    getattr(exp, "simulation", None), "settings", {}
+                                ),
                                 sharpe=float(m.get("sharpe", 0.0) or 0.0),
                                 fitness=float(m.get("fitness", 0.0) or 0.0),
                                 turnover=float(m.get("turnover", 0.0) or 0.0),
@@ -1624,16 +1570,25 @@ class FindingSynthesizer:
                         )
                     elif isinstance(exp, dict):
                         m = exp.get("metrics", {}) or {}
-                        rej = exp.get("rejection_reasons", exp.get("failed_checks", [])) or []
+                        rej = (
+                            exp.get("rejection_reasons", exp.get("failed_checks", []))
+                            or []
+                        )
                         compact_signals.append(
                             CompactExperimentSignal(
                                 experiment_id=str(exp.get("experiment_id", "")),
                                 expression=str(exp.get("expression", "")),
                                 hypothesis_id=exp.get("hypothesis_id"),
                                 settings=exp.get("settings", {}),
-                                sharpe=float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0),
-                                fitness=float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0),
-                                turnover=float(m.get("turnover", exp.get("turnover", 0.0)) or 0.0),
+                                sharpe=float(
+                                    m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0
+                                ),
+                                fitness=float(
+                                    m.get("fitness", exp.get("fitness", 0.0)) or 0.0
+                                ),
+                                turnover=float(
+                                    m.get("turnover", exp.get("turnover", 0.0)) or 0.0
+                                ),
                                 failed_checks=[str(r)[:50] for r in rej[:3]],
                                 passed=bool(exp.get("passed", False)),
                             )
@@ -1646,47 +1601,83 @@ class FindingSynthesizer:
                     peak_metrics=peak_metrics or {},
                     failure_reasons=failure_reasons or [],
                 )
-                raw_response = task.execute(
-                    client,
+                res = task.execute(
+                    candidate_client,
                     finding_input,
                     temperature=1.0,
                     max_tokens=512,
                     metadata=reflection_metadata,
                 )
-            elif hasattr(gen, "reflect") and callable(getattr(gen, "reflect", None)):
-                raw_response = gen.reflect(
+                if (
+                    isinstance(res, SynthesisReflection)
+                    or (isinstance(res, dict) and "conclusion" in res)
+                    or (isinstance(res, str) and res.strip())
+                    or (hasattr(res, "conclusion") and isinstance(getattr(res, "conclusion", None), str) and getattr(res, "conclusion", "").strip())
+                ):
+                    raw_response = res
+                    break
+            except Exception:
+                continue
+
+        if (
+            raw_response is None
+            and hasattr(gen, "reflect")
+            and callable(getattr(gen, "reflect", None))
+        ):
+            try:
+                res = gen.reflect(
                     hypothesis=hypothesis,
                     experiments=experiments,
                     peak_metrics=peak_metrics,
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            elif hasattr(gen, "generate") and callable(getattr(gen, "generate", None)):
-                raw_response = gen.generate(
+                if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
+                    res, "conclusion"
+                ):
+                    raw_response = res
+            except Exception:
+                raw_response = None
+
+        if (
+            raw_response is None
+            and hasattr(gen, "generate")
+            and callable(getattr(gen, "generate", None))
+        ):
+            try:
+                res = gen.generate(
                     hypothesis=hypothesis,
                     experiments=experiments,
                     peak_metrics=peak_metrics,
                     failure_reasons=failure_reasons,
                     prompt=user_prompt,
                 )
-            elif callable(gen):
-                try:
-                    raw_response = gen(
-                        hypothesis=hypothesis,
-                        experiments=experiments,
-                        peak_metrics=peak_metrics,
-                        failure_reasons=failure_reasons,
-                        prompt=user_prompt,
-                    )
-                except (TypeError, AttributeError):
-                    try:
-                        raw_response = gen(user_prompt)
-                    except (TypeError, AttributeError):
-                        raw_response = gen()
-            else:
-                raise TypeError(
-                    f"Generator {type(gen)} does not implement reflect, complete_json, client.complete_json, generate, or __call__"
+                if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
+                    res, "conclusion"
+                ):
+                    raw_response = res
+            except Exception:
+                raw_response = None
+
+        if raw_response is None and callable(gen):
+            try:
+                res = gen(
+                    hypothesis=hypothesis,
+                    experiments=experiments,
+                    peak_metrics=peak_metrics,
+                    failure_reasons=failure_reasons,
+                    prompt=user_prompt,
                 )
+                if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
+                    res, "conclusion"
+                ):
+                    raw_response = res
+            except Exception:
+                raw_response = None
+
+        if raw_response is None:
+            raise ValueError(f"Unable to extract reflection from generator {type(gen)}")
+
         return _parse_reflection_response(raw_response)
 
     def _heuristic_synthesize(
@@ -1714,7 +1705,9 @@ class FindingSynthesizer:
             confidence = min(0.95, 0.70 + 0.08 * len(supporting))
             tags.append("validated_hypothesis")
         elif any("HIGH_TURNOVER" in r for r in all_failures):
-            best_turnover = (best_exp.metrics or {}).get("turnover", 0.0) if best_exp else 0.0
+            best_turnover = (
+                (best_exp.metrics or {}).get("turnover", 0.0) if best_exp else 0.0
+            )
             conclusion = (
                 f"Peak Sharpe was {max_sharpe:.2f} with turnover {best_turnover:.2f}. "
                 "Observed turnover constrains execution feasibility relative to the measured signal performance."

@@ -137,5 +137,3 @@ def _bound_mutation_feedback(
         sections.append(f"reflection_directives: {', '.join(directives)}")
     context = "\n".join(sections)[:_MUTATION_FEEDBACK_MAX_CHARS]
     return (context or None), culprits, directives
-
-

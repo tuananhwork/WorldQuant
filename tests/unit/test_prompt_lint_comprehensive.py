@@ -49,5 +49,6 @@ def test_prompt_lint_rejects_formula_priming_patterns() -> None:
     ]
     for prompt in test_cases:
         violations = lint_prompt_compliance(prompt)
-        assert len(violations) > 0, f"Expected prompt compliance violation for priming text: '{prompt}'"
-
+        assert len(violations) > 0, (
+            f"Expected prompt compliance violation for priming text: '{prompt}'"
+        )

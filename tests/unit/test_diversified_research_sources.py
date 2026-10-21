@@ -11,14 +11,10 @@ from brain_research.application.sources import (
 
 def test_build_thematic_sources_includes_diversified_providers():
     """Verify build_research_sources returns diversified providers (SEC, NBER, Quantpedia, BoE, Fed, etc.)."""
-    sources_fundamental = build_research_sources(
-        topic="valuation", iteration_index=0
-    )
+    sources_fundamental = build_research_sources(topic="valuation", iteration_index=0)
     assert any("sec.gov" in s for s in sources_fundamental)
 
-    sources_macro = build_research_sources(
-        topic="macro", iteration_index=0
-    )
+    sources_macro = build_research_sources(topic="macro", iteration_index=0)
     assert any("bankofengland.co.uk" in s for s in sources_macro)
 
     sources_vol = build_research_sources(topic="volatility", iteration_index=1)

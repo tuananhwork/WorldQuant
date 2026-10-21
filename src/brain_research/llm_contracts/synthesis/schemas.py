@@ -6,7 +6,7 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
 
@@ -26,12 +26,12 @@ class LLMResearchIdea(StrictContractModel):
     )
     economic_rationale: str = Field(
         min_length=10,
-        max_length=512,
+        max_length=2048,
         description="Economic intuition explaining why this mispricing or structural factor return persists",
     )
     market_mechanism: str = Field(
         min_length=5,
-        max_length=256,
+        max_length=512,
         description="Specific economic friction or structural constraint driving return predictability",
     )
     expected_direction: str = Field(
@@ -65,7 +65,17 @@ class LLMResearchIdea(StrictContractModel):
 class SynthesisReflection(StrictContractModel):
     """Structured output from LLM dynamic finding reflection."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore", populate_by_name=True)
+    @model_validator(mode="before")
+    @classmethod
+    def _strip_legacy_action_recipes(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {
+                k: v
+                for k, v in data.items()
+                if k
+                not in ("next_actions", "recommended_next_actions", "action_recipes")
+            }
+        return data
 
     conclusion: str = Field(
         min_length=1,

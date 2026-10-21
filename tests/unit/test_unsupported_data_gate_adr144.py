@@ -57,16 +57,31 @@ def mock_catalog() -> BrainCatalog:
             ),
         ],
         operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="subtract", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="multiply", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="divide", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="group_zscore", min_args=2, max_args=2, metadata_status="authoritative"),
+            CatalogOperator(
+                name="add", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="subtract", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="multiply", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="divide", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="group_zscore",
+                min_args=2,
+                max_args=2,
+                metadata_status="authoritative",
+            ),
         ],
     )
 
 
-def test_planner_agent_does_not_block_when_at_least_one_intent_supported(mock_catalog: BrainCatalog) -> None:
+def test_planner_agent_does_not_block_when_at_least_one_intent_supported(
+    mock_catalog: BrainCatalog,
+) -> None:
     """When a hypothesis has a novel unresolvable intent alongside supported intents, planner_agent must NOT block."""
     packet = ResearchPacket(
         packet_id="pkt-1",
@@ -119,10 +134,14 @@ def test_planner_agent_does_not_block_when_at_least_one_intent_supported(mock_ca
     assert res.get("status") != RunStatus.BLOCKED.value, (
         f"planner_agent prematurely blocked hypothesis with supported intents! Errors: {res.get('errors')}"
     )
-    assert res.get("experiment_plan") is not None, "Expected valid experiment_plan to be generated"
+    assert res.get("experiment_plan") is not None, (
+        "Expected valid experiment_plan to be generated"
+    )
 
 
-def test_planner_agent_passes_through_when_all_intents_unsupported(mock_catalog: BrainCatalog) -> None:
+def test_planner_agent_passes_through_when_all_intents_unsupported(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Phase 3 Refactor: When 100% of intents are unsupported by FieldIntentMapper,
     planner_agent must NOT block or pivot to NEW_HYPOTHESIS.
 

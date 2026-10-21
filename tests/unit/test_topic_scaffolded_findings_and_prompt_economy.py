@@ -84,7 +84,9 @@ def test_build_reflection_prompt_conciseness_mandate() -> None:
     assert "economic mechanism" in prompt_lower
 
 
-def test_reflection_prompt_excludes_formula_recipes_and_reports_policy_thresholds() -> None:
+def test_reflection_prompt_excludes_formula_recipes_and_reports_policy_thresholds() -> (
+    None
+):
     hypothesis = ResearchHypothesis(
         hypothesis_id="hyp-reflection-hygiene",
         statement="A generic hypothesis about delayed market response",
@@ -147,7 +149,10 @@ def test_reflection_prompt_excludes_formula_recipes_and_reports_policy_threshold
     assert "ts_mean" not in user_prompt
     assert prescription not in user_prompt
     assert "ts_decay_linear" not in user_prompt
-    assert "Do NOT prescribe alpha formulas, operators, or parameter recipes" in system_prompt
+    assert (
+        "Do NOT prescribe alpha formulas, operators, or parameter recipes"
+        in system_prompt
+    )
     assert '"next_actions"' not in system_prompt
     assert "Specific actionable empirical modification" not in system_prompt
     assert "0.42" in user_prompt and "0.27" in user_prompt

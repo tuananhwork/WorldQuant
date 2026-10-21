@@ -394,7 +394,8 @@ class ResearchPlanner:
             field_cats = {
                 getattr(f, "category", "")
                 for f in getattr(cat_obj, "fields", [])
-                if getattr(f, "name", "") in opportunity.candidate_fields and getattr(f, "category", None)
+                if getattr(f, "name", "") in opportunity.candidate_fields
+                and getattr(f, "category", None)
             }
             opp_cats = [c for c in field_cats if c]
         if not opp_cats:
@@ -1639,7 +1640,9 @@ class ExperimentPlanner:
                 "region": "USA",
                 "decay": "4" if turnover < 0.10 or pnl > 200000.0 else "10",
             }
-        req_intents = getattr(hypothesis, "required_intents", None) if hypothesis else None
+        req_intents = (
+            getattr(hypothesis, "required_intents", None) if hypothesis else None
+        )
         if req_intents:
             plan_params["required_intents"] = list(req_intents)
 

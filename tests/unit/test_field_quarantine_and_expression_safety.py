@@ -91,7 +91,9 @@ def test_catalog() -> BrainCatalog:
     )
 
 
-def test_batch_evaluation_extracts_and_updates_quarantined_fields(test_catalog: BrainCatalog) -> None:
+def test_batch_evaluation_extracts_and_updates_quarantined_fields(
+    test_catalog: BrainCatalog,
+) -> None:
     """Batch evaluation must extract culprits and update quarantined_fields upon CONCENTRATED_WEIGHT."""
     cand1 = AlphaCandidate(
         candidate_id="cand-1",
@@ -112,7 +114,9 @@ def test_batch_evaluation_extracts_and_updates_quarantined_fields(test_catalog: 
         catalog=test_catalog,
         candidate_batch=[cand1],
         simulation_batch=[sim1],
-        current_hypothesis=ResearchHypothesis(hypothesis_id="hyp-1", statement="Test statement"),
+        current_hypothesis=ResearchHypothesis(
+            hypothesis_id="hyp-1", statement="Test statement"
+        ),
         quarantined_fields=[],
     )
 
@@ -132,9 +136,14 @@ def test_batch_evaluation_extracts_and_updates_quarantined_fields(test_catalog: 
     )
 
 
-def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(test_catalog: BrainCatalog) -> None:
+def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(
+    test_catalog: BrainCatalog,
+) -> None:
     """Thematic fields and prompt builders must strictly exclude quarantined_fields."""
-    quarantined = ["analyst_revision_rank_derivative", "growth_potential_rank_derivative"]
+    quarantined = [
+        "analyst_revision_rank_derivative",
+        "growth_potential_rank_derivative",
+    ]
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-1",
         statement="Analyst revision momentum hypothesis",
@@ -169,11 +178,17 @@ def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(test_c
     )
 
     for qf in quarantined:
-        assert qf not in thematic, f"Quarantined field '{qf}' leaked into thematic fields: {thematic}"
+        assert qf not in thematic, (
+            f"Quarantined field '{qf}' leaked into thematic fields: {thematic}"
+        )
 
     # Also test AlphaAgent refinement prompt generation
     agent = AlphaAgent(catalog=test_catalog)
-    cand = AlphaCandidate(candidate_id="cand-test", expression="divide(ebitda, debt)", fingerprint="fp-test")
+    cand = AlphaCandidate(
+        candidate_id="cand-test",
+        expression="divide(ebitda, debt)",
+        fingerprint="fp-test",
+    )
     sys_prompt, user_prompt_str = agent._build_refinement_prompt(
         candidate=cand,
         hypothesis=hyp,
@@ -181,13 +196,19 @@ def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(test_c
         quarantined_fields=quarantined,
     )
     user_payload = json.loads(user_prompt_str)
-    prompt_thematic = user_payload.get("available_catalog_context", {}).get("thematic_fields", [])
+    prompt_thematic = user_payload.get("available_catalog_context", {}).get(
+        "thematic_fields", []
+    )
 
     for qf in quarantined:
-        assert qf not in prompt_thematic, f"Quarantined field '{qf}' leaked into user prompt thematic_fields: {prompt_thematic}"
+        assert qf not in prompt_thematic, (
+            f"Quarantined field '{qf}' leaked into user prompt thematic_fields: {prompt_thematic}"
+        )
 
 
-def test_catalog_fallback_never_generates_divide_rank_expressions(test_catalog: BrainCatalog) -> None:
+def test_catalog_fallback_never_generates_divide_rank_expressions(
+    test_catalog: BrainCatalog,
+) -> None:
     """_catalog_fallback_expressions must never combine rank/zscore via raw divide."""
     fallback_exprs = _catalog_fallback_expressions(
         test_catalog,
@@ -209,7 +230,9 @@ def test_catalog_fallback_never_generates_divide_rank_expressions(test_catalog: 
         )
 
 
-def test_ast_validator_rejects_unstable_derivative_timeseries(test_catalog: BrainCatalog) -> None:
+def test_ast_validator_rejects_unstable_derivative_timeseries(
+    test_catalog: BrainCatalog,
+) -> None:
     """Validator must reject ts_delta/ts_zscore directly wrapping discrete derivative fields."""
     validator = StrictAstPreflightValidator(test_catalog)
 
@@ -217,12 +240,16 @@ def test_ast_validator_rejects_unstable_derivative_timeseries(test_catalog: Brai
     bad_expr1 = "ts_delta(analyst_revision_rank_derivative, 5)"
     is_valid1, errors1 = validator.validate_expression(bad_expr1)
     assert not is_valid1
-    assert any("SPARSE_DERIVATIVE" in e or "DISCRETE_DERIVATIVE" in e for e in errors1), errors1
+    assert any(
+        "SPARSE_DERIVATIVE" in e or "DISCRETE_DERIVATIVE" in e for e in errors1
+    ), errors1
 
     bad_expr2 = "ts_zscore(growth_potential_rank_derivative, 10)"
     is_valid2, errors2 = validator.validate_expression(bad_expr2)
     assert not is_valid2
-    assert any("SPARSE_DERIVATIVE" in e or "DISCRETE_DERIVATIVE" in e for e in errors2), errors2
+    assert any(
+        "SPARSE_DERIVATIVE" in e or "DISCRETE_DERIVATIVE" in e for e in errors2
+    ), errors2
 
     # When smoothed via ts_decay_linear or ts_mean -> SHOULD BE ADMITTED (if valid)
     good_expr = "ts_zscore(ts_decay_linear(analyst_revision_rank_derivative, 5), 20)"
@@ -230,7 +257,9 @@ def test_ast_validator_rejects_unstable_derivative_timeseries(test_catalog: Brai
     assert is_valid3, f"Expected smoothed derivative to pass validator, got: {errors3}"
 
 
-def test_ast_validator_rejects_excessive_group_operator_nesting(test_catalog: BrainCatalog) -> None:
+def test_ast_validator_rejects_excessive_group_operator_nesting(
+    test_catalog: BrainCatalog,
+) -> None:
     """Validator must reject expressions nesting group operators more than 2 levels deep."""
     validator = StrictAstPreflightValidator(test_catalog)
 
@@ -243,4 +272,6 @@ def test_ast_validator_rejects_excessive_group_operator_nesting(test_catalog: Br
     # 2 nested group operators: group_neutralize(group_zscore(ebitda, subindustry), industry) -> ALLOWED
     allowed_expr = "group_neutralize(group_zscore(ebitda, subindustry), industry)"
     is_valid_allowed, errors_allowed = validator.validate_expression(allowed_expr)
-    assert is_valid_allowed, f"Expected 2-level group operator to pass, got: {errors_allowed}"
+    assert is_valid_allowed, (
+        f"Expected 2-level group operator to pass, got: {errors_allowed}"
+    )

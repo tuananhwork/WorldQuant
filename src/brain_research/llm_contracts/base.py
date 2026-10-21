@@ -142,7 +142,8 @@ class BaseLLMTask(Generic[InputT, OutputT], ABC):
 
         res = client.complete_json(**call_kwargs)
         if isinstance(res, self.output_schema) or (
-            hasattr(res, "conclusion") and self.output_schema.__name__ == "SynthesisReflection"
+            hasattr(res, "conclusion")
+            and self.output_schema.__name__ == "SynthesisReflection"
         ):
             return cast(OutputT, res)
         return self.output_schema.model_validate(res)

@@ -31,7 +31,9 @@ def test_system_prompt_contains_dispersion_topology_and_return_scaling():
     generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
     packet = _make_dummy_packet()
 
-    prompt = generator._build_system_prompt(packet, ["returns", "close", "volume", "cap"])
+    prompt = generator._build_system_prompt(
+        packet, ["returns", "close", "volume", "cap"]
+    )
 
     # Verify abstract principles are present without sample alpha formulas
     assert "Multi-Factor" in prompt or "Weight Dispersion" in prompt
@@ -44,6 +46,7 @@ def test_optimizer_generates_reuniformization_variants_for_multi_rank_multiplica
 
     from brain_research.domain.alpha import resolve_active_catalog
     from brain_research.domain.models import AlphaCandidate
+
     catalog = resolve_active_catalog()
     mock_modeler = MagicMock()
     mock_modeler.refine_candidate_with_llm.return_value = [
@@ -61,4 +64,6 @@ def test_optimizer_generates_reuniformization_variants_for_multi_rank_multiplica
 
     assert len(variants) > 0
     # Must generate variants wrapped with group_rank and group_neutralize to re-uniformize distribution
-    assert any("group_rank(" in v and "group_neutralize(" in v for v in variants), f"Expected re-uniformized group_rank variant in: {variants}"
+    assert any("group_rank(" in v and "group_neutralize(" in v for v in variants), (
+        f"Expected re-uniformized group_rank variant in: {variants}"
+    )

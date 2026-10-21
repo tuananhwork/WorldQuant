@@ -71,7 +71,7 @@ def test_optimizer_does_not_start_a_new_variant_after_deadline(monkeypatch) -> N
     mock_modeler.refine_candidate_with_llm.return_value = [
         ExpressionCompiler(default_catalog()).compile(
             candidate_id=f"cand-deadline-v{i}",
-            expression=f"group_neutralize(ts_decay_linear(rank(close), {6+i}), subindustry)",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {6 + i}), subindustry)",
             hypothesis_id="hyp-deadline",
         )
         for i in range(5)

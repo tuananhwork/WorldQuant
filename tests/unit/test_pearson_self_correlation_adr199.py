@@ -25,7 +25,9 @@ def test_compute_pnl_correlation_defaults_to_pearson() -> None:
     r_default = compute_pnl_correlation(x, y)
     r_pearson = compute_pnl_correlation(x, y, method="pearson")
 
-    assert round(r_default, 4) == round(r_pearson, 4), f"Expected default to match pearson, got {r_default} vs {r_pearson}"
+    assert round(r_default, 4) == round(r_pearson, 4), (
+        f"Expected default to match pearson, got {r_default} vs {r_pearson}"
+    )
     # Pearson and Spearman are both 1.0 on perfectly ranked data, but let's test non-linear rank preservation
     x2 = [1.0, 2.0, 3.0, 10.0]
     y2 = [1.0, 2.0, 3.0, 4.0]
@@ -44,7 +46,11 @@ def test_gated_self_correlation_only_checks_is_passed_candidates() -> None:
     """
     mock_browser = MagicMock()
     mock_browser.fetch_alpha_check.return_value = {
-        "SELF_CORRELATION": {"name": "SELF_CORRELATION", "result": "FAIL", "value": 0.923}
+        "SELF_CORRELATION": {
+            "name": "SELF_CORRELATION",
+            "result": "FAIL",
+            "value": 0.923,
+        }
     }
 
     # Candidate 1: Passed IS (Sharpe 1.80, Fitness 1.10)
@@ -59,7 +65,13 @@ def test_gated_self_correlation_only_checks_is_passed_candidates() -> None:
         alpha_id="alpha-pass-1",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 1.80, "fitness": 1.10, "turnover": 0.35, "pnl": 5000000.0, "returns": 0.12},
+        metrics={
+            "sharpe": 1.80,
+            "fitness": 1.10,
+            "turnover": 0.35,
+            "pnl": 5000000.0,
+            "returns": 0.12,
+        },
         checks=[
             {"name": "LOW_SHARPE", "result": "PASS"},
             {"name": "LOW_FITNESS", "result": "PASS"},
@@ -79,7 +91,13 @@ def test_gated_self_correlation_only_checks_is_passed_candidates() -> None:
         alpha_id="alpha-fail-2",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 0.50, "fitness": 0.20, "turnover": 0.40, "pnl": 100000.0, "returns": 0.02},
+        metrics={
+            "sharpe": 0.50,
+            "fitness": 0.20,
+            "turnover": 0.40,
+            "pnl": 100000.0,
+            "returns": 0.02,
+        },
         checks=[
             {"name": "LOW_SHARPE", "result": "FAIL"},
             {"name": "LOW_FITNESS", "result": "FAIL"},
@@ -92,8 +110,14 @@ def test_gated_self_correlation_only_checks_is_passed_candidates() -> None:
         "iteration_id": "iteration-1",
         "candidate": cand_pass.model_dump(mode="json"),
         "simulation": sim_pass.model_dump(mode="json"),
-        "candidate_batch": [cand_pass.model_dump(mode="json"), cand_fail.model_dump(mode="json")],
-        "simulation_batch": [sim_pass.model_dump(mode="json"), sim_fail.model_dump(mode="json")],
+        "candidate_batch": [
+            cand_pass.model_dump(mode="json"),
+            cand_fail.model_dump(mode="json"),
+        ],
+        "simulation_batch": [
+            sim_pass.model_dump(mode="json"),
+            sim_fail.model_dump(mode="json"),
+        ],
         "evaluation_policy": {"version": "p1", "min_sharpe": 1.25, "min_fitness": 1.0},
     }
 
@@ -105,5 +129,10 @@ def test_gated_self_correlation_only_checks_is_passed_candidates() -> None:
 
     # 2. Because SELF_CORRELATION returned FAIL (0.923), cand_pass should now be rejected for self-correlation
     assert result["evaluation"]["passed"] is False
-    assert any("SELF_CORRELATION" in str(r) for r in result["evaluation"]["rejection_reasons"])
-    assert result.get("self_correlation") == 0.923 or result["evaluation"]["scorecard"].get("self_correlation") == 0.923
+    assert any(
+        "SELF_CORRELATION" in str(r) for r in result["evaluation"]["rejection_reasons"]
+    )
+    assert (
+        result.get("self_correlation") == 0.923
+        or result["evaluation"]["scorecard"].get("self_correlation") == 0.923
+    )

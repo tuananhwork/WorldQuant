@@ -168,7 +168,9 @@ def test_find_unconstrained_denominators_accuracy() -> None:
     # Protected denominators return empty list
     assert find_unconstrained_denominators("divide(close, add(abs(open), 0.001))") == []
     assert find_unconstrained_denominators("divide(close, max(abs(open), 1e-4))") == []
-    assert find_unconstrained_denominators("divide(close, rank(volume))") == ["rank(volume)"]
+    assert find_unconstrained_denominators("divide(close, rank(volume))") == [
+        "rank(volume)"
+    ]
     assert find_unconstrained_denominators("divide(close, 10)") == []
 
 

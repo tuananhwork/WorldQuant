@@ -392,15 +392,32 @@ def _route_after_research_decision(
     # Any candidate that passes IS evaluation is routed into optimize_agent for Pareto Hill-Climbing
     # before final submission, unless optimization has already completed or is explicitly disabled.
     opt_rep = state.get("optimization_report")
-    curr_cid = getattr(current.candidate, "candidate_id", None) if current.candidate else None
-    eval_cid = getattr(current.evaluation, "candidate_id", None) if current.evaluation else None
-    eval_belongs_to_candidate = bool(not eval_cid or (curr_cid and eval_cid == curr_cid))
-    has_candidate_optimized = (
-        (isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid)
-        or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
+    curr_cid = (
+        getattr(current.candidate, "candidate_id", None) if current.candidate else None
     )
-    if current.evaluation is not None and current.evaluation.passed and eval_belongs_to_candidate:
-        if getattr(settings, "enable_post_is_optimization", True) and not has_candidate_optimized:
+    eval_cid = (
+        getattr(current.evaluation, "candidate_id", None)
+        if current.evaluation
+        else None
+    )
+    eval_belongs_to_candidate = bool(
+        not eval_cid or (curr_cid and eval_cid == curr_cid)
+    )
+    has_candidate_optimized = (
+        isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid
+    ) or (
+        current.candidate is not None
+        and getattr(current.candidate, "is_optimized", False)
+    )
+    if (
+        current.evaluation is not None
+        and current.evaluation.passed
+        and eval_belongs_to_candidate
+    ):
+        if (
+            getattr(settings, "enable_post_is_optimization", True)
+            and not has_candidate_optimized
+        ):
             return "optimize_agent"
         return "submit_preflight"
 
@@ -751,9 +768,7 @@ def _persist_memory(
             and current.research_budget.max_total_experiments > 0
             else max(current.policy.limits.max_iterations * 4, 4)
         )
-        if (
-            status == RunStatus.RUNNING
-        ) and (
+        if (status == RunStatus.RUNNING) and (
             exps_count >= max_exps
             or _run_budget_expired(current)
             or current.consecutive_duplicates >= 5
@@ -795,7 +810,9 @@ def _persist_memory(
             and current.promotion_decision.promoted
         ):
             expr = current.candidate.expression if current.candidate else None
-            cat_val = memory.cartography.infer_category(expr or "") if expr else "general"
+            cat_val = (
+                memory.cartography.infer_category(expr or "") if expr else "general"
+            )
             memory.cartography.record_promoted_alpha(str(cat_val), expression=expr)
 
         if (

@@ -104,7 +104,10 @@ def test_build_research_prompt_injects_falsified_mechanisms_from_dict() -> None:
         memory=mem_dict,
     )
 
-    assert "FALSIFIED PRIOR MECHANISMS (Negative Falsifications to Strictly Avoid):" in user_prompt
+    assert (
+        "FALSIFIED PRIOR MECHANISMS (Negative Falsifications to Strictly Avoid):"
+        in user_prompt
+    )
     assert "put-call implied volatility skew" in user_prompt
     assert "ANTI-REPETITION MANDATE:" in user_prompt
 
@@ -133,7 +136,9 @@ def test_synthesize_pure_llm_packet_converts_dict_memory_to_research_memory() ->
 
     mem_dict: dict[str, Any] = {
         "hypotheses": [{"hypothesis_id": "h-1", "statement": "Test hyp"}],
-        "findings": [{"finding_id": "f-1", "hypothesis_id": "h-1", "conclusion": "Test finding"}],
+        "findings": [
+            {"finding_id": "f-1", "hypothesis_id": "h-1", "conclusion": "Test finding"}
+        ],
     }
 
     packet = agent.synthesize_pure_llm_packet(

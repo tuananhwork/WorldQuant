@@ -20,7 +20,9 @@ from brain_research.graph.nodes.decision_promotion import _make_submit_preflight
 from brain_research.graph.state import GraphStateModel, initial_state
 
 
-def test_submit_preflight_persists_promoted_alpha_to_store_when_autonomous_disabled() -> None:
+def test_submit_preflight_persists_promoted_alpha_to_store_when_autonomous_disabled() -> (
+    None
+):
     """Verify that when autonomous_submit_enabled is False, _submit_preflight
 
     persists a SubmissionRecord with status PENDING_APPROVAL into the submission store.

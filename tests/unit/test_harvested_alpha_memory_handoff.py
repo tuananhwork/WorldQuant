@@ -104,7 +104,9 @@ def test_submit_preflight_records_harvested_alpha_in_research_memory() -> None:
 
     # Verify a finding was added for the harvested alpha
     findings = mem.get("findings", [])
-    assert any("cand-harvest-01" in str(f) and "harvested" in str(f).lower() for f in findings)
+    assert any(
+        "cand-harvest-01" in str(f) and "harvested" in str(f).lower() for f in findings
+    )
 
 
 def test_build_research_prompt_injects_harvested_alphas_notice() -> None:
@@ -114,7 +116,9 @@ def test_build_research_prompt_injects_harvested_alphas_notice() -> None:
 
     generator = PureLLMResearchGenerator(client=MagicMock(), settings=Settings())
     mem_dict: dict[str, Any] = {
-        "submitted_alpha_exprs": ["group_neutralize(rank(cashflow_op / cap), subindustry)"],
+        "submitted_alpha_exprs": [
+            "group_neutralize(rank(cashflow_op / cap), subindustry)"
+        ],
         "promising_alphas": ["cand-harvest-01"],
     }
 

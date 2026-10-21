@@ -62,11 +62,13 @@ def test_hydrate_from_submitted_alphas_28_records(memory_db):
     hydrated_count = memory.hydrate_from_submitted_alphas(submitted_list)
     assert hydrated_count == 28
 
-    # Verify memory structures populated: known_correlations and findings hydrated,
+    # Verify memory structures populated: known_correlations, submitted_alphas and findings hydrated,
     # but promising_alphas MUST NOT be polluted by submitted alphas (crossover isolation)
     assert len(memory.known_correlations) == 28
+    assert len(memory.submitted_alphas) == 28
     assert len(memory.promising_alphas) == 0
     assert len(memory.findings) == 28
+    assert memory.submitted_alphas[0]["fields"] == ["close"]
     for f in memory.findings:
         assert "Structural archetype:" not in f.conclusion
         assert "Portfolio saturated benchmark; avoid syntax duplication" in f.conclusion
@@ -254,3 +256,71 @@ def test_service_run_once_hydrates_submitted_alphas(tmp_path, monkeypatch):
     assert len(matched) == 1
     assert matched[0]["max_correlation"] == 1.0
     assert matched[0]["correlated_alpha_id"] == "alpha_svc_1"
+
+
+def test_list_submitted_hydrates_known_os_daily_pnl(memory_db):
+    """Verify that list_submitted includes records from known_os_daily_pnl alongside submission_operations."""
+    from sqlalchemy.orm import Session
+
+    from brain_research.persistence.models import (
+        KnownOsDailyPnlRecord,
+        SubmissionOperationRecord,
+    )
+
+    # 1. Insert 1 record into submission_operations
+    with Session(memory_db) as session, session.begin():
+        session.add(
+            SubmissionOperationRecord(
+                operation_key="op-sub-local-1",
+                candidate_id="cand-local-1",
+                candidate_fingerprint="fp-local-1",
+                request_hash="req-local-1",
+                status="SUCCEEDED",
+                alpha_id="alpha_local_1",
+                expression="rank(close)",
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        # 2. Insert 2 records into known_os_daily_pnl (one unique, one sharing alpha_id)
+        now = datetime.now(timezone.utc)
+        session.add(
+            KnownOsDailyPnlRecord(
+                alpha_id="alpha_local_1",  # duplicate, should be deduplicated
+                expression="rank(close)",
+                sharpe=1.8,
+                fitness=1.2,
+                daily_pnl_json={"2026-01-01": 100.0, "2026-01-02": 150.0},
+                updated_at=now,
+            )
+        )
+        session.add(
+            KnownOsDailyPnlRecord(
+                alpha_id="alpha_os_synced_2",
+                expression="group_neutralize(rank(volume), subindustry)",
+                sharpe=2.1,
+                fitness=1.5,
+                turnover=0.15,
+                returns=0.08,
+                region="USA",
+                universe="TOP3000",
+                daily_pnl_json={"2026-01-01": 200.0, "2026-01-02": 250.0},
+                updated_at=now,
+            )
+        )
+
+    store = SqlAlchemySubmissionStore(memory_db)
+    submitted_list = store.list_submitted()
+
+    # Should have exactly 2 records (alpha_local_1 and alpha_os_synced_2)
+    assert len(submitted_list) == 2
+    aids = {r.alpha_id for r in submitted_list}
+    assert "alpha_local_1" in aids
+    assert "alpha_os_synced_2" in aids
+
+    os_rec = next(r for r in submitted_list if r.alpha_id == "alpha_os_synced_2")
+    assert os_rec.expression == "group_neutralize(rank(volume), subindustry)"
+    assert os_rec.sharpe == 2.1
+    assert os_rec.stage == "OS"
+    assert os_rec.status == SubmissionStatus.SUCCEEDED
+    assert len(os_rec.pnl_series) == 2

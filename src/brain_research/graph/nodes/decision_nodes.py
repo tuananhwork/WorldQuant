@@ -43,6 +43,7 @@ def compute_motif_signature(expression: str) -> str:
     from brain_research.application.decision_service import (
         compute_motif_signature as _fn,
     )
+
     return _fn(expression)
 
 
@@ -50,6 +51,7 @@ def compute_refinement_depth(lineage: list[str]) -> int:
     from brain_research.application.decision_service import (
         compute_refinement_depth as _fn,
     )
+
     return _fn(lineage)
 
 
@@ -57,6 +59,7 @@ def compute_adaptive_rollback_ceiling(peak_exp: Any, settings: Any = None) -> in
     from brain_research.application.decision_service import (
         compute_adaptive_rollback_ceiling as _fn,
     )
+
     return _fn(peak_exp, settings=settings)
 
 
@@ -68,6 +71,7 @@ def _inner_research_decision_impl(
     from brain_research.application.decision_service import (
         _inner_research_decision_impl as _fn,
     )
+
     return _fn(state, alpha_agent=alpha_agent, planner=planner)
 
 
@@ -79,6 +83,7 @@ def _research_decision_impl(
     from brain_research.application.decision_service import (
         _research_decision_impl as _fn,
     )
+
     return _fn(state, alpha_agent=alpha_agent, planner=planner)
 
 
@@ -88,6 +93,7 @@ def _research_decision(
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
     from brain_research.application.decision_service import _research_decision as _fn
+
     return _fn(state, alpha_agent=alpha_agent, planner=planner)
 
 
@@ -131,7 +137,9 @@ def _improve_or_queue(
     """Backward-compatible wrapper executing analysis and research decision."""
     state_after_analysis = _analyze(state)
     merged = {**state, **state_after_analysis}
-    return _research_decision(cast(GraphState, merged), alpha_agent=alpha_agent, planner=planner)
+    return _research_decision(
+        cast(GraphState, merged), alpha_agent=alpha_agent, planner=planner
+    )
 
 
 research_decision_node = _research_decision

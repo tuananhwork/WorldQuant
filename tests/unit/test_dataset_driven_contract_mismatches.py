@@ -17,7 +17,9 @@ from brain_research.graph.nodes.hypothesis_contract import (
 from brain_research.graph.state import GraphStateModel, initial_state
 
 
-def test_allocation_contract_mismatches_allows_none_theme_in_dataset_driven_mode() -> None:
+def test_allocation_contract_mismatches_allows_none_theme_in_dataset_driven_mode() -> (
+    None
+):
     """Verify that _allocation_contract_mismatches does not block with
 
     ALLOCATION_CONTRACT_THEME_MISSING when running under dataset-driven exploration
@@ -28,7 +30,10 @@ def test_allocation_contract_mismatches_allows_none_theme_in_dataset_driven_mode
 
     catalog = BrainCatalog(
         catalog_version="test-catalog",
-        fields=[CatalogField(name=name, category="OPTION", is_event=False) for name in fields],
+        fields=[
+            CatalogField(name=name, category="OPTION", is_event=False)
+            for name in fields
+        ],
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
 

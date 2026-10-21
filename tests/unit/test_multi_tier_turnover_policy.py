@@ -173,6 +173,8 @@ def test_alpha_agent_refinement_prompt_multi_tier_turnover_guidance():
     user_payload = json.loads(user_p)
     assert "specific_bottleneck_directive" in user_payload
     directive = user_payload["specific_bottleneck_directive"]
-    assert "QUANTITATIVE DIAGNOSTIC" in directive or "HIGH_SHARPE_FITNESS_BOTTLENECK" in directive
+    assert (
+        "QUANTITATIVE DIAGNOSTIC" in directive
+        or "HIGH_SHARPE_FITNESS_BOTTLENECK" in directive
+    )
     assert "25.00%" in directive or "25.0%" in directive or "Turnover" in directive
-

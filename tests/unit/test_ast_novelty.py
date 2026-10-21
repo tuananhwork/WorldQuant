@@ -144,15 +144,10 @@ def test_effective_independent_count_pca_trace() -> None:
     # Verify integration with FactorCartography
     cartography = FactorCartography()
     for expr in correlated_exprs:
-        cartography.record_promoted_alpha(
-            "PRICE_MOMENTUM_REVERSAL", expression=expr
-        )
+        cartography.record_promoted_alpha("PRICE_MOMENTUM_REVERSAL", expression=expr)
 
     assert cartography.get_portfolio_count("PRICE_MOMENTUM_REVERSAL") == 3
-    assert (
-        cartography.get_effective_portfolio_count("PRICE_MOMENTUM_REVERSAL")
-        == 1.0
-    )
+    assert cartography.get_effective_portfolio_count("PRICE_MOMENTUM_REVERSAL") == 1.0
 
 
 def test_ast_distance_parse_fallback_regex() -> None:

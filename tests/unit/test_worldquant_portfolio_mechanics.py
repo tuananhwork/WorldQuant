@@ -55,10 +55,10 @@ def test_optimizer_generates_reuniformization_and_decay_variants() -> None:
 
     # Should produce variants that remove scale and wrap with group_rank / group_neutralize
     assert len(variants) > 0
-    has_uniform_rank = any(
-        "group_rank" in v and "scale(" not in v for v in variants
+    has_uniform_rank = any("group_rank" in v and "scale(" not in v for v in variants)
+    assert has_uniform_rank, (
+        f"Expected uniform group_rank variant without root scale in: {variants}"
     )
-    assert has_uniform_rank, f"Expected uniform group_rank variant without root scale in: {variants}"
 
     # Test case 2: Expression with raw fast signal without smoothing
     raw_expr = "subtract(group_rank(close, subindustry), group_rank(vwap, subindustry))"
@@ -93,4 +93,6 @@ def test_optimizer_decay_tuning_expands_golden_turnover_grid() -> None:
     # Should propose varied decay horizons
     assert len(variants) > 0
     decay_variants = [v for v in variants if "ts_decay_linear" in v]
-    assert len(decay_variants) >= 2, f"Expected multiple decay tuning variants, got: {decay_variants}"
+    assert len(decay_variants) >= 2, (
+        f"Expected multiple decay tuning variants, got: {decay_variants}"
+    )

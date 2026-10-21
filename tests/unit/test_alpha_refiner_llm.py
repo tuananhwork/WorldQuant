@@ -102,14 +102,10 @@ class MockDualAgentLLMClient:
                         if resp.refined_candidates
                         else ""
                     )
-                    return SyntaxRepairResponse(
-                        expression=expr
-                    )
+                    return SyntaxRepairResponse(expression=expr)
                 return resp
             if response_model == SyntaxRepairResponse:
-                return SyntaxRepairResponse(
-                    expression="close"
-                )
+                return SyntaxRepairResponse(expression="close")
             return AlphaRefinementResponse(
                 refined_candidates=[],
             )

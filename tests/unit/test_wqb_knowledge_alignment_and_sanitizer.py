@@ -17,7 +17,9 @@ def test_sanitize_ast_unifies_any_outer_group_neutralize_to_settings() -> None:
     # 1. Matching sector neutralization
     sector_settings: dict[str, Any] = {"neutralization": "SECTOR", "decay": 10}
     expr_sector = "group_neutralize(rank(close), sector)"
-    clean_expr, clean_settings = sanitize_ast_root_wrappers(expr_sector, sector_settings)
+    clean_expr, clean_settings = sanitize_ast_root_wrappers(
+        expr_sector, sector_settings
+    )
     assert clean_expr == "rank(close)"
     assert clean_settings["neutralization"] == "SECTOR"
     # Verify immutability of original settings
@@ -25,14 +27,18 @@ def test_sanitize_ast_unifies_any_outer_group_neutralize_to_settings() -> None:
 
     # 2. Differing group preserves wrapper per test_ast_hygiene
     subind_settings: dict[str, Any] = {"neutralization": "SUBINDUSTRY", "decay": 10}
-    clean_diff, clean_diff_settings = sanitize_ast_root_wrappers(expr_sector, subind_settings)
+    clean_diff, clean_diff_settings = sanitize_ast_root_wrappers(
+        expr_sector, subind_settings
+    )
     assert clean_diff == "group_neutralize(rank(close), sector)"
     assert clean_diff_settings["neutralization"] == "SUBINDUSTRY"
 
     # 3. Matching market neutralization
     market_settings: dict[str, Any] = {"neutralization": "MARKET", "decay": 10}
     expr_market = "group_neutralize(rank(close), market)"
-    clean_expr_m, clean_settings_m = sanitize_ast_root_wrappers(expr_market, market_settings)
+    clean_expr_m, clean_settings_m = sanitize_ast_root_wrappers(
+        expr_market, market_settings
+    )
     assert clean_expr_m == "rank(close)"
     assert clean_settings_m["neutralization"] == "MARKET"
 
@@ -58,10 +64,16 @@ def test_prompts_contain_group_hierarchy_alignment_guideline() -> None:
     alignment (sector vs subindustry) to prevent LOW_SUB_UNIVERSE_SHARPE.
     """
     assert "group hierarchy" in GENERATION_SYSTEM_PROMPT.lower()
-    assert "low_sub_universe_sharpe" in GENERATION_SYSTEM_PROMPT.lower() or "sub-universe" in GENERATION_SYSTEM_PROMPT.lower()
+    assert (
+        "low_sub_universe_sharpe" in GENERATION_SYSTEM_PROMPT.lower()
+        or "sub-universe" in GENERATION_SYSTEM_PROMPT.lower()
+    )
 
     assert "group hierarchy" in REFINEMENT_SYSTEM_PROMPT.lower()
-    assert "low_sub_universe_sharpe" in REFINEMENT_SYSTEM_PROMPT.lower() or "sub-universe" in REFINEMENT_SYSTEM_PROMPT.lower()
+    assert (
+        "low_sub_universe_sharpe" in REFINEMENT_SYSTEM_PROMPT.lower()
+        or "sub-universe" in REFINEMENT_SYSTEM_PROMPT.lower()
+    )
 
 
 def test_prompts_pass_strict_lint_prompt_compliance() -> None:

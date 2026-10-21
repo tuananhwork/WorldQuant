@@ -36,8 +36,13 @@ def test_system_prompt_pure_english_and_no_sample_alphas():
     system_prompt = generator._build_system_prompt(packet, prompt_fields)
 
     # 1. English Purity (No Vietnamese Unicode characters)
-    vietnamese_char_pattern = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
-    assert not vietnamese_char_pattern.search(system_prompt), "System prompt must not contain Vietnamese characters"
+    vietnamese_char_pattern = re.compile(
+        r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
+        re.IGNORECASE,
+    )
+    assert not vietnamese_char_pattern.search(system_prompt), (
+        "System prompt must not contain Vietnamese characters"
+    )
 
     # 2. No Sample Alpha Formulas
     sample_alpha_patterns = [
@@ -47,7 +52,9 @@ def test_system_prompt_pure_english_and_no_sample_alphas():
         r"ts_decay_linear\s*\(\s*volume\s*/",
     ]
     for pattern in sample_alpha_patterns:
-        assert not re.search(pattern, system_prompt, flags=re.IGNORECASE), f"System prompt must not contain sample formula matching {pattern}"
+        assert not re.search(pattern, system_prompt, flags=re.IGNORECASE), (
+            f"System prompt must not contain sample formula matching {pattern}"
+        )
 
     # 3. Abstract Mathematical Principles Presence
     assert "Scale Invariance" in system_prompt

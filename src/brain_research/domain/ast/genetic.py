@@ -572,9 +572,7 @@ class ASTGeneticEngine:
             if "divide" in avail_ops and price_field and price_field != clean_expr:
                 candidates.append(f"divide({clean_expr}, {price_field})")
                 if "winsorize" in bounding_ops:
-                    candidates.append(
-                        f"winsorize(divide({clean_expr}, {price_field}))"
-                    )
+                    candidates.append(f"winsorize(divide({clean_expr}, {price_field}))")
 
         # 3. Concentrated weight / sub-universe risk
         if has_weight:
@@ -739,8 +737,6 @@ WRAPPER_FUNCTIONS: frozenset[str] = frozenset(
 )
 
 
-
-
 def has_inner_subtree_mutation(original_expr: str, mutated_expr: str) -> bool:
     """Check if mutated_expr mutates inner AST subtrees compared to original_expr."""
     if not original_expr or not mutated_expr or original_expr == mutated_expr:
@@ -768,4 +764,3 @@ def _is_rank_wrapped(node: ASTNode) -> bool:
         else:
             break
     return False
-

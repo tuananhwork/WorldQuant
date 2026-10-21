@@ -168,30 +168,42 @@ def test_batch_search_field_descriptions_mocked() -> None:
     ) as mock_search:
         mock_search.side_effect = mock_search_results
 
-        res = batch_search_field_descriptions(descriptions, top_k=1, filter_regular=True)
+        res = batch_search_field_descriptions(
+            descriptions, top_k=1, filter_regular=True
+        )
 
-        assert res == ["volume", "adv20", "implied_volatility_mean_skew_30", "subindustry"]
+        assert res == [
+            "volume",
+            "adv20",
+            "implied_volatility_mean_skew_30",
+            "subindustry",
+        ]
         # Verify no 3-year multi-year or quarterly balance sheet fields returned
         assert not any("1080" in f for f in res)
         assert not any("inventory" in f for f in res)
 
 
 def test_vector_index_payload_preserves_unknown_event_status() -> None:
-    assert _extract_field_info({"name": "metadata_missing", "category": "NEWS"})[
-        "is_event"
-    ] is None
+    assert (
+        _extract_field_info({"name": "metadata_missing", "category": "NEWS"})[
+            "is_event"
+        ]
+        is None
+    )
 
 
 def test_batch_search_field_descriptions_drops_unknown_event_status() -> None:
-    with patch("brain_research.adapters.vector_store.get_vector_store_client"), \
-         patch("brain_research.adapters.vector_store.get_embedding_model"), \
-         patch(
-             "brain_research.adapters.vector_store.search_vector_datafields",
-             return_value=[
-                 {"name": "unknown", "is_event": None},
-                 {"name": "regular", "is_event": False},
-             ],
-         ):
+    with (
+        patch("brain_research.adapters.vector_store.get_vector_store_client"),
+        patch("brain_research.adapters.vector_store.get_embedding_model"),
+        patch(
+            "brain_research.adapters.vector_store.search_vector_datafields",
+            return_value=[
+                {"name": "unknown", "is_event": None},
+                {"name": "regular", "is_event": False},
+            ],
+        ),
+    ):
         assert batch_search_field_descriptions(
             ["regular field description"], top_k=2, filter_regular=True
         ) == ["regular"]
@@ -199,10 +211,15 @@ def test_batch_search_field_descriptions_drops_unknown_event_status() -> None:
 
 def test_search_vector_datafields_filter_regular_excludes_events() -> None:
     """filter_regular=True ensures is_event == True points are filtered out."""
-    with patch("brain_research.adapters.vector_store.get_vector_store_client") as mock_client_getter, \
-         patch("brain_research.adapters.vector_store.get_embedding_model") as mock_model_getter, \
-         patch("brain_research.adapters.vector_store.ensure_catalog_indexed"):
-
+    with (
+        patch(
+            "brain_research.adapters.vector_store.get_vector_store_client"
+        ) as mock_client_getter,
+        patch(
+            "brain_research.adapters.vector_store.get_embedding_model"
+        ) as mock_model_getter,
+        patch("brain_research.adapters.vector_store.ensure_catalog_indexed"),
+    ):
         mock_client = MagicMock()
         mock_client_getter.return_value = mock_client
         mock_model = MagicMock()
@@ -236,7 +253,9 @@ def test_search_vector_datafields_filter_regular_excludes_events() -> None:
         assert "news_event_shock" not in names
 
 
-def test_retrieve_fields_by_vector_descriptions_count_and_grouping(mock_catalog: BrainCatalog) -> None:
+def test_retrieve_fields_by_vector_descriptions_count_and_grouping(
+    mock_catalog: BrainCatalog,
+) -> None:
     """retrieve_fields_by_vector_descriptions returns 4 to 6 elite fields with grouping."""
     claim = ResearchClaim(
         claim_id="clm-002",
@@ -262,7 +281,11 @@ def test_retrieve_fields_by_vector_descriptions_count_and_grouping(mock_catalog:
         "brain_research.adapters.vector_store.batch_search_field_descriptions"
     ) as mock_batch_search:
         # Simulate returning 3 signal fields
-        mock_batch_search.return_value = ["volume", "adv20", "implied_volatility_mean_skew_30"]
+        mock_batch_search.return_value = [
+            "volume",
+            "adv20",
+            "implied_volatility_mean_skew_30",
+        ]
 
         fields = retrieve_fields_by_vector_descriptions(mock_catalog, packet)
 
@@ -303,7 +326,12 @@ def test_select_prompt_fields_uses_vfr_compact(mock_catalog: BrainCatalog) -> No
     with patch(
         "brain_research.adapters.vector_store.batch_search_field_descriptions"
     ) as mock_batch:
-        mock_batch.return_value = ["volume", "adv20", "implied_volatility_mean_skew_30", "subindustry"]
+        mock_batch.return_value = [
+            "volume",
+            "adv20",
+            "implied_volatility_mean_skew_30",
+            "subindustry",
+        ]
 
         selected = _select_prompt_fields(mock_catalog, packet, topic="VOLUME_LIQUIDITY")
 
@@ -317,11 +345,13 @@ def test_select_prompt_fields_uses_vfr_compact(mock_catalog: BrainCatalog) -> No
 def test_real_catalog_batch_search_field_descriptions() -> None:
     """Verify live Qdrant search correctly identifies target fields without multi-year or quarterly leakage."""
     from pathlib import Path
+
     cat_path = Path("data/qdrant_datafield_catalog")
     if not cat_path.exists():
         pytest.skip("Local Qdrant datafield catalog not present")
 
     from brain_research.adapters.vector_store import get_vector_store_client
+
     try:
         client = get_vector_store_client(cat_path)
     except RuntimeError as lock_exc:
@@ -350,7 +380,9 @@ def test_real_catalog_batch_search_field_descriptions() -> None:
     assert not any("inventory" in f.lower() for f in res)
 
 
-def test_select_prompt_fields_uses_vfr_with_target_data_descriptions(mock_catalog: BrainCatalog) -> None:
+def test_select_prompt_fields_uses_vfr_with_target_data_descriptions(
+    mock_catalog: BrainCatalog,
+) -> None:
     """_select_prompt_fields activates VFR when packet only has target_data_descriptions."""
     claim = ResearchClaim(
         claim_id="clm-004",
@@ -561,7 +593,9 @@ def test_vfr_rejects_stale_lineage_before_search(mock_catalog: BrainCatalog) -> 
     mock_search.assert_not_called()
 
 
-def test_vfr_rejects_stale_context_snapshot_before_search(mock_catalog: BrainCatalog) -> None:
+def test_vfr_rejects_stale_context_snapshot_before_search(
+    mock_catalog: BrainCatalog,
+) -> None:
     claim = ResearchClaim(
         claim_id="clm-vfr-stale-snapshot",
         text="Volume signal.",
@@ -656,7 +690,9 @@ def test_vfr_rejects_unknown_coverage_when_minimum_is_required(
             )
 
 
-def test_select_prompt_fields_forwards_vfr_context_gates(mock_catalog: BrainCatalog) -> None:
+def test_select_prompt_fields_forwards_vfr_context_gates(
+    mock_catalog: BrainCatalog,
+) -> None:
     claim = ResearchClaim(
         claim_id="clm-vfr-forwarding",
         text="Volume signal.",
@@ -705,9 +741,15 @@ def test_select_prompt_fields_forwards_vfr_context_gates(mock_catalog: BrainCata
 
 
 def test_filtered_vector_search_fallback_fails_closed_on_unknown_events() -> None:
-    with patch("brain_research.adapters.vector_store.get_vector_store_client") as client_getter, \
-         patch("brain_research.adapters.vector_store.get_embedding_model") as model_getter, \
-         patch("brain_research.adapters.vector_store.ensure_catalog_indexed"):
+    with (
+        patch(
+            "brain_research.adapters.vector_store.get_vector_store_client"
+        ) as client_getter,
+        patch(
+            "brain_research.adapters.vector_store.get_embedding_model"
+        ) as model_getter,
+        patch("brain_research.adapters.vector_store.ensure_catalog_indexed"),
+    ):
         client = MagicMock()
         client_getter.return_value = client
         fallback_response = MagicMock()
@@ -717,7 +759,8 @@ def test_filtered_vector_search_fallback_fails_closed_on_unknown_events() -> Non
             MagicMock(id=3, score=0.7, payload={"name": "unknown"}),
         ]
         client.query_points.side_effect = [
-            RuntimeError("filter unsupported"), fallback_response
+            RuntimeError("filter unsupported"),
+            fallback_response,
         ]
         model = MagicMock()
         model.encode.return_value.tolist.return_value = [0.1] * 384

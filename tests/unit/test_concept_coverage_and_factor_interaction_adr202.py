@@ -59,6 +59,7 @@ def test_cartographer_tools_always_provide_similarity_score_and_dataset_id() -> 
         assert "category" in r
         assert "dataset_id" in r
 
+
 def test_alpha_generator_prompt_includes_factor_interaction_guidance() -> None:
     """Verify AlphaGenerator system prompt includes factor interaction and ratio scaling directives."""
     from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PROMPT
@@ -66,6 +67,3 @@ def test_alpha_generator_prompt_includes_factor_interaction_guidance() -> None:
     assert "Factor Interaction & Sparsity Awareness" in GENERATION_SYSTEM_PROMPT
     assert "Scale & Horizon Alignment" in GENERATION_SYSTEM_PROMPT
     assert "Distribution Preservation" in GENERATION_SYSTEM_PROMPT
-
-
-

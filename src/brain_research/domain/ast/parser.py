@@ -53,6 +53,7 @@ CANONICAL_TRAP_SKELETONS: frozenset[tuple[str, str]] = frozenset(
 MAX_SAME_ROOT_FRACTION: float = 0.6
 MAX_CANONICAL_SKELETON_FRACTION: float = 0.5
 
+
 def _find_call(expr: str, func_name: str) -> tuple[int, int, list[str]] | None:
     """Find the top-level call to func_name in expr.
 
@@ -153,8 +154,6 @@ def _format_smoothing(core: str, smoothing_op: str, decay: int | str) -> str:
 def _format_group_op(core: str, group_op: str, group: str) -> str:
     """Format group operator expression."""
     return f"{group_op}({core}, {group})"
-
-
 
 
 def parse_fast_expr(expression: str) -> ASTNode:
@@ -306,8 +305,6 @@ def _has_outer_matching_parens(expression: str) -> bool:
     return False
 
 
-
-
 def decompose_signal_components(expression: str) -> list[str]:
     """Decompose complex compound alpha expression into independent sub-signal components.
 
@@ -413,8 +410,6 @@ def decompose_signal_components(expression: str) -> list[str]:
     components = _extract(curr)
     out = [c.strip() for c in components if c.strip()]
     return out or [clean]
-
-
 
 
 def extract_expression_root_signature(expression: str) -> str:
@@ -564,4 +559,3 @@ def filter_batch_canonical_trap(
         retained.append(expr)
 
     return retained
-

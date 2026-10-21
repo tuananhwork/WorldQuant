@@ -1105,6 +1105,7 @@ class ResearchMemory(StrictModel):
     contextual_patterns: list[ContextualPattern] = Field(default_factory=list)
     promising_alphas: list[str] = Field(default_factory=list)
     submitted_alpha_exprs: list[str] = Field(default_factory=list)
+    submitted_alphas: list[dict[str, Any]] = Field(default_factory=list)
     cartography: FactorCartography = Field(default_factory=FactorCartography)
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
@@ -1431,11 +1432,48 @@ class ResearchMemory(StrictModel):
                     except ValueError, TypeError:
                         pass
 
-            # Record into submitted_alpha_exprs for archival reference.
+            # Record into submitted_alpha_exprs and submitted_alphas for archival and decorrelation reference.
             # NOTE: Submitted alphas are strictly isolated from promising_alphas to prevent
             # AST crossover recombination from inheriting saturated portfolio signals.
             if expr not in self.submitted_alpha_exprs:
                 self.submitted_alpha_exprs.append(expr)
+
+            # [GUARD:DECORRELATION_FIELD_CACHE] Extract and cache candidate fields for fast in-memory Jaccard pre-check
+            fields: list[str] = []
+            if expr:
+                try:
+                    from brain_research.domain.ast_evaluator import (
+                        extract_field_nodes,
+                        parse_ast,
+                    )
+
+                    tree = parse_ast(expr)
+                    fields = [
+                        f.name
+                        for f in extract_field_nodes(tree)
+                        if f.name
+                        and f.name.lower()
+                        not in {
+                            "subindustry",
+                            "industry",
+                            "sector",
+                            "country",
+                            "market",
+                            "exchange",
+                        }
+                    ]
+                except Exception:
+                    pass
+
+            self.submitted_alphas.append(
+                {
+                    "alpha_id": str(aid or "unknown"),
+                    "expression": expr,
+                    "fields": fields,
+                    "sharpe": sh,
+                    "fitness": fit,
+                }
+            )
 
             # Create an actionable research finding for few-shot guidance
             finding_id = f"os-alpha-finding-{aid or hydrated_count}"

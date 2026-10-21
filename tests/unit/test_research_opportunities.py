@@ -38,10 +38,7 @@ def test_factor_cartography_recording() -> None:
     )
     assert cartography.get_experiment_count("PRICE_VOLUME") == 1
     assert cartography.get_failure_rate("PRICE_VOLUME") == 1.0
-    assert (
-        "HIGH_TURNOVER"
-        in cartography.category_failure_patterns["PRICE_VOLUME"]
-    )
+    assert "HIGH_TURNOVER" in cartography.category_failure_patterns["PRICE_VOLUME"]
     assert "close" in cartography.explored_field_tokens
 
     # Record 1 passed experiment
@@ -160,7 +157,10 @@ def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
         goal=goal, hypotheses=[], experiments=[], packet=packet
     )
 
-    assert allocation.category == "ANALYST_SENTIMENT" or allocation.selected_opportunity_id != ""
+    assert (
+        allocation.category == "ANALYST_SENTIMENT"
+        or allocation.selected_opportunity_id != ""
+    )
     assert allocation.selected_opportunity_id != ""
     assert allocation.metadata["packet_id"] == packet.packet_id
     assert allocation.metadata["target_categories"] == ["Analyst"]
@@ -177,5 +177,7 @@ def test_opportunity_engine_covers_all_dataset_categories() -> None:
     # Each opportunity must have a non-empty title and rationale (dataset-derived)
     for opp in opps:
         assert opp.title, f"Opportunity for {opp.theme} must have a title"
-        assert opp.economic_rationale, f"Opportunity for {opp.theme} must have an economic_rationale"
+        assert opp.economic_rationale, (
+            f"Opportunity for {opp.theme} must have an economic_rationale"
+        )
         assert opp.score > 0.0, f"Opportunity for {opp.theme} must have positive score"

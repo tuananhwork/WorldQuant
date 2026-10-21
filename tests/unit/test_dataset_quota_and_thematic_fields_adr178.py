@@ -89,7 +89,10 @@ def test_dataset_level_quota_limits_fields_per_dataset():
     # Even if query/vector search returns many fields from analyst4, quota must cap at 4
     resolved = _resolve_thematic_fields(
         catalog,
-        hypothesis={"statement": "Analyst consensus revision momentum", "category": "Analyst"},
+        hypothesis={
+            "statement": "Analyst consensus revision momentum",
+            "category": "Analyst",
+        },
         max_fields=50,
     )
 
@@ -102,7 +105,9 @@ def test_dataset_level_quota_limits_fields_per_dataset():
         by_dataset[ds] = by_dataset.get(ds, 0) + 1
 
     for ds, count in by_dataset.items():
-        assert count <= 4, f"Dataset {ds} exceeded quota of 4 fields (got {count} fields: {[f for f in resolved if field_obj_map.get(f).dataset_id == ds]})"
+        assert count <= 4, (
+            f"Dataset {ds} exceeded quota of 4 fields (got {count} fields: {[f for f in resolved if field_obj_map.get(f).dataset_id == ds]})"
+        )
 
 
 def test_truncate_at_empty_does_not_dump_alphabetical_remainder():
@@ -112,7 +117,11 @@ def test_truncate_at_empty_does_not_dump_alphabetical_remainder():
     # Request matching only option fields
     resolved = _resolve_thematic_fields(
         catalog,
-        hypothesis={"statement": "Options skew", "category": "Option", "target_categories": ["Option"]},
+        hypothesis={
+            "statement": "Options skew",
+            "category": "Option",
+            "target_categories": ["Option"],
+        },
         max_fields=50,
     )
 

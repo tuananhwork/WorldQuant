@@ -73,7 +73,9 @@ def test_refinement_allows_grouping_field_switch():
         hypothesis=hypothesis,
     )
 
-    assert len(refined_candidates) > 0, "Refinement should not produce 0 candidates when changing grouping field"
+    assert len(refined_candidates) > 0, (
+        "Refinement should not produce 0 candidates when changing grouping field"
+    )
     refined_exprs = [c.expression for c in refined_candidates]
     assert any("subindustry" in e for e in refined_exprs)
     assert any("ts_decay_linear" in e for e in refined_exprs)
@@ -127,7 +129,6 @@ def test_refine_candidate_with_llm_allows_risk_normalization_fields():
     assert "implied_volatility_call_30" in refined[0].expression
 
 
-
 def test_simulation_semantic_errors_admits_refined_candidates():
     """Verify that _simulation_semantic_errors does not block refined candidates
 
@@ -178,4 +179,6 @@ def test_simulation_semantic_errors_admits_refined_candidates():
     )
 
     errors = _simulation_semantic_errors(state)
-    assert errors == [], f"Refined candidate should not have semantic errors, got: {errors}"
+    assert errors == [], (
+        f"Refined candidate should not have semantic errors, got: {errors}"
+    )

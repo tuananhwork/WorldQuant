@@ -31,7 +31,10 @@ def test_compact_experiment_signal_and_bounded_prompt_length() -> None:
         hypothesis_statement="Within the US TOP3000 universe, equities with high cashflow diverge from skew.",
         experiments=mock_exps,
         peak_metrics={"sharpe": 0.54, "fitness": 0.18},
-        failure_reasons=["LOW_SUB_UNIVERSE_SHARPE (0.20 < 0.23)", "CONCENTRATED_WEIGHT"],
+        failure_reasons=[
+            "LOW_SUB_UNIVERSE_SHARPE (0.20 < 0.23)",
+            "CONCENTRATED_WEIGHT",
+        ],
         candidate_expression="group_neutralize(ts_decay_linear(rank(close), 10), subindustry)",
     )
 

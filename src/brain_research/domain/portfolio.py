@@ -1758,7 +1758,9 @@ class LocalPortfolioNoveltyHook:
                 sub_category = cartography.get_sub_category(candidate.expression)
             if hasattr(cartography, "infer_category"):
                 primary_category = cartography.infer_category(candidate.expression)
-            if primary_category and hasattr(cartography, "get_category_saturation_score"):
+            if primary_category and hasattr(
+                cartography, "get_category_saturation_score"
+            ):
                 sat_score = cartography.get_category_saturation_score(primary_category)
                 is_saturated = cartography.is_category_saturated(primary_category)
                 if is_saturated:
@@ -1834,7 +1836,9 @@ class LocalPortfolioNoveltyHook:
                     PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
                 )
                 if not any("FACTOR_CATEGORY_SATURATED" in r for r in rejection_reasons):
-                    rejection_reasons.append(f"FACTOR_CATEGORY_SATURATED:{primary_category}")
+                    rejection_reasons.append(
+                        f"FACTOR_CATEGORY_SATURATED:{primary_category}"
+                    )
             else:
                 policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
         elif (

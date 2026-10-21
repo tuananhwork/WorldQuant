@@ -266,7 +266,9 @@ def test_autonomous_simulation_preserves_validated_root_wrappers() -> None:
     batch_reqs = mock_browser.simulate_batch.call_args[0][0]
     assert len(batch_reqs) == 1
     assert batch_reqs[0].expression == cand.expression
-    assert batch_reqs[0].settings.get("decay") == state_dict["simulation_settings"].get("decay")
+    assert batch_reqs[0].settings.get("decay") == state_dict["simulation_settings"].get(
+        "decay"
+    )
 
 
 def test_robustness_service_preserves_signal_before_simulation() -> None:
@@ -322,7 +324,10 @@ def test_robustness_service_preserves_signal_before_simulation() -> None:
     for mock_call in all_simulate_calls:
         req = mock_call[0][0]
         assert req.settings["decay"] == base_settings["decay"]
-    assert any(call.args[0].expression.startswith("ts_decay_linear(") for call in all_simulate_calls)
+    assert any(
+        call.args[0].expression.startswith("ts_decay_linear(")
+        for call in all_simulate_calls
+    )
 
 
 def test_robustness_service_keeps_signal_and_portfolio_decay_distinct() -> None:
@@ -380,7 +385,10 @@ def test_robustness_service_keeps_signal_and_portfolio_decay_distinct() -> None:
 
     assert seen_decay_windows
     assert set(seen_decay_windows) == {10}
-    assert any(call.args[0].expression.startswith("ts_decay_linear(") for call in mock_browser.simulate.call_args_list)
+    assert any(
+        call.args[0].expression.startswith("ts_decay_linear(")
+        for call in mock_browser.simulate.call_args_list
+    )
 
 
 def test_preserve_binary_multiplication_group_neutralize() -> None:

@@ -23,6 +23,7 @@ def test_early_unsupported_gate_not_emitted_as_event():
     import inspect
 
     from brain_research.graph.nodes import planning_nodes
+
     source = inspect.getsource(planning_nodes)
 
     # Check that it's not used as an event_type in _with_event() calls
@@ -34,7 +35,10 @@ def test_early_unsupported_gate_not_emitted_as_event():
         stripped = line.strip()
         if stripped.startswith("#"):
             continue
-        if '"EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS"' in line or            "'EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS'" in line:
+        if (
+            '"EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS"' in line
+            or "'EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS'" in line
+        ):
             assert False, (
                 f"Found EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS as a string literal "
                 f"in non-comment code: {line.strip()!r}. "
@@ -45,6 +49,7 @@ def test_early_unsupported_gate_not_emitted_as_event():
 def test_planner_agent_node_is_callable():
     """_planner_agent() must still be importable and callable after the gate removal."""
     from brain_research.graph.nodes.planning_nodes import _planner_agent
+
     node_fn = _planner_agent()
     assert callable(node_fn), "_planner_agent() must return a callable node function"
 
@@ -60,6 +65,7 @@ def test_planning_nodes_empty_queue_does_not_early_return():
     import inspect
 
     from brain_research.graph.nodes import planning_nodes
+
     source = inspect.getsource(planning_nodes)
 
     # The event must not be emitted as a string literal in non-comment code
@@ -68,7 +74,10 @@ def test_planning_nodes_empty_queue_does_not_early_return():
         stripped = line.strip()
         if stripped.startswith("#"):
             continue
-        if '"EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS"' in line or            "'EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS'" in line:
+        if (
+            '"EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS"' in line
+            or "'EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS'" in line
+        ):
             assert False, (
                 f"EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS must not be emitted. "
                 f"Found in: {line.strip()!r}"

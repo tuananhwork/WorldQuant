@@ -26,5 +26,10 @@ def test_refinement_system_prompt_has_ast_depth_and_safe_divide_mandates() -> No
     assert "max(denominator" in prompt
 
     # 3. Must be 100% English (no Vietnamese characters)
-    vietnamese_pattern = re.compile(r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE)
-    assert not vietnamese_pattern.search(prompt), "Prompt must be 100% Pure Standard English"
+    vietnamese_pattern = re.compile(
+        r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]",
+        re.IGNORECASE,
+    )
+    assert not vietnamese_pattern.search(prompt), (
+        "Prompt must be 100% Pure Standard English"
+    )

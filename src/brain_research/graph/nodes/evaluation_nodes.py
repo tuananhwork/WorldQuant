@@ -697,15 +697,19 @@ def _evaluate_impl(
                         remote_checks = browser.fetch_alpha_check(sim_res.alpha_id)
                         if "SELF_CORRELATION" in remote_checks:
                             sc_chk = remote_checks["SELF_CORRELATION"]
-                            cand_checks_summary["SELF_CORRELATION"] = str(sc_chk.get("result", "PENDING"))
+                            cand_checks_summary["SELF_CORRELATION"] = str(
+                                sc_chk.get("result", "PENDING")
+                            )
                             if sc_chk.get("value") is not None:
                                 try:
                                     cand_self_corr_val = float(sc_chk["value"])
-                                except (ValueError, TypeError):
+                                except ValueError, TypeError:
                                     pass
                             updated_scorecard = dict(decision.scorecard or {})
                             if cand_self_corr_val is not None:
-                                updated_scorecard["self_correlation"] = cand_self_corr_val
+                                updated_scorecard["self_correlation"] = (
+                                    cand_self_corr_val
+                                )
                             if sc_chk.get("result") == "FAIL":
                                 decision = decision.model_copy(
                                     update={
@@ -722,7 +726,11 @@ def _evaluate_impl(
                                     update={"scorecard": updated_scorecard}
                                 )
                     except Exception as exc:
-                        logger.debug("Failed gated self-correlation check for alpha %s: %s", sim_res.alpha_id, exc)
+                        logger.debug(
+                            "Failed gated self-correlation check for alpha %s: %s",
+                            sim_res.alpha_id,
+                            exc,
+                        )
                 exp = exp.model_copy(
                     update={
                         "evaluation": decision,
@@ -880,7 +888,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
 
                 LangfuseTracer.record_score(
@@ -902,7 +910,7 @@ def _evaluate_impl(
                             trace_id=target_trace_id,
                             observation_id=obs_id,
                         )
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
 
                 if not decision.passed and decision.rejection_reasons:
@@ -1018,12 +1026,15 @@ def _evaluate_impl(
                 b_metrics = b_sim.metrics if b_sim else {}
                 b_pnl = float(b_metrics.get("pnl", 0.0) or 0.0)
                 b_sharpe = float(b_metrics.get("sharpe", 0.0) or 0.0) if b_sim else 0.0
-                if is_quarantine_trigger_failure(
-                    b_dec.rejection_reasons,
-                    b_checks,
-                    pnl=b_pnl,
-                    sharpe=b_sharpe,
-                ) and b_cand:
+                if (
+                    is_quarantine_trigger_failure(
+                        b_dec.rejection_reasons,
+                        b_checks,
+                        pnl=b_pnl,
+                        sharpe=b_sharpe,
+                    )
+                    and b_cand
+                ):
                     b_culprits = extract_quarantine_culprits(
                         expression=b_cand.expression,
                         fault_culprit=(
@@ -1243,7 +1254,7 @@ def _evaluate_impl(
                 if sc_chk.get("value") is not None:
                     try:
                         single_self_corr_val = float(sc_chk["value"])
-                    except (ValueError, TypeError):
+                    except ValueError, TypeError:
                         pass
                 updated_sc = dict(decision.scorecard or {})
                 if single_self_corr_val is not None:
@@ -1262,7 +1273,11 @@ def _evaluate_impl(
                 elif single_self_corr_val is not None:
                     decision = decision.model_copy(update={"scorecard": updated_sc})
         except Exception as exc:
-            logger.debug("Failed gated self-correlation check for single alpha %s: %s", current.simulation.alpha_id, exc)
+            logger.debug(
+                "Failed gated self-correlation check for single alpha %s: %s",
+                current.simulation.alpha_id,
+                exc,
+            )
 
     single_feedback = (
         build_evaluation_reflection_feedback(
@@ -1343,13 +1358,11 @@ def _evaluate_impl(
         cand_sharpe = (
             float(sim_metrics.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
         )
-        if (
-            is_quarantine_trigger_failure(
-                decision.rejection_reasons,
-                failed_chks,
-                pnl=cand_pnl,
-                sharpe=cand_sharpe,
-            )
+        if is_quarantine_trigger_failure(
+            decision.rejection_reasons,
+            failed_chks,
+            pnl=cand_pnl,
+            sharpe=cand_sharpe,
         ):
             q_culprits = extract_quarantine_culprits(
                 expression=active_candidate.expression,
@@ -1471,6 +1484,7 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         latest_exp,
         prior_experiments=prior_exps,
         hypothesis=current.current_hypothesis,
+        policy=current.evaluation_policy,
     )
 
     findings = list(current.findings)
@@ -1704,13 +1718,31 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
                     offending_fields.append(canonical_name)
             else:
                 _protected_group_and_market_fields = {
-                    "subindustry", "industry", "sector", "market", "exchange", "country", "currency",
-                    "close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "cap", "sharesout",
+                    "subindustry",
+                    "industry",
+                    "sector",
+                    "market",
+                    "exchange",
+                    "country",
+                    "currency",
+                    "close",
+                    "open",
+                    "high",
+                    "low",
+                    "volume",
+                    "vwap",
+                    "returns",
+                    "adv20",
+                    "cap",
+                    "sharesout",
                 }
                 culprit_tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", culprit_str)
                 for tok in culprit_tokens:
                     tok_lower = tok.lower()
-                    if tok_lower in all_target_field_names and tok_lower not in _protected_group_and_market_fields:
+                    if (
+                        tok_lower in all_target_field_names
+                        and tok_lower not in _protected_group_and_market_fields
+                    ):
                         canonical_name = catalog_field_names_lower.get(
                             tok_lower, tok_lower
                         )
@@ -1725,8 +1757,23 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         )
         if cand_expr and (has_concentrated_weight or has_severe_negative):
             _protected_group_and_market_fields = {
-                "subindustry", "industry", "sector", "market", "exchange", "country", "currency",
-                "close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "cap", "sharesout",
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "exchange",
+                "country",
+                "currency",
+                "close",
+                "open",
+                "high",
+                "low",
+                "volume",
+                "vwap",
+                "returns",
+                "adv20",
+                "cap",
+                "sharesout",
             }
             is_scale_normalized = has_division_operator(cand_expr)
             tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", cand_expr)
@@ -1743,8 +1790,23 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         for f in offending_fields:
             f_clean = str(f).strip()
             _protected_fields_lower = {
-                "subindustry", "industry", "sector", "market", "exchange", "country", "currency",
-                "close", "open", "high", "low", "volume", "vwap", "returns", "adv20", "cap", "sharesout",
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "exchange",
+                "country",
+                "currency",
+                "close",
+                "open",
+                "high",
+                "low",
+                "volume",
+                "vwap",
+                "returns",
+                "adv20",
+                "cap",
+                "sharesout",
             }
             if f_clean and f_clean.lower() not in _protected_fields_lower:
                 if f_clean not in updated_excluded_fields:

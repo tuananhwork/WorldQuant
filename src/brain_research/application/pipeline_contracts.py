@@ -922,8 +922,10 @@ class FieldIntentMapper:
             # If card's allowed_proxy_intents contains abstract economic intents (from target_intents[4:])
             # rather than explicit catalog field names, allow catalog-approved proxies for the required intent.
             or any(
-                _norm(_field.name) in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
-                or _norm(_field.field_role) in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
+                _norm(_field.name)
+                in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
+                or _norm(_field.field_role)
+                in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
                 for value in card.allowed_proxy_intents
             )
         )
@@ -967,7 +969,9 @@ class FieldIntentMapper:
 
         if len(candidates) < 2:
             return candidates[0]
-        eligible = self._authoritative_regular_candidates(card, candidates, intent=intent)
+        eligible = self._authoritative_regular_candidates(
+            card, candidates, intent=intent
+        )
         target_pool = eligible if eligible else candidates
         pool = target_pool[: self._authoritative_rotation_pool_size]
         seed = f"{card.card_hash}:{card.hypothesis_id}:{_norm(intent)}"
@@ -1026,7 +1030,9 @@ class FieldIntentMapper:
         required_intent_fields_set = set()
         for intent in required:
             raw_cands = self._candidates(intent, regular_only=regular_only)
-            auth_cands = self._authoritative_regular_candidates(card, raw_cands, intent=intent)
+            auth_cands = self._authoritative_regular_candidates(
+                card, raw_cands, intent=intent
+            )
             for f in auth_cands:
                 required_intent_fields_set.add(_norm(f))
 
@@ -1126,7 +1132,8 @@ class FieldIntentMapper:
             if kind is MappingKind.APPROVED_PROXY:
                 approved = {_norm(value) for value in card.allowed_proxy_intents}
                 has_abstract_proxies = any(
-                    _norm(field.name) in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
+                    _norm(field.name)
+                    in FieldIntentMapper._approved_proxy_names.get(_norm(value), set())
                     for value in card.allowed_proxy_intents
                 )
                 if (
@@ -1308,19 +1315,25 @@ class ExpressionFeasibilityGate:
             "cap",
             "market_cap",
         }
-        if intent_norm in (
-            "returns",
-            "price",
-            "price_volume",
-            "volume",
-            "liquidity",
-            "volatility",
-            "cross_sectional_factor",
-            "momentum",
-        ) and field_norm in standard_price_volume_fields:
+        if (
+            intent_norm
+            in (
+                "returns",
+                "price",
+                "price_volume",
+                "volume",
+                "liquidity",
+                "volatility",
+                "cross_sectional_factor",
+                "momentum",
+            )
+            and field_norm in standard_price_volume_fields
+        ):
             return True
 
-        if field_norm in FieldIntentMapper._approved_proxy_names.get(intent_norm, set()):
+        if field_norm in FieldIntentMapper._approved_proxy_names.get(
+            intent_norm, set()
+        ):
             return True
 
         f_obj = self.catalog.field_map.get(field_name)
@@ -1485,14 +1498,11 @@ class ExpressionFeasibilityGate:
             TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION,
         }
         if not is_transferable:
-            if (
-                intent_map is not None
-                and (
-                    intent_map.status is IntentMapStatus.SUPPORTED
-                    or (
-                        intent_map.status is IntentMapStatus.PARTIAL
-                        and bool(intent_map.covered_intents)
-                    )
+            if intent_map is not None and (
+                intent_map.status is IntentMapStatus.SUPPORTED
+                or (
+                    intent_map.status is IntentMapStatus.PARTIAL
+                    and bool(intent_map.covered_intents)
                 )
             ):
                 is_transferable = True
@@ -1645,7 +1655,9 @@ class ExpressionFeasibilityGate:
                 and token not in standard_market_fields
                 and token not in semantic_stopwords
             }
-            overlap = target_kws.intersection(used_kw_tokens) or target_kw_tokens.intersection(used_kw_tokens)
+            overlap = target_kws.intersection(
+                used_kw_tokens
+            ) or target_kw_tokens.intersection(used_kw_tokens)
             has_token_substring = any(
                 any(token in f.lower() for token in target_kw_tokens)
                 for f in alignment_fields
@@ -1728,9 +1740,7 @@ class ExpressionFeasibilityGate:
             else intent_map.required_intents
         )
         missing_intents = [
-            value
-            for value in intents_to_check
-            if value not in covered_intents
+            value for value in intents_to_check if value not in covered_intents
         ]
         if missing_intents:
             if unsupported_majority and not unsupported_fields:

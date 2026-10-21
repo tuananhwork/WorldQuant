@@ -44,20 +44,31 @@ from brain_research.llm_contracts.synthesis.prompts import (
 from brain_research.llm_contracts.synthesis.schemas import FindingReflectionInput
 
 
-@pytest.mark.parametrize("expression", [
-    "max(ts_zscore(close, 20), -3)",
-    "min(ts_zscore(close, 20), 3)",
-])
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "max(ts_zscore(close, 20), -3)",
+        "min(ts_zscore(close, 20), 3)",
+    ],
+)
 def test_tail_clipping_is_not_variance_collapse(expression: str) -> None:
     result = ExpressionCompiler(default_catalog()).validate(expression)
     assert result.valid, result.errors
 
 
-@pytest.mark.parametrize("denominator", [
-    "rank(x)", "group_rank(x, sector)", "ts_rank(x, 20)",
-    "zscore(x)", "ts_zscore(x, 20)", "group_neutralize(x, sector)",
-    "add(x, 0.001)", "add(subtract(x, 1), 1)",
-])
+@pytest.mark.parametrize(
+    "denominator",
+    [
+        "rank(x)",
+        "group_rank(x, sector)",
+        "ts_rank(x, 20)",
+        "zscore(x)",
+        "ts_zscore(x, 20)",
+        "group_neutralize(x, sector)",
+        "add(x, 0.001)",
+        "add(subtract(x, 1), 1)",
+    ],
+)
 def test_zero_possible_denominators_are_not_certified(denominator: str) -> None:
     assert not is_denominator_stabilized(denominator)
 
@@ -66,26 +77,52 @@ def test_subuniverse_failure_does_not_invent_concentration_or_sparsity() -> None
     from brain_research.llm_contracts.generation import GeneratedAlphaBatch
 
     now = datetime.now(timezone.utc)
-    packet = ResearchPacket(packet_id="feedback", source_manifest=["source"],
-                            claims=[ResearchClaim(claim_id="claim", text="Price reversal",
-                                                  source_ids=["source"], as_of=now, leakage_checked=True)],
-                            hypothesis="Price reversal", created_at=now)
-    candidate = AlphaCandidate(candidate_id="prior", expression="rank(close)", fingerprint="prior")
+    packet = ResearchPacket(
+        packet_id="feedback",
+        source_manifest=["source"],
+        claims=[
+            ResearchClaim(
+                claim_id="claim",
+                text="Price reversal",
+                source_ids=["source"],
+                as_of=now,
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Price reversal",
+        created_at=now,
+    )
+    candidate = AlphaCandidate(
+        candidate_id="prior", expression="rank(close)", fingerprint="prior"
+    )
     experiment = CandidateExperiment(
         candidate=candidate,
-        simulation=SimulationResult(candidate_id="prior", operation_key="prior",
-                                    status="SUCCEEDED", execution_mode="REAL",
-                                    metrics={"sharpe": 0.09, "turnover": 0.08, "fitness": 0.02}),
-        evaluation=EvaluationDecision(candidate_id="prior", policy_version="audit",
-                                      passed=False, rejection_reasons=["LOW_SUB_UNIVERSE_SHARPE"]),
+        simulation=SimulationResult(
+            candidate_id="prior",
+            operation_key="prior",
+            status="SUCCEEDED",
+            execution_mode="REAL",
+            metrics={"sharpe": 0.09, "turnover": 0.08, "fitness": 0.02},
+        ),
+        evaluation=EvaluationDecision(
+            candidate_id="prior",
+            policy_version="audit",
+            passed=False,
+            rejection_reasons=["LOW_SUB_UNIVERSE_SHARPE"],
+        ),
     )
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Price reversal", expressions=["rank(close)"],
+        hypothesis="Price reversal",
+        expressions=["rank(close)"],
     )
-    result = AlphaGenerator(client=client, catalog=default_catalog()).generate(GenerationRequest(
-        packet=packet, prior_experiments=[experiment], selected_prompt_fields=["close"],
-    ))
+    result = AlphaGenerator(client=client, catalog=default_catalog()).generate(
+        GenerationRequest(
+            packet=packet,
+            prior_experiments=[experiment],
+            selected_prompt_fields=["close"],
+        )
+    )
     assert result.candidates
     feedback = client.complete_json.call_args.kwargs["user"]
     assert "Sub-Universe" in feedback
@@ -94,20 +131,27 @@ def test_subuniverse_failure_does_not_invent_concentration_or_sparsity() -> None
     assert "sparsity" not in feedback.lower()
 
 
-@pytest.mark.parametrize(("name", "nature"), [
-    ("cogs", "FLOW_QUARTERLY"),
-    ("receivable", "POINT_IN_TIME_STOCK"),
-    ("fnd6_cptnewqv1300_apq", "POINT_IN_TIME_STOCK"),
-])
+@pytest.mark.parametrize(
+    ("name", "nature"),
+    [
+        ("cogs", "FLOW_QUARTERLY"),
+        ("receivable", "POINT_IN_TIME_STOCK"),
+        ("fnd6_cptnewqv1300_apq", "POINT_IN_TIME_STOCK"),
+    ],
+)
 def test_accounting_economic_nature_is_not_daily_matrix(name: str, nature: str) -> None:
     assert infer_field_nature(name) == nature
     assert infer_field_frequency(name) == "quarterly"
 
 
 def test_sales_dispersion_is_a_signal_not_a_scale_denominator() -> None:
-    slots = organize_structural_field_slots([
-        "sales_estimate_stddev_quarterly", "sales_estimate_average_quarterly", "sales",
-    ])
+    slots = organize_structural_field_slots(
+        [
+            "sales_estimate_stddev_quarterly",
+            "sales_estimate_average_quarterly",
+            "sales",
+        ]
+    )
     assert "sales_estimate_stddev_quarterly" in slots.signal_fields
     assert "sales_estimate_average_quarterly" in slots.signal_fields
     assert "sales" in slots.scale_normalizers
@@ -115,15 +159,24 @@ def test_sales_dispersion_is_a_signal_not_a_scale_denominator() -> None:
 
 def test_reflection_keeps_complete_json_expression_and_provenance() -> None:
     expression = "rank(" * 50 + "close" + ")" * 50
-    experiments = [{
-        "experiment_id": f"exp-{i}", "expression": expression,
-        "hypothesis_id": "hyp-actual", "settings": {"decay": 10, "truncation": 0.08},
-        "metrics": {"sharpe": 1.41}, "failed_checks": ["UNITS_WARNING"],
-    } for i in range(5)]
-    prompt = build_finding_reflection_user_prompt(FindingReflectionInput(
-        hypothesis_statement="Inventory turnover without supplier stretching",
-        candidate_expression=expression, experiments=experiments,
-    ))
+    experiments = [
+        {
+            "experiment_id": f"exp-{i}",
+            "expression": expression,
+            "hypothesis_id": "hyp-actual",
+            "settings": {"decay": 10, "truncation": 0.08},
+            "metrics": {"sharpe": 1.41},
+            "failed_checks": ["UNITS_WARNING"],
+        }
+        for i in range(5)
+    ]
+    prompt = build_finding_reflection_user_prompt(
+        FindingReflectionInput(
+            hypothesis_statement="Inventory turnover without supplier stretching",
+            candidate_expression=expression,
+            experiments=experiments,
+        )
+    )
     rendered = prompt.split("for:\n", 1)[1].rsplit("\n\nProvide", 1)[0]
     data = json.loads(rendered)
     assert data["candidate_expression"] == expression
@@ -136,10 +189,19 @@ def test_synthetic_rationale_is_not_presented_as_empirical_evidence() -> None:
     now = datetime.now(timezone.utc)
     source = "synthetic://llm-research/pkt-test"
     packet = ResearchPacket(
-        packet_id="pkt-test", source_manifest=[source],
-        claims=[ResearchClaim(claim_id="claim-1", text="Inventory efficiency may predict returns.",
-                              source_ids=[source], as_of=now, leakage_checked=True)],
-        hypothesis="Inventory efficiency predicts returns", created_at=now,
+        packet_id="pkt-test",
+        source_manifest=[source],
+        claims=[
+            ResearchClaim(
+                claim_id="claim-1",
+                text="Inventory efficiency may predict returns.",
+                source_ids=[source],
+                as_of=now,
+                leakage_checked=True,
+            )
+        ],
+        hypothesis="Inventory efficiency predicts returns",
+        created_at=now,
     )
     prompt = compress_research_evidence(packet)
     assert "unverified" in prompt.lower()
@@ -147,21 +209,34 @@ def test_synthetic_rationale_is_not_presented_as_empirical_evidence() -> None:
 
 
 def test_quarantine_cannot_silently_remove_a_concept_component() -> None:
-    catalog = BrainCatalog(catalog_version="audit", fields=[
-        CatalogField(name=name, category="ANALYST") for name in ["mean", "stddev"]
-    ], operators=default_catalog().operators)
+    catalog = BrainCatalog(
+        catalog_version="audit",
+        fields=[
+            CatalogField(name=name, category="ANALYST") for name in ["mean", "stddev"]
+        ],
+        operators=default_catalog().operators,
+    )
     contract = DataCartographyContract(
-        mapped_concepts=[{"concept_name": "dispersion", "selected_fields": ["mean", "stddev"]}],
+        mapped_concepts=[
+            {"concept_name": "dispersion", "selected_fields": ["mean", "stddev"]}
+        ],
         final_selected_fields=["mean", "stddev"],
     )
     with pytest.raises(ValueError, match="INCOMPLETE"):
         restrict_cartography_contract(contract, catalog, ["stddev"])
 
 
-def test_historical_fields_exclude_function_calls_without_static_operator_list() -> None:
-    result = compact_historical_experiments([{
-        "experiment_id": "history", "expression": "reverse(if_else(close, group_zscore(volume, sector), open))",
-    }])
+def test_historical_fields_exclude_function_calls_without_static_operator_list() -> (
+    None
+):
+    result = compact_historical_experiments(
+        [
+            {
+                "experiment_id": "history",
+                "expression": "reverse(if_else(close, group_zscore(volume, sector), open))",
+            }
+        ]
+    )
     assert result
     assert set(result[0]["fields"]) == {"close", "volume", "open"}
 
@@ -172,8 +247,12 @@ def test_decision_prompts_do_not_force_a_source_independent_horizon() -> None:
 
 
 def test_experiment_inherits_candidate_lineage_instead_of_default_hypothesis() -> None:
-    candidate = AlphaCandidate(candidate_id="optimized", expression="rank(close)",
-                               fingerprint="audit", hypothesis_id="hyp-original")
+    candidate = AlphaCandidate(
+        candidate_id="optimized",
+        expression="rank(close)",
+        fingerprint="audit",
+        hypothesis_id="hyp-original",
+    )
     experiment = CandidateExperiment(candidate=candidate)
     assert experiment.hypothesis_id == "hyp-original"
 
@@ -185,31 +264,55 @@ def test_reflection_uses_recorded_simulation_settings_for_model_experiments() ->
         SimulationResult,
     )
 
-    candidate = AlphaCandidate(candidate_id="optimized", expression="rank(close)",
-                               fingerprint="audit", hypothesis_id="hyp-original")
-    simulation = SimulationResult(candidate_id="optimized", operation_key="sim-audit",
-                                  execution_mode=ExecutionMode.SIMULATED,
-                                  status=ExternalOperationStatus.SUCCEEDED,
-                                  metrics={"sharpe": 1.49, "fitness": 1.09},
-                                  settings={"decay": 0, "truncation": 0.05})
-    prompt = build_finding_reflection_user_prompt(FindingReflectionInput(
-        hypothesis_statement="Inventory efficiency", experiments=[CandidateExperiment(
-            candidate=candidate, simulation=simulation,
-        )],
-    ))
+    candidate = AlphaCandidate(
+        candidate_id="optimized",
+        expression="rank(close)",
+        fingerprint="audit",
+        hypothesis_id="hyp-original",
+    )
+    simulation = SimulationResult(
+        candidate_id="optimized",
+        operation_key="sim-audit",
+        execution_mode=ExecutionMode.SIMULATED,
+        status=ExternalOperationStatus.SUCCEEDED,
+        metrics={"sharpe": 1.49, "fitness": 1.09},
+        settings={"decay": 0, "truncation": 0.05},
+    )
+    prompt = build_finding_reflection_user_prompt(
+        FindingReflectionInput(
+            hypothesis_statement="Inventory efficiency",
+            experiments=[
+                CandidateExperiment(
+                    candidate=candidate,
+                    simulation=simulation,
+                )
+            ],
+        )
+    )
     rendered = prompt.split("for:\n", 1)[1].rsplit("\n\nProvide", 1)[0]
-    assert json.loads(rendered)["experiments_summary"][0]["settings"] == simulation.settings
+    assert (
+        json.loads(rendered)["experiments_summary"][0]["settings"]
+        == simulation.settings
+    )
     assert json.loads(rendered)["experiments_summary"][0]["sharpe"] == 1.49
 
 
 def test_cartographer_rejects_partial_hallucinated_concept() -> None:
     contract = DataCartographyContract(
-        mapped_concepts=[{"concept_name": "supplier financing", "selected_fields": ["close", "invented_payable"]}],
+        mapped_concepts=[
+            {
+                "concept_name": "supplier financing",
+                "selected_fields": ["close", "invented_payable"],
+            }
+        ],
         final_selected_fields=["close", "invented_payable"],
     )
     client = MagicMock()
     client.chat_turn.return_value = StepResult(
-        content=contract.model_dump_json(), tool_calls=[], assistant_message={}, finish_reason="stop",
+        content=contract.model_dump_json(),
+        tool_calls=[],
+        assistant_message={},
+        finish_reason="stop",
     )
     agent = DataCartographerAgent(llm_client=client, catalog=default_catalog())
     with pytest.raises(RuntimeError, match="without a verified mapping"):
@@ -218,10 +321,15 @@ def test_cartographer_rejects_partial_hallucinated_concept() -> None:
 
 def test_large_reflection_drops_whole_records_not_json_fragments() -> None:
     expression = "rank(" * 140 + "close" + ")" * 140
-    prompt = build_finding_reflection_user_prompt(FindingReflectionInput(
-        hypothesis_statement="Inventory efficiency", candidate_expression=expression,
-        experiments=[{"experiment_id": str(i), "expression": expression} for i in range(5)],
-    ))
+    prompt = build_finding_reflection_user_prompt(
+        FindingReflectionInput(
+            hypothesis_statement="Inventory efficiency",
+            candidate_expression=expression,
+            experiments=[
+                {"experiment_id": str(i), "expression": expression} for i in range(5)
+            ],
+        )
+    )
     rendered = prompt.split("for:\n", 1)[1].rsplit("\n\nProvide", 1)[0]
     data = json.loads(rendered)
     assert data["omitted_experiments"] > 0
@@ -233,14 +341,21 @@ def test_application_reflection_exposes_implemented_scope_and_lineage() -> None:
     from brain_research.domain.models import ResearchHypothesis
     from brain_research.llm_contracts.synthesis.schemas import SynthesisReflection
 
-    candidate = AlphaCandidate(candidate_id="optimized", expression="rank(close)",
-                                fingerprint="audit", hypothesis_id="hyp-implemented")
+    candidate = AlphaCandidate(
+        candidate_id="optimized",
+        expression="rank(close)",
+        fingerprint="audit",
+        hypothesis_id="hyp-implemented",
+    )
     generator = MagicMock()
     generator.complete_json.return_value = SynthesisReflection(
-        conclusion="Only the implemented price mechanism was tested.", confidence=0.4,
+        conclusion="Only the implemented price mechanism was tested.",
+        confidence=0.4,
     )
     finding = FindingSynthesizer(generator=generator).synthesize(
-        ResearchHypothesis(hypothesis_id="hyp-implemented", statement="Original full mechanism"),
+        ResearchHypothesis(
+            hypothesis_id="hyp-implemented", statement="Original full mechanism"
+        ),
         [CandidateExperiment(candidate=candidate)],
     )
     assert finding is not None
@@ -256,12 +371,21 @@ def test_strategic_feedback_does_not_assert_unmeasured_sparsity() -> None:
     client = MagicMock()
     client.complete_json.return_value = SynthesisReflectionDecision(
         economic_diagnosis="Sub-universe robustness failed; cause remains unverified.",
-        chosen_decision="DEEP_REFINE", target_candidate_id="audit", confidence_score=0.5,
+        chosen_decision="DEEP_REFINE",
+        target_candidate_id="audit",
+        confidence_score=0.5,
         strategic_directives=[],
     )
     decision = AlphaStrategist(client=client).reflect_and_decide_strategy(
         candidate={"candidate_id": "audit", "expression": "rank(close)"},
-        failed_checks=[{"name": "SUB_UNIVERSE_SHARPE", "result": "FAIL", "value": 0.1, "limit": 0.8}],
+        failed_checks=[
+            {
+                "name": "SUB_UNIVERSE_SHARPE",
+                "result": "FAIL",
+                "value": 0.1,
+                "limit": 0.8,
+            }
+        ],
     )
     assert decision.target_candidate_id == "audit"
     prompt = client.complete_json.call_args.kwargs["user"]

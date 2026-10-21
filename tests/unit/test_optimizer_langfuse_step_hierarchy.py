@@ -26,7 +26,9 @@ def test_optimizer_step_parent_hierarchy_and_winner_recording():
         catalog=default_catalog(), max_steps=1, modeler=mock_modeler
     )
 
-    cand = AlphaCandidate(candidate_id="cand-opt-1", expression="rank(close)", fingerprint="fp-1")
+    cand = AlphaCandidate(
+        candidate_id="cand-opt-1", expression="rank(close)", fingerprint="fp-1"
+    )
     init_sim = CandidateSimulation(
         operation_key="op-init",
         candidate_id="cand-opt-1",
@@ -44,22 +46,37 @@ def test_optimizer_step_parent_hierarchy_and_winner_recording():
 
     # Mock browser simulation that returns an improved passed candidate on first variant
     browser = MagicMock()
+
     def mock_simulate(req):
         return SimulationResult(
             operation_key=req.operation_key,
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode="SIMULATED",
-            metrics={"sharpe": 2.20, "fitness": 1.50, "turnover": 0.18, "margin": 0.0012, "pnl": 500000.0, "returns": 0.12},
+            metrics={
+                "sharpe": 2.20,
+                "fitness": 1.50,
+                "turnover": 0.18,
+                "margin": 0.0012,
+                "pnl": 500000.0,
+                "returns": 0.12,
+            },
             checks=[{"name": "LOW_SHARPE", "result": "PASS", "passed": True}],
         )
+
     browser.simulate.side_effect = mock_simulate
 
     recorded_scores = []
     created_spans = []
 
-    with patch("brain_research.application.tracing.LangfuseTracer.record_score") as mock_rec, \
-         patch("brain_research.application.tracing.LangfuseTracer.trace_span") as mock_span:
+    with (
+        patch(
+            "brain_research.application.tracing.LangfuseTracer.record_score"
+        ) as mock_rec,
+        patch(
+            "brain_research.application.tracing.LangfuseTracer.trace_span"
+        ) as mock_span,
+    ):
 
         def fake_trace_span(name, **kwargs):
             mock_obs = MagicMock()
@@ -70,8 +87,10 @@ def test_optimizer_step_parent_hierarchy_and_winner_recording():
             class DummyCM:
                 def __enter__(self):
                     return mock_obs
+
                 def __exit__(self, *args):
                     pass
+
             return DummyCM()
 
         mock_span.side_effect = fake_trace_span
@@ -104,5 +123,7 @@ def test_optimizer_step_parent_hierarchy_and_winner_recording():
         assert "optimizer_winner" in score_names
 
         # Verify observation_id was passed
-        obs_ids = [s.get("observation_id") for s in recorded_scores if s.get("observation_id")]
+        obs_ids = [
+            s.get("observation_id") for s in recorded_scores if s.get("observation_id")
+        ]
         assert len(obs_ids) > 0

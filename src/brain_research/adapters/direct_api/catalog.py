@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 _BASELINE_FIELDS = {f["name"]: f for f in BRAIN_FIELDS_CATALOG if "name" in f}
 
+
 def _optional_text(value: object) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
@@ -67,8 +68,6 @@ def _is_event_like_metadata(
         "news" in category_text or "news" in dataset_text or "ravenpack" in dataset_text
     )
     return is_news_metadata and normalized_type in {"vector", "matrix"}
-
-
 
 
 def _field_specs(value: object) -> list[CatalogField]:
@@ -720,5 +719,3 @@ def _operator_specs(value: object) -> list[CatalogOperator]:
             example=example,
         )
     ]
-
-

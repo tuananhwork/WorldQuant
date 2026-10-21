@@ -13,7 +13,12 @@ def test_vfr_compatibility_sets_catalog_supported(monkeypatch):
     """Verify that _select_prompt_fields sets catalog_supported=True in compatibility dict when VFR succeeds."""
     cat = default_catalog()
     packet = MagicMock()
-    packet.target_field_descriptions = ["operating cash flow", "asset turnover", "capital expenditure", "liabilities"]
+    packet.target_field_descriptions = [
+        "operating cash flow",
+        "asset turnover",
+        "capital expenditure",
+        "liabilities",
+    ]
     packet.target_data_descriptions = None
     packet.target_field_keywords = []
     packet.target_categories = []
@@ -27,7 +32,7 @@ def test_vfr_compatibility_sets_catalog_supported(monkeypatch):
     # Mock retrieve_fields_by_vector_descriptions to return 4 valid fields
     monkeypatch.setattr(
         "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",
-        lambda **kwargs: ["returns", "volume", "open", "close"]
+        lambda **kwargs: ["returns", "volume", "open", "close"],
     )
 
     fields = _select_prompt_fields(cat, packet)
@@ -37,13 +42,14 @@ def test_vfr_compatibility_sets_catalog_supported(monkeypatch):
     assert compat.get("catalog_supported") is True
 
 
-def test_generator_does_not_block_when_vfr_fields_provided_with_allocation_contract(monkeypatch):
+def test_generator_does_not_block_when_vfr_fields_provided_with_allocation_contract(
+    monkeypatch,
+):
     """Verify AlphaGenerator.generate_batch does not raise CatalogContextUnsupportedError when VFR fields are supported."""
     cat = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Test alpha hypothesis",
-        expressions=["rank(returns)"]
+        hypothesis="Test alpha hypothesis", expressions=["rank(returns)"]
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=cat)
@@ -68,7 +74,7 @@ def test_generator_does_not_block_when_vfr_fields_provided_with_allocation_contr
             "catalog_supported": True,
             "matched_proxies": ["returns", "volume", "open", "close"],
             "unmatched_proxies": [],
-        }
+        },
     )
 
     allocation_contract_data = {
@@ -91,13 +97,15 @@ def test_generator_does_not_block_when_vfr_fields_provided_with_allocation_contr
     assert len(result.candidates) == 1
     assert result.candidates[0].expression == "rank(returns)"
 
-def test_generator_tolerates_missing_catalog_supported_flag_when_is_supported_is_true(monkeypatch):
+
+def test_generator_tolerates_missing_catalog_supported_flag_when_is_supported_is_true(
+    monkeypatch,
+):
     """Verify AlphaGenerator.generate tolerates missing catalog_supported flag if is_supported is True."""
     cat = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Test alpha hypothesis",
-        expressions=["rank(returns)"]
+        hypothesis="Test alpha hypothesis", expressions=["rank(returns)"]
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=cat)
@@ -122,7 +130,7 @@ def test_generator_tolerates_missing_catalog_supported_flag_when_is_supported_is
             # catalog_supported omitted!
             "matched_proxies": ["returns", "volume", "open", "close"],
             "unmatched_proxies": [],
-        }
+        },
     )
 
     allocation_contract_data = {
@@ -142,4 +150,3 @@ def test_generator_tolerates_missing_catalog_supported_flag_when_is_supported_is
         allocation_contract=allocation_contract_data,
     )
     assert len(result.candidates) == 1
-

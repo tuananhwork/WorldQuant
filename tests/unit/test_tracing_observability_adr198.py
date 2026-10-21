@@ -95,7 +95,13 @@ def test_evaluate_agent_output_includes_batch_overview_and_rejection_reasons() -
         candidate_id=cand1.candidate_id,
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 1.75, "fitness": 1.11, "turnover": 0.35, "pnl": 7000000.0, "returns": 0.142},
+        metrics={
+            "sharpe": 1.75,
+            "fitness": 1.11,
+            "turnover": 0.35,
+            "pnl": 7000000.0,
+            "returns": 0.142,
+        },
         checks=[
             {"name": "LOW_SHARPE", "result": "PASS"},
             {"name": "LOW_FITNESS", "result": "PASS"},
@@ -113,7 +119,13 @@ def test_evaluate_agent_output_includes_batch_overview_and_rejection_reasons() -
         candidate_id=cand2.candidate_id,
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": 0.80, "fitness": 0.30, "turnover": 0.50, "pnl": 100000.0, "returns": 0.04},
+        metrics={
+            "sharpe": 0.80,
+            "fitness": 0.30,
+            "turnover": 0.50,
+            "pnl": 100000.0,
+            "returns": 0.04,
+        },
         checks=[
             {"name": "LOW_SHARPE", "result": "FAIL"},
             {"name": "LOW_FITNESS", "result": "FAIL"},
@@ -125,16 +137,26 @@ def test_evaluate_agent_output_includes_batch_overview_and_rejection_reasons() -
         "iteration_id": "iteration-1",
         "candidate": cand1.model_dump(mode="json"),
         "simulation": sim1.model_dump(mode="json"),
-        "candidate_batch": [cand1.model_dump(mode="json"), cand2.model_dump(mode="json")],
-        "simulation_batch": [sim1.model_dump(mode="json"), sim2.model_dump(mode="json")],
+        "candidate_batch": [
+            cand1.model_dump(mode="json"),
+            cand2.model_dump(mode="json"),
+        ],
+        "simulation_batch": [
+            sim1.model_dump(mode="json"),
+            sim2.model_dump(mode="json"),
+        ],
         "evaluation_policy": {"version": "p1", "min_sharpe": 1.25, "min_fitness": 1.0},
     }
 
     result = _evaluate(state)
 
     # 1. rejection_reasons must be present in top-level output
-    assert "rejection_reasons" in result, "Expected rejection_reasons in top-level output"
-    assert "CONCENTRATED_WEIGHT" in str(result["rejection_reasons"]) or "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT" in str(result["rejection_reasons"])
+    assert "rejection_reasons" in result, (
+        "Expected rejection_reasons in top-level output"
+    )
+    assert "CONCENTRATED_WEIGHT" in str(
+        result["rejection_reasons"]
+    ) or "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT" in str(result["rejection_reasons"])
 
     # 2. batch_overview must summarize all evaluated candidates in the batch
     assert "batch_overview" in result or "batch_summary" in result
@@ -145,6 +167,7 @@ def test_evaluate_agent_output_includes_batch_overview_and_rejection_reasons() -
 
     # 3. best_composite_score must be present
     assert "best_composite_score" in result or "composite_score" in result
+
 
 def test_data_cartographer_output_summary_includes_contract_fields() -> None:
     """Verify that _extract_node_output_summary for data_cartographer_agent extracts
@@ -198,10 +221,12 @@ def test_analyze_output_summary_prunes_bloat_and_fixes_failure_category() -> Non
 
     # 1. failure_category must be a clean failure code without '('
     assert "(" not in summary.get("failure_category", "")
-    assert summary.get("failure_category") in ("CONCENTRATED_WEIGHT", "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT")
+    assert summary.get("failure_category") in (
+        "CONCENTRATED_WEIGHT",
+        "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+    )
 
     # 2. diagnostic_report must be pruned (no huge_nested_field)
     diag_rep = summary.get("diagnostic_report", {})
     assert "huge_nested_field_1" not in diag_rep
     assert "huge_nested_field_2" not in diag_rep
-

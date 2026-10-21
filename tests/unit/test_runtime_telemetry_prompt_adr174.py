@@ -41,7 +41,11 @@ def test_compact_experiment_feedback_includes_full_spectrum_metrics():
 
     # Must contain full-spectrum telemetry
     assert "Return: 6.10%" in line or "Return: 6.1%" in line
-    assert "Margin: 5.8 bps" in line or "Margin: 0.000584" in line or "Margin: 5.84 bps" in line
+    assert (
+        "Margin: 5.8 bps" in line
+        or "Margin: 0.000584" in line
+        or "Margin: 5.84 bps" in line
+    )
     assert "Drawdown: 11.79%" in line or "MaxDD: 11.8%" in line
     assert "Holdings: 965L/1027S" in line or "Holdings: 965L / 1027S" in line
 
@@ -112,7 +116,7 @@ def test_field_formatting_includes_update_frequency_and_nature():
                 max_args=1,
                 signature="rank(x)",
             )
-        ]
+        ],
     )
 
     formatted = _format_prompt_fields(cat, ["quarterly_cfps", "daily_returns"])

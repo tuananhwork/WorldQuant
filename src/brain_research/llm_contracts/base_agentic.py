@@ -42,9 +42,7 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
         ...
 
     @abstractmethod
-    def fallback_synthesis(
-        self, payload: InputT, observations: list[Any]
-    ) -> OutputT:
+    def fallback_synthesis(self, payload: InputT, observations: list[Any]) -> OutputT:
         """Deterministic fallback synthesis when LLM tool-calling fails or times out."""
         ...
 
@@ -81,7 +79,11 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                     messages=messages,
                     tools=openai_tools,
                     temperature=effective_temp,
-                    metadata={**(metadata or {}), "task_name": self.task_name, "turn": turn + 1},
+                    metadata={
+                        **(metadata or {}),
+                        "task_name": self.task_name,
+                        "turn": turn + 1,
+                    },
                 )
             except Exception as exc:
                 logger.warning(
@@ -158,11 +160,7 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                         clean_lines.append(
                             f"- {fname} [category={cat}, dataset={ds}, description={desc}]"
                         )
-                elif (
-                    isinstance(item, str)
-                    and item.strip()
-                    and item not in seen_fnames
-                ):
+                elif isinstance(item, str) and item.strip() and item not in seen_fnames:
                     seen_fnames.add(item.strip())
                     clean_lines.append(f"- {item.strip()}")
 
@@ -215,7 +213,9 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                 )
 
         # [GUARD:FAIL_CLOSED] Fail-closed: Never patch or synthesize fake contracts in Python (ADR-212, ADR-213)
-        if hasattr(self, "fallback_synthesis") and callable(getattr(self, "fallback_synthesis")):
+        if hasattr(self, "fallback_synthesis") and callable(
+            getattr(self, "fallback_synthesis")
+        ):
             logger.warning(
                 "%s: All schema finalize attempts failed (%s). Invoking fallback_synthesis.",
                 self.task_name,

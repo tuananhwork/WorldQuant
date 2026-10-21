@@ -21,11 +21,27 @@ def test_generation_user_prompt_serializes_field_specifications() -> None:
     gen_input = AlphaGenerationInput(
         hypothesis_statement="Earnings surprises with IV term structure steepening.",
         hypothesis_id="hyp-test",
-        candidate_fields=["actual_eps_value_quarterly", "anl4_afv4_eps_mean", "implied_volatility_call_30"],
+        candidate_fields=[
+            "actual_eps_value_quarterly",
+            "anl4_afv4_eps_mean",
+            "implied_volatility_call_30",
+        ],
         field_specifications={
-            "actual_eps_value_quarterly": {"name": "actual_eps_value_quarterly", "cadence": "QUARTERLY", "unit": "DOLLAR_PER_SHARE"},
-            "anl4_afv4_eps_mean": {"name": "anl4_afv4_eps_mean", "cadence": "ANNUAL", "unit": "DOLLAR_PER_SHARE"},
-            "implied_volatility_call_30": {"name": "implied_volatility_call_30", "cadence": "DAILY", "subuniverse_suitability": "LARGE_CAP_ONLY"},
+            "actual_eps_value_quarterly": {
+                "name": "actual_eps_value_quarterly",
+                "cadence": "QUARTERLY",
+                "unit": "DOLLAR_PER_SHARE",
+            },
+            "anl4_afv4_eps_mean": {
+                "name": "anl4_afv4_eps_mean",
+                "cadence": "ANNUAL",
+                "unit": "DOLLAR_PER_SHARE",
+            },
+            "implied_volatility_call_30": {
+                "name": "implied_volatility_call_30",
+                "cadence": "DAILY",
+                "subuniverse_suitability": "LARGE_CAP_ONLY",
+            },
         },
     )
 

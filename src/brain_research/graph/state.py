@@ -204,12 +204,16 @@ def make_terminal_summary(
     """Build a complete, non-ambiguous terminal summary for trace/checkpoint use."""
 
     hypothesis_id = (
-        state.current_hypothesis.hypothesis_id if state.current_hypothesis
-        else state.hypothesis_card.hypothesis_id if state.hypothesis_card else None
+        state.current_hypothesis.hypothesis_id
+        if state.current_hypothesis
+        else state.hypothesis_card.hypothesis_id
+        if state.hypothesis_card
+        else None
     )
     candidate_id = state.candidate.candidate_id if state.candidate else None
     scoped_experiments = [
-        experiment for experiment in state.experiments
+        experiment
+        for experiment in state.experiments
         if (hypothesis_id is None or experiment.hypothesis_id == hypothesis_id)
         and (candidate_id is None or experiment.candidate.candidate_id == candidate_id)
     ]
@@ -217,10 +221,18 @@ def make_terminal_summary(
     if candidate_id:
         scoped_candidate_ids.add(candidate_id)
     simulation = state.simulation
-    if simulation and (hypothesis_id or candidate_id) and simulation.candidate_id not in scoped_candidate_ids:
+    if (
+        simulation
+        and (hypothesis_id or candidate_id)
+        and simulation.candidate_id not in scoped_candidate_ids
+    ):
         simulation = None
     submission = state.submission
-    if submission and (hypothesis_id or candidate_id) and submission.candidate_id not in scoped_candidate_ids:
+    if (
+        submission
+        and (hypothesis_id or candidate_id)
+        and submission.candidate_id not in scoped_candidate_ids
+    ):
         submission = None
     latest_experiment = scoped_experiments[-1] if scoped_experiments else None
     experiment_simulations = [
@@ -241,7 +253,11 @@ def make_terminal_summary(
     )
     if simulation_attempted is None:
         simulation_attempted = bool(simulation or experiment_simulations)
-    if simulation_attempted and simulation_status is None and aggregate_simulation is not None:
+    if (
+        simulation_attempted
+        and simulation_status is None
+        and aggregate_simulation is not None
+    ):
         simulation_status = getattr(
             aggregate_simulation.status, "value", aggregate_simulation.status
         )
@@ -253,12 +269,24 @@ def make_terminal_summary(
         )
     if evaluation_status is None and simulation is not None and simulation_attempted:
         evaluation_status = state.evaluation_status
-    if simulation_attempted and evaluation_status is None and aggregate_evaluation is not None:
+    if (
+        simulation_attempted
+        and evaluation_status is None
+        and aggregate_evaluation is not None
+    ):
         evaluation_status = "PASSED" if aggregate_evaluation.passed else "FAILED"
     if simulation_attempted and evaluation_status is None and experiment_evaluations:
         evaluation_status = "PASSED" if experiment_evaluations[-1].passed else "FAILED"
-    successful_simulations = [item for item in experiment_simulations if item.status == ExternalOperationStatus.SUCCEEDED]
-    if metrics_completeness == "unknown" and simulation_attempted and successful_simulations:
+    successful_simulations = [
+        item
+        for item in experiment_simulations
+        if item.status == ExternalOperationStatus.SUCCEEDED
+    ]
+    if (
+        metrics_completeness == "unknown"
+        and simulation_attempted
+        and successful_simulations
+    ):
         has_metrics = all(
             bool(item.metrics) and bool(item.metric_sets)
             for item in successful_simulations

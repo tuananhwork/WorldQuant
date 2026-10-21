@@ -742,7 +742,14 @@ def _sync_os_pnl(args: argparse.Namespace) -> int:
             print(json.dumps({"status": "SUCCEEDED", "synced_os_alphas": count}))
             return 0
         else:
-            print(json.dumps({"status": "SKIPPED", "reason": "adapter does not support sync_os_daily_pnl"}))
+            print(
+                json.dumps(
+                    {
+                        "status": "SKIPPED",
+                        "reason": "adapter does not support sync_os_daily_pnl",
+                    }
+                )
+            )
             return 0
     except Exception as exc:
         print(json.dumps({"status": "FAILED", "error": str(exc)}))

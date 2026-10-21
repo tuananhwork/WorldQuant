@@ -124,10 +124,17 @@ def test_subindustry_prioritized_over_vendor_cluster_even_when_query_has_top3000
     selected_names = [getattr(f, "name", str(f)) for f in selected]
 
     # subindustry MUST be selected as the primary group classification
-    assert "subindustry" in selected_names, f"subindustry was omitted in favor of vendor cluster: {selected_names}"
+    assert "subindustry" in selected_names, (
+        f"subindustry was omitted in favor of vendor cluster: {selected_names}"
+    )
     # pv13_h_min10_top3000_sector MUST NOT be preferred over canonical subindustry
-    if "pv13_h_min10_top3000_sector" in selected_names and "subindustry" in selected_names:
-        assert selected_names.index("subindustry") < selected_names.index("pv13_h_min10_top3000_sector")
+    if (
+        "pv13_h_min10_top3000_sector" in selected_names
+        and "subindustry" in selected_names
+    ):
+        assert selected_names.index("subindustry") < selected_names.index(
+            "pv13_h_min10_top3000_sector"
+        )
 
 
 def test_format_prompt_fields_anchors_canonical_groupings_in_slots():

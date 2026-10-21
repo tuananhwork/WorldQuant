@@ -38,6 +38,7 @@ from brain_research.llm_contracts.strategist import (
 
 logger = logging.getLogger(__name__)
 
+
 def _is_timeout_error(exc: BaseException) -> bool:
     name = exc.__class__.__name__
     msg = str(exc).lower()
@@ -45,7 +46,6 @@ def _is_timeout_error(exc: BaseException) -> bool:
 
 
 class AlphaStrategist:
-
     def __init__(
         self,
         *,
@@ -412,7 +412,8 @@ class AlphaStrategist:
         strategist_input = StrategistInput(
             candidate_id=cand_id,
             expression=cand_expr,
-            hypothesis_id=cand_hyp_id or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
+            hypothesis_id=cand_hyp_id
+            or (getattr(hypothesis, "hypothesis_id", "N/A") if hypothesis else "N/A"),
             hypothesis_statement=hyp_statement or "N/A",
             factor_category=hyp_category or "N/A",
             simulation_scorecard=user_payload.get("simulation_scorecard", {}),
@@ -430,12 +431,18 @@ class AlphaStrategist:
                 f for f in thematic_fields if f.lower() not in all_excluded_fields
             ],
             grouping_fields=grouping_fields,
-            all_policy_checks_passed=user_payload.get("all_policy_checks_passed", False),
+            all_policy_checks_passed=user_payload.get(
+                "all_policy_checks_passed", False
+            ),
             promotion_guidance=user_payload.get("promotion_guidance"),
         )
 
         client = self.client
-        if client is None and getattr(self, "generator", None) is not None and hasattr(self.generator, "client"):
+        if (
+            client is None
+            and getattr(self, "generator", None) is not None
+            and hasattr(self.generator, "client")
+        ):
             client = getattr(self.generator, "client")
 
         if client is not None and hasattr(client, "complete_json"):
@@ -562,4 +569,3 @@ class AlphaStrategist:
                     )
                 ],
             )
-

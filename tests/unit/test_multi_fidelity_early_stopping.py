@@ -229,7 +229,9 @@ def test_screening_filter_passes_promising_candidate_to_full_simulation():
             default_full_sharpe=1.45,
         )
         compiler = ExpressionCompiler(default_catalog())
-        candidate = compiler.compile(candidate_id="c-good", expression="rank(close - open)")
+        candidate = compiler.compile(
+            candidate_id="c-good", expression="rank(close - open)"
+        )
         packet = _make_dummy_packet()
         policy = PolicySnapshot(
             version="p-screen-pass",

@@ -79,7 +79,9 @@ def test_dedupe_syncs_candidate_queue_when_batch_has_partial_duplicates() -> Non
     dedupe_fn = _dedupe(duplicate_check=mock_dup_check)
     res = dedupe_fn(state.model_dump(mode="json"))
 
-    remaining_queue_ids = [item["candidate_id"] for item in (res.get("candidate_queue") or [])]
+    remaining_queue_ids = [
+        item["candidate_id"] for item in (res.get("candidate_queue") or [])
+    ]
     assert "c1" not in remaining_queue_ids, (
         f"Duplicate candidate c1 remained in candidate_queue: {remaining_queue_ids}"
     )
@@ -88,7 +90,9 @@ def test_dedupe_syncs_candidate_queue_when_batch_has_partial_duplicates() -> Non
 
 def test_optimize_agent_viability_gate_matches_router_conditions() -> None:
     """_optimize_agent must admit candidates that _route_after_research_decision routes to it."""
-    cand = AlphaCandidate(candidate_id="c-near", expression="rank(close)", fingerprint="fp-near")
+    cand = AlphaCandidate(
+        candidate_id="c-near", expression="rank(close)", fingerprint="fp-near"
+    )
     sim = SimulationResult(
         operation_key="op-near",
         candidate_id="c-near",
@@ -128,7 +132,10 @@ def test_optimize_agent_viability_gate_matches_router_conditions() -> None:
     mock_opt_result.best_metrics = {"sharpe": 1.22}
     mock_opt_result.iterations_run = 1
     mock_opt_result.simulations_run = 2
-    mock_opt_result.model_dump.return_value = {"candidate_id": "c-near", "improved": False}
+    mock_opt_result.model_dump.return_value = {
+        "candidate_id": "c-near",
+        "improved": False,
+    }
     mock_engine.optimize.return_value = mock_opt_result
 
     opt_node = _optimize_agent(browser=mock_browser, optimizer_engine=mock_engine)
@@ -140,9 +147,13 @@ def test_optimize_agent_viability_gate_matches_router_conditions() -> None:
     assert opt_res.get("optimization_report") is not None
 
 
-def test_route_after_research_decision_checks_eval_belongs_to_candidate_on_passed() -> None:
+def test_route_after_research_decision_checks_eval_belongs_to_candidate_on_passed() -> (
+    None
+):
     """Stale passed evaluation from an old candidate must not route a new unevaluated candidate to optimize/submit."""
-    new_cand = AlphaCandidate(candidate_id="cand-new", expression="rank(open)", fingerprint="fp-new")
+    new_cand = AlphaCandidate(
+        candidate_id="cand-new", expression="rank(open)", fingerprint="fp-new"
+    )
     stale_eval = EvaluationDecision(
         candidate_id="cand-old",
         policy_version="v1",
@@ -189,7 +200,12 @@ def test_browser_simulate_isolates_timeout_in_batch() -> None:
                 candidate_id="c0",
                 execution_mode=ExecutionMode.SIMULATED,
                 status=ExternalOperationStatus.SUCCEEDED,
-                metrics={"sharpe": 1.40, "fitness": 1.10, "turnover": 0.20, "pnl": 2000000.0},
+                metrics={
+                    "sharpe": 1.40,
+                    "fitness": 1.10,
+                    "turnover": 0.20,
+                    "pnl": 2000000.0,
+                },
             )
         raise BrowserOperationTimeoutError(req.operation_key)
 
@@ -202,7 +218,10 @@ def test_browser_simulate_isolates_timeout_in_batch() -> None:
         f"Expected run status RUNNING when at least one candidate in batch succeeded, got {res.get('status')}"
     )
     assert res.get("simulation", {}).get("candidate_id") == "c0"
-    assert res.get("simulation", {}).get("status") == ExternalOperationStatus.SUCCEEDED.value
+    assert (
+        res.get("simulation", {}).get("status")
+        == ExternalOperationStatus.SUCCEEDED.value
+    )
 
 
 def test_route_after_persist_breaks_blocked_candidate_loop() -> None:

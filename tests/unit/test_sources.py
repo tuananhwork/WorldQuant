@@ -81,9 +81,7 @@ SAMPLE_SEC_JSON = json.dumps(
 
 def test_build_thematic_sources_momentum():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
-    sources = build_research_sources(
-        topic="momentum", allowed_hosts=hosts
-    )
+    sources = build_research_sources(topic="momentum", allowed_hosts=hosts)
     assert len(sources) >= 1
     assert any("export.arxiv.org" in s and "momentum" in s for s in sources)
     assert any("fred.stlouisfed.org" in s for s in sources)
@@ -91,9 +89,7 @@ def test_build_thematic_sources_momentum():
 
 def test_build_thematic_sources_valuation():
     hosts = ["export.arxiv.org", "fred.stlouisfed.org", "data.sec.gov"]
-    sources = build_research_sources(
-        topic="valuation", allowed_hosts=hosts
-    )
+    sources = build_research_sources(topic="valuation", allowed_hosts=hosts)
     assert any("export.arxiv.org" in s and "valuation" in s for s in sources)
     assert any("fred.stlouisfed.org" in s for s in sources)
 

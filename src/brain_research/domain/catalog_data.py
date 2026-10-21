@@ -1735,7 +1735,13 @@ def infer_field_frequency(name: str) -> str:
     words = set(re.split(r"[^a-zA-Z0-9]+", low))
 
     quarterly_keywords = {
-        "cogs", "receivable", "receivables", "payable", "payables", "apq", "arq",
+        "cogs",
+        "receivable",
+        "receivables",
+        "payable",
+        "payables",
+        "apq",
+        "arq",
         "quarterly",
         "eps",
         "fnd6",
@@ -1820,7 +1826,8 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     if (
         cat_upper in {"CLASSIFICATION", "GROUP"}
         or data_type_clean in {"group", "classification"}
-        or low in {
+        or low
+        in {
             "country",
             "exchange",
             "sector",
@@ -1873,7 +1880,16 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
         return "FINANCIAL_RATIO"
 
     # Balance-sheet identity takes precedence over dataset/cadence tokens such as fnd6.
-    if words & {"receivable", "receivables", "payable", "payables", "apq", "arq", "inventory", "invtq"}:
+    if words & {
+        "receivable",
+        "receivables",
+        "payable",
+        "payables",
+        "apq",
+        "arq",
+        "inventory",
+        "invtq",
+    }:
         return "POINT_IN_TIME_STOCK"
 
     # 6. Fundamental Flows (Income Statement / Cash Flow Statement)
@@ -2209,7 +2225,14 @@ def is_valid_alpha_matrix_field(
     if getattr(field_meta, "is_event", False) is True:
         return False
     data_type = str(getattr(field_meta, "data_type", "") or "").lower().strip()
-    if data_type in ("event", "event_type", "event-type", "vector", "group", "classification"):
+    if data_type in (
+        "event",
+        "event_type",
+        "event-type",
+        "vector",
+        "group",
+        "classification",
+    ):
         return False
 
     # 2. Check cross-sectional coverage
@@ -2220,6 +2243,7 @@ def is_valid_alpha_matrix_field(
             from brain_research.application.context_compiler import (
                 CANONICAL_FUNDAMENTAL_FIELDS,
             )
+
             eff_cov = (
                 0.90
                 if f_name in CANONICAL_FUNDAMENTAL_FIELDS and float(cov) >= 0.50
@@ -2227,7 +2251,7 @@ def is_valid_alpha_matrix_field(
             )
             if eff_cov < min_coverage:
                 return False
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             pass
 
     # 3. Check delay if max_delay specified
@@ -2237,7 +2261,7 @@ def is_valid_alpha_matrix_field(
             try:
                 if int(del_val) > max_delay:
                     return False
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 pass
 
     return True

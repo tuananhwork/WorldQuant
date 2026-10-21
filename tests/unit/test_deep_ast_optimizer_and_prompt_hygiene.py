@@ -42,11 +42,21 @@ def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:
 def test_prompt_hygiene_and_llm_prompt_rules_compliance():
     """Verify system prompt in generator has no additive bias or sample formulas and adheres to LLM_PROMPT_RULES.md."""
     # 1. ABSTRACT_MATH_PRIMITIVES must include scale-neutral ratio guidance and directional symmetry
-    assert "Extensive accounting variables" in ABSTRACT_MATH_PRIMITIVES or "Scale Invariance" in ABSTRACT_MATH_PRIMITIVES
-    assert "Directional" in ABSTRACT_MATH_PRIMITIVES or "Symmetry" in ABSTRACT_MATH_PRIMITIVES or "reversal" in ABSTRACT_MATH_PRIMITIVES.lower()
+    assert (
+        "Extensive accounting variables" in ABSTRACT_MATH_PRIMITIVES
+        or "Scale Invariance" in ABSTRACT_MATH_PRIMITIVES
+    )
+    assert (
+        "Directional" in ABSTRACT_MATH_PRIMITIVES
+        or "Symmetry" in ABSTRACT_MATH_PRIMITIVES
+        or "reversal" in ABSTRACT_MATH_PRIMITIVES.lower()
+    )
 
     # 2. No Vietnamese characters in ABSTRACT_MATH_PRIMITIVES
-    vietnamese_char_pattern = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.IGNORECASE)
+    vietnamese_char_pattern = re.compile(
+        r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
+        re.IGNORECASE,
+    )
     assert not vietnamese_char_pattern.search(ABSTRACT_MATH_PRIMITIVES)
 
     # 3. Create generator instance and verify full prompt
@@ -72,9 +82,13 @@ def test_prompt_hygiene_and_llm_prompt_rules_compliance():
     )
     # Generate prompt context
     # structural_guidance should NOT prescribe "combine components additively or as a controlled difference"
-    sys_prompt = gen._build_system_prompt(packet=packet, prompt_fields=["cashflow_op", "debt"])
+    sys_prompt = gen._build_system_prompt(
+        packet=packet, prompt_fields=["cashflow_op", "debt"]
+    )
 
-    assert "combine components additively or as a controlled difference" not in sys_prompt
+    assert (
+        "combine components additively or as a controlled difference" not in sys_prompt
+    )
     assert not vietnamese_char_pattern.search(sys_prompt)
 
 
@@ -88,8 +102,16 @@ def test_optimizer_decommission_mechanical_string_wrapping():
     variants = engine.generate_optimization_variants(
         expression=expr,
         observed_turnover=0.45,
-        rejection_reasons=["CONCENTRATED_WEIGHT", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE"],
-        failing_checks=["CONCENTRATED_WEIGHT", "LOW_FITNESS", "LOW_SUB_UNIVERSE_SHARPE"],
+        rejection_reasons=[
+            "CONCENTRATED_WEIGHT",
+            "LOW_FITNESS",
+            "LOW_SUB_UNIVERSE_SHARPE",
+        ],
+        failing_checks=[
+            "CONCENTRATED_WEIGHT",
+            "LOW_FITNESS",
+            "LOW_SUB_UNIVERSE_SHARPE",
+        ],
         observed_sharpe=1.63,
     )
     # 1. No mechanical wrappers: generated variants are valid AST parameter variants (ADR-216)
@@ -108,7 +130,10 @@ def test_optimizer_100_percent_llm_sourced_variants():
         "cand-llm-2",
         "group_neutralize(ts_decay_linear(divide(group_rank(close, subindustry), group_rank(adv20, subindustry)), 8), subindustry)",
     )
-    mock_modeler.refine_candidate_with_llm.return_value = [llm_candidate_1, llm_candidate_2]
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        llm_candidate_1,
+        llm_candidate_2,
+    ]
 
     engine = AlphaOptimizerEngine(catalog=catalog, max_steps=2, modeler=mock_modeler)
     expr = "subtract(group_rank(close, subindustry), group_rank(vwap, subindustry))"
@@ -152,9 +177,23 @@ def test_modeler_refinement_prompt_quantitative_diagnostic_packet():
             "max_weight": 0.14,
         },
         checks=[
-            {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "FAIL", "value": 0.82, "limit": 1.00},
-            {"name": "UNITS", "result": "FAIL", "message": "Dimensional mismatch at max(adv20, 100)"},
-            {"name": "CONCENTRATED_WEIGHT", "result": "FAIL", "value": 0.14, "limit": 0.10},
+            {
+                "name": "LOW_SUB_UNIVERSE_SHARPE",
+                "result": "FAIL",
+                "value": 0.82,
+                "limit": 1.00,
+            },
+            {
+                "name": "UNITS",
+                "result": "FAIL",
+                "message": "Dimensional mismatch at max(adv20, 100)",
+            },
+            {
+                "name": "CONCENTRATED_WEIGHT",
+                "result": "FAIL",
+                "value": 0.14,
+                "limit": 0.10,
+            },
         ],
     )
     evaluation = EvaluationDecision(
@@ -209,9 +248,13 @@ def test_decision_promotion_inverted_viability():
     catalog = default_catalog()
     mock_modeler = MagicMock()
     mock_modeler.refine_candidate_with_llm.return_value = [
-        _make_candidate("cand-inv-rev", "group_neutralize(rank(reverse(returns)), industry)")
+        _make_candidate(
+            "cand-inv-rev", "group_neutralize(rank(reverse(returns)), industry)"
+        )
     ]
-    real_optimizer = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
+    real_optimizer = AlphaOptimizerEngine(
+        catalog=catalog, max_steps=1, modeler=mock_modeler
+    )
     mock_browser = MagicMock()
     mock_browser.simulate.side_effect = lambda req: SimulationResult(
         operation_key=req.operation_key,
@@ -236,7 +279,12 @@ def test_decision_promotion_inverted_viability():
         candidate_id="cand-inv",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.SIMULATED,
-        metrics={"sharpe": -1.15, "fitness": -0.60, "turnover": 0.20, "pnl": -1500000.0},
+        metrics={
+            "sharpe": -1.15,
+            "fitness": -0.60,
+            "turnover": 0.20,
+            "pnl": -1500000.0,
+        },
     )
     policy = EvaluationPolicy(version="1.0", min_sharpe=1.25, min_fitness=1.0)
 
@@ -250,7 +298,9 @@ def test_decision_promotion_inverted_viability():
     ).to_state()
 
     _ = node_fn(state)
-    assert mock_browser.simulate.called, "Expected browser.simulate to be called for inverted viable candidate"
+    assert mock_browser.simulate.called, (
+        "Expected browser.simulate to be called for inverted viable candidate"
+    )
 
 
 def test_pure_grammar_zero_priming_compliance():
@@ -284,7 +334,9 @@ def test_pure_grammar_zero_priming_compliance():
 
     # 2. Check AlphaModeler refinement prompt
     mock_modeler = AlphaModeler(catalog=default_catalog())
-    test_cand = _make_candidate("cand-refine-test", "group_neutralize(rank(close), subindustry)")
+    test_cand = _make_candidate(
+        "cand-refine-test", "group_neutralize(rank(close), subindustry)"
+    )
     refine_sys_prompt, refine_user_prompt = mock_modeler._build_refinement_prompt(
         candidate=test_cand,
         failed_checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
@@ -328,7 +380,9 @@ def test_pure_grammar_zero_priming_compliance():
         claims=[claim],
         created_at=datetime.now(timezone.utc),
     )
-    gen_sys_prompt = gen._build_system_prompt(packet=packet, prompt_fields=["cashflow_op", "debt"])
+    gen_sys_prompt = gen._build_system_prompt(
+        packet=packet, prompt_fields=["cashflow_op", "debt"]
+    )
     assert lint_prompt_compliance(gen_sys_prompt) == [], (
         f"AlphaGenerator system prompt has compliance violations: {lint_prompt_compliance(gen_sys_prompt)}"
     )
@@ -346,5 +400,3 @@ def test_pure_grammar_zero_priming_compliance():
         assert snippet.lower() not in ABSTRACT_MATH_PRIMITIVES.lower(), (
             f"Found forbidden priming snippet '{snippet}' in ABSTRACT_MATH_PRIMITIVES"
         )
-
-

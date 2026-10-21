@@ -40,27 +40,90 @@ def mock_catalog() -> BrainCatalog:
     return BrainCatalog(
         catalog_version="test-cat-145",
         fields=[
-            CatalogField(name="close", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, metadata_status="authoritative"),
-            CatalogField(name="open", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, metadata_status="authoritative"),
-            CatalogField(name="high", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, metadata_status="authoritative"),
-            CatalogField(name="low", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, metadata_status="authoritative"),
-            CatalogField(name="vwap", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, metadata_status="authoritative"),
-            CatalogField(name="volume", category="PRICE_VOLUME", data_type="matrix", coverage=1.0, metadata_status="authoritative"),
-            CatalogField(name="subindustry", category="GROUP", data_type="group", metadata_status="authoritative"),
+            CatalogField(
+                name="close",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="open",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="high",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="low",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="vwap",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="volume",
+                category="PRICE_VOLUME",
+                data_type="matrix",
+                coverage=1.0,
+                metadata_status="authoritative",
+            ),
+            CatalogField(
+                name="subindustry",
+                category="GROUP",
+                data_type="group",
+                metadata_status="authoritative",
+            ),
         ],
         operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="subtract", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="multiply", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="divide", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="group_neutralize", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="log", min_args=1, max_args=1, metadata_status="authoritative"),
+            CatalogOperator(
+                name="add", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="subtract", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="multiply", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="divide", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="group_neutralize",
+                min_args=2,
+                max_args=2,
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="ts_decay_linear",
+                min_args=2,
+                max_args=2,
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="log", min_args=1, max_args=1, metadata_status="authoritative"
+            ),
         ],
     )
 
 
-def test_decision_nodes_preserves_elite_sharpe_candidate_for_optimization(mock_catalog: BrainCatalog) -> None:
+def test_decision_nodes_preserves_elite_sharpe_candidate_for_optimization(
+    mock_catalog: BrainCatalog,
+) -> None:
     """When a candidate achieves Sharpe >= 1.20 and PnL >= $500k, decision_nodes must preserve it for optimize_agent instead of mutating."""
     cand = AlphaCandidate(
         candidate_id="cand-elite-1",
@@ -93,20 +156,33 @@ def test_decision_nodes_preserves_elite_sharpe_candidate_for_optimization(mock_c
         candidate=cand,
         simulation=sim,
         evaluation=eval_dec,
-        current_hypothesis=ResearchHypothesis(hypothesis_id="hyp-1", statement="Test statement"),
+        current_hypothesis=ResearchHypothesis(
+            hypothesis_id="hyp-1", statement="Test statement"
+        ),
     )
 
     res = _research_decision_impl(state.model_dump(mode="json"))
 
     # Must preserve cand-elite-1 and its evaluation/simulation to enable Pareto optimization
-    res_cand_id = res.get("candidate_id") or (res.get("candidate", {}) or {}).get("candidate_id")
-    assert res_cand_id == "cand-elite-1", f"Elite candidate was overwritten by mutation: {res_cand_id}"
-    assert res.get("research_decision") in (ExperimentDecision.PROMOTE.value, "OPTIMIZE", "ELITE_OPTIMIZATION", "PROMOTE"), (
+    res_cand_id = res.get("candidate_id") or (res.get("candidate", {}) or {}).get(
+        "candidate_id"
+    )
+    assert res_cand_id == "cand-elite-1", (
+        f"Elite candidate was overwritten by mutation: {res_cand_id}"
+    )
+    assert res.get("research_decision") in (
+        ExperimentDecision.PROMOTE.value,
+        "OPTIMIZE",
+        "ELITE_OPTIMIZATION",
+        "PROMOTE",
+    ), (
         f"Expected elite candidate to be routed towards optimization, got decision: {res.get('research_decision')}"
     )
 
 
-def test_generation_prompt_guides_intraday_volatility_and_forbids_price_max_constant(mock_catalog: BrainCatalog) -> None:
+def test_generation_prompt_guides_intraday_volatility_and_forbids_price_max_constant(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Prompt must warn about single-stock options sparsity and forbid max(Price, small_constant)."""
     generator = AlphaGenerator(client=MagicMock(), catalog=mock_catalog)
     packet = ResearchPacket(
@@ -125,13 +201,17 @@ def test_generation_prompt_guides_intraday_volatility_and_forbids_price_max_cons
             )
         ],
         falsification_criteria=[
-            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="is")
+            FalsificationCriterion(
+                metric="sharpe", operator="<", threshold=1.25, window="is"
+            )
         ],
         created_at=utc_now(),
         target_categories=["PRICE_VOLUME", "OPTIONS"],
     )
 
-    sys_prompt = generator._build_system_prompt(packet=packet, prompt_fields=["close", "open", "high", "low"])
+    sys_prompt = generator._build_system_prompt(
+        packet=packet, prompt_fields=["close", "open", "high", "low"]
+    )
 
     # Must contain guidance for continuous intraday volatility over sparse options
     assert "parkinson" in sys_prompt.lower() or "intraday" in sys_prompt.lower(), (

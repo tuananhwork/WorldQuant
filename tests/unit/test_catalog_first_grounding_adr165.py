@@ -84,8 +84,7 @@ def test_generator_system_prompt_includes_financial_ratio_mandate():
     cat = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Test alpha hypothesis",
-        expressions=["rank(returns)"]
+        hypothesis="Test alpha hypothesis", expressions=["rank(returns)"]
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=cat)
@@ -103,8 +102,12 @@ def test_generator_system_prompt_includes_financial_ratio_mandate():
 
     res = generator.generate(
         packet=packet,
-        select_prompt_fields_fn=lambda *args, **kwargs: ["returns", "volume", "open", "close"],
+        select_prompt_fields_fn=lambda *args, **kwargs: [
+            "returns",
+            "volume",
+            "open",
+            "close",
+        ],
     )
     assert len(res.candidates) == 1
     assert mock_client.complete_json.called
-

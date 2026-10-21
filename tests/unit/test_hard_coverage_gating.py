@@ -59,7 +59,9 @@ def test_sparse_field_with_strong_keyword_affinity_is_excluded():
     )
 
     catalog = base_cat.model_copy(
-        update={"fields": [field_sparse, field_solid_cf, field_solid_inc, field_returns]}
+        update={
+            "fields": [field_sparse, field_solid_cf, field_solid_inc, field_returns]
+        }
     )
 
     packet = _make_packet_with_keywords(["research_development_expense", "cash_flow"])

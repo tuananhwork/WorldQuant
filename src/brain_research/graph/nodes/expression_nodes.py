@@ -1,19 +1,19 @@
 """Expression Node Module Flow Map:
-  [Hypothesis Card & Authoritative Cartography Fields]
-                           │
-                           ▼
-             [Queue Has Valid Candidates?] ───YES───► [Consume Queue Candidate]
-                           │
-                          NO
-                           ▼
-             AlphaGenerator.generate(GenerationRequest)
-                           │
-            ┌──────────────┴──────────────┐
-            ▼                             ▼
-   [Generated >= 1]               [0 Candidates / Error]
-            │                             │
-            ▼                             ▼
-  (browser_simulate)        [FAIL-CLOSED: Pop Next Hypothesis]
+[Hypothesis Card & Authoritative Cartography Fields]
+                         │
+                         ▼
+           [Queue Has Valid Candidates?] ───YES───► [Consume Queue Candidate]
+                         │
+                        NO
+                         ▼
+           AlphaGenerator.generate(GenerationRequest)
+                         │
+          ┌──────────────┴──────────────┐
+          ▼                             ▼
+ [Generated >= 1]               [0 Candidates / Error]
+          │                             │
+          ▼                             ▼
+(browser_simulate)        [FAIL-CLOSED: Pop Next Hypothesis]
 """
 
 from __future__ import annotations
@@ -115,18 +115,31 @@ def _expression_agent(
     [EVENTS]:
       - QUEUE_CANDIDATE_CONSUMED, EXPRESSION_GENERATED, GENERATION_BLOCKED, GENERATION_FAILED
     """
+
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        if current.data_cartography_contract is not None and current.current_hypothesis is not None:
+        if (
+            current.data_cartography_contract is not None
+            and current.current_hypothesis is not None
+        ):
             from brain_research.application.cartography_context import (
                 cartography_context_identity,
             )
+
             expected_context = cartography_context_identity(
-                current.current_hypothesis, current.hypothesis_card, resolve_active_catalog(current.catalog),
-                current.simulation_settings, [*current.excluded_field_names, *current.quarantined_fields],
+                current.current_hypothesis,
+                current.hypothesis_card,
+                resolve_active_catalog(current.catalog),
+                current.simulation_settings,
+                [*current.excluded_field_names, *current.quarantined_fields],
             )
             if current.cartography_context_hash != expected_context:
-                output = _with_event(current, "expression_agent", "GENERATION_BLOCKED", reason="STALE_CARTOGRAPHY_CONTEXT")
+                output = _with_event(
+                    current,
+                    "expression_agent",
+                    "GENERATION_BLOCKED",
+                    reason="STALE_CARTOGRAPHY_CONTEXT",
+                )
                 output["status"] = RunStatus.BLOCKED.value
                 output["candidate"] = None
                 output["candidate_batch"] = []
@@ -150,10 +163,11 @@ def _expression_agent(
         fallback_telemetry: dict[str, Any] = {}
         hyp_card = current.hypothesis_card
         if hyp_card is not None:
-            if current.excluded_field_names and current.data_cartography_contract is None:
-                card_intents = list(
-                    dict.fromkeys(hyp_card.required_intents)
-                )
+            if (
+                current.excluded_field_names
+                and current.data_cartography_contract is None
+            ):
+                card_intents = list(dict.fromkeys(hyp_card.required_intents))
                 temp_mapper = FieldIntentMapper(
                     resolve_active_catalog(current.catalog), mode=effective_mode.value
                 )
@@ -271,7 +285,9 @@ def _expression_agent(
                     if current.research_memory
                     else None
                 )
-                cartography_obj = current.data_cartography_contract or (memory_obj.cartography if memory_obj else None)
+                cartography_obj = current.data_cartography_contract or (
+                    memory_obj.cartography if memory_obj else None
+                )
                 force_subspace = current.dedup_consecutive_failures >= 2
                 dynamic_temp = (
                     current.dynamic_temperature
@@ -310,7 +326,9 @@ def _expression_agent(
                         == ExperimentType.INITIAL_ALPHA
                     )
                 ):
-                    compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
+                    compiler = ExpressionCompiler(
+                        resolve_active_catalog(current.catalog)
+                    )
                     valid_queue: list[AlphaCandidate] = []
                     for qc in current.candidate_queue:
                         cand_obj = (
@@ -610,10 +628,10 @@ def _expression_agent(
                                 "field_intent_map": new_intent_map.model_dump(
                                     mode="json"
                                 ),
-                                 "allocation_contract": updated_contract,
-                                 "selected_prompt_fields": [],
-                                 "data_cartography_contract": None,
-                                 "cartography_context_hash": None,
+                                "allocation_contract": updated_contract,
+                                "selected_prompt_fields": [],
+                                "data_cartography_contract": None,
+                                "cartography_context_hash": None,
                                 "research_packet": new_packet.model_dump(mode="json"),
                                 "hypotheses": [
                                     h.model_dump(mode="json") for h in updated_hyps_list
@@ -720,7 +738,9 @@ def _expression_agent(
                             if finding.failure_patterns:
                                 diag_culprits = list(finding.failure_patterns)
                                 break
-                    compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
+                    compiler = ExpressionCompiler(
+                        resolve_active_catalog(current.catalog)
+                    )
                     valid_queue = []
                     for qc in current.candidate_queue:
                         cand_obj = (
@@ -775,6 +795,47 @@ def _expression_agent(
                         else None,
                         experiments=current.experiments,
                     )
+
+                    # Determine normalized trade polarity
+                    raw_direction: Any = None
+                    if current.current_hypothesis and getattr(
+                        current.current_hypothesis, "expected_direction", None
+                    ):
+                        raw_direction = current.current_hypothesis.expected_direction
+                    elif current.hypothesis_card and getattr(
+                        current.hypothesis_card, "expected_direction", None
+                    ):
+                        raw_direction = current.hypothesis_card.expected_direction
+                    elif getattr(packet_to_use, "expected_direction", None):
+                        raw_direction = packet_to_use.expected_direction
+
+                    norm_direction = "POSITIVE"
+                    if raw_direction is not None:
+                        dir_str = (
+                            getattr(raw_direction, "value", str(raw_direction))
+                            .strip()
+                            .lower()
+                        )
+                        if dir_str == "negative":
+                            norm_direction = "NEGATIVE"
+                        elif dir_str in ("neutral", "null"):
+                            norm_direction = "NEUTRAL"
+                        else:
+                            norm_direction = "POSITIVE"
+
+                    # Extract concept mappings from DataCartographyContract
+                    extracted_concept_mappings: dict[str, list[str]] = {}
+                    if cartography_obj is not None:
+                        mapped = getattr(cartography_obj, "mapped_concepts", None)
+                        if isinstance(mapped, list):
+                            for item in mapped:
+                                c_name = getattr(item, "concept_name", None)
+                                c_fields = getattr(item, "selected_fields", None)
+                                if c_name and isinstance(c_fields, list):
+                                    extracted_concept_mappings[str(c_name)] = [
+                                        str(f) for f in c_fields
+                                    ]
+
                     if alpha_agent is not None:
                         generated = alpha_agent.generate(
                             packet_to_use,
@@ -807,6 +868,8 @@ def _expression_agent(
                             failure_context=current.failure_context
                             or state.get("failure_context"),
                             selected_prompt_fields=selected_prompt_fields,
+                            expected_direction=norm_direction,
+                            concept_mappings=extracted_concept_mappings,
                         )
                     else:
                         assert generator is not None
@@ -843,6 +906,8 @@ def _expression_agent(
                                 failure_context=current.failure_context
                                 or state.get("failure_context"),
                                 selected_prompt_fields=selected_prompt_fields,
+                                expected_direction=norm_direction,
+                                concept_mappings=extracted_concept_mappings,
                             )
                             generated = generator.generate(gen_req)
                         else:
@@ -878,6 +943,8 @@ def _expression_agent(
                                 failure_context=current.failure_context
                                 or state.get("failure_context"),
                                 selected_prompt_fields=selected_prompt_fields,
+                                expected_direction=norm_direction,
+                                concept_mappings=extracted_concept_mappings,
                             )
                 except TypeError:
                     try:
@@ -1218,7 +1285,9 @@ def _expression_agent(
                 elif (
                     candidate.hypothesis_id != current.current_hypothesis.hypothesis_id
                 ):
-                    compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
+                    compiler = ExpressionCompiler(
+                        resolve_active_catalog(current.catalog)
+                    )
                     if (
                         current.experiment_plan is not None
                         and current.experiment_plan.proposed_expression
@@ -2083,6 +2152,72 @@ def _dedupe(
                 return f"{cand.fingerprint}:{set_hash}"
             return cand.fingerprint
 
+        def _get_submitted_alphas_pool() -> list[Any]:
+            mem = current.research_memory
+            if hasattr(mem, "submitted_alphas") and mem.submitted_alphas:
+                return list(mem.submitted_alphas)
+            if isinstance(mem, dict) and mem.get("submitted_alphas"):
+                return list(mem["submitted_alphas"])
+            if hasattr(mem, "submitted_alpha_exprs") and mem.submitted_alpha_exprs:
+                return list(mem.submitted_alpha_exprs)
+            if isinstance(mem, dict) and mem.get("submitted_alpha_exprs"):
+                return list(mem["submitted_alpha_exprs"])
+            return []
+
+        def _check_submitted_decorrelation(
+            cand: AlphaCandidate,
+        ) -> tuple[bool, str | None, float]:
+            """Check in-memory field decorrelation against submitted OS alphas (ADR-215)."""
+            submitted_pool = _get_submitted_alphas_pool()
+            if not submitted_pool or not cand.expression:
+                return True, None, 0.0
+
+            try:
+                from brain_research.domain.ast_evaluator import (
+                    extract_field_nodes,
+                    parse_ast,
+                )
+
+                tree = parse_ast(cand.expression)
+                cand_fields = [
+                    f.name
+                    for f in extract_field_nodes(tree)
+                    if f.name
+                    and f.name.lower()
+                    not in {
+                        "subindustry",
+                        "industry",
+                        "sector",
+                        "country",
+                        "market",
+                        "exchange",
+                    }
+                ]
+            except Exception:
+                return True, None, 0.0
+
+            if not cand_fields:
+                return True, None, 0.0
+
+            from brain_research.domain.decorrelation import (
+                check_in_memory_decorrelation,
+            )
+
+            max_jaccard = 0.60
+            if current.evaluation_policy:
+                pol_jaccard = getattr(
+                    current.evaluation_policy, "max_self_correlation", None
+                )
+                if isinstance(pol_jaccard, (int, float)):
+                    max_jaccard = float(pol_jaccard)
+
+            decorr = check_in_memory_decorrelation(
+                cand_fields, submitted_pool, max_allowed_jaccard=max_jaccard
+            )
+            if not decorr.passed:
+                return False, decorr.correlated_alpha_id, decorr.max_jaccard_similarity
+            return True, None, decorr.max_jaccard_similarity
+
         def _is_duplicate(cand: AlphaCandidate) -> bool:
             if current.research_decision in {
                 ExperimentDecision.ROBUSTNESS_TEST,
@@ -2124,11 +2259,25 @@ def _dedupe(
             if is_smut:
                 return _is_in_audit(eff_fp)
 
-            return (
+            if (
                 _is_in_audit(eff_fp)
                 or _semantic_duplicate(cand)
                 or _check_external_duplicate(cand)
-            )
+            ):
+                return True
+
+            # [GUARD:PRE_SIM_DECORRELATION_GATE] Reject candidate if field usage duplicates submitted OS alpha
+            is_decorr, corr_id, sim_val = _check_submitted_decorrelation(cand)
+            if not is_decorr:
+                logger.info(
+                    "Pre-simulation decorrelation rejected candidate %s: Jaccard=%.2f > 0.60 with submitted alpha %s",
+                    cand.candidate_id,
+                    sim_val,
+                    corr_id,
+                )
+                return True
+
+            return False
 
         def _traced_duplicate_check(
             cand: AlphaCandidate,

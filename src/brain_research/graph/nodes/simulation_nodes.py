@@ -78,9 +78,7 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
             errors.extend(errs)
         if current.hypothesis_card is not None:
             cat = resolve_active_catalog(current.catalog)
-            gate = ExpressionFeasibilityGate(
-                cat, mode=effective_mode.value
-            ).check(
+            gate = ExpressionFeasibilityGate(cat, mode=effective_mode.value).check(
                 current.hypothesis_card,
                 candidate.expression,
                 field_intent_map=intent_map,
@@ -109,7 +107,8 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                 or "mut" in candidate.candidate_id
                 or (
                     current.parent_candidate is not None
-                    or str(current.research_decision) in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
+                    or str(current.research_decision)
+                    in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
                 )
             )
             if not gate_admitted:
@@ -141,7 +140,8 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                 if (
                     not has_invalid_fields
                     and not has_excluded_fields
-                    and gate.blocking_gate in {
+                    and gate.blocking_gate
+                    in {
                         "REQUIRED_INTENT_COVERAGE",
                         "FIELD_COVERAGE",
                         None,
@@ -151,8 +151,14 @@ def _simulation_semantic_errors(current: GraphStateModel) -> list[str]:
                     # and covered at least one intent (or did not miss all intents)
                     if (
                         is_mutation_variant
-                        or any(str(r).startswith("PARTIAL_INTENT_COVERED:") for r in gate.reasons)
-                        or any(str(r).startswith("REQUIRED_INTENT_COVERAGE_RELAXED") for r in gate.reasons)
+                        or any(
+                            str(r).startswith("PARTIAL_INTENT_COVERED:")
+                            for r in gate.reasons
+                        )
+                        or any(
+                            str(r).startswith("REQUIRED_INTENT_COVERAGE_RELAXED")
+                            for r in gate.reasons
+                        )
                         or "EXPRESSION_MISSING_ALL_INTENTS" not in gate.reasons
                     ):
                         gate_admitted = True
@@ -237,7 +243,10 @@ def _screening_simulate(
                     "instrumentType"
                 ]
 
-        clean_expr, clean_settings = active_candidate.expression, dict(screening_settings)
+        clean_expr, clean_settings = (
+            active_candidate.expression,
+            dict(screening_settings),
+        )
 
         request = SimulationRequest(
             operation_key=_simulation_operation_key(
@@ -539,7 +548,9 @@ def _browser_simulate(
                                 error_code="BROWSER_TIMEOUT",
                             )
                         )
-                if not any(r.status == ExternalOperationStatus.SUCCEEDED for r in sim_results):
+                if not any(
+                    r.status == ExternalOperationStatus.SUCCEEDED for r in sim_results
+                ):
                     operation = ExternalOperation(
                         operation_key=exc.operation_key,
                         operation_type="SIMULATE",
@@ -565,7 +576,9 @@ def _browser_simulate(
                                 "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
                                 "error_code": "BROWSER_TIMEOUT",
                             },
-                            "last_external_operation": operation.model_dump(mode="json"),
+                            "last_external_operation": operation.model_dump(
+                                mode="json"
+                            ),
                             "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
                             "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
                             "extraction_status": "UNKNOWN",

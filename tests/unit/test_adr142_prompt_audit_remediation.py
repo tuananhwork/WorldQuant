@@ -66,7 +66,10 @@ def _make_packet() -> ResearchPacket:
 
 def test_vector_fields_nature_and_handling_hint_requires_vec_aggregation() -> None:
     """CRITICAL-01: Vector fields must be classified as VECTOR_AGGREGATE and require vec_avg/vec_sum."""
-    assert infer_field_nature("anl4_ads1detailafv110_estvalue", "Analyst", "vector") == "VECTOR_AGGREGATE"
+    assert (
+        infer_field_nature("anl4_ads1detailafv110_estvalue", "Analyst", "vector")
+        == "VECTOR_AGGREGATE"
+    )
     hint = infer_field_handling_hint(
         "anl4_ads1detailafv110_estvalue", "Analyst", "VECTOR_AGGREGATE"
     )
@@ -90,8 +93,18 @@ def test_vector_fields_nature_and_handling_hint_requires_vec_aggregation() -> No
         )
 
     # Canonical group fields must remain GROUP_CLASSIFICATION
-    for grp_field in ("subindustry", "industry", "sector", "market", "exchange", "country"):
-        assert infer_field_nature(grp_field, "Price Volume", "group") == "GROUP_CLASSIFICATION"
+    for grp_field in (
+        "subindustry",
+        "industry",
+        "sector",
+        "market",
+        "exchange",
+        "country",
+    ):
+        assert (
+            infer_field_nature(grp_field, "Price Volume", "group")
+            == "GROUP_CLASSIFICATION"
+        )
 
 
 def test_ast_validator_rejects_raw_vector_field_in_matrix_operators() -> None:
@@ -115,7 +128,9 @@ def test_ast_validator_rejects_raw_vector_field_in_matrix_operators() -> None:
 
 def test_no_phantom_operators_in_refinement_prompt_and_primitive_operators() -> None:
     """CRITICAL-02: Prompts and PRIMITIVE_OPERATORS must not contain phantom operators absent from data/operators/operators.json."""
-    ops_data = json.loads(Path("data/operators/operators.json").read_text(encoding="utf-8"))
+    ops_data = json.loads(
+        Path("data/operators/operators.json").read_text(encoding="utf-8")
+    )
     official_66_ops = {item["name"] for item in ops_data}
 
     # PRIMITIVE_OPERATORS must be a strict subset of the 66 official WorldQuant operators
@@ -136,7 +151,9 @@ def test_no_phantom_operators_in_refinement_prompt_and_primitive_operators() -> 
     assert "ts_decay_exp_window" not in user_prompt
 
 
-def test_category_taxonomy_alignment_in_dynamic_guidance_and_pipeline_contracts() -> None:
+def test_category_taxonomy_alignment_in_dynamic_guidance_and_pipeline_contracts() -> (
+    None
+):
     """HIGH-01: Real snapshot categories ('Fundamental', 'Analyst', 'Price Volume') must align in ContextCompiler and PipelineContracts."""
     rc = resolve_active_catalog()
 
@@ -165,11 +182,17 @@ def test_category_taxonomy_alignment_in_dynamic_guidance_and_pipeline_contracts(
     )
     mapper = FieldIntentMapper(rc)
     f_map = mapper.map(card)
-    assert f_map.mapped_fields, "Expected FieldIntentMapper to map operating_profitability on real catalog"
+    assert f_map.mapped_fields, (
+        "Expected FieldIntentMapper to map operating_profitability on real catalog"
+    )
 
     gate = ExpressionFeasibilityGate(rc)
-    res = gate.check(card, "group_neutralize(rank(divide(ebit, max(abs(assets), 1.0))), subindustry)")
-    assert res.passed, f"Expected ExpressionFeasibilityGate to pass Fundamental field ebit for operating_profitability, got {res.reasons}"
+    res = gate.check(
+        card, "group_neutralize(rank(divide(ebit, max(abs(assets), 1.0))), subindustry)"
+    )
+    assert res.passed, (
+        f"Expected ExpressionFeasibilityGate to pass Fundamental field ebit for operating_profitability, got {res.reasons}"
+    )
 
 
 def test_llm_prompt_rules_no_add_abs_denom_or_prescriptive_templates() -> None:

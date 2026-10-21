@@ -138,7 +138,9 @@ def _build_rich_test_catalog() -> BrainCatalog:
     )
 
 
-def test_grouping_fields_excludes_matrix_sector_counts_and_prompt_excludes_pv13() -> None:
+def test_grouping_fields_excludes_matrix_sector_counts_and_prompt_excludes_pv13() -> (
+    None
+):
     catalog = _build_rich_test_catalog()
     grp_fields = catalog.grouping_fields
 
@@ -195,7 +197,11 @@ def test_retrieve_semantic_fields_excludes_cfo_flag_and_selects_real_cashflow() 
         ],
         hypothesis="Organic cash flow from operations expansion relative to invested capital.",
         target_categories=["Fundamental", "Analyst"],
-        target_field_keywords=["cash flow from operations", "invested capital", "enterprise value"],
+        target_field_keywords=[
+            "cash flow from operations",
+            "invested capital",
+            "enterprise value",
+        ],
         created_at=now,
     )
 
@@ -210,7 +216,9 @@ def test_retrieve_semantic_fields_excludes_cfo_flag_and_selects_real_cashflow() 
     )
     selected_names = [str(f) for f in selected]
     assert "anl4_cfo_flag" not in selected_names
-    assert "cash_flow_from_operations" in selected_names or "cashflow_op" in selected_names
+    assert (
+        "cash_flow_from_operations" in selected_names or "cashflow_op" in selected_names
+    )
     assert "invested_capital" in selected_names
 
 
@@ -249,7 +257,9 @@ def test_research_synthesis_filters_cross_category_option_hits() -> None:
     assert "cash_flow_from_operations" in packet.target_field_keywords
 
 
-def test_research_manager_preserves_fresh_packet_theme_on_empty_run_experiments() -> None:
+def test_research_manager_preserves_fresh_packet_theme_on_empty_run_experiments() -> (
+    None
+):
     catalog = _build_rich_test_catalog()
     memory = ResearchMemory()
     # Simulate historical failures in QUALITY_PROFITABILITY from old runs
@@ -319,7 +329,11 @@ def test_prompt_deduplicates_intent_section_and_preserves_full_claim_sentence() 
         ],
         hypothesis="Organic operating cash margin expansion predicts positive returns.",
         target_categories=["Fundamental", "Analyst"],
-        target_field_keywords=["cash flow from operations", "invested capital", "enterprise value"],
+        target_field_keywords=[
+            "cash flow from operations",
+            "invested capital",
+            "enterprise value",
+        ],
         created_at=now,
     )
 
@@ -331,12 +345,16 @@ def test_prompt_deduplicates_intent_section_and_preserves_full_claim_sentence() 
     mock_client = MagicMock()
 
     def fake_complete(*args: Any, **kwargs: Any) -> Any:
-        captured_messages.append({"role": "system", "content": kwargs.get("system", "")})
+        captured_messages.append(
+            {"role": "system", "content": kwargs.get("system", "")}
+        )
         captured_messages.append({"role": "user", "content": kwargs.get("user", "")})
         model_cls = kwargs["response_model"]
         return model_cls(
             hypothesis="Clean prompt test",
-            expressions=["group_neutralize(group_rank(divide(ts_backfill(operating_income, 60), add(abs(ts_backfill(invested_capital, 60)), 1)), subindustry), subindustry)"],
+            expressions=[
+                "group_neutralize(group_rank(divide(ts_backfill(operating_income, 60), add(abs(ts_backfill(invested_capital, 60)), 1)), subindustry), subindustry)"
+            ],
         )
 
     mock_client.complete_json = fake_complete
@@ -383,7 +401,9 @@ def test_prompt_deduplicates_intent_section_and_preserves_full_claim_sentence() 
     assert lint_prompt_compliance(usr_p) == []
 
 
-def test_alpha_agent_curate_grouping_and_thematic_fields_excludes_pv13_fnd2_and_flags() -> None:
+def test_alpha_agent_curate_grouping_and_thematic_fields_excludes_pv13_fnd2_and_flags() -> (
+    None
+):
     from brain_research.agents.alpha_agent import (
         _curate_grouping_fields,
         _resolve_thematic_fields,

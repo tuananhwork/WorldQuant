@@ -22,7 +22,9 @@ from brain_research.graph.nodes.decision_promotion import _robustness_agent
 from brain_research.graph.state import GraphStateModel
 
 
-def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_zero_decay() -> None:
+def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_zero_decay() -> (
+    None
+):
     """Verify that _robustness_agent inherits truncation=0.05 from optimized simulation
     and sanitizes root wrappers via Single-Point Smoothing (ADR-08 & ADR-192),
     preventing Double Decay and CONCENTRATED_WEIGHT failures.
@@ -46,7 +48,12 @@ def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_ze
             candidate_id=candidate.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode=ExecutionMode.REAL,
-            metrics={"sharpe": 1.62, "fitness": 0.95, "turnover": 0.37, "returns": 0.128},
+            metrics={
+                "sharpe": 1.62,
+                "fitness": 0.95,
+                "turnover": 0.37,
+                "returns": 0.128,
+            },
             settings={
                 "universe": "TOP3000",
                 "delay": "1",
@@ -81,7 +88,12 @@ def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_ze
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode=ExecutionMode.REAL,
-            metrics={"sharpe": 1.55, "fitness": 0.92, "turnover": 0.35, "returns": 0.12},
+            metrics={
+                "sharpe": 1.55,
+                "fitness": 0.92,
+                "turnover": 0.35,
+                "returns": 0.12,
+            },
         )
 
     mock_browser = MagicMock()
@@ -121,7 +133,9 @@ def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_ze
     req = simulated_requests[0]
 
     # 1. Verify that the simulation settings inherited truncation=0.05 from the optimized simulation
-    assert str(req.settings.get("truncation")) == "0.05", f"Expected truncation 0.05, got {req.settings.get('truncation')}"
+    assert str(req.settings.get("truncation")) == "0.05", (
+        f"Expected truncation 0.05, got {req.settings.get('truncation')}"
+    )
 
     # Signal transformations and optimized portfolio settings remain distinct.
     assert req.expression == var1.expression

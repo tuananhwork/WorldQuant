@@ -87,18 +87,37 @@ def mock_catalog() -> BrainCatalog:
             ),
         ],
         operators=[
-            CatalogOperator(name="add", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="subtract", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="multiply", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="divide", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="group_zscore", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="max", min_args=2, max_args=2, metadata_status="authoritative"),
-            CatalogOperator(name="abs", min_args=1, max_args=1, metadata_status="authoritative"),
+            CatalogOperator(
+                name="add", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="subtract", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="multiply", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="divide", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="group_zscore",
+                min_args=2,
+                max_args=2,
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="max", min_args=2, max_args=2, metadata_status="authoritative"
+            ),
+            CatalogOperator(
+                name="abs", min_args=1, max_args=1, metadata_status="authoritative"
+            ),
         ],
     )
 
 
-def test_field_intent_mapper_candidate_sorting_prioritizes_score_over_coverage(mock_catalog: BrainCatalog) -> None:
+def test_field_intent_mapper_candidate_sorting_prioritizes_score_over_coverage(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Candidates in FieldIntentMapper must prioritize semantic match score over raw coverage."""
     mapper = FieldIntentMapper(mock_catalog, mode="enforced")
     cands = mapper._candidates("free_cash_flow", regular_only=True)
@@ -109,7 +128,9 @@ def test_field_intent_mapper_candidate_sorting_prioritizes_score_over_coverage(m
     assert best_candidate[0].name == "free_cash_flow"
 
 
-def test_field_intent_mapper_avoids_duplicate_field_binding_across_intents(mock_catalog: BrainCatalog) -> None:
+def test_field_intent_mapper_avoids_duplicate_field_binding_across_intents(
+    mock_catalog: BrainCatalog,
+) -> None:
     """FieldIntentMapper must map distinct required intents to distinct fields where feasible."""
     card = CanonicalHypothesisCard(
         hypothesis_id="hyp-fcf-cfo",
@@ -143,9 +164,12 @@ def test_field_intent_mapper_avoids_duplicate_field_binding_across_intents(mock_
     )
 
 
-def test_generation_prompt_forbids_rank_denominator_protection(mock_catalog: BrainCatalog) -> None:
+def test_generation_prompt_forbids_rank_denominator_protection(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Prompt in AlphaGenerator must not suggest rank normalization as denominator protection."""
     from unittest.mock import MagicMock
+
     generator = AlphaGenerator(client=MagicMock(), catalog=mock_catalog)
     packet = ResearchPacket(
         packet_id="pkt-1",
@@ -175,8 +199,10 @@ def test_generation_prompt_forbids_rank_denominator_protection(mock_catalog: Bra
     assert "cross-sectional rank normalization" not in sys_prompt.lower(), (
         "Illegal recommendation of rank normalization for denominator protection found in prompt"
     )
-    assert "non-zero lower bounds" in sys_prompt.lower() or "away from zero" in sys_prompt.lower()
-
+    assert (
+        "non-zero lower bounds" in sys_prompt.lower()
+        or "away from zero" in sys_prompt.lower()
+    )
 
 
 def test_hypothesis_prompt_anti_frankenstein_directive() -> None:
@@ -230,7 +256,9 @@ def test_hypothesis_prompt_anti_frankenstein_directive() -> None:
     )
 
 
-def test_hypothesis_extra_hypotheses_are_normalized_and_reconciled(mock_catalog: BrainCatalog) -> None:
+def test_hypothesis_extra_hypotheses_are_normalized_and_reconciled(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Extra hypotheses in ResearchHypothesisBatch must be normalized and reconciled before enqueuing."""
     from brain_research.domain.models import ResearchHypothesisBatch
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
@@ -255,7 +283,9 @@ def test_hypothesis_extra_hypotheses_are_normalized_and_reconciled(mock_catalog:
             )
         ],
         falsification_criteria=[
-            FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="is")
+            FalsificationCriterion(
+                metric="sharpe", operator="<", threshold=1.25, window="is"
+            )
         ],
         created_at=utc_now(),
         target_categories=["FUNDAMENTAL_BASIC"],
@@ -291,7 +321,9 @@ def test_hypothesis_extra_hypotheses_are_normalized_and_reconciled(mock_catalog:
     )
 
     mock_client = MagicMock()
-    mock_client.complete_json.return_value = ResearchHypothesisBatch(hypotheses=[f1, f2])
+    mock_client.complete_json.return_value = ResearchHypothesisBatch(
+        hypotheses=[f1, f2]
+    )
 
     res = _hypothesis_agent(state.model_dump(mode="json"), llm_client=mock_client)
     queue = res.get("hypothesis_queue") or []
@@ -303,7 +335,9 @@ def test_hypothesis_extra_hypotheses_are_normalized_and_reconciled(mock_catalog:
     assert "cashflow_op" in (extra_h.get("target_intents") or [])
 
 
-def test_planning_nodes_pivot_has_no_statement_extra_field(mock_catalog: BrainCatalog) -> None:
+def test_planning_nodes_pivot_has_no_statement_extra_field(
+    mock_catalog: BrainCatalog,
+) -> None:
     """Planning nodes sovereign pivot must not introduce illegal 'statement' attribute into ResearchPacket."""
     from brain_research.graph.nodes.planning_nodes import _planner_agent
 
@@ -354,6 +388,8 @@ def test_planning_nodes_pivot_has_no_statement_extra_field(mock_catalog: BrainCa
     res = planner_fn(state.model_dump(mode="json"))
 
     pkt_dict = res.get("research_packet") or {}
-    assert "statement" not in pkt_dict, "Illegal extra field 'statement' found in ResearchPacket output dictionary"
+    assert "statement" not in pkt_dict, (
+        "Illegal extra field 'statement' found in ResearchPacket output dictionary"
+    )
     # ResearchPacket validation must succeed cleanly without ValidationError
     ResearchPacket.model_validate(pkt_dict)

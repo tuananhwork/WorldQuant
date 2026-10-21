@@ -16,7 +16,10 @@ def test_validator_rejects_days_from_last_change_wrapping_backfill() -> None:
     is_valid, errors = validator.validate_expression(bad_expr)
 
     assert not is_valid
-    assert any("INVALID_OPERATOR_COMPOSITION" in err or "days_from_last_change" in err for err in errors)
+    assert any(
+        "INVALID_OPERATOR_COMPOSITION" in err or "days_from_last_change" in err
+        for err in errors
+    )
 
 
 def test_validator_permits_days_from_last_change_on_raw_field() -> None:

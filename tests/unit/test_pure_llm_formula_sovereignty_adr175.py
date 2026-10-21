@@ -38,11 +38,22 @@ def test_system_prompt_has_expanded_ast_depth_and_no_prescriptive_denominators()
         title="Test Title",
         hypothesis="Test Hypothesis",
         source_manifest=["source1"],
-        claims=[ResearchClaim(claim_id="c1", text="claim", source_ids=["source1"], source_tier="academic", as_of=utc_now(), leakage_checked=True)],
+        claims=[
+            ResearchClaim(
+                claim_id="c1",
+                text="claim",
+                source_ids=["source1"],
+                source_tier="academic",
+                as_of=utc_now(),
+                leakage_checked=True,
+            )
+        ],
         created_at=utc_now(),
     )
 
-    system_prompt = generator._build_system_prompt(packet, ["close", "volume", "subindustry"])
+    system_prompt = generator._build_system_prompt(
+        packet, ["close", "volume", "subindustry"]
+    )
 
     # 1. AST depth must be 8
     assert "AST Depth Limit: Maximum AST depth is 8" in system_prompt
@@ -50,7 +61,9 @@ def test_system_prompt_has_expanded_ast_depth_and_no_prescriptive_denominators()
     # 2. Must NOT contain prescriptive formula syntax
     assert "max(abs(denom)" not in system_prompt
     assert "never divide by raw cap" not in system_prompt
-    assert "Combine factors additively rather than multiplying ranks" not in system_prompt
+    assert (
+        "Combine factors additively rather than multiplying ranks" not in system_prompt
+    )
 
     # 3. Must be 100% compliant with prompt rules
     violations = lint_prompt_compliance(system_prompt)

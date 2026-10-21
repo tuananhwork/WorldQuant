@@ -25,7 +25,9 @@ from brain_research.graph.autonomous import (
 from brain_research.graph.state import GraphStateModel
 
 
-def test_near_pass_candidate_viable_for_opt_preserves_parent_candidate_and_routes_to_optimizer() -> None:
+def test_near_pass_candidate_viable_for_opt_preserves_parent_candidate_and_routes_to_optimizer() -> (
+    None
+):
     """Verify that when is_candidate_viable_for_opt triggers NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER,
     the candidate in state is preserved as parent_cand so optimizer receives the evaluated candidate,
     and routing goes directly to optimize_agent.
@@ -72,7 +74,10 @@ def test_near_pass_candidate_viable_for_opt_preserves_parent_candidate_and_route
                 "returns": 0.12,
                 "pnl": 200000.0,
             },
-            rejection_reasons=["THRESHOLD_FAILED:fitness", "WQ_CHECK_FAILED:LOW_FITNESS"],
+            rejection_reasons=[
+                "THRESHOLD_FAILED:fitness",
+                "WQ_CHECK_FAILED:LOW_FITNESS",
+            ],
         ),
         simulation_settings={
             "universe": "TOP3000",
@@ -96,7 +101,9 @@ def test_near_pass_candidate_viable_for_opt_preserves_parent_candidate_and_route
 
     # 1. Output decision must be MUTATE_CANDIDATE with reason NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER
     assert output["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
-    assert output["research_decision_reason"] == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER"
+    assert (
+        output["research_decision_reason"] == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER"
+    )
 
     # 2. Must preserve parent_cand so optimizer receives the evaluated candidate
     assert output["candidate_id"] == parent_cand.candidate_id
@@ -105,7 +112,9 @@ def test_near_pass_candidate_viable_for_opt_preserves_parent_candidate_and_route
     # 3. Router must route directly to optimize_agent
     merged_state = {**state.to_state(), **output}
     destination = _route_after_research_decision(merged_state)
-    assert destination == "optimize_agent", f"Expected 'optimize_agent' but got {destination}"
+    assert destination == "optimize_agent", (
+        f"Expected 'optimize_agent' but got {destination}"
+    )
 
 
 def test_modeler_prompt_includes_simulation_settings_context() -> None:

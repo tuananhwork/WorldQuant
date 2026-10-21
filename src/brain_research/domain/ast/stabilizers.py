@@ -1,19 +1,19 @@
 """AST Invariant Validation & Stabilization Module Flow Map:
-  [Raw LLM FASTEXPR Expression]
-                │
-                ▼
-  ExpressionStabilizer.validate_and_diagnose() ──(Pure LLM Mode: NO Mutation)
-                │
-     ┌──────────┴──────────┐
-     ▼                     ▼
-  [VALID]             [DIAGNOSTICS]
-  • Syntax OK         • INVALID_SYNTAX
-  • Safe Denom        • OUT_OF_CONTEXT_FIELD
-  • Group Depth <= 2  • UNCONSTRAINED_DIVIDE
-  • AST Depth <= 8    • EXCESSIVE_GROUP_NESTING
-     │                     │
-     ▼                     ▼
-  (Simulate)        (LLM Reprompt Loop)
+[Raw LLM FASTEXPR Expression]
+              │
+              ▼
+ExpressionStabilizer.validate_and_diagnose() ──(Pure LLM Mode: NO Mutation)
+              │
+   ┌──────────┴──────────┐
+   ▼                     ▼
+[VALID]             [DIAGNOSTICS]
+• Syntax OK         • INVALID_SYNTAX
+• Safe Denom        • OUT_OF_CONTEXT_FIELD
+• Group Depth <= 2  • UNCONSTRAINED_DIVIDE
+• AST Depth <= 8    • EXCESSIVE_GROUP_NESTING
+   │                     │
+   ▼                     ▼
+(Simulate)        (LLM Reprompt Loop)
 """
 
 from __future__ import annotations
@@ -46,6 +46,7 @@ def _is_rank_wrapped(node: ASTNode) -> bool:
         else:
             break
     return False
+
 
 def _has_division_node(node: ASTNode) -> bool:
     """Recursively search AST for division function or binary operator '/'."""
@@ -141,8 +142,6 @@ def classify_component_role(component: str, *, is_denominator: bool = False) -> 
     return "Core Alpha Driver"
 
 
-
-
 def is_constant_number(s: str) -> bool:
     s_clean = s.strip()
     try:
@@ -173,7 +172,7 @@ def is_denominator_stabilized(denom_expr: str) -> bool:
 
     try:
         node = parse_fast_expr(s)
-    except (ValueError, SyntaxError):
+    except ValueError, SyntaxError:
         return False
     children = node.children or node.args or []
     if node.value not in {"add", "max"} or len(children) != 2:
@@ -272,7 +271,9 @@ def auto_patch_safe_denominators(expression: str) -> str:
                         kind="function",
                         value="add",
                         children=[
-                            ASTNode(kind="function", value="abs", children=[denom_node]),
+                            ASTNode(
+                                kind="function", value="abs", children=[denom_node]
+                            ),
                             ASTNode(kind="number", value="1000"),
                         ],
                     )
@@ -358,6 +359,7 @@ def smooth_inner_ast_fields(
 
     return ASTNode(kind=node.kind, value=op_val, children=new_children)
 
+
 def auto_flatten_nested_group_ranks(expression: str, max_depth: int = 2) -> str:
     """ADR-203: Flatten nested group operators when depth exceeds max_depth.
 
@@ -382,7 +384,7 @@ def auto_flatten_nested_group_ranks(expression: str, max_depth: int = 2) -> str:
         next_depth = (current_group_depth + 1) if is_group else current_group_depth
 
         new_children = []
-        for c in (node.children or node.args or []):
+        for c in node.children or node.args or []:
             new_children.append(_transform(c, next_depth))
 
         if is_group and val == "group_rank" and current_group_depth >= max_depth:
@@ -535,7 +537,9 @@ def auto_align_heterogeneous_quantiles(expression: str) -> str:
     when combined with rank/quantile terms via add/subtract, eliminating
     HETEROGENEOUS_QUANTILE_ALIGNMENT compiler validation errors without LLM repair calls.
     """
-    if not expression or not any(op in expression.lower() for op in ("subtract", "add")):
+    if not expression or not any(
+        op in expression.lower() for op in ("subtract", "add")
+    ):
         return expression
     try:
         ast = parse_fast_expr(expression)
@@ -546,7 +550,11 @@ def auto_align_heterogeneous_quantiles(expression: str) -> str:
 
     def _align(node: ASTNode) -> ASTNode:
         children = node.children or node.args
-        val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+        val = (
+            str(getattr(node, "value", None) or getattr(node, "name", ""))
+            .lower()
+            .strip()
+        )
         new_children = [_align(c) for c in children]
 
         if val in ("add", "subtract") and len(new_children) >= 2:
@@ -568,7 +576,10 @@ def auto_align_heterogeneous_quantiles(expression: str) -> str:
                     new_right = ASTNode(
                         kind="function",
                         value="group_rank",
-                        children=[new_children[1], ASTNode(kind="field", value=group_field)],
+                        children=[
+                            new_children[1],
+                            ASTNode(kind="field", value=group_field),
+                        ],
                     )
                 else:
                     new_right = ASTNode(
@@ -588,7 +599,10 @@ def auto_align_heterogeneous_quantiles(expression: str) -> str:
                     new_left = ASTNode(
                         kind="function",
                         value="group_rank",
-                        children=[new_children[0], ASTNode(kind="field", value=group_field)],
+                        children=[
+                            new_children[0],
+                            ASTNode(kind="field", value=group_field),
+                        ],
                     )
                 else:
                     new_left = ASTNode(
@@ -627,20 +641,33 @@ def ensure_anti_concentration_bounds(expression: str) -> str:
     from brain_research.application.ast_validator import _get_node_metric_space
 
     def _protect(node: ASTNode) -> ASTNode:
-        val = str(getattr(node, "value", None) or getattr(node, "name", "")).lower().strip()
+        val = (
+            str(getattr(node, "value", None) or getattr(node, "name", ""))
+            .lower()
+            .strip()
+        )
         children = node.children or node.args
         new_children = [_protect(c) for c in children]
 
         if val == "group_neutralize" and len(new_children) >= 1:
             signal_node = new_children[0]
-            s_val = str(getattr(signal_node, "value", None) or getattr(signal_node, "name", "")).lower().strip()
+            s_val = (
+                str(
+                    getattr(signal_node, "value", None)
+                    or getattr(signal_node, "name", "")
+                )
+                .lower()
+                .strip()
+            )
             s_children = signal_node.children or signal_node.args
 
             if s_val == "ts_decay_linear" and s_children:
                 inner_node = s_children[0]
                 inner_space = _get_node_metric_space(inner_node)
                 if inner_space in ("CONTINUOUS_RAW", "CONTINUOUS_PRODUCT", "ZSCORE"):
-                    ranked_inner = ASTNode(kind="function", value="rank", children=[inner_node])
+                    ranked_inner = ASTNode(
+                        kind="function", value="rank", children=[inner_node]
+                    )
                     new_s = ASTNode(
                         kind=signal_node.kind,
                         value=signal_node.value,
@@ -656,7 +683,9 @@ def ensure_anti_concentration_bounds(expression: str) -> str:
             else:
                 signal_space = _get_node_metric_space(signal_node)
                 if signal_space in ("CONTINUOUS_RAW", "CONTINUOUS_PRODUCT", "ZSCORE"):
-                    ranked_signal = ASTNode(kind="function", value="rank", children=[signal_node])
+                    ranked_signal = ASTNode(
+                        kind="function", value="rank", children=[signal_node]
+                    )
                     return ASTNode(
                         kind=node.kind,
                         value=node.value,
@@ -807,7 +836,9 @@ class ExpressionStabilizer:
 
         # Check allowed context fields if specified
         if allowed_fields is not None:
-            allowed_lower = {str(f).lower() for f in allowed_fields} | KNOWN_GROUP_FIELDS
+            allowed_lower = {
+                str(f).lower() for f in allowed_fields
+            } | KNOWN_GROUP_FIELDS
             out_fields = sorted(
                 {
                     str(f)
@@ -848,4 +879,3 @@ class ExpressionStabilizer:
             depth=depth,
             is_valid=len(diagnostics) == 0,
         )
-

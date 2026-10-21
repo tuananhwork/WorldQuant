@@ -51,10 +51,15 @@ def test_prune_state_for_logging_strips_catalog_and_memory():
     """Verify that prune_state_for_logging compresses bulky catalog and memory fields."""
     large_catalog = {
         "catalog_version": "v1",
-        "fields": [{"name": f"field_{i}", "category": "cat", "description": "desc" * 50} for i in range(1000)]
+        "fields": [
+            {"name": f"field_{i}", "category": "cat", "description": "desc" * 50}
+            for i in range(1000)
+        ],
     }
     large_memory = {
-        "findings": [{"id": f"find_{i}", "text": "finding text" * 100} for i in range(100)]
+        "findings": [
+            {"id": f"find_{i}", "text": "finding text" * 100} for i in range(100)
+        ]
     }
     state: dict[str, Any] = {
         "run_id": "run-test",
@@ -69,7 +74,10 @@ def test_prune_state_for_logging_strips_catalog_and_memory():
     # Catalog should be summarized, not 1000 items
     assert isinstance(pruned["catalog"], dict)
     assert "fields" not in pruned["catalog"] or len(pruned["catalog"]["fields"]) <= 10
-    assert pruned["catalog"].get("field_count") == 1000 or pruned["catalog"].get("catalog_version") == "v1"
+    assert (
+        pruned["catalog"].get("field_count") == 1000
+        or pruned["catalog"].get("catalog_version") == "v1"
+    )
 
     # Memory should also be summarized
     assert isinstance(pruned["research_memory"], dict)
@@ -109,14 +117,22 @@ def test_ast_validator_rejects_ts_backfill_on_event_field():
     validator = StrictAstPreflightValidator(catalog)
 
     # 1. Applying ts_backfill on explicit event field
-    is_valid, errors = validator.validate_expression("ts_backfill(actual_eps_value, 60)")
+    is_valid, errors = validator.validate_expression(
+        "ts_backfill(actual_eps_value, 60)"
+    )
     assert is_valid is False
-    assert any("event" in err.lower() and "ts_backfill" in err.lower() for err in errors)
+    assert any(
+        "event" in err.lower() and "ts_backfill" in err.lower() for err in errors
+    )
 
     # 2. Applying ts_backfill on field with event in name / vector event
-    is_valid2, errors2 = validator.validate_expression("ts_backfill(fnd6_cptnewqeventv110_epsf12, 60)")
+    is_valid2, errors2 = validator.validate_expression(
+        "ts_backfill(fnd6_cptnewqeventv110_epsf12, 60)"
+    )
     assert is_valid2 is False
-    assert any("event" in err.lower() and "ts_backfill" in err.lower() for err in errors2)
+    assert any(
+        "event" in err.lower() and "ts_backfill" in err.lower() for err in errors2
+    )
 
     # 3. Applying ts_backfill on normal fundamental matrix is valid
     is_valid3, errors3 = validator.validate_expression("ts_backfill(ebitda, 60)")

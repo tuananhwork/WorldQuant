@@ -556,7 +556,9 @@ def test_retrieve_candidate_field_pool() -> None:
     """Verifies building balanced candidate pool across categories."""
     catalog = default_catalog()
     packet = _sample_packet()
-    pool = retrieve_candidate_field_pool(catalog, packet, topic="VOLUME_LIQUIDITY", pool_size=20)
+    pool = retrieve_candidate_field_pool(
+        catalog, packet, topic="VOLUME_LIQUIDITY", pool_size=20
+    )
     assert len(pool) >= 15
     assert any(g in pool for g in ("subindustry", "industry", "sector"))
 
@@ -565,9 +567,21 @@ def test_curate_thematic_datafields_with_llm() -> None:
     """Verifies heuristic and LLM fallback curation of thematic datafields."""
     catalog = default_catalog()
     packet = _sample_packet()
-    candidate_pool = ["subindustry", "industry", "adv20", "volume", "close", "returns", "vwap"]
+    candidate_pool = [
+        "subindustry",
+        "industry",
+        "adv20",
+        "volume",
+        "close",
+        "returns",
+        "vwap",
+    ]
     curated = curate_thematic_datafields_with_llm(
-        client=None, packet=packet, candidate_pool=candidate_pool, catalog=catalog, target_field_count=6
+        client=None,
+        packet=packet,
+        candidate_pool=candidate_pool,
+        catalog=catalog,
+        target_field_count=6,
     )
     assert len(curated.selected_fields) >= 4
     assert "subindustry" in curated.selected_fields

@@ -15,6 +15,61 @@ if TYPE_CHECKING:
 _ACTIVE_TRACE_CONTEXT: ContextVar[Any | None] = ContextVar(
     "worldquant_langfuse_trace_context", default=None
 )
+_ACTIVE_GENERATION_MANAGER: ContextVar[Any | None] = ContextVar(
+    "worldquant_active_generation_manager", default=None
+)
+
+
+def _configure_opentelemetry_context_safety() -> None:
+    """Protect OpenTelemetry context detachment across LangGraph thread/task boundaries.
+
+    In concurrent and threadpool execution (e.g. LangGraph BackgroundExecutor),
+    OpenTelemetry context tokens created in one task/thread may be detached in
+    another when spans or context managers unwind across worker boundaries.
+    This safely suppresses spurious 'ValueError: Token was created in a different Context'
+    exceptions in OpenTelemetry's runtime context handler.
+    """
+    try:
+        import logging
+
+        import opentelemetry.context
+
+        class _OtelContextDetachFilter(logging.Filter):
+            def filter(self, record: logging.LogRecord) -> bool:
+                if (
+                    record.exc_info
+                    and len(record.exc_info) > 1
+                    and isinstance(record.exc_info[1], ValueError)
+                ):
+                    if "was created in a different Context" in str(record.exc_info[1]):
+                        return False
+                if "Failed to detach context" in record.getMessage():
+                    return False
+                return True
+
+        otel_logger = logging.getLogger("opentelemetry.context")
+        if not any(isinstance(f, _OtelContextDetachFilter) for f in otel_logger.filters):
+            otel_logger.addFilter(_OtelContextDetachFilter())
+
+        orig_detach = opentelemetry.context.detach
+        if getattr(orig_detach, "__name__", "") != "_safe_otel_detach":
+
+            def _safe_otel_detach(token: Any) -> None:
+                try:
+                    opentelemetry.context._RUNTIME_CONTEXT.detach(token)
+                except ValueError as val_err:
+                    if "was created in a different Context" in str(val_err):
+                        return
+                    orig_detach(token)
+                except Exception:
+                    orig_detach(token)
+
+            opentelemetry.context.detach = _safe_otel_detach
+    except Exception:
+        pass
+
+
+_configure_opentelemetry_context_safety()
 
 
 def get_active_trace_context() -> dict[str, str] | None:
@@ -36,7 +91,10 @@ def set_active_trace_context(trace_context: Any | None) -> Generator[None, None,
         yield
     finally:
         if token is not None:
-            _ACTIVE_TRACE_CONTEXT.reset(token)
+            try:
+                _ACTIVE_TRACE_CONTEXT.reset(token)
+            except Exception:
+                pass
 
 
 def with_trace_context(
@@ -217,7 +275,10 @@ def _activate_observation(observation: Any) -> Generator[None, None, None]:
         yield
     finally:
         if token is not None:
-            _ACTIVE_TRACE_CONTEXT.reset(token)
+            try:
+                _ACTIVE_TRACE_CONTEXT.reset(token)
+            except Exception:
+                pass
 
 
 ALLOWED_ROOT_METADATA_KEYS: set[str] = {
@@ -369,13 +430,15 @@ class LangfuseTracer:
             or "local"
         )
 
-        full_meta = sanitize_root_trace_metadata({
-            "run_id": run_id,
-            "version": version,
-            "release": release,
-            "environment": environment,
-            **(metadata or {}),
-        })
+        full_meta = sanitize_root_trace_metadata(
+            {
+                "run_id": run_id,
+                "version": version,
+                "release": release,
+                "environment": environment,
+                **(metadata or {}),
+            }
+        )
         prop_cm = None
         obs_cm = None
         obs = None
@@ -513,11 +576,28 @@ class LangfuseTracer:
                 obs = obs_cm.__enter__()
         except Exception:
             obs = None
+
+        gen_mgr = (
+            GenerationSpanManager(client, obs)
+            if (client is not None and obs is not None)
+            else None
+        )
+        gen_token = (
+            _ACTIVE_GENERATION_MANAGER.set(gen_mgr)
+            if gen_mgr is not None
+            else None
+        )
         try:
             with _activate_observation(obs):
                 if obs is not None and hasattr(obs, "update"):
                     try:
-                        obs.update(output={"run_id": run_id, "iteration_id": iteration_id, "status": "RUNNING"})
+                        obs.update(
+                            output={
+                                "run_id": run_id,
+                                "iteration_id": iteration_id,
+                                "status": "RUNNING",
+                            }
+                        )
                         if client is not None and hasattr(client, "flush"):
                             client.flush()
                     except Exception:
@@ -531,6 +611,16 @@ class LangfuseTracer:
             _mark_observation_error(obs, exc)
             raise
         finally:
+            if gen_mgr is not None:
+                try:
+                    gen_mgr.close_active()
+                except Exception:
+                    pass
+            if gen_token is not None:
+                try:
+                    _ACTIVE_GENERATION_MANAGER.reset(gen_token)
+                except Exception:
+                    pass
             run_log.write(
                 "iteration_end",
                 status="ERROR" if exit_info[1] is not None else "COMPLETED",
@@ -1419,8 +1509,12 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                     "category": cat_val,
                     "opportunity_id": contract.get("opportunity_id"),
                     "target_categories": contract.get("target_categories") or [],
-                    "selected_prompt_fields": fields if isinstance(fields, list) else [],
-                    "prompt_fields_count": len(fields) if isinstance(fields, list) else 0,
+                    "selected_prompt_fields": fields
+                    if isinstance(fields, list)
+                    else [],
+                    "prompt_fields_count": len(fields)
+                    if isinstance(fields, list)
+                    else 0,
                 }
             )
         elif name == "research_manager":
@@ -1851,10 +1945,9 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
                 if scorecard.get("pnl") is not None
                 else sim_metrics.get("pnl")
             )
-            output["composite_score"] = (
-                result.get("best_composite_score")
-                or result.get("composite_score")
-            )
+            output["composite_score"] = result.get(
+                "best_composite_score"
+            ) or result.get("composite_score")
             output["candidate_id"] = (
                 result.get("candidate_id")
                 or eval_res.get("candidate_id")
@@ -2042,8 +2135,12 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             if diagnostic_report:
                 output["diagnostic_report"] = {
                     "stability_flag": diagnostic_report.get("stability_flag"),
-                    "root_cause_attribution": diagnostic_report.get("root_cause_attribution"),
-                    "fault_culprit": str(diagnostic_report.get("fault_culprit") or "")[:80],
+                    "root_cause_attribution": diagnostic_report.get(
+                        "root_cause_attribution"
+                    ),
+                    "fault_culprit": str(diagnostic_report.get("fault_culprit") or "")[
+                        :80
+                    ],
                 }
             output["diagnostic_summary"] = _diagnostic_summary(diagnostic_report)
 
@@ -2058,7 +2155,11 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             )
             rejs = (
                 eval_res.get("rejection_reasons")
-                or (result.get("rejection_reasons") if isinstance(result, dict) else None)
+                or (
+                    result.get("rejection_reasons")
+                    if isinstance(result, dict)
+                    else None
+                )
                 or []
             )
             if fail_cat and "(" not in str(fail_cat):
@@ -2066,7 +2167,9 @@ def _extract_node_output_summary(name: str, result: GraphState) -> dict[str, Any
             elif rejs:
                 output["failure_category"] = str(rejs[0])
             elif diagnostic_report and diagnostic_report.get("root_cause_attribution"):
-                output["failure_category"] = str(diagnostic_report["root_cause_attribution"])
+                output["failure_category"] = str(
+                    diagnostic_report["root_cause_attribution"]
+                )
             else:
                 output["failure_category"] = "UNSPECIFIED_FAILURE"
 
@@ -2338,6 +2441,171 @@ def _extract_node_trace_metadata(name: str, state: GraphState) -> dict[str, Any]
     return metadata
 
 
+class GenerationSpanManager:
+    """Manages Langfuse sub-spans for inner LangGraph evolution generations within an outer harvest cycle."""
+
+    def __init__(self, client: Any, parent_obs: Any) -> None:
+        self.client = client
+        self.parent_obs = parent_obs
+        self.active_gen_id: str | None = None
+        self.active_obs_cm: Any | None = None
+        self.active_obs: Any | None = None
+        self.generations_started: int = 0
+        self.generations_closed: int = 0
+        self.latest_state: Any = None
+        self.best_sharpe: float | None = None
+
+    def get_effective_trace_context(
+        self, state: Any, fallback_context: Any
+    ) -> dict[str, str] | None:
+        """Ensure active generation span matches state's iteration_id, returning trace context pointing to it."""
+        if self.client is None or self.parent_obs is None:
+            return trace_context_for_state(fallback_context)
+
+        raw_iter = (
+            state.get("iteration_id")
+            if isinstance(state, dict)
+            else getattr(state, "iteration_id", None)
+        ) or "iteration-1"
+        iter_str = str(raw_iter)
+
+        if self.active_gen_id != iter_str:
+            self._transition_to_generation(iter_str, state)
+
+        if self.active_obs is not None:
+            return trace_context_for_state(self.active_obs)
+        return trace_context_for_state(fallback_context)
+
+    def _transition_to_generation(self, gen_id: str, state: Any) -> None:
+        self.close_active(self.latest_state or state)
+        self.active_gen_id = gen_id
+        self.generations_started += 1
+        self.best_sharpe = None
+
+        num_part = (
+            gen_id.split("-")[-1]
+            if "-" in gen_id and gen_id.split("-")[-1].isdigit()
+            else str(self.generations_started)
+        )
+        gen_name = f"generation-{num_part}"
+
+        parent_ctx = trace_context_for_state(self.parent_obs)
+        try:
+            # Prefer start_observation over start_as_current_observation to avoid
+            # attaching context tokens into thread-local contextvars across LangGraph
+            # worker thread boundaries.
+            if hasattr(self.client, "start_observation") and callable(
+                getattr(self.client, "start_observation")
+            ):
+                self.active_obs = self.client.start_observation(
+                    trace_context=parent_ctx,
+                    name=gen_name,
+                    as_type="chain",
+                    input={
+                        "generation_id": gen_id,
+                        "generation_index": self.generations_started,
+                    },
+                    metadata={
+                        "generation_id": gen_id,
+                        "generation_index": self.generations_started,
+                    },
+                )
+                self.active_obs_cm = None
+            else:
+                self.active_obs_cm = self.client.start_as_current_observation(
+                    trace_context=parent_ctx,
+                    name=gen_name,
+                    as_type="chain",
+                    input={
+                        "generation_id": gen_id,
+                        "generation_index": self.generations_started,
+                    },
+                    metadata={
+                        "generation_id": gen_id,
+                        "generation_index": self.generations_started,
+                    },
+                )
+                self.active_obs = self.active_obs_cm.__enter__()
+
+            if self.active_obs is not None and hasattr(self.active_obs, "update"):
+                self.active_obs.update(
+                    output={"generation_id": gen_id, "status": "RUNNING"}
+                )
+            if hasattr(self.client, "flush"):
+                self.client.flush()
+        except Exception:
+            self.active_obs = None
+            self.active_obs_cm = None
+
+    def record_node_completion(self, state: Any) -> None:
+        """Record latest state and update generation metrics."""
+        self.latest_state = state
+        if isinstance(state, dict):
+            sim = _safe_dict(state, "simulation")
+            metrics = _safe_dict(sim, "metrics")
+            cand_sharpe = metrics.get("sharpe")
+            if cand_sharpe is not None:
+                try:
+                    val = float(cand_sharpe)
+                    if self.best_sharpe is None or val > self.best_sharpe:
+                        self.best_sharpe = val
+                except (ValueError, TypeError):
+                    pass
+
+    def close_active(self, state: Any = None) -> None:
+        if self.active_obs is not None:
+            self.generations_closed += 1
+            target_state = state if state is not None else self.latest_state
+            if hasattr(self.active_obs, "update"):
+                try:
+                    out_summary: dict[str, Any] = {
+                        "generation_id": self.active_gen_id,
+                        "status": "COMPLETED",
+                    }
+                    if self.best_sharpe is not None:
+                        out_summary["best_sharpe"] = round(self.best_sharpe, 4)
+                    if target_state:
+                        dec = (
+                            target_state.get("research_decision")
+                            if isinstance(target_state, dict)
+                            else getattr(target_state, "research_decision", None)
+                        )
+                        if dec:
+                            out_summary["decision"] = str(
+                                dec.value if hasattr(dec, "value") else dec
+                            )
+                        status = (
+                            target_state.get("status")
+                            if isinstance(target_state, dict)
+                            else getattr(target_state, "status", None)
+                        )
+                        if status:
+                            out_summary["status"] = str(
+                                status.value if hasattr(status, "value") else status
+                            )
+                        exp_count = (
+                            len(target_state.get("experiments") or [])
+                            if isinstance(target_state, dict)
+                            else len(getattr(target_state, "experiments", []) or [])
+                        )
+                        out_summary["experiment_count"] = exp_count
+                    self.active_obs.update(output=out_summary)
+                except Exception:
+                    pass
+            if self.active_obs_cm is not None:
+                try:
+                    self.active_obs_cm.__exit__(None, None, None)
+                except Exception:
+                    pass
+            elif hasattr(self.active_obs, "end") and callable(getattr(self.active_obs, "end")):
+                try:
+                    self.active_obs.end()
+                except Exception:
+                    pass
+            self.active_obs = None
+            self.active_obs_cm = None
+
+
 def traced_graph_node(
     name: str,
     as_type: str = "span",
@@ -2364,6 +2632,9 @@ def traced_graph_node(
             )
             active_ctx_var = _ACTIVE_TRACE_CONTEXT.get()
             effective_ctx = state_trace_ctx or trace_context_for_state(active_ctx_var)
+            gen_mgr = _ACTIVE_GENERATION_MANAGER.get()
+            if gen_mgr is not None:
+                effective_ctx = gen_mgr.get_effective_trace_context(state, effective_ctx)
             node_meta = _extract_node_trace_metadata(name, state)
 
             with LangfuseTracer.trace_node(
@@ -2399,6 +2670,8 @@ def traced_graph_node(
                         output_state=merged_state,
                         duration_seconds=time.monotonic() - started_at,
                     )
+                    if gen_mgr is not None:
+                        gen_mgr.record_node_completion(merged_state)
 
                 if obs is not None and hasattr(obs, "update"):
                     try:

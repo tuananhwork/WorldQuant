@@ -279,12 +279,8 @@ def test_planner_behavior_influenced_by_portfolio_feedback() -> None:
     planner = ExperimentPlanner(catalog)
     cartography = FactorCartography()
 
-    cartography.record_promoted_alpha(
-        "PRICE_MOMENTUM_REVERSAL", "rank(close)"
-    )
-    cartography.record_promoted_alpha(
-        "PRICE_MOMENTUM_REVERSAL", "ts_rank(close, 5)"
-    )
+    cartography.record_promoted_alpha("PRICE_MOMENTUM_REVERSAL", "rank(close)")
+    cartography.record_promoted_alpha("PRICE_MOMENTUM_REVERSAL", "ts_rank(close, 5)")
     cartography.record_promoted_alpha(
         "PRICE_MOMENTUM_REVERSAL", "ts_decay_linear(rank(close), 5)"
     )

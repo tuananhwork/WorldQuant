@@ -14,7 +14,9 @@ from brain_research.domain.models import (
 )
 
 
-def _make_test_packet(*, categories=None, keywords=None, horizon_val=None) -> ResearchPacket:
+def _make_test_packet(
+    *, categories=None, keywords=None, horizon_val=None
+) -> ResearchPacket:
     claim = ResearchClaim(
         claim_id="claim-test-1",
         text="Sample claim text",
@@ -23,7 +25,9 @@ def _make_test_packet(*, categories=None, keywords=None, horizon_val=None) -> Re
         leakage_checked=True,
     )
     horizon_obj = (
-        Horizon(value=horizon_val, unit=HorizonUnit.DAYS) if horizon_val is not None else None
+        Horizon(value=horizon_val, unit=HorizonUnit.DAYS)
+        if horizon_val is not None
+        else None
     )
     return ResearchPacket(
         packet_id="pkt-test-adr130",
@@ -62,11 +66,16 @@ def test_dynamic_opportunity_allocation_blends_packet_keywords():
     keywords = meta.get("target_keywords", [])
 
     # Must retain packet's categories and keywords without being completely overwritten by template
-    assert any("option" in str(c).lower() for c in categories), f"Option category missing: {categories}"
-    assert any("implied_volatility" in str(k).lower() for k in keywords), f"implied_volatility missing: {keywords}"
+    assert any("option" in str(c).lower() for c in categories), (
+        f"Option category missing: {categories}"
+    )
+    assert any("implied_volatility" in str(k).lower() for k in keywords), (
+        f"implied_volatility missing: {keywords}"
+    )
     # Must also retain template categories/keywords (Model, beta)
-    assert any("model" in str(c).lower() or "price" in str(c).lower() for c in categories)
-
+    assert any(
+        "model" in str(c).lower() or "price" in str(c).lower() for c in categories
+    )
 
 
 def test_horizon_frequency_alignment_prefers_daily_fields_for_short_horizon():
@@ -92,5 +101,9 @@ def test_horizon_frequency_alignment_prefers_daily_fields_for_short_horizon():
     # For a 3-day horizon, daily market fields (returns, volume) must be selected
     assert "returns" in field_names or "volume" in field_names
     # Daily market fields should be prominently present
-    daily_count = sum(1 for name in field_names if name in ("returns", "volume", "high", "low", "vwap", "open", "close"))
+    daily_count = sum(
+        1
+        for name in field_names
+        if name in ("returns", "volume", "high", "low", "vwap", "open", "close")
+    )
     assert daily_count >= 1

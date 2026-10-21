@@ -144,12 +144,20 @@ def test_stratified_atomic_vfr_covers_all_distinct_concepts():
             elif "skew" in q_low or "option" in q_low:
                 results.extend(["implied_volatility_mean_skew_20", "forward_price_20"])
             elif "analyst" in q_low or "estimates" in q_low:
-                results.extend(["earnings_per_share_standard_deviation", "analyst_revision_rank_derivative"])
+                results.extend(
+                    [
+                        "earnings_per_share_standard_deviation",
+                        "analyst_revision_rank_derivative",
+                    ]
+                )
             else:
                 results.append("returns")
         return results
 
-    with patch("brain_research.adapters.vector_store.batch_search_field_descriptions", side_effect=mock_batch_search):
+    with patch(
+        "brain_research.adapters.vector_store.batch_search_field_descriptions",
+        side_effect=mock_batch_search,
+    ):
         fields = retrieve_fields_by_vector_descriptions(
             catalog=catalog,
             packet=packet,
@@ -157,16 +165,26 @@ def test_stratified_atomic_vfr_covers_all_distinct_concepts():
         )
 
     # 1. Total fields must be balanced (between 4 and 10)
-    assert 4 <= len(fields) <= 12, f"Expected 4 to 12 fields, got {len(fields)}: {fields}"
+    assert 4 <= len(fields) <= 12, (
+        f"Expected 4 to 12 fields, got {len(fields)}: {fields}"
+    )
 
     # 2. Must contain representative fields from ALL THREE economic concepts
     has_volume = any(f in ("volume", "adv20") for f in fields)
-    has_skew = any(f in ("implied_volatility_mean_skew_20", "forward_price_20") for f in fields)
-    has_analyst = any(f in ("earnings_per_share_standard_deviation", "analyst_revision_rank_derivative") for f in fields)
+    has_skew = any(
+        f in ("implied_volatility_mean_skew_20", "forward_price_20") for f in fields
+    )
+    has_analyst = any(
+        f
+        in ("earnings_per_share_standard_deviation", "analyst_revision_rank_derivative")
+        for f in fields
+    )
 
     assert has_volume, f"Failed to cover Volume concept! Selected fields: {fields}"
     assert has_skew, f"Failed to cover Option Skew concept! Selected fields: {fields}"
-    assert has_analyst, f"Failed to cover Analyst Revision concept! Selected fields: {fields}"
+    assert has_analyst, (
+        f"Failed to cover Analyst Revision concept! Selected fields: {fields}"
+    )
 
 
 def test_stratified_vfr_respects_dataset_diversity_quota():
@@ -174,9 +192,7 @@ def test_stratified_vfr_respects_dataset_diversity_quota():
     catalog = _build_test_multi_domain_catalog()
 
     # 5 queries matching option8 dataset
-    atomic_descriptions = [
-        f"Option volatility skew description {i}" for i in range(6)
-    ]
+    atomic_descriptions = [f"Option volatility skew description {i}" for i in range(6)]
 
     packet = ResearchPacket(
         packet_id="pkt-test-quota",
@@ -202,7 +218,10 @@ def test_stratified_vfr_respects_dataset_diversity_quota():
         # All queries return option8 fields
         return ["implied_volatility_mean_skew_20", "pcr_oi_20"]
 
-    with patch("brain_research.adapters.vector_store.batch_search_field_descriptions", side_effect=mock_batch_search):
+    with patch(
+        "brain_research.adapters.vector_store.batch_search_field_descriptions",
+        side_effect=mock_batch_search,
+    ):
         fields = retrieve_fields_by_vector_descriptions(
             catalog=catalog,
             packet=packet,
@@ -217,4 +236,6 @@ def test_stratified_vfr_respects_dataset_diversity_quota():
         by_dataset[ds] = by_dataset.get(ds, 0) + 1
 
     for ds, count in by_dataset.items():
-        assert count <= 4, f"Dataset {ds} exceeded quota of 4 fields (got {count} fields: {fields})"
+        assert count <= 4, (
+            f"Dataset {ds} exceeded quota of 4 fields (got {count} fields: {fields})"
+        )

@@ -21,7 +21,9 @@ from brain_research.graph.nodes.decision_promotion import _robustness_agent
 from brain_research.graph.state import GraphStateModel
 
 
-def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration() -> None:
+def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration() -> (
+    None
+):
     """Verify that _robustness_agent creates informative compact sub-spans
     (robustness:test:*) for each executed robustness configuration,
     recording test index, configuration name, expression, and compact scorecard.
@@ -44,7 +46,12 @@ def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration()
             candidate_id=candidate.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode=ExecutionMode.REAL,
-            metrics={"sharpe": 1.45, "fitness": 0.95, "turnover": 0.25, "returns": 0.12},
+            metrics={
+                "sharpe": 1.45,
+                "fitness": 0.95,
+                "turnover": 0.25,
+                "returns": 0.12,
+            },
         ),
         evaluation=EvaluationDecision(
             candidate_id=candidate.candidate_id,
@@ -100,12 +107,17 @@ def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration()
 
     def mock_trace_span(name, input_data=None, metadata=None, **kwargs):
         span_mock = MagicMock()
-        spans_captured.append({"name": name, "input_data": input_data, "metadata": metadata})
+        spans_captured.append(
+            {"name": name, "input_data": input_data, "metadata": metadata}
+        )
         span_mock.__enter__ = MagicMock(return_value=span_mock)
         span_mock.__exit__ = MagicMock(return_value=None)
         return span_mock
 
-    with patch("brain_research.application.tracing.LangfuseTracer.trace_span", side_effect=mock_trace_span):
+    with patch(
+        "brain_research.application.tracing.LangfuseTracer.trace_span",
+        side_effect=mock_trace_span,
+    ):
         node_func = _robustness_agent(
             browser=mock_browser,
             robustness_service=mock_service,
@@ -114,7 +126,9 @@ def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration()
 
     # Verify that compact sub-spans were created for each tested configuration
     rob_spans = [s for s in spans_captured if s["name"].startswith("robustness:test:")]
-    assert len(rob_spans) == 2, f"Expected 2 compact robustness sub-spans, got {len(rob_spans)}: {[s['name'] for s in spans_captured]}"
+    assert len(rob_spans) == 2, (
+        f"Expected 2 compact robustness sub-spans, got {len(rob_spans)}: {[s['name'] for s in spans_captured]}"
+    )
 
     # Verify that input_data contains informative and compact details
     first_span = rob_spans[0]

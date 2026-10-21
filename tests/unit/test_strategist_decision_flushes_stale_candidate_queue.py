@@ -39,7 +39,10 @@ def test_orthogonal_pivot_flushes_stale_candidate_queue_and_respects_pivot() -> 
         target_candidate_id=target_cand.candidate_id,
         confidence_score=0.9,
         strategic_directives=[
-            StrategicDirective(action="Pivot to orthogonal volatility factor", intended_improvement="Sharpe")
+            StrategicDirective(
+                action="Pivot to orthogonal volatility factor",
+                intended_improvement="Sharpe",
+            )
         ],
         forbidden_motifs=[],
         suggested_operator_pool=["ts_decay_linear", "group_neutralize"],
@@ -71,7 +74,9 @@ def test_orthogonal_pivot_flushes_stale_candidate_queue_and_respects_pivot() -> 
         "candidate_batch": [],
         "simulation": sim.model_dump(mode="json"),
         "evaluation": evaluation.model_dump(mode="json"),
-        "evaluation_policy": EvaluationPolicy(version="test-v1").model_dump(mode="json"),
+        "evaluation_policy": EvaluationPolicy(version="test-v1").model_dump(
+            mode="json"
+        ),
     }
 
     mock_agent = MagicMock()

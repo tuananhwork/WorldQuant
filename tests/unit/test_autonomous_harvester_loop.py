@@ -12,7 +12,9 @@ from brain_research.domain.models import (
 from brain_research.graph.state import GraphStateModel
 
 
-def test_run_loop_continues_when_submission_blocked_by_policy_disabled(tmp_path, monkeypatch):
+def test_run_loop_continues_when_submission_blocked_by_policy_disabled(
+    tmp_path, monkeypatch
+):
     """Verify that when an iteration finds a qualified alpha and blocks submit solely due to POLICY_DISABLED,
 
     Autonomous Harvester mode does NOT break the loop and continues to the next iteration.

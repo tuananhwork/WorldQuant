@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
+from brain_research.llm_contracts.base import LLMClientProtocol
 
 if TYPE_CHECKING:
     from brain_research.config import Settings
@@ -233,8 +234,12 @@ def _inner_research_decision_impl(
             {
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                 "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-                "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
-                "candidate_id": current.candidate.candidate_id if current.candidate else None,
+                "candidate": current.candidate.model_dump(mode="json")
+                if current.candidate
+                else None,
+                "candidate_id": current.candidate.candidate_id
+                if current.candidate
+                else None,
                 "motif_attempts": motif_attempts,
                 "status": _resolve_status_for_running(current),
             }
@@ -244,10 +249,14 @@ def _inner_research_decision_impl(
     # 1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning
 
     # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
-    is_custom_mock_planner = planner is not None and planner.__class__.__name__ not in (
-        "ExperimentPlanner",
+    is_custom_mock_planner = planner is not None and not isinstance(
+        planner, ExperimentPlanner
     )
-    if is_custom_mock_planner and planner is not None and current.current_hypothesis is not None:
+    if (
+        is_custom_mock_planner
+        and planner is not None
+        and current.current_hypothesis is not None
+    ):
         jump_intent_map = current.field_intent_map
         if current.hypothesis_card is not None:
             jump_intent_map = FieldIntentMapper(
@@ -392,17 +401,13 @@ def _inner_research_decision_impl(
         generator=cast(Any, None), catalog=current.catalog or default_catalog()
     )
 
-    is_mock_agent = active_agent.__class__.__name__ == "MagicMock"
-    client = None if is_mock_agent else getattr(active_agent, "client", None)
-    if (
-        client is None
-        and not is_mock_agent
-        and hasattr(active_agent, "generator")
-        and hasattr(getattr(active_agent, "generator"), "client")
+    client = getattr(active_agent, "client", None)
+    if client is None and hasattr(active_agent, "generator"):
+        client = getattr(getattr(active_agent, "generator"), "client", None)
+    if type(client).__name__ == "MagicMock" and not isinstance(
+        client, LLMClientProtocol
     ):
-        gen_client = getattr(getattr(active_agent, "generator"), "client")
-        if gen_client is not None and gen_client.__class__.__name__ != "MagicMock":
-            client = gen_client
+        client = None
 
     if (
         current.candidate
@@ -886,9 +891,8 @@ def _inner_research_decision_impl(
         if getattr(disp, "disposition", "") == "PROMOTE"
         or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
     ]
-    is_promote_chosen = (
-        (chosen == StrategicDecisionType.PROMOTE)
-        or bool(promoted_from_dispositions)
+    is_promote_chosen = (chosen == StrategicDecisionType.PROMOTE) or bool(
+        promoted_from_dispositions
     )
 
     if is_promote_chosen:
@@ -980,7 +984,9 @@ def _inner_research_decision_impl(
         unsupported = [name for name in quarantined if name not in catalog.field_names]
         if quarantined and not unsupported:
             output = _with_event(
-                current, "research_decision", "QUARANTINE_DEFERRED",
+                current,
+                "research_decision",
+                "QUARANTINE_DEFERRED",
                 reason="QUARANTINE_EVIDENCE_REQUIRED",
                 proposed_fields=quarantined,
             )
@@ -1375,7 +1381,8 @@ def _inner_research_decision_impl(
     )
 
     if (
-        refl_chosen in (ExperimentDecision.CONTINUE_HYPOTHESIS.value, "CONTINUE_HYPOTHESIS")
+        refl_chosen
+        in (ExperimentDecision.CONTINUE_HYPOTHESIS.value, "CONTINUE_HYPOTHESIS")
         and curr_sharpe < 0.70
         and peak_sharpe < 0.70
         and not is_peak_rollback
@@ -1412,11 +1419,15 @@ def _inner_research_decision_impl(
     # Never partially restore an old hypothesis under the current allocation.
     active_hypothesis = current.current_hypothesis
     target_hyp_id = getattr(target_cand, "hypothesis_id", None) if target_cand else None
-    if target_hyp_id and active_hypothesis and (
-        active_hypothesis.hypothesis_id != target_hyp_id
+    if (
+        target_hyp_id
+        and active_hypothesis
+        and (active_hypothesis.hypothesis_id != target_hyp_id)
     ):
         output = _with_event(
-            current, "research_decision", "TARGET_HYPOTHESIS_MISMATCH",
+            current,
+            "research_decision",
+            "TARGET_HYPOTHESIS_MISMATCH",
             target_candidate_id=target_cand.candidate_id if target_cand else None,
             target_hypothesis_id=target_hyp_id,
         )
@@ -1427,10 +1438,15 @@ def _inner_research_decision_impl(
     target_simulation = current.simulation
     target_evaluation = current.evaluation
     if target_cand.candidate_id != getattr(current.candidate, "candidate_id", None):
-        target_experiment = next((
-            exp for exp in reversed(current.experiments)
-            if exp.candidate and exp.candidate.candidate_id == target_cand.candidate_id
-        ), None)
+        target_experiment = next(
+            (
+                exp
+                for exp in reversed(current.experiments)
+                if exp.candidate
+                and exp.candidate.candidate_id == target_cand.candidate_id
+            ),
+            None,
+        )
         target_simulation = target_experiment.simulation if target_experiment else None
         target_evaluation = target_experiment.evaluation if target_experiment else None
     if target_simulation and target_simulation.candidate_id != target_cand.candidate_id:
@@ -1440,10 +1456,7 @@ def _inner_research_decision_impl(
 
     # Invoke Modeler (AlphaRefiner)
     refined_candidates: list[AlphaCandidate] = []
-    if hasattr(active_agent, "refine_with_strategic_directive") and not (
-        active_agent.__class__.__name__ == "MagicMock"
-        and "refine_candidate_with_llm" in getattr(active_agent, "_mock_children", {})
-    ):
+    if hasattr(active_agent, "refine_with_strategic_directive"):
         try:
             refined_candidates = active_agent.refine_with_strategic_directive(
                 decision=reflection_decision,
@@ -1492,7 +1505,9 @@ def _inner_research_decision_impl(
         except Exception:
             refined_candidates = []
 
-    reflection_feedback = (current.reflection_feedback if not is_peak_rollback else None) or (
+    reflection_feedback = (
+        current.reflection_feedback if not is_peak_rollback else None
+    ) or (
         f"Candidate evaluation failed: {', '.join(target_evaluation.rejection_reasons)}"
         if target_evaluation and target_evaluation.rejection_reasons
         else None
@@ -1596,18 +1611,36 @@ def _inner_research_decision_impl(
 
     # Check if current evaluated candidate is viable for optimization before consuming queue
     sim_m = current.simulation.metrics if current.simulation else {}
-    eval_sh = float((current.evaluation.scorecard if current.evaluation else {}).get("sharpe", sim_m.get("sharpe", 0.0)) or 0.0)
-    eval_fit = float((current.evaluation.scorecard if current.evaluation else {}).get("fitness", sim_m.get("fitness", 0.0)) or 0.0)
+    eval_sh = float(
+        (current.evaluation.scorecard if current.evaluation else {}).get(
+            "sharpe", sim_m.get("sharpe", 0.0)
+        )
+        or 0.0
+    )
+    eval_fit = float(
+        (current.evaluation.scorecard if current.evaluation else {}).get(
+            "fitness", sim_m.get("fitness", 0.0)
+        )
+        or 0.0
+    )
     cand_pnl = float(sim_m.get("pnl", 0.0) or 0.0)
     cand_to = float(sim_m.get("turnover", 1.0) or 1.0)
-    target_sh = float((current.evaluation_policy.min_sharpe if current.evaluation_policy else 1.25) or 1.25)
+    target_sh = float(
+        (current.evaluation_policy.min_sharpe if current.evaluation_policy else 1.25)
+        or 1.25
+    )
     near_pass_threshold = target_sh * 0.95
 
-    curr_cid = getattr(current.candidate, "candidate_id", None) if current.candidate else None
+    curr_cid = (
+        getattr(current.candidate, "candidate_id", None) if current.candidate else None
+    )
     opt_rep = state.get("optimization_report")
     has_candidate_optimized = bool(
         (isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid)
-        or (current.candidate is not None and getattr(current.candidate, "is_optimized", False))
+        or (
+            current.candidate is not None
+            and getattr(current.candidate, "is_optimized", False)
+        )
     )
 
     has_subuniverse_failure = bool(
@@ -1627,7 +1660,11 @@ def _inner_research_decision_impl(
         winning_cand = current.candidate
     else:
         for exp in reversed(current.experiments or []):
-            if exp.candidate and exp.evaluation and getattr(exp.evaluation, "passed", False):
+            if (
+                exp.candidate
+                and exp.evaluation
+                and getattr(exp.evaluation, "passed", False)
+            ):
                 winning_cand = exp.candidate
                 break
 
@@ -1672,8 +1709,12 @@ def _inner_research_decision_impl(
             {
                 "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
                 "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-                "candidate": current.candidate.model_dump(mode="json") if current.candidate else None,
-                "candidate_id": current.candidate.candidate_id if current.candidate else None,
+                "candidate": current.candidate.model_dump(mode="json")
+                if current.candidate
+                else None,
+                "candidate_id": current.candidate.candidate_id
+                if current.candidate
+                else None,
                 "motif_attempts": motif_attempts,
                 "status": _resolve_status_for_running(current),
             }
@@ -1690,7 +1731,11 @@ def _inner_research_decision_impl(
             or eval_sh >= near_pass_threshold
             or (eval_sh >= 1.25 and eval_fit >= 0.70 and cand_to <= 0.45)
             or (cand_pnl >= 1_000_000.0 and eval_sh >= 1.00)
-            or (cand_pnl > 1_000_000.0 and eval_sh >= target_sh * 0.5 and cand_to <= 0.35)
+            or (
+                cand_pnl > 1_000_000.0
+                and eval_sh >= target_sh * 0.5
+                and cand_to <= 0.35
+            )
         )
     )
 
@@ -1717,13 +1762,18 @@ def _inner_research_decision_impl(
         # ADR-190: Preserve the evaluated near-pass candidate for optimizer
         # and queue ALL refined_candidates for optimizer inheritance.
         preserved_queue = (
-            [c.model_dump(mode="json") for c in refined_candidates] + [
-                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+            [c.model_dump(mode="json") for c in refined_candidates]
+            + [
+                c.model_dump(mode="json")
+                if hasattr(c, "model_dump")
+                else cast(dict[str, Any], c)
                 for c in current.candidate_queue
             ]
             if refined_candidates
             else [
-                c.model_dump(mode="json") if hasattr(c, "model_dump") else cast(dict[str, Any], c)
+                c.model_dump(mode="json")
+                if hasattr(c, "model_dump")
+                else cast(dict[str, Any], c)
                 for c in current.candidate_queue
             ]
         )
@@ -1732,8 +1782,12 @@ def _inner_research_decision_impl(
             {
                 "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
                 "research_decision_reason": "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
-                "candidate": active_target_cand.model_dump(mode="json") if active_target_cand else None,
-                "candidate_id": active_target_cand.candidate_id if active_target_cand else None,
+                "candidate": active_target_cand.model_dump(mode="json")
+                if active_target_cand
+                else None,
+                "candidate_id": active_target_cand.candidate_id
+                if active_target_cand
+                else None,
                 "candidate_batch": preserved_batch,
                 "candidate_queue": preserved_queue,
                 "submission_request": cast(Any, None),
@@ -1888,7 +1942,11 @@ def _inner_research_decision_impl(
                                 if (
                                     c.candidate_id
                                     if isinstance(c, AlphaCandidate)
-                                    else (c.get("candidate_id") if isinstance(c, dict) else None)
+                                    else (
+                                        c.get("candidate_id")
+                                        if isinstance(c, dict)
+                                        else None
+                                    )
                                 )
                                 not in {
                                     disp.candidate_id
@@ -1902,7 +1960,11 @@ def _inner_research_decision_impl(
                                     or (
                                         c.hypothesis_id
                                         if isinstance(c, AlphaCandidate)
-                                        else (c.get("hypothesis_id") if isinstance(c, dict) else None)
+                                        else (
+                                            c.get("hypothesis_id")
+                                            if isinstance(c, dict)
+                                            else None
+                                        )
                                     )
                                     == getattr(active_hypothesis, "hypothesis_id", None)
                                 )

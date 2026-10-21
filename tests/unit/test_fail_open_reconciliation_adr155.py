@@ -18,6 +18,7 @@ _REAL_SYNC_OS_DAILY_PNL = BrainDirectApiAdapter.sync_os_daily_pnl
 
 def test_api_get_fail_open_on_429():
     """Verify that _api_get with retry_on_rate_limit=False fails open immediately without sleeping."""
+
     def rate_limit_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             429,
@@ -26,7 +27,9 @@ def test_api_get_fail_open_on_429():
         )
 
     client = httpx.Client(transport=httpx.MockTransport(rate_limit_handler))
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), http_client=client)
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), http_client=client
+    )
 
     start = time.monotonic()
     with pytest.raises(QuotaExceededError) as exc_info:
@@ -44,6 +47,7 @@ def test_api_get_fail_open_on_429():
 
 def test_fetch_submitted_alphas_fails_open_on_429():
     """Verify that fetch_submitted_alphas fails open on 429, returning empty list without retry or crash."""
+
     def rate_limit_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             429,
@@ -52,7 +56,9 @@ def test_fetch_submitted_alphas_fails_open_on_429():
         )
 
     client = httpx.Client(transport=httpx.MockTransport(rate_limit_handler))
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), http_client=client)
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), http_client=client
+    )
 
     start = time.monotonic()
     submitted = adapter.fetch_submitted_alphas(fail_open_on_rate_limit=True)
@@ -64,14 +70,18 @@ def test_fetch_submitted_alphas_fails_open_on_429():
 
 def test_sync_os_daily_pnl_db_first(monkeypatch: pytest.MonkeyPatch):
     """Verify that sync_os_daily_pnl uses local submission_store first and skips API fetch when DB has records."""
-    monkeypatch.setattr(BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL)
+    monkeypatch.setattr(
+        BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL
+    )
 
     mock_sub_store = MagicMock()
     mock_alpha = MagicMock()
     mock_alpha.alpha_id = "alpha-db-1"
     mock_sub_store.list_submitted.return_value = [mock_alpha]
 
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), submission_store=mock_sub_store)
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), submission_store=mock_sub_store
+    )
     adapter.fetch_submitted_alphas = MagicMock(return_value=[])  # type: ignore[assignment]
     adapter.fetch_alpha_daily_pnl = MagicMock(return_value={"2026-01-01": 100.0})  # type: ignore[assignment]
 
@@ -85,8 +95,12 @@ def test_sync_empty_store_does_not_repeat_failed_os_list_fetch(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A failed-open lookup in get_known_submitted_alphas is the only list attempt."""
-    monkeypatch.setattr(BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL)
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), http_client=MagicMock())
+    monkeypatch.setattr(
+        BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL
+    )
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), http_client=MagicMock()
+    )
     adapter.submission_store = MagicMock()
     adapter.submission_store.list_submitted.return_value = []
     adapter.fetch_submitted_alphas = MagicMock(return_value=[])  # type: ignore[assignment]
@@ -102,8 +116,12 @@ def test_sync_force_refresh_empty_store_fetches_remote_only_once(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Forced refresh does not duplicate the empty-store fallback request."""
-    monkeypatch.setattr(BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL)
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), http_client=MagicMock())
+    monkeypatch.setattr(
+        BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL
+    )
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), http_client=MagicMock()
+    )
     adapter.submission_store = MagicMock()
     adapter.submission_store.list_submitted.return_value = []
     adapter.fetch_submitted_alphas = MagicMock(return_value=[])  # type: ignore[assignment]
@@ -118,8 +136,12 @@ def test_sync_force_refresh_fetches_once_and_falls_back_to_local_records(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """An empty forced refresh preserves available local submitted-alpha records."""
-    monkeypatch.setattr(BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL)
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), http_client=MagicMock())
+    monkeypatch.setattr(
+        BrainDirectApiAdapter, "sync_os_daily_pnl", _REAL_SYNC_OS_DAILY_PNL
+    )
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), http_client=MagicMock()
+    )
     adapter.submission_store = MagicMock()
     local_alpha = MagicMock()
     local_alpha.alpha_id = "alpha-local"
@@ -137,6 +159,7 @@ def test_sync_force_refresh_fetches_once_and_falls_back_to_local_records(
 
 def test_fetch_alpha_daily_pnl_fail_open_on_429():
     """Verify that fetch_alpha_daily_pnl fails open returning empty dict on 429 without sleeping."""
+
     def rate_limit_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             429,
@@ -145,7 +168,9 @@ def test_fetch_alpha_daily_pnl_fail_open_on_429():
         )
 
     client = httpx.Client(transport=httpx.MockTransport(rate_limit_handler))
-    adapter = BrainDirectApiAdapter(Settings(wqb_cookie_string="mock_cookie=1"), http_client=client)
+    adapter = BrainDirectApiAdapter(
+        Settings(wqb_cookie_string="mock_cookie=1"), http_client=client
+    )
 
     start = time.monotonic()
     pnl = adapter.fetch_alpha_daily_pnl("alpha-fail-429", client=client)

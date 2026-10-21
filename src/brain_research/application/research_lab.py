@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.generation import AlphaGenerator
@@ -58,6 +58,7 @@ from brain_research.domain.models import (
     utc_now,
 )
 from brain_research.domain.research import SourceArtifact, SourceSpec
+from brain_research.llm_contracts.base import StrictContractModel
 
 
 class ResearchLane(StrEnum):
@@ -102,7 +103,7 @@ _STOPWORDS = frozenset(
 )
 
 
-class ThesisProposal(StrictModel):
+class ThesisProposal(StrictContractModel):
     """LLM contract for one economic thesis, without formula or field names."""
 
     title: str = Field(min_length=3, max_length=256)
@@ -183,12 +184,6 @@ class ThesisProposal(StrictModel):
         if "short" in normalized and "long" not in normalized:
             return "negative"
         raise ValueError("expected_direction must describe positive, negative, or null")
-
-
-class _RawThesisProposal(StrictModel):
-    """Provider envelope; canonical validation happens in ``ThesisProposal``."""
-
-    model_config = ConfigDict(extra="allow")
 
 
 class NoveltyConflict(StrictModel):
@@ -589,7 +584,7 @@ class ResearchLab:
                 raw_proposal = client.complete_json(
                     system=system,
                     user=user,
-                    response_model=_RawThesisProposal,
+                    response_model=ThesisProposal,
                     temperature=min(1.0, 0.65 + (attempt - 1) * 0.08),
                     max_tokens=1_600,
                     metadata={
@@ -597,15 +592,14 @@ class ResearchLab:
                         "research_lane": lane.value,
                         "attempt": attempt,
                     },
-                    strict_schema=False,
-                )
-                raw_data = (
-                    raw_proposal.model_dump(mode="python")
-                    if hasattr(raw_proposal, "model_dump")
-                    else raw_proposal
+                    strict_schema=True,
                 )
                 citation_repaired = False
-                proposal = ThesisProposal.model_validate(raw_data)
+                proposal = (
+                    raw_proposal
+                    if isinstance(raw_proposal, ThesisProposal)
+                    else ThesisProposal.model_validate(raw_proposal)
+                )
                 direction = _normalize_direction(proposal.expected_direction)
                 intents = _clean_intents(proposal.required_intents)
                 if len(intents) < 1:

@@ -19,7 +19,7 @@ def test_optimizer_elite_fast_track_early_exit():
     mock_modeler.refine_candidate_with_llm.return_value = [
         AlphaCandidate(
             candidate_id=f"cand-opt-{i}",
-            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4 + i}), subindustry)",
             fingerprint=f"fp-opt-{i}",
         )
         for i in range(4)
@@ -28,7 +28,9 @@ def test_optimizer_elite_fast_track_early_exit():
         catalog=default_catalog(), max_steps=1, modeler=mock_modeler
     )
 
-    cand = AlphaCandidate(candidate_id="cand-base", expression="rank(close)", fingerprint="fp-1")
+    cand = AlphaCandidate(
+        candidate_id="cand-base", expression="rank(close)", fingerprint="fp-1"
+    )
     init_sim = CandidateSimulation(
         operation_key="op-init",
         candidate_id="cand-base",
@@ -45,6 +47,7 @@ def test_optimizer_elite_fast_track_early_exit():
     policy = EvaluationPolicy(version="v1", min_sharpe=1.25, min_fitness=1.0)
 
     browser = MagicMock()
+
     # First variant returns Elite Peak performance
     def mock_simulate(req):
         return SimulationResult(
@@ -52,13 +55,21 @@ def test_optimizer_elite_fast_track_early_exit():
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode="SIMULATED",
-            metrics={"sharpe": 2.75, "fitness": 1.45, "turnover": 0.18, "margin": 0.0015, "pnl": 1000000.0, "returns": 0.14},
+            metrics={
+                "sharpe": 2.75,
+                "fitness": 1.45,
+                "turnover": 0.18,
+                "margin": 0.0015,
+                "pnl": 1000000.0,
+                "returns": 0.14,
+            },
             checks=[
                 {"name": "LOW_SHARPE", "result": "PASS", "passed": True},
                 {"name": "LOW_FITNESS", "result": "PASS", "passed": True},
                 {"name": "CONCENTRATED_WEIGHT", "result": "PASS", "passed": True},
             ],
         )
+
     browser.simulate.side_effect = mock_simulate
 
     result = engine.optimize(
@@ -103,7 +114,7 @@ def test_optimizer_parallel_batch_simulation():
     mock_modeler.refine_candidate_with_llm.return_value = [
         AlphaCandidate(
             candidate_id=f"cand-par-{i}",
-            expression=f"group_neutralize(ts_decay_linear(rank(close), {4+i}), subindustry)",
+            expression=f"group_neutralize(ts_decay_linear(rank(close), {4 + i}), subindustry)",
             fingerprint=f"fp-par-{i}",
         )
         for i in range(4)
@@ -112,7 +123,9 @@ def test_optimizer_parallel_batch_simulation():
         catalog=default_catalog(), max_steps=1, modeler=mock_modeler
     )
 
-    cand = AlphaCandidate(candidate_id="cand-par", expression="rank(close)", fingerprint="fp-par")
+    cand = AlphaCandidate(
+        candidate_id="cand-par", expression="rank(close)", fingerprint="fp-par"
+    )
     init_sim = CandidateSimulation(
         operation_key="op-init",
         candidate_id="cand-par",
@@ -130,6 +143,7 @@ def test_optimizer_parallel_batch_simulation():
 
     sim_calls = []
     browser = MagicMock()
+
     def mock_simulate(req):
         sim_calls.append(req.candidate_id)
         time.sleep(0.01)
@@ -138,9 +152,17 @@ def test_optimizer_parallel_batch_simulation():
             candidate_id=req.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode="SIMULATED",
-            metrics={"sharpe": 1.50, "fitness": 1.10, "turnover": 0.18, "margin": 0.0008, "pnl": 300000.0, "returns": 0.10},
+            metrics={
+                "sharpe": 1.50,
+                "fitness": 1.10,
+                "turnover": 0.18,
+                "margin": 0.0008,
+                "pnl": 300000.0,
+                "returns": 0.10,
+            },
             checks=[{"name": "LOW_SHARPE", "result": "PASS", "passed": True}],
         )
+
     browser.simulate.side_effect = mock_simulate
 
     result = engine.optimize(

@@ -28,14 +28,25 @@ def build_research_idea_user_prompt(payload: ResearchIdeaInput) -> str:
         "Formulate a novel, falsifiable quantitative alpha investment thesis for cross-sectional equities.",
         f"Target Universe: {payload.universe}",
     ]
-    if payload.topic and str(payload.topic).upper() not in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+    if payload.topic and str(payload.topic).upper() not in (
+        "AUTONOMOUS-DATA-DRIVEN-EXPLORATION",
+        "GENERAL QUANTITATIVE FACTOR",
+        "NONE",
+        "",
+    ):
         parts.insert(1, f"Optional Topic / Domain of Interest: {payload.topic}")
     if payload.memory_summary:
-        parts.append(f"Prior Research Memory:\n{json.dumps(payload.memory_summary, indent=2)}")
+        parts.append(
+            f"Prior Research Memory:\n{json.dumps(payload.memory_summary, indent=2)}"
+        )
     if payload.prior_experiments:
-        parts.append(f"Prior Performance Signals:\n{json.dumps(payload.prior_experiments[:5], indent=2)}")
+        parts.append(
+            f"Prior Performance Signals:\n{json.dumps(payload.prior_experiments[:5], indent=2)}"
+        )
     if payload.feedback_reason:
-        parts.append(f"Orthogonality Feedback (Attempt {payload.feedback_attempt}):\n{payload.feedback_reason}")
+        parts.append(
+            f"Orthogonality Feedback (Attempt {payload.feedback_attempt}):\n{payload.feedback_reason}"
+        )
 
     return "\n\n".join(parts)
 
@@ -50,10 +61,28 @@ def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str
                     "experiment_id": exp.experiment_id,
                     "expression": str(getattr(exp, "expression", "")),
                     "hypothesis_id": getattr(exp, "hypothesis_id", None),
-                    "settings": getattr(getattr(exp, "simulation", None), "settings", None) or getattr(exp, "settings", {}),
-                    "sharpe": round(float(metrics.get("sharpe", getattr(exp, "sharpe", 0.0)) or 0.0), 2),
-                    "fitness": round(float(metrics.get("fitness", getattr(exp, "fitness", 0.0)) or 0.0), 2),
-                    "failed_checks": list(getattr(exp, "rejection_reasons", getattr(exp, "failed_checks", [])) or [])[:3],
+                    "settings": getattr(
+                        getattr(exp, "simulation", None), "settings", None
+                    )
+                    or getattr(exp, "settings", {}),
+                    "sharpe": round(
+                        float(
+                            metrics.get("sharpe", getattr(exp, "sharpe", 0.0)) or 0.0
+                        ),
+                        2,
+                    ),
+                    "fitness": round(
+                        float(
+                            metrics.get("fitness", getattr(exp, "fitness", 0.0)) or 0.0
+                        ),
+                        2,
+                    ),
+                    "failed_checks": list(
+                        getattr(
+                            exp, "rejection_reasons", getattr(exp, "failed_checks", [])
+                        )
+                        or []
+                    )[:3],
                 }
             )
         elif isinstance(exp, dict):
@@ -64,9 +93,15 @@ def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str
                     "expression": str(exp.get("expression", "")),
                     "hypothesis_id": exp.get("hypothesis_id"),
                     "settings": exp.get("settings", {}),
-                    "sharpe": round(float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0), 2),
-                    "fitness": round(float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0), 2),
-                    "failed_checks": list(exp.get("rejection_reasons", exp.get("failed_checks", [])) or [])[:3],
+                    "sharpe": round(
+                        float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0), 2
+                    ),
+                    "fitness": round(
+                        float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0), 2
+                    ),
+                    "failed_checks": list(
+                        exp.get("rejection_reasons", exp.get("failed_checks", [])) or []
+                    )[:3],
                 }
             )
         else:
@@ -81,10 +116,12 @@ def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str
     # Priority order survives whole-record size compaction: best, latest, recent, worst.
     prioritized = []
     if records:
-        indices = [max(range(len(records)), key=lambda i: records[i]["sharpe"]),
-                   *range(len(records) - 1, max(-1, len(records) - 4), -1),
-                   min(range(len(records)), key=lambda i: records[i]["sharpe"]),
-                   *range(len(records))]
+        indices = [
+            max(range(len(records)), key=lambda i: records[i]["sharpe"]),
+            *range(len(records) - 1, max(-1, len(records) - 4), -1),
+            min(range(len(records)), key=lambda i: records[i]["sharpe"]),
+            *range(len(records)),
+        ]
         prioritized = [records[i] for i in dict.fromkeys(indices)][:5]
     compact_exps = prioritized
     user_payload: dict[str, Any] = {
@@ -105,7 +142,9 @@ def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str
     while len(rendered_json) > 6000 and len(compact_exps) > 1:
         compact_exps.pop()
         clean_user_payload["included_count"] = len(compact_exps)
-        clean_user_payload["omitted_experiments"] = len(payload.experiments) - len(compact_exps)
+        clean_user_payload["omitted_experiments"] = len(payload.experiments) - len(
+            compact_exps
+        )
         rendered_json = json.dumps(clean_user_payload, indent=2, default=str)
 
     return (

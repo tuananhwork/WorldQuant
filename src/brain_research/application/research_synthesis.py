@@ -149,7 +149,11 @@ def compact_research_memory_summary(
                 or getattr(f, "text", "")
                 or ""
             ).strip()
-            failures = getattr(f, "failure_patterns", None) or getattr(f, "rejection_reasons", None) or []
+            failures = (
+                getattr(f, "failure_patterns", None)
+                or getattr(f, "rejection_reasons", None)
+                or []
+            )
 
         if not text:
             continue
@@ -216,13 +220,16 @@ class PureLLMResearchGenerator:
 
         effective_topic = topic
         clean_topic = str(effective_topic).strip() if effective_topic else ""
-        if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+        if clean_topic.upper() in (
+            "AUTONOMOUS-DATA-DRIVEN-EXPLORATION",
+            "GENERAL QUANTITATIVE FACTOR",
+            "NONE",
+            "",
+        ):
             clean_topic = ""
 
         topic_context = (
-            f"Optional Topic / Domain: {clean_topic}\n"
-            if clean_topic
-            else ""
+            f"Optional Topic / Domain: {clean_topic}\n" if clean_topic else ""
         )
         universe_context = (
             f"Target Universe: {getattr(goal, 'target_universe', 'TOP3000')}\n"
@@ -267,10 +274,9 @@ class PureLLMResearchGenerator:
             mem_summary = compact_research_memory_summary(
                 memory, max_hypotheses=3, max_findings=3
             )
-            harvested_count = (
-                mem_summary.get("submitted_alphas_count", 0)
-                or mem_summary.get("promising_alphas_count", 0)
-            )
+            harvested_count = mem_summary.get(
+                "submitted_alphas_count", 0
+            ) or mem_summary.get("promising_alphas_count", 0)
             if (
                 mem_summary.get("recent_hypotheses")
                 or mem_summary.get("key_findings")
@@ -290,7 +296,9 @@ class PureLLMResearchGenerator:
                     for kf in mem_summary.get("key_findings", []):
                         mem_lines.append(f"  * Finding: {kf}")
                 if mem_summary.get("falsified_mechanisms"):
-                    mem_lines.append("\nFALSIFIED PRIOR MECHANISMS (Negative Falsifications to Strictly Avoid):")
+                    mem_lines.append(
+                        "\nFALSIFIED PRIOR MECHANISMS (Negative Falsifications to Strictly Avoid):"
+                    )
                     for fm in mem_summary.get("falsified_mechanisms", []):
                         mem_lines.append(f"  * [FALSIFIED]: {fm}")
                     mem_lines.append(
@@ -309,7 +317,9 @@ class PureLLMResearchGenerator:
                 experiments,
                 top_k_sharpe=3,
                 top_k_failures=2,
-                category=clean_topic if clean_topic and "AUTONOMOUS" not in clean_topic.upper() else None,
+                category=clean_topic
+                if clean_topic and "AUTONOMOUS" not in clean_topic.upper()
+                else None,
                 enforce_factor_diversity=True,
             )
             if compacted_exps:
@@ -325,35 +335,39 @@ class PureLLMResearchGenerator:
                     )
                     fields = ce.get("fields")
                     if fields is None and "expression" in ce:
-                        tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", str(ce.get("expression", "")))
-                        fields = sorted({
-                            t.lower()
-                            for t in tokens
-                            if t.lower()
-                            not in {
-                                "group_neutralize",
-                                "ts_decay_linear",
-                                "signed_power",
-                                "group_rank",
-                                "rank",
-                                "zscore",
-                                "ts_zscore",
-                                "ts_delta",
-                                "ts_mean",
-                                "ts_backfill",
-                                "multiply",
-                                "divide",
-                                "subtract",
-                                "add",
-                                "max",
-                                "min",
-                                "abs",
-                                "subindustry",
-                                "industry",
-                                "sector",
-                                "market",
+                        tokens = re.findall(
+                            r"[a-zA-Z_][a-zA-Z0-9_]*", str(ce.get("expression", ""))
+                        )
+                        fields = sorted(
+                            {
+                                t.lower()
+                                for t in tokens
+                                if t.lower()
+                                not in {
+                                    "group_neutralize",
+                                    "ts_decay_linear",
+                                    "signed_power",
+                                    "group_rank",
+                                    "rank",
+                                    "zscore",
+                                    "ts_zscore",
+                                    "ts_delta",
+                                    "ts_mean",
+                                    "ts_backfill",
+                                    "multiply",
+                                    "divide",
+                                    "subtract",
+                                    "add",
+                                    "max",
+                                    "min",
+                                    "abs",
+                                    "subindustry",
+                                    "industry",
+                                    "sector",
+                                    "market",
+                                }
                             }
-                        })
+                        )
                     fields_str = f", Fields=[{', '.join(fields)}]" if fields else ""
                     exp_lines.append(
                         f"- Experiment {ce.get('experiment_id')}: Sharpe={sh:.2f}, Fitness={fit:.2f}, Status={status}{fields_str}"
@@ -395,7 +409,12 @@ class PureLLMResearchGenerator:
         """Call LLM client to synthesize a structured quantitative research thesis."""
         effective_topic = topic
         clean_topic = str(effective_topic).strip() if effective_topic else ""
-        if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+        if clean_topic.upper() in (
+            "AUTONOMOUS-DATA-DRIVEN-EXPLORATION",
+            "GENERAL QUANTITATIVE FACTOR",
+            "NONE",
+            "",
+        ):
             clean_topic = ""
 
         system_prompt, user_prompt = self.build_research_prompt(
@@ -431,10 +450,12 @@ class SemanticResearchDeduplicator:
         memory: ResearchMemory | None = None,
         threshold: float = 0.78,
         max_retries: int = 4,
+        existing_items: Sequence[Any] | None = None,
     ) -> None:
         self.memory = memory or ResearchMemory()
         self.threshold = threshold
         self.max_retries = max_retries
+        self.existing_items = list(existing_items or [])
 
     def compute_idea_embedding(self, idea: LLMResearchIdea) -> np.ndarray:
         """Construct signature text and compute dense normalized embedding vector."""
@@ -521,18 +542,34 @@ class SemanticResearchDeduplicator:
                 (str(f_id), str(f_title), str(f_text), str(f_mech), vec, f_toks)
             )
 
-        # 3. Explicit existing items
-        if existing_items:
-            for item in existing_items:
-                i_title = str(
-                    getattr(item, "anomaly_name", getattr(item, "title", str(item)))
-                )
-                i_text = str(
-                    getattr(item, "economic_rationale", getattr(item, "statement", ""))
-                )
-                i_mech = str(
-                    getattr(item, "mechanism", getattr(item, "market_mechanism", ""))
-                )
+        # 3. Explicit or initialized existing items (ADR-215 long-horizon deduplication)
+        check_items = (
+            list(existing_items) if existing_items is not None else self.existing_items
+        )
+        if check_items:
+            for item in check_items:
+                if isinstance(item, dict):
+                    i_title = str(item.get("anomaly_name") or item.get("title") or "")
+                    i_text = str(
+                        item.get("economic_rationale") or item.get("statement") or ""
+                    )
+                    i_mech = str(
+                        item.get("mechanism") or item.get("market_mechanism") or ""
+                    )
+                else:
+                    i_title = str(
+                        getattr(item, "anomaly_name", getattr(item, "title", str(item)))
+                    )
+                    i_text = str(
+                        getattr(
+                            item, "economic_rationale", getattr(item, "statement", "")
+                        )
+                    )
+                    i_mech = str(
+                        getattr(
+                            item, "mechanism", getattr(item, "market_mechanism", "")
+                        )
+                    )
                 sig = f"{i_title}: {i_text} | {i_mech}"
                 vec = compute_dense_embedding(sig, dim=128)
                 i_toks = {
@@ -620,7 +657,12 @@ class SemanticResearchDeduplicator:
         """Execute the orthogonal research feedback loop until a unique research idea is achieved."""
         effective_topic = topic
         clean_topic = str(effective_topic).strip() if effective_topic else ""
-        if clean_topic.upper() in ("AUTONOMOUS-DATA-DRIVEN-EXPLORATION", "GENERAL QUANTITATIVE FACTOR", "NONE", ""):
+        if clean_topic.upper() in (
+            "AUTONOMOUS-DATA-DRIVEN-EXPLORATION",
+            "GENERAL QUANTITATIVE FACTOR",
+            "NONE",
+            "",
+        ):
             clean_topic = ""
 
         feedback: OrthogonalFeedbackPayload | None = None
@@ -705,7 +747,17 @@ def assemble_research_packet_from_llm_idea(
         f_low = fname.lower()
         if (
             f_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
-            or f_low.endswith(("_flag", "_ft", "_currency", "_code", "_person", "_bk", "_company_count"))
+            or f_low.endswith(
+                (
+                    "_flag",
+                    "_ft",
+                    "_currency",
+                    "_code",
+                    "_person",
+                    "_bk",
+                    "_company_count",
+                )
+            )
             or "deferred_tax" in f_low
         ):
             return False
@@ -716,19 +768,31 @@ def assemble_research_packet_from_llm_idea(
             ds_id = str(getattr(f_obj, "dataset_id", "") or "").lower()
             subcat = str(getattr(f_obj, "subcategory", "") or "").lower()
             desc_low = str(getattr(f_obj, "description", "") or "").lower()
-            if ds_id == "fundamental2" or "footnote" in subcat or "forecast type" in desc_low:
+            if (
+                ds_id == "fundamental2"
+                or "footnote" in subcat
+                or "forecast type" in desc_low
+            ):
                 return False
             f_cat = str(getattr(f_obj, "category", "") or hit_cat or "").strip()
             if allowed_cat_keys and f_cat:
                 f_cat_key = re.sub(r"[^a-z0-9]+", "_", f_cat.lower()).strip("_")
-                if f_cat_key and f_cat_key not in ("unknown", "other") and not any(
-                    ac in f_cat_key or f_cat_key in ac for ac in allowed_cat_keys
+                if (
+                    f_cat_key
+                    and f_cat_key not in ("unknown", "other")
+                    and not any(
+                        ac in f_cat_key or f_cat_key in ac for ac in allowed_cat_keys
+                    )
                 ):
                     return False
         elif allowed_cat_keys and hit_cat:
             h_cat_key = re.sub(r"[^a-z0-9]+", "_", hit_cat.lower()).strip("_")
-            if h_cat_key and h_cat_key not in ("unknown", "other") and not any(
-                ac in h_cat_key or h_cat_key in ac for ac in allowed_cat_keys
+            if (
+                h_cat_key
+                and h_cat_key not in ("unknown", "other")
+                and not any(
+                    ac in h_cat_key or h_cat_key in ac for ac in allowed_cat_keys
+                )
             ):
                 return False
         return True
@@ -746,7 +810,11 @@ def assemble_research_packet_from_llm_idea(
             for hit in hits:
                 fname = hit.get("name") or hit.get("id")
                 hit_cat = str(hit.get("category", "") or "")
-                if fname and fname not in matched_fields and _is_valid_synthesis_field(str(fname), hit_cat):
+                if (
+                    fname
+                    and fname not in matched_fields
+                    and _is_valid_synthesis_field(str(fname), hit_cat)
+                ):
                     f_stem = _metric_stem(str(fname))
                     if f_stem not in seen_matched_stems:
                         matched_fields.append(str(fname))

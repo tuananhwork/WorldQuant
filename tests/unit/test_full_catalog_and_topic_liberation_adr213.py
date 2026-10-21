@@ -18,7 +18,9 @@ def test_in_memory_vector_store_indexes_full_4367_catalog() -> None:
     mem_client = QdrantClient(location=":memory:")
     cat = resolve_active_catalog()
     mock_model = MagicMock()
-    mock_model.encode.side_effect = lambda texts, **kwargs: np.zeros((len(texts), 384), dtype=np.float32)
+    mock_model.encode.side_effect = lambda texts, **kwargs: np.zeros(
+        (len(texts), 384), dtype=np.float32
+    )
 
     indexed_count = vs.ensure_catalog_indexed(
         catalog=cat,
@@ -27,7 +29,9 @@ def test_in_memory_vector_store_indexes_full_4367_catalog() -> None:
         model=mock_model,
         min_points=1,
     )
-    assert indexed_count >= 4000, f"Expected >= 4000 indexed points, got {indexed_count}"
+    assert indexed_count >= 4000, (
+        f"Expected >= 4000 indexed points, got {indexed_count}"
+    )
 
 
 def test_get_catalog_subset_reads_from_full_active_catalog() -> None:
@@ -41,4 +45,3 @@ def test_get_catalog_subset_reads_from_full_active_catalog() -> None:
     assert len(subset) == 200
     # Subset must contain valid field names from the full catalog
     assert all(f in full_field_names for f in subset)
-

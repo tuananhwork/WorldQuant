@@ -413,7 +413,9 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 ],
                 settings=current.simulation_settings,
             )
-            gate_admitted = gate.passed or bool(getattr(gate, "simulation_allowed", False))
+            gate_admitted = gate.passed or bool(
+                getattr(gate, "simulation_allowed", False)
+            )
             is_mutation_variant = bool(
                 any(
                     isinstance(tok, str)
@@ -429,7 +431,8 @@ def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphSt
                 or "mut" in current.candidate.candidate_id
                 or (
                     current.parent_candidate is not None
-                    or str(current.research_decision) in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
+                    or str(current.research_decision)
+                    in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
                 )
             )
             if not gate_admitted and is_mutation_variant:
@@ -726,13 +729,24 @@ def _submit_preflight(state: GraphState) -> GraphState:
                 promising_alphas.append(active_candidate.expression)
             mem_dict["promising_alphas"] = promising_alphas
 
-            sh_val = float((current.simulation.metrics if current.simulation else {}).get("sharpe", 0.0) or 0.0)
-            fit_val = float((current.simulation.metrics if current.simulation else {}).get("fitness", 0.0) or 0.0)
+            sh_val = float(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "sharpe", 0.0
+                )
+                or 0.0
+            )
+            fit_val = float(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "fitness", 0.0
+                )
+                or 0.0
+            )
             findings_list = list(mem_dict.get("findings") or [])
             findings_list.append(
                 {
                     "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
-                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None) or "hyp-harvested",
+                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
+                    or "hyp-harvested",
                     "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
                     "failure_patterns": [],
                 }
@@ -823,6 +837,7 @@ def _submit_preflight(state: GraphState) -> GraphState:
 
 def _route_after_preflight(state: GraphState) -> Literal["browser_submit", "end"]:
     return "browser_submit" if state.get("submission_request") is not None else "end"
+
 
 def _browser_submit(
     browser: BrowserAdapter, store: SubmissionStore

@@ -29,7 +29,9 @@ def test_pure_llm_research_generator_handles_none_theme_cleanly():
     mock_client = MagicMock()
     catalog = default_catalog()
     settings = load_settings()
-    gen = PureLLMResearchGenerator(client=mock_client, settings=settings, catalog=catalog)
+    gen = PureLLMResearchGenerator(
+        client=mock_client, settings=settings, catalog=catalog
+    )
 
     sys_prompt, usr_prompt = gen.build_research_prompt(topic=None)
 

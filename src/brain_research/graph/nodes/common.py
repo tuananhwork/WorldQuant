@@ -444,7 +444,10 @@ def _bind_candidate_to_current_contract(
         intent_map is not None
         and intent_map.status != IntentMapStatus.SUPPORTED
         and (
-            (current.selected_prompt_fields and len(current.selected_prompt_fields) >= 2)
+            (
+                current.selected_prompt_fields
+                and len(current.selected_prompt_fields) >= 2
+            )
             or active_intent_map is not None
         )
     ):
@@ -464,7 +467,8 @@ def _bind_candidate_to_current_contract(
     )
     is_mutation_variant = bool(
         any(
-            isinstance(tok, str) and (tok.startswith("opt-s") or tok.startswith("refine") or tok == "mutate")
+            isinstance(tok, str)
+            and (tok.startswith("opt-s") or tok.startswith("refine") or tok == "mutate")
             for tok in (candidate.lineage or [])
         )
         or (
@@ -491,9 +495,26 @@ def _bind_candidate_to_current_contract(
         has_invalid_fields = any(
             f not in cat.field_map
             for f in used_f
-            if f and f.lower() not in {"open", "close", "high", "low", "volume", "vwap", "returns", "cap", "market_cap", "adv20"}
+            if f
+            and f.lower()
+            not in {
+                "open",
+                "close",
+                "high",
+                "low",
+                "volume",
+                "vwap",
+                "returns",
+                "cap",
+                "market_cap",
+                "adv20",
+            }
         )
-        if not has_invalid_fields and gate.blocking_gate in {"REQUIRED_INTENT_COVERAGE", "FIELD_COVERAGE", None}:
+        if not has_invalid_fields and gate.blocking_gate in {
+            "REQUIRED_INTENT_COVERAGE",
+            "FIELD_COVERAGE",
+            None,
+        }:
             gate_admitted = True
 
     if (

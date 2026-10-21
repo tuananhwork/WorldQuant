@@ -12,7 +12,9 @@ from brain_research.application.research_synthesis import (
 from brain_research.config import Settings
 
 
-def test_compact_research_memory_summary_preserves_full_text_without_truncation() -> None:
+def test_compact_research_memory_summary_preserves_full_text_without_truncation() -> (
+    None
+):
     """Verify hypothesis statements, findings, and falsified mechanisms are NOT truncated at 200/250 chars."""
     long_statement = (
         "Firms exhibiting severe decoupling between operating cash flow generation and top-line sales growth "
@@ -102,7 +104,9 @@ def test_compact_research_memory_summary_enforces_exclusive_partitioning() -> No
     # Failed findings must only be in falsified_mechanisms
     assert len(summary["falsified_mechanisms"]) == 2
     assert any("Option skew fails" in m for m in summary["falsified_mechanisms"])
-    assert any("Combining put-call skew fails" in m for m in summary["falsified_mechanisms"])
+    assert any(
+        "Combining put-call skew fails" in m for m in summary["falsified_mechanisms"]
+    )
 
     # Key findings must ONLY contain positive / non-falsified findings
     assert len(summary["key_findings"]) == 1
@@ -113,7 +117,9 @@ def test_compact_research_memory_summary_enforces_exclusive_partitioning() -> No
     assert len(intersection) == 0
 
 
-def test_compact_research_memory_summary_filters_boilerplate_lineage_hypotheses() -> None:
+def test_compact_research_memory_summary_filters_boilerplate_lineage_hypotheses() -> (
+    None
+):
     """Verify hypotheses with placeholder lineage text are filtered out in favor of informative ones."""
     mem_dict: dict[str, Any] = {
         "hypotheses": [
@@ -146,7 +152,9 @@ def test_compact_research_memory_summary_filters_boilerplate_lineage_hypotheses(
     assert "hyp-real-2" in hyp_ids
 
 
-def test_build_research_prompt_renders_experiment_datafields_for_anti_anchoring() -> None:
+def test_build_research_prompt_renders_experiment_datafields_for_anti_anchoring() -> (
+    None
+):
     """Verify build_research_prompt displays primary datafields for each experiment in PRIOR PERFORMANCE SIGNALS."""
     generator = PureLLMResearchGenerator(client=MagicMock(), settings=Settings())
 

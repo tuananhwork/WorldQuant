@@ -34,7 +34,12 @@ def test_service_reconciles_passed_candidate_as_completed_without_submission() -
             candidate_id=cand.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode=ExecutionMode.REAL,
-            metrics={"sharpe": 1.76, "fitness": 1.03, "turnover": 0.29, "returns": 0.10},
+            metrics={
+                "sharpe": 1.76,
+                "fitness": 1.03,
+                "turnover": 0.29,
+                "returns": 0.10,
+            },
         ),
         evaluation=EvaluationDecision(
             candidate_id=cand.candidate_id,

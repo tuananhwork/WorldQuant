@@ -19,17 +19,19 @@ def _is_invalid_thematic_field(name: str, obj: Any = None) -> bool:
     if (
         name in EVENT_TYPE_FIELDS
         or f_low.startswith(("fn_", "fnd2_", "fnd6_new", "fnd6_cptnew", "pv13_"))
-        or f_low.endswith((
-            "_flag",
-            "_ft",
-            "_currency",
-            "_code",
-            "_person",
-            "_bk",
-            "_company_count",
-            "_rank_derivative",
-            "_derivative",
-        ))
+        or f_low.endswith(
+            (
+                "_flag",
+                "_ft",
+                "_currency",
+                "_code",
+                "_person",
+                "_bk",
+                "_company_count",
+                "_rank_derivative",
+                "_derivative",
+            )
+        )
         or "deferred_tax" in f_low
     ):
         return True
@@ -48,6 +50,7 @@ def _is_invalid_thematic_field(name: str, obj: Any = None) -> bool:
         ):
             return True
     return False
+
 
 def _curate_grouping_fields(catalog: Any, max_fields: int = 8) -> list[str]:
     """Curate a concise list of common categorical grouping fields to prevent token bloat.
@@ -202,7 +205,11 @@ def _resolve_thematic_fields(
     selected_fields: list[str] = []
 
     def _can_add_field(field_name: str, field_obj: Any) -> bool:
-        if not field_name or field_name.lower() in excluded_set or field_name in selected_fields:
+        if (
+            not field_name
+            or field_name.lower() in excluded_set
+            or field_name in selected_fields
+        ):
             return False
         if _is_invalid_thematic_field(field_name, field_obj):
             return False
@@ -264,5 +271,3 @@ def _resolve_thematic_fields(
     # If vector search and category alignment only yield N < max_fields relevant fields,
     # return exactly N fields. Never dump arbitrary A-Z catalog fields into context.
     return selected_fields[:max_fields]
-
-

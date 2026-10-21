@@ -452,12 +452,16 @@ class Settings(BaseSettings):
                 "simulation_stagger_delay_seconds" in data
                 and "wqb_simulation_stagger_delay_seconds" not in data
             ):
-                data["wqb_simulation_stagger_delay_seconds"] = data["simulation_stagger_delay_seconds"]
+                data["wqb_simulation_stagger_delay_seconds"] = data[
+                    "simulation_stagger_delay_seconds"
+                ]
             elif (
                 "wqb_simulation_stagger_delay_seconds" in data
                 and "simulation_stagger_delay_seconds" not in data
             ):
-                data["simulation_stagger_delay_seconds"] = data["wqb_simulation_stagger_delay_seconds"]
+                data["simulation_stagger_delay_seconds"] = data[
+                    "wqb_simulation_stagger_delay_seconds"
+                ]
         return data
 
     @model_validator(mode="after")

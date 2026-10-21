@@ -38,7 +38,11 @@ def test_extract_failed_checks_includes_inverse_turnover_sensitivity_target() ->
         rejection_reasons=rejection_reasons,
     )
 
-    fitness_cues = [c for c in cues if c.get("check_name") in ("LOW_FITNESS", "THRESHOLD_FAILED:fitness")]
+    fitness_cues = [
+        c
+        for c in cues
+        if c.get("check_name") in ("LOW_FITNESS", "THRESHOLD_FAILED:fitness")
+    ]
     assert len(fitness_cues) >= 1, "Expected at least one fitness cue"
     cue = fitness_cues[0]
     diag = cue.get("economic_diagnostic", "")
@@ -48,7 +52,11 @@ def test_extract_failed_checks_includes_inverse_turnover_sensitivity_target() ->
     assert "40.9%" in diag or "0.408" in diag or "40.8%" in diag
 
     # 2. Must state the exact turnover reduction needed
-    assert "reduction needed" in diag.lower() or "deficit" in diag.lower() or "reduce" in diag.lower()
+    assert (
+        "reduction needed" in diag.lower()
+        or "deficit" in diag.lower()
+        or "reduce" in diag.lower()
+    )
 
 
 def test_modeler_prompt_includes_differential_lineage_contrast() -> None:
@@ -76,13 +84,23 @@ def test_modeler_prompt_includes_differential_lineage_contrast() -> None:
             candidate_id=peak_cand.candidate_id,
             status=ExternalOperationStatus.SUCCEEDED,
             execution_mode=ExecutionMode.REAL,
-            metrics={"sharpe": 1.70, "fitness": 0.96, "turnover": 0.445, "returns": 0.1415},
+            metrics={
+                "sharpe": 1.70,
+                "fitness": 0.96,
+                "turnover": 0.445,
+                "returns": 0.1415,
+            },
         ),
         evaluation=EvaluationDecision(
             candidate_id=peak_cand.candidate_id,
             policy_version="p1",
             passed=False,
-            scorecard={"sharpe": 1.70, "fitness": 0.96, "turnover": 0.445, "returns": 0.1415},
+            scorecard={
+                "sharpe": 1.70,
+                "fitness": 0.96,
+                "turnover": 0.445,
+                "returns": 0.1415,
+            },
             rejection_reasons=["THRESHOLD_FAILED:fitness"],
         ),
     )
@@ -115,8 +133,16 @@ def test_modeler_prompt_includes_differential_lineage_contrast() -> None:
     )
 
     payload = json.loads(user_p)
-    assert "differential_lineage_contrast" in payload, "Expected differential_lineage_contrast in user payload"
+    assert "differential_lineage_contrast" in payload, (
+        "Expected differential_lineage_contrast in user payload"
+    )
     contrast = payload["differential_lineage_contrast"]
     assert contrast.get("peak_candidate_id") == "cand-peak"
-    assert contrast.get("delta_sharpe") == -0.60 or round(contrast.get("delta_sharpe", 0), 2) == -0.60
-    assert contrast.get("delta_fitness") == -0.36 or round(contrast.get("delta_fitness", 0), 2) == -0.36
+    assert (
+        contrast.get("delta_sharpe") == -0.60
+        or round(contrast.get("delta_sharpe", 0), 2) == -0.60
+    )
+    assert (
+        contrast.get("delta_fitness") == -0.36
+        or round(contrast.get("delta_fitness", 0), 2) == -0.36
+    )

@@ -195,13 +195,24 @@ def test_catalog_operator_normalizes_standard_output_unit():
     assert op_mean.output_unit == "propagate"
 
 
-@pytest.mark.parametrize("expression", [
-    "group_neutralize(multiply(ts_zscore(ts_delta(est_eps, 60), 60), subtract(rank(divide(cashflow_op, debt)), rank(divide(interest_expense, assets)))), subindustry)",
-    "subtract(group_zscore(ts_delta(est_sales, 60), subindustry), group_zscore(ts_std_dev(returns, 60), subindustry))",
-    "group_neutralize(multiply(ts_zscore(ts_delta(est_ebitda, 60), 60), ts_zscore(divide(cashflow_op, cap), 60)), subindustry)",
-    "group_neutralize(subtract(ts_zscore(ts_delta(est_eps, 60), 60), multiply(ts_zscore(high, 60), rank(divide(debt, assets)))), subindustry)",
-], ids=["ranked-accounting-ratios", "group-standardized-signals", "standardized-cashflow-ratio", "ranked-leverage-interaction"])
-def test_standardized_and_ranked_fundamental_expressions_have_compatible_units(expression: str):
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "group_neutralize(multiply(ts_zscore(ts_delta(est_eps, 60), 60), subtract(rank(divide(cashflow_op, debt)), rank(divide(interest_expense, assets)))), subindustry)",
+        "subtract(group_zscore(ts_delta(est_sales, 60), subindustry), group_zscore(ts_std_dev(returns, 60), subindustry))",
+        "group_neutralize(multiply(ts_zscore(ts_delta(est_ebitda, 60), 60), ts_zscore(divide(cashflow_op, cap), 60)), subindustry)",
+        "group_neutralize(subtract(ts_zscore(ts_delta(est_eps, 60), 60), multiply(ts_zscore(high, 60), rank(divide(debt, assets)))), subindustry)",
+    ],
+    ids=[
+        "ranked-accounting-ratios",
+        "group-standardized-signals",
+        "standardized-cashflow-ratio",
+        "ranked-leverage-interaction",
+    ],
+)
+def test_standardized_and_ranked_fundamental_expressions_have_compatible_units(
+    expression: str,
+):
     """Ranked and standardized components compose without unit mismatches."""
     snapshot_path = Path("data/catalog_snapshot.json")
     if not snapshot_path.exists():

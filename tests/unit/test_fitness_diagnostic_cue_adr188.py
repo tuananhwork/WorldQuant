@@ -37,7 +37,9 @@ def test_low_fitness_economic_cue_includes_turnover_tradeoff_dynamically():
     diag = cue["economic_diagnostic"]
 
     # 1. Must explain the formulaic tradeoff
-    assert "Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125))" in diag
+    assert (
+        "Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125))" in diag
+    )
     # 2. Must dynamically inject observed turnover from the current scorecard (58.4%)
     assert "58.4%" in diag or "0.58" in diag
     # 3. Must be generic and trade-off focused, not prescriptive code

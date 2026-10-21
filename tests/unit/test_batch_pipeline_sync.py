@@ -370,7 +370,6 @@ def test_expression_agent_tracing_output_summary_includes_all_batch_expressions(
     ]
 
 
-
 def test_compute_candidate_composite_score_prioritizes_low_turnover_and_fitness() -> (
     None
 ):

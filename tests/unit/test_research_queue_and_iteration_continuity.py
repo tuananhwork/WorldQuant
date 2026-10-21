@@ -90,16 +90,53 @@ def sample_catalog() -> BrainCatalog:
             ),
         ],
         operators=[
-            CatalogOperator(name="rank", min_args=1, max_args=1, category="Cross Sectional", signature="rank(x)", metadata_status="authoritative"),
-            CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic", signature="add(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic", signature="subtract(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="group_neutralize", min_args=2, max_args=2, category="Group", signature="group_neutralize(x,y)", metadata_status="authoritative"),
-            CatalogOperator(name="ts_decay_linear", min_args=2, max_args=2, category="Time Series", signature="ts_decay_linear(x,d)", metadata_status="authoritative"),
+            CatalogOperator(
+                name="rank",
+                min_args=1,
+                max_args=1,
+                category="Cross Sectional",
+                signature="rank(x)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="add",
+                min_args=2,
+                max_args=2,
+                category="Arithmetic",
+                signature="add(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="subtract",
+                min_args=2,
+                max_args=2,
+                category="Arithmetic",
+                signature="subtract(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="group_neutralize",
+                min_args=2,
+                max_args=2,
+                category="Group",
+                signature="group_neutralize(x,y)",
+                metadata_status="authoritative",
+            ),
+            CatalogOperator(
+                name="ts_decay_linear",
+                min_args=2,
+                max_args=2,
+                category="Time Series",
+                signature="ts_decay_linear(x,d)",
+                metadata_status="authoritative",
+            ),
         ],
     )
 
 
-def test_expression_agent_allows_partial_intent_mapping(sample_catalog: BrainCatalog) -> None:
+def test_expression_agent_allows_partial_intent_mapping(
+    sample_catalog: BrainCatalog,
+) -> None:
     """When intent_map status is PARTIAL but contains >= 1 supported intent, _expression_agent must NOT block."""
     mock_generator = MagicMock()
     mock_generator.generate.return_value = MagicMock(
@@ -169,8 +206,16 @@ def test_expression_agent_allows_partial_intent_mapping(sample_catalog: BrainCat
         covered_intents=["sales"],
         missing_intents=["unknown_revision_intent"],
         bindings=[
-            FieldIntentBinding(intent="sales", selected_fields=["sales"], mapping_kind=MappingKind.DIRECT),
-            FieldIntentBinding(intent="unknown_revision_intent", selected_fields=[], mapping_kind=MappingKind.UNSUPPORTED),
+            FieldIntentBinding(
+                intent="sales",
+                selected_fields=["sales"],
+                mapping_kind=MappingKind.DIRECT,
+            ),
+            FieldIntentBinding(
+                intent="unknown_revision_intent",
+                selected_fields=[],
+                mapping_kind=MappingKind.UNSUPPORTED,
+            ),
         ],
     )
 
@@ -196,7 +241,9 @@ def test_expression_agent_allows_partial_intent_mapping(sample_catalog: BrainCat
     assert output.get("candidate_id") == "cand-1"
 
 
-def test_route_after_research_decision_rescues_near_pass_high_sharpe(sample_catalog: BrainCatalog) -> None:
+def test_route_after_research_decision_rescues_near_pass_high_sharpe(
+    sample_catalog: BrainCatalog,
+) -> None:
     """When a candidate achieves Sharpe >= 1.25, Fitness >= 0.70, Turnover <= 0.45, it routes to optimize_agent."""
     cand = AlphaCandidate(
         candidate_id="cand-near-pass",
@@ -237,7 +284,9 @@ def test_route_after_research_decision_rescues_near_pass_high_sharpe(sample_cata
     )
 
     next_node = _route_after_research_decision(state.to_state())
-    assert next_node == "optimize_agent", f"Expected optimize_agent for near-pass alpha, got {next_node}"
+    assert next_node == "optimize_agent", (
+        f"Expected optimize_agent for near-pass alpha, got {next_node}"
+    )
 
 
 def test_alpha_generator_no_mechanical_fallback(sample_catalog: BrainCatalog) -> None:
@@ -333,7 +382,9 @@ def test_static_validate_atomic_queue_sync(sample_catalog: BrainCatalog) -> None
     assert queue[0]["candidate_id"] == "cand-3"
 
 
-def test_research_decision_preserves_near_pass_for_optimizer_when_queue_not_empty(sample_catalog: BrainCatalog) -> None:
+def test_research_decision_preserves_near_pass_for_optimizer_when_queue_not_empty(
+    sample_catalog: BrainCatalog,
+) -> None:
     """_research_decision must NOT pop next queue candidate if current candidate is viable for optimize_agent."""
     from brain_research.graph.nodes.decision_nodes import _research_decision
 

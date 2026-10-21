@@ -27,6 +27,7 @@ DEFAULT_WQB_SETTINGS: dict[str, Any] = {
     "visualization": False,
 }
 
+
 def _normalize_settings(
     settings: dict[str, Any] | None,
     app_settings: Settings | None = None,
@@ -141,5 +142,3 @@ def _safe_checks(value: object) -> list[dict[str, Any]]:
         }
         checks.append(safe)
     return checks
-
-

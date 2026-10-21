@@ -460,4 +460,3 @@ def test_complete_json_preserves_http_status_and_body_preview_on_client_error() 
     assert "401" in error_msg
     assert "Missing API key" in error_msg
     client.close()
-

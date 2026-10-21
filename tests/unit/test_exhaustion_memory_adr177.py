@@ -32,25 +32,45 @@ def test_analyze_field_cluster_exhaustion_detects_saturated_and_elite_clusters()
     prior_experiments = [
         # Saturated cluster: volume + adv20 + parkinson (tried 3 times, all Sharpe < 0.3)
         {
-            "candidate": {"expression": "subtract(rank(divide(volume, max(adv20, 1))), rank(parkinson_volatility_10))"},
+            "candidate": {
+                "expression": "subtract(rank(divide(volume, max(adv20, 1))), rank(parkinson_volatility_10))"
+            },
             "metrics": {"sharpe": 0.11, "returns": 0.015, "turnover": 0.20},
         },
         {
-            "candidate": {"expression": "subtract(ts_rank(divide(volume, max(adv20, 1)), 10), ts_rank(parkinson_volatility_10, 10))"},
+            "candidate": {
+                "expression": "subtract(ts_rank(divide(volume, max(adv20, 1)), 10), ts_rank(parkinson_volatility_10, 10))"
+            },
             "metrics": {"sharpe": -0.69, "returns": -0.025, "turnover": 0.35},
         },
         {
-            "candidate": {"expression": "subtract(zscore(divide(volume, max(adv20, 1))), zscore(parkinson_volatility_10))"},
+            "candidate": {
+                "expression": "subtract(zscore(divide(volume, max(adv20, 1))), zscore(parkinson_volatility_10))"
+            },
             "metrics": {"sharpe": 0.20, "returns": 0.022, "turnover": 0.18},
         },
         # Elite anchor: volume + sharesout + parkinson (Sharpe 1.10)
         {
-            "candidate": {"expression": "subtract(group_rank(divide(volume, max(sharesout, 0.001)), subindustry), group_rank(ts_backfill(parkinson_volatility_10, 5), subindustry))"},
-            "metrics": {"sharpe": 1.10, "returns": 0.0674, "turnover": 0.215, "margin": 0.000627},
+            "candidate": {
+                "expression": "subtract(group_rank(divide(volume, max(sharesout, 0.001)), subindustry), group_rank(ts_backfill(parkinson_volatility_10, 5), subindustry))"
+            },
+            "metrics": {
+                "sharpe": 1.10,
+                "returns": 0.0674,
+                "turnover": 0.215,
+                "margin": 0.000627,
+            },
         },
     ]
 
-    active_fields = ["volume", "adv20", "sharesout", "parkinson_volatility_10", "implied_volatility_mean_skew_20", "amihud_illiquidity"]
+    active_fields = [
+        "volume",
+        "adv20",
+        "sharesout",
+        "parkinson_volatility_10",
+        "implied_volatility_mean_skew_20",
+        "amihud_illiquidity",
+    ]
     analysis = analyze_field_cluster_exhaustion(prior_experiments, active_fields)
 
     # Check saturated cluster
@@ -77,24 +97,43 @@ def test_build_field_exhaustion_feedback_formatting_and_compliance():
     """Format empirical exhaustion map into clean English prompt feedback without prompt priming."""
     prior_experiments = [
         {
-            "candidate": {"expression": "subtract(rank(divide(volume, max(adv20, 1))), rank(parkinson_volatility_10))"},
+            "candidate": {
+                "expression": "subtract(rank(divide(volume, max(adv20, 1))), rank(parkinson_volatility_10))"
+            },
             "metrics": {"sharpe": 0.11, "returns": 0.015, "turnover": 0.20},
         },
         {
-            "candidate": {"expression": "subtract(ts_rank(divide(volume, max(adv20, 1)), 10), ts_rank(parkinson_volatility_10, 10))"},
+            "candidate": {
+                "expression": "subtract(ts_rank(divide(volume, max(adv20, 1)), 10), ts_rank(parkinson_volatility_10, 10))"
+            },
             "metrics": {"sharpe": -0.69, "returns": -0.025, "turnover": 0.35},
         },
         {
-            "candidate": {"expression": "subtract(zscore(divide(volume, max(adv20, 1))), zscore(parkinson_volatility_10))"},
+            "candidate": {
+                "expression": "subtract(zscore(divide(volume, max(adv20, 1))), zscore(parkinson_volatility_10))"
+            },
             "metrics": {"sharpe": 0.20, "returns": 0.022, "turnover": 0.18},
         },
         {
-            "candidate": {"expression": "subtract(group_rank(divide(volume, max(sharesout, 0.001)), subindustry), group_rank(ts_backfill(parkinson_volatility_10, 5), subindustry))"},
-            "metrics": {"sharpe": 1.10, "returns": 0.0674, "turnover": 0.215, "margin": 0.000627},
+            "candidate": {
+                "expression": "subtract(group_rank(divide(volume, max(sharesout, 0.001)), subindustry), group_rank(ts_backfill(parkinson_volatility_10, 5), subindustry))"
+            },
+            "metrics": {
+                "sharpe": 1.10,
+                "returns": 0.0674,
+                "turnover": 0.215,
+                "margin": 0.000627,
+            },
         },
     ]
 
-    active_fields = ["volume", "adv20", "sharesout", "parkinson_volatility_10", "implied_volatility_mean_skew_20"]
+    active_fields = [
+        "volume",
+        "adv20",
+        "sharesout",
+        "parkinson_volatility_10",
+        "implied_volatility_mean_skew_20",
+    ]
     analysis = analyze_field_cluster_exhaustion(prior_experiments, active_fields)
     feedback_text = build_field_exhaustion_feedback(analysis)
 
@@ -111,7 +150,9 @@ def test_build_field_exhaustion_feedback_formatting_and_compliance():
 
 def test_compact_experiment_feedback_shows_explicit_fields():
     """Compact feedback must display the actual fields used instead of generic '(Prior signal in this theme)'."""
-    expr = "subtract(rank(divide(volume, max(adv20, 1))), rank(parkinson_volatility_10))"
+    expr = (
+        "subtract(rank(divide(volume, max(adv20, 1))), rank(parkinson_volatility_10))"
+    )
     line = _format_compact_experiment_feedback(
         expr=expr,
         sharpe=0.20,

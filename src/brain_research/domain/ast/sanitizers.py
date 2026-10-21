@@ -235,8 +235,6 @@ def is_noop_simulation_request(
     ) == canonical_simulation_request_identity(candidate_expression, candidate_settings)
 
 
-
-
 def unwrap_outer_groups(node: ASTNode) -> ASTNode:
     """Unwrap outer group neutralization / rank / zscore / smoothing wrappers to access inner AST core."""
     curr = node
@@ -266,8 +264,6 @@ def unwrap_outer_groups(node: ASTNode) -> ASTNode:
         else:
             break
     return curr
-
-
 
 
 def remove_duplicate_outer_neutralization(

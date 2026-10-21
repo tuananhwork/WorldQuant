@@ -76,7 +76,9 @@ def test_manager_preserves_fresh_packet_theme_when_run_has_prior_experiments() -
     """Phase 1: ResearchManager preserves fresh packet category even if prior experiments exist."""
     memory = ResearchMemory()
     cartography = memory.cartography
-    cartography.category_failure_patterns["QUALITY_PROFITABILITY"] = ["FAILURE_THRESHOLD"] * 10
+    cartography.category_failure_patterns["QUALITY_PROFITABILITY"] = [
+        "FAILURE_THRESHOLD"
+    ] * 10
 
     budget = ResearchBudget(max_total_experiments=50, experiments_consumed=5)
     manager = ResearchManager(memory=memory, budget=budget)
@@ -114,7 +116,11 @@ def test_align_hypothesis_merges_llm_intents_with_theme_seeds() -> None:
         hypothesis_id="hyp-test-1",
         statement="Test statement",
         target_categories=["Fundamental", "Option"],
-        target_field_keywords=["short_term_debt", "interest_expense", "implied_volatility_skew"],
+        target_field_keywords=[
+            "short_term_debt",
+            "interest_expense",
+            "implied_volatility_skew",
+        ],
         target_intents=["volatility", "debt_equity", "revision_velocity"],
     )
 
@@ -237,8 +243,18 @@ def test_generation_allocation_contract_lists_only_allowed_prompt_fields() -> No
         allocation_contract={
             "category": "FUNDAMENTAL_VALUATION",
             "target_categories": ["Fundamental"],
-            "target_keywords": ["operating_income", "assets", "sales", "non_existent_field_12345"],
-            "candidate_fields": ["operating_income", "assets", "sales", "non_existent_field_12345"],
+            "target_keywords": [
+                "operating_income",
+                "assets",
+                "sales",
+                "non_existent_field_12345",
+            ],
+            "candidate_fields": [
+                "operating_income",
+                "assets",
+                "sales",
+                "non_existent_field_12345",
+            ],
         },
     )
 
@@ -252,7 +268,9 @@ def test_generation_allocation_contract_lists_only_allowed_prompt_fields() -> No
         assert cf in user_prompt
 
 
-def test_generation_does_not_reject_novel_packet_expressions_due_to_unrelated_historical_fingerprints() -> None:
+def test_generation_does_not_reject_novel_packet_expressions_due_to_unrelated_historical_fingerprints() -> (
+    None
+):
     """Fix: Historical skeletons from past hypotheses must not ban standard wrappers in fresh packets."""
     catalog = default_catalog()
     gen = AlphaGenerator(client=MagicMock(), catalog=catalog)
@@ -283,7 +301,9 @@ def test_generation_does_not_reject_novel_packet_expressions_due_to_unrelated_hi
     )
 
     # Historical expressions from old, completed runs/hypotheses using the standard skeleton
-    old_skeleton_expr = "group_neutralize(ts_decay_linear(subtract(close, open), 10), subindustry)"
+    old_skeleton_expr = (
+        "group_neutralize(ts_decay_linear(subtract(close, open), 10), subindustry)"
+    )
     excluded_expressions = [old_skeleton_expr] * 5
 
     # Prior experiments belonging to an unrelated past hypothesis
@@ -321,12 +341,16 @@ def test_generation_does_not_reject_novel_packet_expressions_due_to_unrelated_hi
     # Candidate must be the LLM expression, NOT a catalog fallback (-fb-)
     assert len(result.candidates) >= 1
     assert "-fb-" not in result.candidates[0].candidate_id
-    assert re.sub(r"\s+", "", result.candidates[0].expression) == re.sub(r"\s+", "", llm_expression)
+    assert re.sub(r"\s+", "", result.candidates[0].expression) == re.sub(
+        r"\s+", "", llm_expression
+    )
 
 
 def test_post_eval_routing_and_optimization_report_scoping() -> None:
     """Phase 5A: Mutated candidates reset simulation/evaluation; passing candidates optimize correctly."""
-    cand_a = AlphaCandidate(candidate_id="cand-a", expression="rank(close)", fingerprint="fp-a")
+    cand_a = AlphaCandidate(
+        candidate_id="cand-a", expression="rank(close)", fingerprint="fp-a"
+    )
     sim_a = SimulationResult(
         candidate_id="cand-a",
         operation_key="op-a",
@@ -354,13 +378,25 @@ def test_post_eval_routing_and_optimization_report_scoping() -> None:
         "experiments": [],
         "hypotheses": [],
         "audit_events": [],
-        "policy": {"version": "v1", "limits": {"max_duration_seconds": 3600, "max_iterations": 10}},
-        "evaluation_policy": {"version": "evaluation-adaptive-v3", "min_sharpe": 1.25, "min_fitness": 1.0, "max_turnover": 0.7},
+        "policy": {
+            "version": "v1",
+            "limits": {"max_duration_seconds": 3600, "max_iterations": 10},
+        },
+        "evaluation_policy": {
+            "version": "evaluation-adaptive-v3",
+            "min_sharpe": 1.25,
+            "min_fitness": 1.0,
+            "max_turnover": 0.7,
+        },
     }
 
     # Simulate research_decision mutating candidate A into candidate B_0
     mock_agent = MagicMock()
-    cand_b = AlphaCandidate(candidate_id="cand-b", expression="group_rank(close, subindustry)", fingerprint="fp-b")
+    cand_b = AlphaCandidate(
+        candidate_id="cand-b",
+        expression="group_rank(close, subindustry)",
+        fingerprint="fp-b",
+    )
     mock_agent.refine_with_strategic_directive.return_value = [cand_b]
 
     output = _research_decision(state, alpha_agent=mock_agent)
@@ -423,7 +459,11 @@ def test_dedupe_persistence_and_runtime_save_evaluation_update(tmp_path: Any) ->
 
     # Query DB directly to verify passed=True was updated
     with Session(repo.engine) as session:
-        rec = session.query(EvaluationRecord).filter_by(candidate_id="cand-best-1").first()
+        rec = (
+            session.query(EvaluationRecord)
+            .filter_by(candidate_id="cand-best-1")
+            .first()
+        )
         assert rec is not None
         assert rec.passed is True
         assert rec.scorecard["sharpe"] == 1.96
@@ -435,17 +475,45 @@ def test_thematic_fields_excludes_vector_data_type() -> None:
         catalog_version="test-cat",
         operators=default_catalog().operators[:5],
         fields=[
-            CatalogField(name="anl4_adxqfv110_pu", category="Analyst", data_type="vector", coverage=0.70),
-            CatalogField(name="anl4_adxqfv110_down", category="Analyst", data_type="vector", coverage=0.70),
-            CatalogField(name="interest_expense", category="Fundamental", data_type="matrix", coverage=0.90),
-            CatalogField(name="anl4_afv4_median_eps", category="Analyst", data_type="matrix", coverage=0.90),
-            CatalogField(name="subindustry", category="Price Volume", data_type="group", coverage=1.0),
+            CatalogField(
+                name="anl4_adxqfv110_pu",
+                category="Analyst",
+                data_type="vector",
+                coverage=0.70,
+            ),
+            CatalogField(
+                name="anl4_adxqfv110_down",
+                category="Analyst",
+                data_type="vector",
+                coverage=0.70,
+            ),
+            CatalogField(
+                name="interest_expense",
+                category="Fundamental",
+                data_type="matrix",
+                coverage=0.90,
+            ),
+            CatalogField(
+                name="anl4_afv4_median_eps",
+                category="Analyst",
+                data_type="matrix",
+                coverage=0.90,
+            ),
+            CatalogField(
+                name="subindustry",
+                category="Price Volume",
+                data_type="group",
+                coverage=1.0,
+            ),
         ],
     )
 
     resolved = _resolve_thematic_fields(
         catalog=cat,
-        hypothesis=MagicMock(target_categories=["Analyst", "Fundamental"], target_field_keywords=["interest_expense"]),
+        hypothesis=MagicMock(
+            target_categories=["Analyst", "Fundamental"],
+            target_field_keywords=["interest_expense"],
+        ),
         packet=None,
         max_fields=10,
     )
@@ -464,9 +532,16 @@ def test_hypothesis_target_intents_auto_truncation() -> None:
         "rationale": "Economic rationale",
         "holding_horizon_days": 15,
         "target_intents": [
-            "returns", "volume", "liquidity", "volatility",
-            "earnings", "operating_cash_flow", "adv20", "close",
-            "debt_equity", "revision_velocity",  # 10 items
+            "returns",
+            "volume",
+            "liquidity",
+            "volatility",
+            "earnings",
+            "operating_cash_flow",
+            "adv20",
+            "close",
+            "debt_equity",
+            "revision_velocity",  # 10 items
         ],
         "expected_direction": "positive: " + "a" * 300,  # > 256 chars
     }

@@ -137,19 +137,36 @@ def test_rollback_cannot_partially_restore_a_foreign_hypothesis() -> None:
 def test_prompts_contain_hard_ast_constraints_and_multiplier_prohibitions() -> None:
     """Verify that REFINEMENT, GENERATION, and SYNTAX_REPAIR prompts enforce AST constraints."""
     # 1. Refinement system prompt
-    assert "AST depth" in REFINEMENT_SYSTEM_PROMPT or "depth" in REFINEMENT_SYSTEM_PROMPT
-    assert "9" in REFINEMENT_SYSTEM_PROMPT or "<= 9" in REFINEMENT_SYSTEM_PROMPT or "10" in REFINEMENT_SYSTEM_PROMPT
+    assert (
+        "AST depth" in REFINEMENT_SYSTEM_PROMPT or "depth" in REFINEMENT_SYSTEM_PROMPT
+    )
+    assert (
+        "9" in REFINEMENT_SYSTEM_PROMPT
+        or "<= 9" in REFINEMENT_SYSTEM_PROMPT
+        or "10" in REFINEMENT_SYSTEM_PROMPT
+    )
     assert "rank" in REFINEMENT_SYSTEM_PROMPT.lower()
-    assert "multiplier" in REFINEMENT_SYSTEM_PROMPT.lower() or "decimal" in REFINEMENT_SYSTEM_PROMPT.lower() or "constant" in REFINEMENT_SYSTEM_PROMPT.lower()
+    assert (
+        "multiplier" in REFINEMENT_SYSTEM_PROMPT.lower()
+        or "decimal" in REFINEMENT_SYSTEM_PROMPT.lower()
+        or "constant" in REFINEMENT_SYSTEM_PROMPT.lower()
+    )
 
     # 2. Syntax repair system prompt
     assert "depth" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
     assert "rank" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
-    assert "multiplier" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower() or "constant" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
+    assert (
+        "multiplier" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
+        or "constant" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
+    )
 
     # 3. Generation system prompt
     assert "depth" in GENERATION_SYSTEM_PROMPT.lower()
-    assert "multiplier" in GENERATION_SYSTEM_PROMPT.lower() or "decimal" in GENERATION_SYSTEM_PROMPT.lower() or "constant" in GENERATION_SYSTEM_PROMPT.lower()
+    assert (
+        "multiplier" in GENERATION_SYSTEM_PROMPT.lower()
+        or "decimal" in GENERATION_SYSTEM_PROMPT.lower()
+        or "constant" in GENERATION_SYSTEM_PROMPT.lower()
+    )
 
 
 def test_optimizer_filters_out_variants_exceeding_depth_nine() -> None:
@@ -161,13 +178,13 @@ def test_optimizer_filters_out_variants_exceeding_depth_nine() -> None:
     compiler = ExpressionCompiler(catalog)
 
     # An overly nested expression with depth >= 10
-    overly_deep_expr = (
-        "ts_decay_linear(group_neutralize(group_rank(ts_decay_linear(group_rank(ts_rank(ts_decay_linear(ts_rank(ts_decay_linear(rank(close), 5), 5), 5), subindustry), 5), subindustry), subindustry), 5)"
-    )
+    overly_deep_expr = "ts_decay_linear(group_neutralize(group_rank(ts_decay_linear(group_rank(ts_rank(ts_decay_linear(ts_rank(ts_decay_linear(rank(close), 5), 5), 5), subindustry), 5), subindustry), subindustry), 5)"
     val = compiler.validate(overly_deep_expr, max_depth=15)
     assert val.operator_depth >= 10
 
-    valid_shallow_expr = "group_neutralize(ts_decay_linear(rank(close), 10), subindustry)"
+    valid_shallow_expr = (
+        "group_neutralize(ts_decay_linear(rank(close), 10), subindustry)"
+    )
     val_shallow = compiler.validate(valid_shallow_expr)
     assert val_shallow.valid
     assert val_shallow.operator_depth <= 9
