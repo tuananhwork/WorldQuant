@@ -172,8 +172,26 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
         status = str(out_dict.get("status", "UNKNOWN"))
         sim_statuses[status] += 1
 
+    harvest_cycles = [
+        o for o in obs_list
+        if str(o.get("name", "")).startswith(("worldquant:iteration-", "worldquant:cycle-"))
+    ]
+    gen_spans = [o for o in obs_list if str(o.get("name", "")).startswith("generation-")]
+    if not gen_spans:
+        iter_ids = {
+            str(o.get("metadata", {}).get("iteration_id"))
+            for o in obs_list
+            if isinstance(o.get("metadata"), dict) and o.get("metadata", {}).get("iteration_id")
+        }
+        gen_count = len(iter_ids) if iter_ids else 1
+    else:
+        gen_count = len(gen_spans)
+
     print("-" * 84)
     print("QUANTITATIVE DOMAIN METRICS:")
+    if harvest_cycles or gen_count > 1:
+        print(f"  Harvest Cycles (Outer)    : {len(harvest_cycles) or 1}")
+        print(f"  Graph Generations (Inner) : {gen_count}")
     print(f"  Unique Candidates Explored: {len(candidates)}")
     print(f"  Total Simulations Run     : {len(sims)} (Status: {dict(sim_statuses)})")
     print(f"  Total Evaluations Run     : {len(evals)}")
@@ -348,6 +366,12 @@ def print_tree(
             extra.append(f"Sharpe={out['sharpe']}")
         if "fitness" in out and out["fitness"] is not None:
             extra.append(f"Fit={out['fitness']}")
+        if "best_sharpe" in out and out["best_sharpe"] is not None:
+            extra.append(f"best_Sharpe={out['best_sharpe']}")
+        if "decision" in out and out["decision"]:
+            extra.append(f"decision={out['decision']}")
+        if "final_inner_generation" in out and out["final_inner_generation"]:
+            extra.append(f"generations={out['final_inner_generation']}")
         if "error_code" in out and out["error_code"]:
             extra.append(f"err={out['error_code']}")
         extra_str = f" -> ({', '.join(extra)})" if extra else ""

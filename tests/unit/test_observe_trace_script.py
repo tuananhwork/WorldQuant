@@ -25,9 +25,21 @@ def test_print_summary_counts_optimizer_steps_and_variants() -> None:
         "totalCost": 0.05,
     }
     obs_list = [
-        {"name": "simulate_alpha:cand-1", "type": "SPAN", "output": {"status": "SUCCEEDED"}},
-        {"name": "simulate_alpha:cand-2", "type": "SPAN", "output": {"status": "SUCCEEDED"}},
-        {"name": "evaluate_alpha:cand-1", "type": "SPAN", "output": {"passed": False, "sharpe": 1.20, "fitness": 0.81}},
+        {
+            "name": "simulate_alpha:cand-1",
+            "type": "SPAN",
+            "output": {"status": "SUCCEEDED"},
+        },
+        {
+            "name": "simulate_alpha:cand-2",
+            "type": "SPAN",
+            "output": {"status": "SUCCEEDED"},
+        },
+        {
+            "name": "evaluate_alpha:cand-1",
+            "type": "SPAN",
+            "output": {"passed": False, "sharpe": 1.20, "fitness": 0.81},
+        },
         {"name": "optimizer:step:1", "type": "SPAN"},
         {"name": "optimizer:variant:cand-1-v0", "type": "SPAN"},
         {"name": "optimizer:variant:cand-1-v1", "type": "SPAN"},
@@ -116,7 +128,13 @@ def test_print_summary_displays_optimizer_variants_and_alpha_ids() -> None:
             "output": {
                 "status": "SUCCEEDED",
                 "alpha_id": "alpha-opt-id",
-                "metrics": {"sharpe": 1.65, "fitness": 0.88, "returns": 0.07, "turnover": 0.25, "margin": 0.0005},
+                "metrics": {
+                    "sharpe": 1.65,
+                    "fitness": 0.88,
+                    "returns": 0.07,
+                    "turnover": 0.25,
+                    "margin": 0.0005,
+                },
             },
         },
     ]
@@ -137,9 +155,25 @@ def test_print_summary_displays_optimizer_variants_and_alpha_ids() -> None:
 def test_print_recent_sorts_descending() -> None:
     """print_recent must display most recent observations first."""
     obs_list = [
-        {"id": "o1", "name": "first_node", "type": "SPAN", "startTime": "2026-10-19T01:00:00Z"},
-        {"id": "o2", "name": "latest_node", "type": "SPAN", "startTime": "2026-10-19T03:00:00Z", "output": {"status": "RUNNING"}},
-        {"id": "o3", "name": "middle_node", "type": "SPAN", "startTime": "2026-10-19T02:00:00Z"},
+        {
+            "id": "o1",
+            "name": "first_node",
+            "type": "SPAN",
+            "startTime": "2026-10-19T01:00:00Z",
+        },
+        {
+            "id": "o2",
+            "name": "latest_node",
+            "type": "SPAN",
+            "startTime": "2026-10-19T03:00:00Z",
+            "output": {"status": "RUNNING"},
+        },
+        {
+            "id": "o3",
+            "name": "middle_node",
+            "type": "SPAN",
+            "startTime": "2026-10-19T02:00:00Z",
+        },
     ]
 
     f = io.StringIO()
