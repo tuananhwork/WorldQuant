@@ -205,7 +205,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
             return max(5.0, default)
         try:
             value = float(raw.strip())
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             if "PYTEST_CURRENT_TEST" in os.environ:
                 return 0.01 if default >= 5.0 else default
             return max(5.0, default)
@@ -296,7 +296,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     raise BrowserContractError(
                         f"HTTP GET {path} network failure: {exc}"
                     ) from exc
-                backoff_delay = min(15.0, 2.0 * (2 ** attempt))
+                backoff_delay = min(15.0, 2.0 * (2**attempt))
                 logger.warning(
                     "Transient network error on GET %s: %s; retrying in %.1fs (attempt %d/%d)...",
                     path,
@@ -363,7 +363,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         path,
                         retry_after or 0.0,
                     )
-                    raise QuotaExceededError(f"Rate limit exceeded on GET {path} (fail-open)")
+                    raise QuotaExceededError(
+                        f"Rate limit exceeded on GET {path} (fail-open)"
+                    )
                 if retry_after is not None and retry_after <= 120 and attempt == 0:
                     logger.warning(
                         "Rate limited GET %s; retrying after %.1fs", path, retry_after
@@ -375,7 +377,11 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     )
                     continue
                 raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
-            if resp.status_code == 404 and path.startswith("/simulations/") and attempt < 3:
+            if (
+                resp.status_code == 404
+                and path.startswith("/simulations/")
+                and attempt < 3
+            ):
                 logger.warning(
                     "Eventual consistency HTTP 404 on GET %s; retrying in 1.5s (attempt %d/%d)...",
                     path,
@@ -430,7 +436,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     raise BrowserContractError(
                         f"HTTP POST {path} network failure: {exc}"
                     ) from exc
-                backoff_delay = min(15.0, 2.0 * (2 ** attempt))
+                backoff_delay = min(15.0, 2.0 * (2**attempt))
                 logger.warning(
                     "Transient network error on POST %s: %s; retrying in %.1fs (attempt %d/%d)...",
                     path,
@@ -744,7 +750,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                 )
 
         if not submitted_records and fetch_remote:
-            submitted_records = self.fetch_submitted_alphas(fail_open_on_rate_limit=True)
+            submitted_records = self.fetch_submitted_alphas(
+                fail_open_on_rate_limit=True
+            )
         return submitted_records
 
     def fetch_alpha_daily_pnl(
@@ -792,7 +800,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         client_ctx = client or self._client()
         owns_client = client is None and self._http_client is None
         try:
-            url = f"{self.settings.wqb_api_base_url.rstrip('/')}/alphas/{alpha_id}/check"
+            url = (
+                f"{self.settings.wqb_api_base_url.rstrip('/')}/alphas/{alpha_id}/check"
+            )
             resp = client_ctx.get(url, headers=self._headers(client_ctx), timeout=10.0)
             if resp.status_code == 200:
                 data = resp.json()
@@ -968,6 +978,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         if db_engine is None and getattr(self, "settings", None):
             try:
                 from brain_research.persistence.runtime import create_runtime_engine
+
                 db_engine = create_runtime_engine(self.settings)
             except Exception:
                 pass
@@ -993,7 +1004,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
             actual_pnl = candidate_pnl
 
         return proxy.check_candidate_correlation(
-            actual_pnl, threshold=eff_threshold, settings=self.settings, candidate_sharpe=candidate_sharpe
+            actual_pnl,
+            threshold=eff_threshold,
+            settings=self.settings,
+            candidate_sharpe=candidate_sharpe,
         )
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
@@ -1585,8 +1599,34 @@ class BrainDirectApiAdapter(BrowserAdapter):
                             pass
                     return result_obj
 
+                timeout_budget = (
+                    getattr(self.settings, "wqb_simulation_poll_timeout_seconds", 300.0)
+                    or 300.0
+                )
+                worker_deadline = time.monotonic() + timeout_budget
+
                 max_rate_retries = 3
                 for attempt in range(max_rate_retries + 1):
+                    if time.monotonic() >= worker_deadline:
+                        logger.warning(
+                            "Simulation total timeout budget (%.0fs) exceeded for candidate %s",
+                            timeout_budget,
+                            req.candidate_id,
+                        )
+                        return _record_span_result(
+                            SimulationResult(
+                                operation_key=req.operation_key,
+                                candidate_id=req.candidate_id,
+                                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                                execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                                expression=req.expression,
+                                settings=req.settings,
+                                error_code="BROWSER_TIMEOUT",
+                                evidence_refs=[f"error://timeout/{req.operation_key}"],
+                                observed_at=datetime.now(timezone.utc),
+                            )
+                        )
+
                     rate_limiter.wait_if_paused()
                     self.emergency_stop.assert_clear()
                     self.pause_control.assert_clear()
@@ -1600,6 +1640,27 @@ class BrainDirectApiAdapter(BrowserAdapter):
                         if "rate limit" in msg or "429" in msg:
                             if attempt < max_rate_retries:
                                 wait_time = rate_limiter.trigger_rate_limit()
+                                if time.monotonic() + wait_time >= worker_deadline:
+                                    logger.warning(
+                                        "Simulation deadline will expire during 429 wait (%.1fs) for %s",
+                                        wait_time,
+                                        req.candidate_id,
+                                    )
+                                    return _record_span_result(
+                                        SimulationResult(
+                                            operation_key=req.operation_key,
+                                            candidate_id=req.candidate_id,
+                                            status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                                            execution_mode=ExecutionMode.UNKNOWN_EXTERNAL_RESULT,
+                                            expression=req.expression,
+                                            settings=req.settings,
+                                            error_code="BROWSER_TIMEOUT",
+                                            evidence_refs=[
+                                                f"error://timeout/{req.operation_key}"
+                                            ],
+                                            observed_at=datetime.now(timezone.utc),
+                                        )
+                                    )
                                 logger.warning(
                                     "Worker hit rate limit (429) on %s. Pausing pool for %.1fs (retry attempt %d/%d)...",
                                     req.candidate_id,
@@ -1787,9 +1848,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         if self._resolved_catalog_cache_path().is_file():
             try:
                 cached = self._read_catalog_cache()
-                enriched_ops = [
-                    enrich_catalog_operator(op) for op in cached.operators
-                ]
+                enriched_ops = [enrich_catalog_operator(op) for op in cached.operators]
                 cached = cached.model_copy(update={"operators": enriched_ops})
                 if _is_rich_catalog(cached):
                     return cached
@@ -1818,9 +1877,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         ):
             if self._resolved_catalog_cache_path().is_file():
                 cached = self._read_catalog_cache()
-                enriched_ops = [
-                    enrich_catalog_operator(op) for op in cached.operators
-                ]
+                enriched_ops = [enrich_catalog_operator(op) for op in cached.operators]
                 cached = cached.model_copy(update={"operators": enriched_ops})
                 if _is_rich_catalog(cached):
                     return cached
