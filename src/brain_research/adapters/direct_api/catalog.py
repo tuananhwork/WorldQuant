@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
@@ -70,8 +71,11 @@ def _is_event_like_metadata(
     return is_news_metadata and normalized_type in {"vector", "matrix"}
 
 
-def _field_specs(value: object) -> list[CatalogField]:
-    """Extract only safe scalar/list field metadata; discard nested payloads."""
+_FIELD_NAME_KEYS = ("name", "field_name", "field", "id")
+
+
+def _field_records(value: object) -> list[dict[str, Any]]:
+    """Find the dicts carrying a field name anywhere in a nested payload."""
     records: list[dict[str, Any]] = []
 
     def visit(item: object) -> None:
@@ -81,7 +85,7 @@ def _field_specs(value: object) -> list[CatalogField]:
         elif isinstance(item, dict):
             if any(
                 isinstance(item.get(k), str) and item[k].strip()
-                for k in ("name", "field_name", "field", "id")
+                for k in _FIELD_NAME_KEYS
             ):
                 records.append(item)
             else:
@@ -90,129 +94,128 @@ def _field_specs(value: object) -> list[CatalogField]:
 
     visit(value)
     if isinstance(value, list) and all(isinstance(item, str) for item in value):
-        records = [{"name": item} for item in value]
+        return [{"name": item} for item in value]
+    return records
+
+
+def _optional_number(raw: object, cast: Callable[[Any], Any]) -> Any:
+    """``cast(raw)`` or None when absent or malformed."""
+    if raw is None:
+        return None
+    try:
+        return cast(raw)
+    except ValueError, TypeError:
+        return None
+
+
+def _clean_operator_names(raw_ops: object) -> list[str]:
+    if not isinstance(raw_ops, list):
+        return []
+    return sorted(
+        {op.strip()[:64] for op in raw_ops if isinstance(op, str) and op.strip()}
+    )
+
+
+def _core_field_metadata(
+    item: dict[str, Any], name: str, is_bare_name: bool
+) -> tuple[str, str, str, list[str]]:
+    """Category, description, data type and operators, filled from baselines or inference."""
+
+    def text(*keys: str) -> str:
+        return next(
+            (value[:256] for key in keys if (value := _metadata_text(item.get(key)))),
+            "",
+        )
+
+    raw_ops = item.get(
+        "recommended_operators",
+        item.get("recommendedOperators", item.get("operators", [])),
+    )
+    ops = _clean_operator_names(raw_ops)
+    cat = text("category") or "unknown"
+    desc = text("description")
+    dtype = text("data_type", "dataType", "type") or "unknown"
+
+    if is_bare_name and name in _BASELINE_FIELDS:
+        base = _BASELINE_FIELDS[name]
+        cat = str(base.get("category", cat))
+        desc = str(base.get("description", desc))
+        dtype = str(base.get("data_type", dtype))
+        if not ops and base.get("recommended_operators"):
+            ops = sorted(
+                {op.strip()[:64] for op in base["recommended_operators"] if op.strip()}
+            )
+    elif (
+        is_bare_name
+        or cat.lower() in ("unknown", "")
+        or dtype.lower() in ("unknown", "")
+        or not desc
+    ):
+        from brain_research.domain.catalog_data import infer_field_metadata
+
+        inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
+        if cat.lower() in ("unknown", ""):
+            cat = inf_cat
+        if dtype.lower() in ("unknown", ""):
+            dtype = inf_dtype
+        if not desc:
+            desc = inf_desc
+    return cat, desc, dtype, ops
+
+
+def _catalog_field_from_record(item: dict[str, Any]) -> CatalogField:
+    """Build a CatalogField from one safe scalar/list metadata record."""
+    name = next(
+        item[k].strip()
+        for k in _FIELD_NAME_KEYS
+        if isinstance(item.get(k), str) and item[k].strip()
+    )
+    is_bare_name = set(item.keys()) <= set(_FIELD_NAME_KEYS)
+    cat, desc, dtype, ops = _core_field_metadata(item, name, is_bare_name)
+
+    # Extract hierarchical scope (Decision 36)
+    raw_ds = item.get("dataset")
+    dataset_name = _metadata_text(raw_ds) or _metadata_text(item.get("dataset_name"))
+    ds_id = raw_ds.get("id") if isinstance(raw_ds, dict) else item.get("dataset_id")
+    raw_sub = item.get("subcategory")
+    sub_id = (
+        (raw_sub.get("name") or raw_sub.get("id"))
+        if isinstance(raw_sub, dict)
+        else item.get("subcategory")
+    )
+    region_val = item.get("region")
+    univ_val = item.get("universe")
+    raw_dcov = item.get("dateCoverage") or item.get("date_coverage")
+
+    return CatalogField(
+        name=name,
+        field_name=name,
+        category=cat,
+        description=desc,
+        data_type=dtype,
+        recommended_operators=ops,
+        dataset_id=str(ds_id) if ds_id else None,
+        subcategory=str(sub_id) if sub_id else None,
+        region=str(region_val) if region_val else None,
+        universe=str(univ_val) if univ_val else None,
+        delay=_optional_number(item.get("delay"), int),
+        coverage=_optional_number(item.get("coverage"), float),
+        date_coverage=_optional_number(raw_dcov, float),
+        is_event=(
+            _is_event_like_metadata(dtype, category=cat, dataset=dataset_name)
+            if not is_bare_name
+            else None
+        ),
+        metadata_status="authoritative" if not is_bare_name else "unknown",
+    )
+
+
+def _field_specs(value: object) -> list[CatalogField]:
+    """Extract only safe scalar/list field metadata; discard nested payloads."""
     fields: dict[str, CatalogField] = {}
-    for item in records:
-        name = next(
-            item[k].strip()
-            for k in ("name", "field_name", "field", "id")
-            if isinstance(item.get(k), str) and item[k].strip()
-        )
-
-        def text(*keys: str) -> str:
-            return next(
-                (
-                    value[:256]
-                    for key in keys
-                    if (value := _metadata_text(item.get(key)))
-                ),
-                "",
-            )
-
-        raw_ops = item.get(
-            "recommended_operators",
-            item.get("recommendedOperators", item.get("operators", [])),
-        )
-        ops = (
-            sorted(
-                {
-                    op.strip()[:64]
-                    for op in raw_ops
-                    if isinstance(op, str) and op.strip()
-                }
-            )
-            if isinstance(raw_ops, list)
-            else []
-        )
-        cat = text("category") or "unknown"
-        desc = text("description")
-        dtype = text("data_type", "dataType", "type") or "unknown"
-
-        is_bare_name = set(item.keys()) <= {"name", "field_name", "field", "id"}
-        if is_bare_name and name in _BASELINE_FIELDS:
-            base = _BASELINE_FIELDS[name]
-            cat = str(base.get("category", cat))
-            desc = str(base.get("description", desc))
-            dtype = str(base.get("data_type", dtype))
-            if not ops and base.get("recommended_operators"):
-                ops = sorted(
-                    {
-                        op.strip()[:64]
-                        for op in base["recommended_operators"]
-                        if op.strip()
-                    }
-                )
-        elif (
-            is_bare_name
-            or cat.lower() in ("unknown", "")
-            or dtype.lower() in ("unknown", "")
-            or not desc
-        ):
-            from brain_research.domain.catalog_data import infer_field_metadata
-
-            inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
-            if cat.lower() in ("unknown", ""):
-                cat = inf_cat
-            if dtype.lower() in ("unknown", ""):
-                dtype = inf_dtype
-            if not desc:
-                desc = inf_desc
-
-        # Extract hierarchical scope (Decision 36)
-        raw_ds = item.get("dataset")
-        dataset_name = _metadata_text(raw_ds) or _metadata_text(
-            item.get("dataset_name")
-        )
-        ds_id = raw_ds.get("id") if isinstance(raw_ds, dict) else item.get("dataset_id")
-        raw_sub = item.get("subcategory")
-        sub_id = (
-            (raw_sub.get("name") or raw_sub.get("id"))
-            if isinstance(raw_sub, dict)
-            else item.get("subcategory")
-        )
-        region_val = item.get("region")
-        univ_val = item.get("universe")
-        delay_val = None
-        if item.get("delay") is not None:
-            try:
-                delay_val = int(item["delay"])
-            except ValueError, TypeError:
-                delay_val = None
-        cov_val = None
-        if item.get("coverage") is not None:
-            try:
-                cov_val = float(item["coverage"])
-            except ValueError, TypeError:
-                cov_val = None
-        dcov_val = None
-        raw_dcov = item.get("dateCoverage") or item.get("date_coverage")
-        if raw_dcov is not None:
-            try:
-                dcov_val = float(raw_dcov)
-            except ValueError, TypeError:
-                dcov_val = None
-
-        fields[name] = CatalogField(
-            name=name,
-            field_name=name,
-            category=cat,
-            description=desc,
-            data_type=dtype,
-            recommended_operators=ops,
-            dataset_id=str(ds_id) if ds_id else None,
-            subcategory=str(sub_id) if sub_id else None,
-            region=str(region_val) if region_val else None,
-            universe=str(univ_val) if univ_val else None,
-            delay=delay_val,
-            coverage=cov_val,
-            date_coverage=dcov_val,
-            is_event=(
-                _is_event_like_metadata(dtype, category=cat, dataset=dataset_name)
-                if not is_bare_name
-                else None
-            ),
-            metadata_status="authoritative" if not is_bare_name else "unknown",
-        )
+    for item in _field_records(value):
+        field = _catalog_field_from_record(item)
+        fields[field.name] = field
     return [fields[name] for name in sorted(fields)]
 
 
@@ -220,6 +223,68 @@ _KNOWN_OPERATORS_MAP: dict[str, dict[str, Any]] = {
     str(op["name"]).strip().lower(): op
     for op in BRAIN_OPERATORS_CATALOG
     if isinstance(op, dict) and "name" in op
+}
+
+
+_OUTPUT_UNIT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Group", ("bucket", "densify")),
+    (
+        "dimensionless",
+        (
+            "rank",
+            "group_rank",
+            "group_zscore",
+            "group_scale",
+            "ts_rank",
+            "ts_zscore",
+            "ts_skewness",
+            "ts_kurtosis",
+            "ts_corr",
+            "quantile",
+            "ts_quantile",
+            "scale",
+            "normalize",
+            "winsorize",
+            "and",
+            "or",
+            "not",
+            "equal",
+            "not_equal",
+            "greater",
+            "greater_equal",
+            "less",
+            "less_equal",
+            "is_nan",
+        ),
+    ),
+    (
+        "propagate",
+        (
+            "group_neutralize",
+            "group_backfill",
+            "group_mean",
+            "ts_mean",
+            "ts_std_dev",
+            "ts_delta",
+            "ts_delay",
+            "ts_decay_linear",
+            "ts_decay_exp_window",
+            "ts_min",
+            "ts_max",
+            "ts_backfill",
+            "ts_av_diff",
+            "ts_sum",
+            "ts_product",
+            "abs",
+            "sign",
+            "max",
+            "min",
+        ),
+    ),
+)
+# Unit semantics for operators whose catalog entry carries no ``output_unit``.
+_OUTPUT_UNIT_BY_OPERATOR: dict[str, str] = {
+    name: unit for unit, names in reversed(_OUTPUT_UNIT_GROUPS) for name in names
 }
 
 
@@ -279,65 +344,11 @@ def enrich_catalog_operator(op: CatalogOperator) -> CatalogOperator:
         if (op.example and op.example.strip())
         else known.get("example", op.example)
     )
-    output_unit = op.output_unit
-    if not output_unit:
-        output_unit = known.get("output_unit")
-        if not output_unit:
-            op_lower = op.name.lower()
-            if op_lower in {
-                "bucket",
-                "densify",
-            }:
-                output_unit = "Group"
-            elif op_lower in {
-                "rank",
-                "group_rank",
-                "group_zscore",
-                "group_scale",
-                "ts_rank",
-                "ts_zscore",
-                "ts_skewness",
-                "ts_kurtosis",
-                "ts_corr",
-                "quantile",
-                "ts_quantile",
-                "scale",
-                "normalize",
-                "winsorize",
-                "and",
-                "or",
-                "not",
-                "equal",
-                "not_equal",
-                "greater",
-                "greater_equal",
-                "less",
-                "less_equal",
-                "is_nan",
-            }:
-                output_unit = "dimensionless"
-            elif op_lower in {
-                "group_neutralize",
-                "group_backfill",
-                "group_mean",
-                "ts_mean",
-                "ts_std_dev",
-                "ts_delta",
-                "ts_delay",
-                "ts_decay_linear",
-                "ts_decay_exp_window",
-                "ts_min",
-                "ts_max",
-                "ts_backfill",
-                "ts_av_diff",
-                "ts_sum",
-                "ts_product",
-                "abs",
-                "sign",
-                "max",
-                "min",
-            }:
-                output_unit = "propagate"
+    output_unit = (
+        op.output_unit
+        or known.get("output_unit")
+        or _OUTPUT_UNIT_BY_OPERATOR.get(op.name.lower())
+    )
     return op.model_copy(
         update={
             "min_args": min_args,
