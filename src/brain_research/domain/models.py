@@ -1139,15 +1139,6 @@ class DiagnosticSeverity(StrEnum):
     INFO = "INFO"
 
 
-class OperatorFamilyRecommendation(StrictModel):
-    """Recommended mathematical operator families with theoretical rationale and trade-offs."""
-
-    family_name: str
-    suggested_operators: list[str]
-    rationale: str
-    trade_offs: str = ""
-
-
 class DiagnosticCue(StrictModel):
     """Specific quantitative failure observation."""
 
@@ -1165,9 +1156,6 @@ class DiagnosticFeedback(StrictModel):
     title: str
     summary: str
     cues: list[DiagnosticCue] = Field(default_factory=list)
-    recommended_operator_families: list[OperatorFamilyRecommendation] = Field(
-        default_factory=list
-    )
     quantitative_evidence: dict[str, Any] = Field(default_factory=dict)
 
 

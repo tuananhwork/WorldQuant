@@ -9,7 +9,6 @@ from brain_research.application.dynamic_diagnostic import (
     DiagnosticCategory,
     build_simulation_diagnostics,
 )
-from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -120,7 +119,6 @@ def test_dynamic_diagnostic_multi_tier_turnover_cues():
         checks=failed_checks,
         scorecard=scorecard_thin,
         policy=policy,
-        catalog=default_catalog(),
     )
     churn_diag = next(
         (

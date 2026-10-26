@@ -534,17 +534,12 @@ def _evaluate_impl(
                     )
                     active_policy = current.evaluation_policy
                     expr_str = cand.expression
-                    try:
-                        diagnostics = build_simulation_diagnostics(
-                            sim_res.checks,
-                            sim_res.metrics,
-                            expr_str,
-                            policy=active_policy,
-                        )
-                    except TypeError:
-                        diagnostics = build_simulation_diagnostics(
-                            sim_res.checks, sim_res.metrics, expr_str
-                        )
+                    diagnostics = build_simulation_diagnostics(
+                        sim_res.checks,
+                        sim_res.metrics,
+                        expr_str,
+                        policy=active_policy,
+                    )
                     pol_ver = (
                         current.policy.version
                         if (current.policy and current.policy.version)
@@ -641,17 +636,12 @@ def _evaluate_impl(
                     )
                 )
                 active_policy = current.evaluation_policy
-                try:
-                    diagnostics = build_simulation_diagnostics(
-                        sim_res.checks,
-                        sim_res.metrics,
-                        cand.expression,
-                        policy=active_policy,
-                    )
-                except TypeError:
-                    diagnostics = build_simulation_diagnostics(
-                        sim_res.checks, sim_res.metrics, cand.expression
-                    )
+                diagnostics = build_simulation_diagnostics(
+                    sim_res.checks,
+                    sim_res.metrics,
+                    cand.expression,
+                    policy=active_policy,
+                )
                 if metric_quality_issue:
                     decision = decision.model_copy(
                         update={
@@ -1123,19 +1113,12 @@ def _evaluate_impl(
         )
         active_policy = current.evaluation_policy
         expr_str = active_candidate.expression
-        try:
-            single_diagnostics = build_simulation_diagnostics(
-                current.simulation.checks,
-                current.simulation.metrics,
-                expr_str,
-                policy=active_policy,
-            )
-        except TypeError:
-            single_diagnostics = build_simulation_diagnostics(
-                current.simulation.checks,
-                current.simulation.metrics,
-                expr_str,
-            )
+        single_diagnostics = build_simulation_diagnostics(
+            current.simulation.checks,
+            current.simulation.metrics,
+            expr_str,
+            policy=active_policy,
+        )
         cand_id = active_candidate.candidate_id
         pol_ver = (
             current.policy.version
@@ -1301,19 +1284,12 @@ def _evaluate_impl(
         else None
     )
     active_policy = current.evaluation_policy
-    try:
-        single_diagnostics = build_simulation_diagnostics(
-            current.simulation.checks,
-            current.simulation.metrics,
-            active_candidate.expression,
-            policy=active_policy,
-        )
-    except TypeError:
-        single_diagnostics = build_simulation_diagnostics(
-            current.simulation.checks,
-            current.simulation.metrics,
-            active_candidate.expression,
-        )
+    single_diagnostics = build_simulation_diagnostics(
+        current.simulation.checks,
+        current.simulation.metrics,
+        active_candidate.expression,
+        policy=active_policy,
+    )
     if single_diagnostics:
         decision = decision.model_copy(
             update={"diagnostic_feedback": single_diagnostics}

@@ -255,7 +255,6 @@ def test_dynamic_diagnostic_fitness_check_failure_feedback() -> None:
         checks=failed_checks,
         scorecard=scorecard,
         policy=policy,
-        catalog=default_catalog(),
     )
 
     fitness_diag = next(
@@ -275,7 +274,4 @@ def test_dynamic_diagnostic_fitness_check_failure_feedback() -> None:
     )
     assert fitness_diag.cues[0].observed_value == 0.86
     assert fitness_diag.cues[0].threshold_value == 1.0
-    assert any(
-        "Temporal Turnover Smoothing" in f.family_name
-        for f in fitness_diag.recommended_operator_families
-    )
+    assert fitness_diag.quantitative_evidence["fitness"] == 0.86

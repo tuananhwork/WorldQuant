@@ -44,7 +44,8 @@ def test_diagnostic_prompt_omits_operator_recipes() -> None:
 
     prompt = format_diagnostic_cues_for_prompt(diagnostics)
 
-    assert "Temporal Smoothing" in prompt
+    assert "Observed" in prompt
+    assert "Temporal Smoothing" not in prompt
     assert "ts_decay_linear" not in prompt
     assert "ts_mean" not in prompt
     assert "trade_when" not in prompt

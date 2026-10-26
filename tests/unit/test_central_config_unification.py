@@ -10,7 +10,6 @@ from brain_research.application.tracing import (
     compute_model_cost,
 )
 from brain_research.config import Settings, load_settings
-from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.promotion import AlphaPromotionPolicy
 
@@ -70,7 +69,6 @@ def test_dynamic_diagnostics_uses_central_config(monkeypatch: pytest.MonkeyPatch
         checks=checks,
         scorecard=scorecard,
         policy=policy,
-        catalog=default_catalog(),
     )
     # Since turnover 0.32 is below extreme 0.40, sharpe 1.45 >= 1.40, and margin 8 bps >= 4.5 bps, no churn flag
     churn_diag = next(
