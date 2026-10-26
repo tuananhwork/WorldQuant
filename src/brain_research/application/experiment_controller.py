@@ -119,9 +119,7 @@ class ExperimentController:
                 stop=True,
                 history_count=history_count,
                 recommended_next_actions=actions
-                or [
-                    "Collect complete holdout and correlation evidence before promotion."
-                ],
+                or ["Holdout, correlation, or evaluation evidence is incomplete."],
             )
         if code in {
             "LINEAGE_MISMATCH",
@@ -137,9 +135,7 @@ class ExperimentController:
                 pivot=True,
                 history_count=history_count,
                 recommended_next_actions=actions
-                or [
-                    "Reformulate required intents and resolve them against the authoritative catalog."
-                ],
+                or [f"Required intents are not resolved against the catalog ({code})."],
             )
 
         if code in {"CATALOG_METADATA_UNKNOWN", "UNSUPPORTED_METADATA"}:
@@ -151,7 +147,7 @@ class ExperimentController:
                 stop=True,
                 history_count=history_count,
                 recommended_next_actions=actions
-                or ["Enrich field and operator metadata, then replay the candidate."],
+                or ["Catalog field or operator metadata is incomplete."],
             )
 
         if code in {
@@ -171,9 +167,7 @@ class ExperimentController:
                 retry_count=min(history_count, 1),
                 history_count=history_count,
                 recommended_next_actions=actions
-                or [
-                    "Replace the incompatible field/operator with a catalog-valid contract."
-                ],
+                or [f"Field/operator contract violation observed ({code})."],
             )
 
         if code in {
@@ -186,7 +180,7 @@ class ExperimentController:
                 ExperimentBranch(
                     branch_id="denominator-floor",
                     strategy="floor_or_regularize_denominator",
-                    rationale="Bound the denominator with an authoritative, unit-compatible floor.",
+                    rationale="Independent branch on the denominator term.",
                     proposed_expression=base,
                     parameters={
                         "independent_branch": True,
@@ -196,7 +190,7 @@ class ExperimentController:
                 ExperimentBranch(
                     branch_id="volatility-proxy",
                     strategy="replace_volatility_proxy",
-                    rationale="Use a different authoritative volatility/liquidity family.",
+                    rationale="Independent branch on the volatility/liquidity input.",
                     proposed_expression=base,
                     parameters={
                         "independent_branch": True,
@@ -206,7 +200,7 @@ class ExperimentController:
                 ExperimentBranch(
                     branch_id="no-denominator",
                     strategy="remove_or_restructure_denominator",
-                    rationale="Test the signal topology without the unstable denominator.",
+                    rationale="Independent branch on the overall signal topology.",
                     proposed_expression=base,
                     parameters={"independent_branch": True, "topology_change": True},
                 ),
@@ -243,7 +237,8 @@ class ExperimentController:
                 saturation_count=saturation_count,
                 recommended_next_actions=actions
                 or [
-                    "Change field family or economic mechanism; do not resubmit the duplicate."
+                    f"Duplicate or saturated field family observed ({code}); "
+                    f"saturation count {saturation_count}."
                 ],
             )
 
@@ -263,7 +258,10 @@ class ExperimentController:
                     stop=False,
                     history_count=history_count,
                     recommended_next_actions=actions
-                    or ["Switch field family and signal topology."],
+                    or [
+                        f"{history_count} mutation(s) in this failure basin ({code}) "
+                        "did not improve metrics."
+                    ],
                 )
             return ExperimentDirective(
                 decision=ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -272,7 +270,10 @@ class ExperimentController:
                 simulate=False,
                 history_count=history_count,
                 recommended_next_actions=actions
-                or ["Use a different authoritative field family and topology."],
+                or [
+                    f"Metrics failed the policy hurdle ({code}); "
+                    f"{history_count} prior attempt(s) in this basin."
+                ],
             )
 
         return ExperimentDirective(

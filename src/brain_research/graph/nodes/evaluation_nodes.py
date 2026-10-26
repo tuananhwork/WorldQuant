@@ -1763,18 +1763,7 @@ class _AnalyzeStage:
             self.extracted_directives = list(
                 self.synthesizer.last_reflection.next_actions
             )
-            self.fallback_actions = {
-                "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator.",
-                "Do not select candidates with incomplete or suspect metrics for further mutation.",
-                "Change the signal family and verify cross-sectional dispersion before another simulation.",
-                "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family.",
-                "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology.",
-                "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
-                "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
-            }
-            self.is_empty_or_fallback = (not self.extracted_directives) or set(
-                self.extracted_directives
-            ).issubset(self.fallback_actions)
+            self.is_empty_or_fallback = not self.extracted_directives
             if self.is_empty_or_fallback:
                 self.conclusion_directives: list[str] = []
                 for self.text_source in (

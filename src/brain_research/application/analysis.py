@@ -312,9 +312,7 @@ class AlphaDiagnosticEngine:
         root_cause_attribution = (
             "No component fault detected. Signal operates within risk tolerances."
         )
-        actionable_prescription = (
-            "Maintain current formulation or explore parameter fine-tuning."
-        )
+        actionable_prescription = "No component fault detected."
 
         turnover = metrics.get("turnover", 0.0)
         sharpe = metrics.get("sharpe", 0.0)
@@ -422,14 +420,11 @@ class AlphaDiagnosticEngine:
             and (turnover > 0.15 or "HIGH_TURNOVER" in failure_modes or sharpe < 0.50)
         )
 
-        if sharpe <= -0.80:
+        if sharpe <= settings.inverse_predictability_sharpe_threshold:
             fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
             fault_reason = "STRONG_INVERSE_PREDICTABILITY"
             root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
-            actionable_prescription = (
-                f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
-                "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
-            )
+            actionable_prescription = f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power."
             for a in attributions:
                 a.is_fault_culprit = True
                 a.fault_reason = fault_reason
@@ -441,10 +436,7 @@ class AlphaDiagnosticEngine:
                 f"Step discontinuity detected in quarterly signal '{step_culprit}' under short {step_window}-day window "
                 f"(observed turnover: {turnover:.2f})."
             )
-            actionable_prescription = (
-                f"Observed turnover ({turnover:.2f}) reflects high daily variation from short-window quarterly field '{step_culprit}'. "
-                "Signal alignment requires temporal parameter adjustment to match fundamental update frequency."
-            )
+            actionable_prescription = f"Observed turnover ({turnover:.2f}) reflects high daily variation from short-window quarterly field '{step_culprit}'."
             for a in attributions:
                 if step_culprit and step_culprit in a.component_expression:
                     a.is_fault_culprit = True
@@ -495,8 +487,7 @@ class AlphaDiagnosticEngine:
             )
             actionable_prescription = (
                 f"Observed turnover ({turnover:.2f}) exceeds policy limit. "
-                f"Sub-term '{fault_culprit}' contributes ~{pct:.0f}% of total daily turnover. "
-                "Trade-off exists between short-term responsiveness and execution churn."
+                f"Sub-term '{fault_culprit}' contributes ~{pct:.0f}% of total daily turnover."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 
@@ -564,10 +555,7 @@ class AlphaDiagnosticEngine:
             fault_reason = "STRONG_INVERSE_PREDICTABILITY"
 
             root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
-            actionable_prescription = (
-                f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power. "
-                "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
-            )
+            actionable_prescription = f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power."
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
@@ -616,15 +604,14 @@ class AlphaDiagnosticEngine:
             culprit_attr.actionable_prescription = actionable_prescription
 
         # 7. Low Sharpe failure
-        elif sharpe < float(settings.screening_min_sharpe or 0.80) or any(
+        elif sharpe < settings.screening_min_sharpe or any(
             "SHARPE" in m for m in failure_modes
         ):
             fault_culprit = None
             fault_reason = "UNVERIFIED_COMPONENT_CAUSE"
             root_cause_attribution = f"Observed whole-expression Sharpe {sharpe:.2f} is below the hurdle; component-level causes remain unverified."
             actionable_prescription = (
-                "Measure component behavior and compare controlled ablations with fixed settings "
-                "before attributing failure to a field or sub-term."
+                "Component-level cause is unverified for this whole-expression failure."
             )
 
         return (

@@ -413,7 +413,7 @@ def build_simulation_diagnostics(
                 "sharpe": sharpe,
                 "turnover": turnover,
                 "fault_culprit": "NEAR_MISS_FITNESS_TURNOVER_CHURN",
-                "actionable_prescription": "Observed turnover is eroding fitness relative to trade margin. Enhance signal conviction or calibrate temporal persistence to elevate the return-to-turnover ratio above policy threshold.",
+                "actionable_prescription": "Observed turnover is eroding fitness relative to trade margin.",
             }
             diagnostics.append(
                 DiagnosticFeedback(

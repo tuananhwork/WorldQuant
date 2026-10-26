@@ -32,7 +32,8 @@ def test_diagnostic_engine_detects_inverse_predictability():
 
     assert fault_culprit == "STRONG_INVERSE_PREDICTABILITY"
     assert fault_reason == "STRONG_INVERSE_PREDICTABILITY"
-    assert "polarity inversion" in actionable_rx
+    assert "-2.08" in actionable_rx
+    assert "invert" not in actionable_rx.lower()
 
 
 def test_alpha_agent_refinement_prompt_injects_inverse_predictability_directive():
