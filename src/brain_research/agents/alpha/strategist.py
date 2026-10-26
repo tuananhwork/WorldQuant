@@ -215,7 +215,11 @@ class AlphaStrategist:
         active_hyp_id = cand_hyp_id or (
             getattr(hypothesis, "hypothesis_id", None)
             if hypothesis and not isinstance(hypothesis, dict)
-            else (hypothesis.get("hypothesis_id") if isinstance(hypothesis, dict) else None)
+            else (
+                hypothesis.get("hypothesis_id")
+                if isinstance(hypothesis, dict)
+                else None
+            )
         )
         scoped_experiments: list[Any] = []
         for exp in experiments or []:
@@ -512,6 +516,16 @@ class AlphaStrategist:
                         response = response.model_copy(
                             update={"forbidden_motifs": filtered_forbidden}
                         )
+                    # [GUARD:PROMOTE_UNPASSED] PROMOTE is only valid for a passed evaluation.
+                    if (
+                        response.chosen_decision == StrategicDecisionType.PROMOTE
+                        and not eval_passed_flag
+                    ):
+                        response = response.model_copy(
+                            update={
+                                "chosen_decision": StrategicDecisionType.DEEP_REFINE
+                            }
+                        )
                     return response
             except Exception as exc:
                 if _is_timeout_error(exc):
@@ -533,32 +547,9 @@ class AlphaStrategist:
             else False
         )
 
-        has_subuniverse_failure = bool(
-            evaluation
-            and any(
-                "SUB_UNIVERSE" in str(r).upper()
-                for r in (
-                    (
-                        evaluation.rejection_reasons
-                        if isinstance(evaluation, CandidateEvaluation)
-                        else evaluation.get("rejection_reasons", [])
-                    )
-                    or []
-                )
-            )
-        )
-        is_elite_sharpe = (
-            is_sharpe >= 1.20 and is_pnl >= 500000.0 and not has_subuniverse_failure
-        )
-
-        if eval_passed or is_elite_sharpe:
-            economic_diagnosis = (
-                "Candidate satisfies all policy evaluation criteria and performance thresholds."
-                if eval_passed
-                else f"Candidate achieved Elite performance (Sharpe {is_sharpe:.2f}, PnL ${is_pnl:,.0f}); promoting to optimizer / submission pipeline."
-            )
+        if eval_passed:
             return SynthesisReflectionDecision(
-                economic_diagnosis=economic_diagnosis,
+                economic_diagnosis="Candidate satisfies all policy evaluation criteria and performance thresholds.",
                 chosen_decision=StrategicDecisionType.PROMOTE,
                 target_candidate_id=cand_id or None,
                 confidence_score=0.95,

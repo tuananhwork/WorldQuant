@@ -413,7 +413,10 @@ def test_compute_candidate_composite_score_prioritizes_low_turnover_and_fitness(
 
 
 def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
-    """Spec 68 AC-2: Batch evaluation removes evaluated candidate IDs from candidate_queue."""
+    """Spec 68 AC-2: Batch evaluation removes evaluated candidate IDs from candidate_queue.
+
+    Failed members are dropped; only passed non-primary members would be kept as backlog.
+    """
     from brain_research.graph.nodes.evaluation_nodes import _evaluate_impl
     from brain_research.graph.state import GraphStateModel
 
@@ -449,6 +452,7 @@ def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 0.60},
+        checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
     )
     sim2 = SimulationResult(
         operation_key="op2",
@@ -463,6 +467,7 @@ def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
         metrics={"sharpe": 0.50},
+        checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
     )
 
     state = GraphStateModel(

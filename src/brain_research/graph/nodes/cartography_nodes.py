@@ -81,6 +81,16 @@ def _data_cartographer_agent(
                 [*current.errors, "run duration budget exceeded before cartography"]
             )
             return dict(output)
+        if current.status == RunStatus.BLOCKED:
+            # [GUARD:UPSTREAM_BLOCKED] Hypothesis stage already blocked: no LLM call.
+            blocked_output = _with_event(
+                current,
+                "data_cartographer_agent",
+                "CARTOGRAPHY_SKIPPED",
+                reason="UPSTREAM_BLOCKED",
+            )
+            blocked_output["status"] = RunStatus.BLOCKED.value
+            return dict(blocked_output)
         if current.current_hypothesis is None:
             return dict(
                 _with_event(

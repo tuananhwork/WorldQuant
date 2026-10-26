@@ -128,7 +128,10 @@ def _expression_agent(
             )
             output["status"] = RunStatus.BLOCKED.value
             output["errors"] = bound_errors(
-                [*current.errors, "run duration budget exceeded before expression generation"]
+                [
+                    *current.errors,
+                    "run duration budget exceeded before expression generation",
+                ]
             )
             return output
         if (
@@ -762,9 +765,7 @@ def _expression_agent(
                                 diag_culprits = list(finding.failure_patterns)
                                 break
 
-                compiler = ExpressionCompiler(
-                    resolve_active_catalog(current.catalog)
-                )
+                compiler = ExpressionCompiler(resolve_active_catalog(current.catalog))
                 valid_queue = []
                 for qc in current.candidate_queue:
                     cand_obj = (
@@ -1806,6 +1807,16 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
     ) and current.candidate_queue:
         q_items = list(current.candidate_queue)
         discarded_errors: list[str] = []
+        # [GUARD:PASSED_BACKLOG] Already simulated and passed candidates stay queued
+        # for persist_memory to restore; they must never be re-simulated here.
+        backlog_ids = {
+            e.candidate.candidate_id
+            for e in current.experiments
+            if e.candidate is not None
+            and e.evaluation is not None
+            and e.evaluation.passed is True
+        }
+        kept_backlog: list[AlphaCandidate] = []
         while q_items:
             next_cand_raw = q_items.pop(0)
             next_cand_obj = (
@@ -1813,6 +1824,9 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
                 if isinstance(next_cand_raw, dict)
                 else next_cand_raw
             )
+            if next_cand_obj.candidate_id in backlog_ids:
+                kept_backlog.append(next_cand_obj)
+                continue
             val = validate_candidate(next_cand_obj)
             if val.valid:
                 valid_dump = next_cand_obj.model_copy(
@@ -1834,8 +1848,11 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
                 output["candidate"] = valid_dump
                 output["candidate_id"] = next_cand_obj.candidate_id
                 output["candidate_queue"] = [
-                    c if isinstance(c, dict) else c.model_dump(mode="json")
-                    for c in q_items
+                    *[c.model_dump(mode="json") for c in kept_backlog],
+                    *[
+                        c if isinstance(c, dict) else c.model_dump(mode="json")
+                        for c in q_items
+                    ],
                 ]
                 output["next_candidate_queued"] = bool(q_items)
                 output["simulation"] = cast(Any, None)
@@ -1859,7 +1876,7 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
             else None
         )
         output["candidate_batch"] = []
-        output["candidate_queue"] = []
+        output["candidate_queue"] = [c.model_dump(mode="json") for c in kept_backlog]
         output["simulation"] = cast(Any, None)
         output["simulation_batch"] = []
         output["evaluation"] = cast(Any, None)
@@ -1970,40 +1987,55 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
 
     validation = validate_candidate(active_cand)
     if not validation.valid:
+        queue_errors: list[str] = []
+        remaining: list[AlphaCandidate] = []
         if current.candidate_queue:
-            next_cand_dict = current.candidate_queue[0]
-            output = _with_event(
-                current,
-                "static_validate",
-                "STATIC_VALIDATION_FAILED_POPPED_NEXT",
-                invalid_candidate_id=active_cand.candidate_id,
-                errors=validation.errors,
-            )
-            output["candidate"] = (
-                next_cand_dict.model_dump(mode="json")
-                if hasattr(next_cand_dict, "model_dump")
-                else cast(dict[str, Any], next_cand_dict)
-            )
-            output["candidate_id"] = (
-                next_cand_dict.get("candidate_id")
-                if isinstance(next_cand_dict, dict)
-                else getattr(next_cand_dict, "candidate_id", None)
-            )
-            output["candidate_queue"] = [
-                c.model_dump(mode="json")
-                if hasattr(c, "model_dump")
-                else cast(dict[str, Any], c)
-                for c in current.candidate_queue[1:]
-            ]
-            output["next_candidate_queued"] = True
-            return dict(output)
+            # [GUARD:QUEUE_VALIDATION] Validate queued candidates in order; skip
+            # pre-evaluated passed backlog (kept in queue), discard invalid ones.
+            passed_backlog_ids = {
+                e.candidate.candidate_id
+                for e in current.experiments
+                if e.evaluation is not None and e.evaluation.passed is True
+            }
+            chosen: AlphaCandidate | None = None
+            for queued in current.candidate_queue:
+                if chosen is not None or queued.candidate_id in passed_backlog_ids:
+                    remaining.append(queued)
+                    continue
+                queued_val = validate_candidate(queued)
+                if queued_val.valid:
+                    chosen = queued.model_copy(
+                        update={
+                            "expression": queued_val.normalized_expression,
+                            "status": CandidateStatus.STATIC_VALID,
+                        }
+                    )
+                else:
+                    queue_errors.extend(queued_val.errors)
+            if chosen is not None:
+                output = _with_event(
+                    current,
+                    "static_validate",
+                    "STATIC_VALIDATION_FAILED_POPPED_NEXT",
+                    invalid_candidate_id=active_cand.candidate_id,
+                    errors=validation.errors,
+                )
+                output["candidate"] = chosen.model_dump(mode="json")
+                output["candidate_id"] = chosen.candidate_id
+                output["candidate_queue"] = [
+                    c.model_dump(mode="json") for c in remaining
+                ]
+                output["next_candidate_queued"] = bool(remaining)
+                return dict(output)
 
         output = _with_event(
             current,
             "static_validate",
             "STATIC_VALIDATION_FAILED",
-            errors=validation.errors,
+            errors=[*validation.errors, *queue_errors],
         )
+        if current.candidate_queue:
+            output["candidate_queue"] = [c.model_dump(mode="json") for c in remaining]
         output["candidate"] = active_cand.model_copy(
             update={"status": CandidateStatus.BLOCKED}
         ).model_dump(mode="json")

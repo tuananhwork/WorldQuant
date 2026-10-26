@@ -58,7 +58,7 @@ def test_run_loop_stops_at_terminal_state(tmp_path, monkeypatch):
             status=(
                 RunStatus.COMPLETED
                 if iteration_id == "iteration-1"
-                else RunStatus.BLOCKED
+                else RunStatus.NEEDS_REVIEW
             ),
         )
 

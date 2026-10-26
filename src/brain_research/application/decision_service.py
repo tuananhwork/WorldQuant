@@ -18,6 +18,10 @@ from brain_research.application.planner import (
     ExperimentPlanner,
     detect_stagnation,
 )
+from brain_research.application.routing_policy import (
+    evaluation_belongs_to_candidate,
+    optimizer_route,
+)
 from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
@@ -189,6 +193,65 @@ def compute_adaptive_rollback_ceiling(
     return low_ceiling
 
 
+def _near_pass_shortcut_blocked(current: GraphStateModel) -> bool:
+    """[GUARD:CIRCUIT_BREAKERS] Cases where existing breakers/crossover must decide first."""
+    candidate = current.candidate
+    if candidate is None:
+        return False
+    # Motif attempted >= 2 times without passing: the motif circuit breaker pivots.
+    motif_sig = compute_motif_signature(candidate.expression)
+    if motif_sig and (current.motif_attempts or {}).get(motif_sig, 0) >= 2:
+        return True
+    # Local optimization already tried: crossover / strategist handle escape.
+    if any(
+        isinstance(item, str)
+        and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
+        for item in (candidate.lineage or [])
+    ):
+        return True
+    # Severe negative drift on a stagnant history: pivot instead of sign inversion.
+    sharpe = float(
+        ((current.simulation.metrics if current.simulation else {}) or {}).get(
+            "sharpe", 0.0
+        )
+        or 0.0
+    )
+    return sharpe < 0.0 and detect_stagnation(current.experiments)
+
+
+def _promote_experiment(
+    current: GraphStateModel, candidate_id: str | None
+) -> CandidateExperiment | None:
+    """Experiment of ``candidate_id`` whose evaluation passed (None otherwise)."""
+    if not candidate_id:
+        return None
+    for exp in current.experiments:
+        if (
+            exp.candidate.candidate_id == candidate_id
+            and exp.evaluation is not None
+            and exp.evaluation.passed
+        ):
+            return exp
+    return None
+
+
+def _is_valid_promote_target(
+    current: GraphStateModel, candidate_id: str | None
+) -> bool:
+    """[GUARD:PROMOTE_TARGET] Only candidates with a passed, belonging evaluation."""
+    if not candidate_id:
+        return False
+    if (
+        current.candidate is not None
+        and current.candidate.candidate_id == candidate_id
+        and current.evaluation is not None
+        and current.evaluation.passed
+        and evaluation_belongs_to_candidate(current)
+    ):
+        return True
+    return _promote_experiment(current, candidate_id) is not None
+
+
 def _inner_research_decision_impl(
     state: GraphState,
     alpha_agent: AlphaAgent | None = None,
@@ -206,6 +269,61 @@ def _inner_research_decision_impl(
         output["status"] = RunStatus.BLOCKED.value
         output["errors"] = bound_errors(
             [*current.errors, "run duration budget exceeded before decision"]
+        )
+        return output
+
+    # [POLICY:ROUTING] Deterministic short-circuit: passed and near-pass candidates are
+    # routed by policy, so the strategist LLM is not consulted for them.
+    from brain_research.config import load_settings as _load_routing_settings
+
+    if (
+        current.candidate is not None
+        and current.evaluation is not None
+        and current.evaluation.passed
+        and evaluation_belongs_to_candidate(current)
+    ):
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.PROMOTE.value,
+            reason="PASSED_ROUTE_TO_OPTIMIZER",
+            candidate_id=current.candidate.candidate_id,
+        )
+        output.update(
+            {
+                "research_decision": ExperimentDecision.PROMOTE.value,
+                "research_decision_reason": "PASSED_ROUTE_TO_OPTIMIZER",
+                "candidate": current.candidate.model_dump(mode="json"),
+                "candidate_id": current.candidate.candidate_id,
+                "next_candidate_queued": False,
+                "status": _resolve_status_for_running(current),
+                "workflow_mode": "exploitation",
+                "parent_candidate": current.candidate.model_dump(mode="json"),
+            }
+        )
+        return output
+    if (
+        current.candidate is not None
+        and optimizer_route(current, _load_routing_settings()) == "NEAR_PASS"
+        and not _near_pass_shortcut_blocked(current)
+    ):
+        output = _with_event(
+            current,
+            "research_decision",
+            "DECISION_MADE",
+            decision="NEAR_PASS_OPTIMIZE",
+            reason="NEAR_PASS_ROUTE_TO_OPTIMIZER",
+            candidate_id=current.candidate.candidate_id,
+        )
+        output.update(
+            {
+                "research_decision": None,
+                "research_decision_reason": "NEAR_PASS_ROUTE_TO_OPTIMIZER",
+                "candidate": current.candidate.model_dump(mode="json"),
+                "candidate_id": current.candidate.candidate_id,
+                "status": _resolve_status_for_running(current),
+            }
         )
         return output
 
@@ -885,53 +1003,72 @@ def _inner_research_decision_impl(
     chosen = reflection_decision.chosen_decision
 
     # 5.1 PROMOTE (with multi-candidate batch disposition support)
+    # [GUARD:PROMOTE_TARGET] Drop PROMOTE dispositions / targets without a passed evaluation.
+    all_dispositions = list(getattr(reflection_decision, "batch_dispositions", []))
     promoted_from_dispositions = [
         disp.candidate_id
-        for disp in getattr(reflection_decision, "batch_dispositions", [])
+        for disp in all_dispositions
         if getattr(disp, "disposition", "") == "PROMOTE"
         or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
     ]
-    is_promote_chosen = (chosen == StrategicDecisionType.PROMOTE) or bool(
-        promoted_from_dispositions
-    )
+    valid_dispositions = [
+        cid
+        for cid in promoted_from_dispositions
+        if _is_valid_promote_target(current, cid)
+    ]
+    primary_promote_id: str | None = None
+    if chosen == StrategicDecisionType.PROMOTE:
+        target_id = reflection_decision.target_candidate_id
+        if _is_valid_promote_target(current, target_id):
+            primary_promote_id = target_id
+        elif current.candidate is not None and _is_valid_promote_target(
+            current, current.candidate.candidate_id
+        ):
+            primary_promote_id = current.candidate.candidate_id
+    if primary_promote_id is None and valid_dispositions:
+        primary_promote_id = valid_dispositions[0]
+    is_promote_chosen = primary_promote_id is not None
+    if not is_promote_chosen and (
+        chosen == StrategicDecisionType.PROMOTE or promoted_from_dispositions
+    ):
+        reflection_decision = reflection_decision.model_copy(
+            update={
+                "chosen_decision": StrategicDecisionType.DEEP_REFINE
+                if chosen == StrategicDecisionType.PROMOTE
+                else chosen,
+                "batch_dispositions": [
+                    d
+                    for d in all_dispositions
+                    if d.candidate_id not in promoted_from_dispositions
+                ],
+            }
+        )
+        chosen = reflection_decision.chosen_decision
+    promoted_from_dispositions = valid_dispositions
 
     if is_promote_chosen:
-        # Determine primary promoted candidate
-        primary_promote_cand = None
-        if reflection_decision.target_candidate_id:
-            if current.candidate_batch:
-                primary_promote_cand = next(
-                    (
-                        c
-                        for c in current.candidate_batch
-                        if c.candidate_id == reflection_decision.target_candidate_id
-                    ),
-                    None,
-                )
-            if (
-                primary_promote_cand is None
-                and current.candidate
-                and current.candidate.candidate_id
-                == reflection_decision.target_candidate_id
-            ):
-                primary_promote_cand = current.candidate
-        if (
-            primary_promote_cand is None
-            and promoted_from_dispositions
-            and current.candidate_batch
+        primary_promote_cand: AlphaCandidate | None = None
+        primary_exp: CandidateExperiment | None = None
+        current_is_primary = (
+            current.candidate is not None
+            and current.candidate.candidate_id == primary_promote_id
+        )
+        if current_is_primary and (
+            current.evaluation is not None
+            and current.evaluation.passed
+            and evaluation_belongs_to_candidate(current)
         ):
-            primary_promote_cand = next(
-                (
-                    c
-                    for c in current.candidate_batch
-                    if c.candidate_id == promoted_from_dispositions[0]
-                ),
-                None,
-            )
-        if primary_promote_cand is None:
             primary_promote_cand = current.candidate
+        else:
+            primary_exp = _promote_experiment(current, primary_promote_id)
+            if primary_exp is not None:
+                primary_promote_cand = primary_exp.candidate
+                for bc in current.candidate_batch:
+                    if bc.candidate_id == primary_promote_id:
+                        primary_promote_cand = bc
+                        break
 
-        # Find additional promoted candidates in batch to enqueue for subsequent submissions
+        # Only valid (passed) extra promoted candidates are queued for later promotion
         extra_promoted_cands = []
         if current.candidate_batch:
             for bc in current.candidate_batch:
@@ -954,6 +1091,19 @@ def _inner_research_decision_impl(
         if primary_promote_cand:
             output["candidate"] = primary_promote_cand.model_dump(mode="json")
             output["candidate_id"] = primary_promote_cand.candidate_id
+        if primary_exp is not None:
+            # The evaluation must belong to the promoted candidate.
+            output["simulation"] = (
+                primary_exp.simulation.model_dump(mode="json")
+                if primary_exp.simulation is not None
+                else cast(Any, None)
+            )
+            output["evaluation"] = (
+                primary_exp.evaluation.model_dump(mode="json")
+                if primary_exp.evaluation is not None
+                else cast(Any, None)
+            )
+            output["current_experiment"] = primary_exp.model_dump(mode="json")
         if extra_promoted_cands:
             output["candidate_queue"] = [
                 *[c.model_dump(mode="json") for c in extra_promoted_cands],
@@ -1422,7 +1572,9 @@ def _inner_research_decision_impl(
             for e in (current.experiments or [])
         )
     )
-    hyp_exp_count = prior_hyp_exp_count + (1 if has_current_batch_exp and batch_cand_ids else 0)
+    hyp_exp_count = prior_hyp_exp_count + (
+        1 if has_current_batch_exp and batch_cand_ids else 0
+    )
     if not batch_cand_ids and active_hyp_id:
         hyp_exp_count = prior_hyp_exp_count
     from brain_research.config import load_settings
@@ -1521,7 +1673,9 @@ def _inner_research_decision_impl(
                     target_candidate=target_cand,
                     simulation=target_simulation,
                     evaluation=target_evaluation,
-                    failed_checks=target_simulation.checks if target_simulation else None,
+                    failed_checks=target_simulation.checks
+                    if target_simulation
+                    else None,
                     rejection_reasons=target_evaluation.rejection_reasons
                     if target_evaluation
                     else None,
@@ -1541,7 +1695,9 @@ def _inner_research_decision_impl(
             except Exception:
                 refined_candidates = []
 
-        if not refined_candidates and hasattr(active_agent, "refine_candidate_with_llm"):
+        if not refined_candidates and hasattr(
+            active_agent, "refine_candidate_with_llm"
+        ):
             try:
                 refined_candidates = active_agent.refine_candidate_with_llm(
                     candidate=target_cand,

@@ -88,7 +88,7 @@ def test_route_after_research_decision_clean_routing() -> None:
     state["status"] = RunStatus.FAILED.value
     assert _route_after_research_decision(state) == "persist_memory"
 
-    # 2. Passed evaluation -> optimize_agent (pre-opt) or submit_preflight (post-opt)
+    # 2. Passed evaluation -> optimize_agent (pre-opt) or robustness_agent (post-opt)
     state["status"] = RunStatus.RUNNING.value
     state["evaluation"] = EvaluationDecision(
         candidate_id="cand-pass",
@@ -104,13 +104,13 @@ def test_route_after_research_decision_clean_routing() -> None:
         "fingerprint": "fp-pass",
     }
     assert _route_after_research_decision(state) == "optimize_agent"
-    # Post-optimization routes to submit_preflight
+    # Post-optimization routes to robustness (promotion is the only readiness producer)
     state["optimization_report"] = {
         "candidate_id": "cand-pass",
         "improved": True,
         "best_score": 1.9,
     }
-    assert _route_after_research_decision(state) == "submit_preflight"
+    assert _route_after_research_decision(state) == "robustness_agent"
 
     # 3. CONTINUE_HYPOTHESIS -> expression_agent
     state["evaluation"] = None

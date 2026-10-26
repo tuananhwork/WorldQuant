@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from brain_research.application.contracts import BrowserOperationTimeoutError
+from brain_research.application.routing_policy import only_wq_checks_failed
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -154,9 +155,8 @@ class AlphaOptimizerEngine:
 
         # ADR-158 & ADR-212: Prioritize 100% LLM structural refinement variants when Modeler is active
         active_modeler = modeler or self.modeler
-        if (
-            active_modeler is not None
-            and hasattr(active_modeler, "refine_candidate_with_llm")
+        if active_modeler is not None and hasattr(
+            active_modeler, "refine_candidate_with_llm"
         ):
             # Prepare Candidate object
             if candidate is not None:
@@ -182,9 +182,7 @@ class AlphaOptimizerEngine:
                     checks_list = [
                         {
                             "name": str(k),
-                            "result": "FAIL"
-                            if "FAIL" in str(v).upper()
-                            else "PASS",
+                            "result": "FAIL" if "FAIL" in str(v).upper() else "PASS",
                         }
                         for k, v in simulation.checks.items()
                     ]
@@ -297,6 +295,34 @@ class AlphaOptimizerEngine:
 
         return unique_variants
 
+    @staticmethod
+    def _check_repair_ladder(
+        failed_checks: list[str], base: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Deterministic settings variants addressing the failing WQ checks (max 4)."""
+        try:
+            decay = int(float(str(base.get("decay", 0) or 0)))
+        except ValueError:
+            decay = 0
+        names = {c.upper() for c in failed_checks}
+        patches: list[dict[str, Any]] = []
+        if "CONCENTRATED_WEIGHT" in names:
+            patches += [
+                {"truncation": "0.03"},
+                {"truncation": "0.01"},
+                {"decay": str(decay + 4)},
+            ]
+        if "HIGH_TURNOVER" in names:
+            patches += [{"decay": str(decay + 4)}, {"decay": str(decay + 8)}]
+        if "LOW_TURNOVER" in names:
+            patches += [{"decay": str(max(0, decay - 4))}, {"decay": "0"}]
+        ladder: list[dict[str, Any]] = []
+        for patch in patches:
+            settings = {**base, **patch}
+            if settings != base and settings not in ladder:
+                ladder.append(settings)
+        return ladder[:4]
+
     def optimize(
         self,
         candidate: AlphaCandidate,
@@ -356,7 +382,132 @@ class AlphaOptimizerEngine:
             f"Sharpe: {initial_metrics.get('sharpe', 0.0):.2f})"
         )
 
-        for step in range(1, self.max_steps + 1):
+        # [POLICY:check-repair] Deterministic settings ladder before any LLM step.
+        repair_failed = only_wq_checks_failed(
+            getattr(initial_evaluation, "rejection_reasons", []) or []
+        )
+        if repair_failed and not deadline_reached():
+            ladder_settings = self._check_repair_ladder(
+                repair_failed,
+                dict(
+                    base_settings
+                    or initial_simulation.settings
+                    or DEFAULT_SIMULATION_SETTINGS
+                ),
+            )
+            for fix_idx, fix_settings in enumerate(ladder_settings, start=1):
+                if deadline_reached():
+                    deadline_exceeded = True
+                    termination_reason = "DEADLINE_EXCEEDED"
+                    variants_skipped += len(ladder_settings) - fix_idx + 1
+                    break
+                if max_simulations is not None and simulations_run >= max_simulations:
+                    break
+                fix_id = f"{candidate.candidate_id}-opt-fix{fix_idx}"
+                try:
+                    fix_cand = self.compiler.compile(
+                        candidate_id=fix_id,
+                        expression=best_cand.expression,
+                        lineage=[*candidate.lineage, candidate.candidate_id, "opt-fix"],
+                        hypothesis_id=candidate.hypothesis_id,
+                    )
+                except ValueError as ex:
+                    logger.warning(f"[Optimizer] Failed to compile fix {fix_id}: {ex}")
+                    continue
+                if candidate_gate is not None:
+                    gated = candidate_gate(fix_cand)
+                    if gated is None:
+                        continue
+                    fix_cand = gated
+                fix_req = SimulationRequest(
+                    operation_key=f"sim-opt-{run_id}-{iteration_id}-{fix_id}",
+                    candidate_id=fix_id,
+                    expression=fix_cand.expression,
+                    settings=fix_settings,
+                )
+                try:
+                    simulations_run += 1
+                    fix_sim = browser.simulate(fix_req)
+                except Exception as exc:
+                    logger.warning(
+                        f"[Optimizer] Fix simulation failed for {fix_id}: {exc}"
+                    )
+                    variants_skipped += 1
+                    continue
+                if (
+                    not isinstance(fix_sim, SimulationResult)
+                    or fix_sim.status != ExternalOperationStatus.SUCCEEDED
+                ):
+                    continue
+                if not fix_sim.settings:
+                    fix_sim = fix_sim.model_copy(update={"settings": fix_settings})
+                fix_eval = evaluate_simulation(
+                    policy=eval_policy,
+                    metrics=fix_sim.metrics,
+                    metric_sets=fix_sim.metric_sets,
+                    metrics_source=fix_sim.metrics_source,
+                    quality_grade=fix_sim.quality_grade,
+                    checks=fix_sim.checks,
+                    candidate_id=fix_id,
+                    provenance=fix_sim.provenance,
+                    fitness_mode=fix_sim.fitness_mode,
+                    train_dataset_id=fix_sim.train_dataset_id,
+                    test_dataset_id=fix_sim.test_dataset_id,
+                    holdout_is_derived=fix_sim.holdout_is_derived,
+                )
+                fix_metrics = fix_sim.metrics.copy()
+                if fix_eval.scorecard:
+                    fix_metrics.update(fix_eval.scorecard)
+                fix_score = calculate_composite_fitness_score(
+                    fix_metrics, passed=fix_eval.passed
+                )
+                history.append(
+                    {
+                        "step": 0,
+                        "phase": "check_repair",
+                        "candidate_id": fix_id,
+                        "expression": fix_cand.expression,
+                        "settings": fix_settings,
+                        "score": fix_score,
+                        "metrics": fix_metrics,
+                        "passed": fix_eval.passed,
+                    }
+                )
+                beats = (fix_eval.passed and not best_eval.passed) or (
+                    fix_eval.passed == best_eval.passed
+                    and fix_score >= best_score * (1.0 + self.min_improvement)
+                )
+                if beats:
+                    best_cand, best_sim, best_eval = fix_cand, fix_sim, fix_eval
+                    best_metrics, best_score = fix_metrics, fix_score
+                    improved = True
+                if fix_eval.passed:
+                    break
+            if best_eval.passed and improved:
+                from brain_research.config import load_settings
+
+                cfg = load_settings()
+                if (
+                    getattr(cfg, "optimizer_pass_early_exit_enabled", True)
+                    and float(best_metrics.get("sharpe", 0.0) or 0.0)
+                    >= getattr(cfg, "optimizer_pass_early_exit_sharpe", 1.70)
+                    and float(best_metrics.get("fitness", 0.0) or 0.0)
+                    >= getattr(cfg, "optimizer_pass_early_exit_fitness", 1.00)
+                    and float(best_metrics.get("margin", 0.0) or 0.0) * 10000
+                    >= getattr(cfg, "optimizer_pass_early_exit_margin_bps", 5.0)
+                ):
+                    termination_reason = "CHECK_REPAIR_PASSED"
+                    max_steps_eff = 0
+                else:
+                    max_steps_eff = self.max_steps
+            else:
+                max_steps_eff = self.max_steps
+        else:
+            max_steps_eff = self.max_steps
+        if deadline_exceeded:
+            max_steps_eff = 0
+
+        for step in range(1, max_steps_eff + 1):
             iterations_run = step
 
             # Dynamically extract current failure diagnostics to guide variant generation
@@ -556,7 +707,10 @@ class AlphaOptimizerEngine:
                         ast_smoothing = _find_smoothing_call(var_expr)
                         if ast_smoothing is not None:
                             req_settings["decay"] = "0"
-                        elif "decay" not in req_settings or str(req_settings["decay"]) == "0":
+                        elif (
+                            "decay" not in req_settings
+                            or str(req_settings["decay"]) == "0"
+                        ):
                             req_settings["decay"] = "4"
 
                     req = SimulationRequest(
@@ -605,9 +759,8 @@ class AlphaOptimizerEngine:
                     batch_sim_results: list[SimulationResult | None] = []
 
                     # Fast-path: Use browser.simulate_batch if available and returns list
-                    if (
-                        hasattr(browser, "simulate_batch")
-                        and callable(getattr(browser, "simulate_batch"))
+                    if hasattr(browser, "simulate_batch") and callable(
+                        getattr(browser, "simulate_batch")
                     ):
                         try:
                             res = browser.simulate_batch(batch_requests)
@@ -790,7 +943,9 @@ class AlphaOptimizerEngine:
                                             "sharpe": var_metrics.get("sharpe", 0.0),
                                             "fitness": var_metrics.get("fitness", 0.0),
                                             "returns": var_metrics.get("returns", 0.0),
-                                            "turnover": var_metrics.get("turnover", 0.0),
+                                            "turnover": var_metrics.get(
+                                                "turnover", 0.0
+                                            ),
                                             "margin": var_metrics.get("margin", 0.0),
                                         }
                                     )

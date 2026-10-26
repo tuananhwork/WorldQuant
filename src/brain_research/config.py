@@ -305,6 +305,15 @@ class Settings(BaseSettings):
     optimizer_pass_early_exit_sharpe: float = Field(default=1.70, ge=1.25)
     optimizer_pass_early_exit_fitness: float = Field(default=1.00, ge=0.5)
     optimizer_pass_early_exit_margin_bps: float = Field(default=5.0, ge=0.0)
+    # Near-pass routing: a failed candidate is worth optimizer budget only when it is
+    # within these ratios of the active policy thresholds (see application/routing_policy.py).
+    near_pass_sharpe_ratio: float = Field(default=0.90, gt=0.0, le=1.0)
+    near_pass_fitness_ratio: float = Field(default=0.70, gt=0.0, le=1.0)
+    # Harvest loop: BLOCKED cycles caused by candidate/hypothesis-level failures are
+    # skipped; the loop stops only after this many consecutive soft-blocked cycles.
+    research_max_consecutive_soft_blocks: int = Field(default=5, ge=1, le=100)
+    # Multi-fidelity screening simulation before the full simulation (off by default).
+    research_enable_screening: bool = Field(default=False)
 
     # -------------------------------------------------------------------------
     # 7. LLM MODEL PRICING MATRIX ($ / 1M TOKENS)
