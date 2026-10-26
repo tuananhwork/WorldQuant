@@ -8,33 +8,12 @@ from brain_research.application.llm import LLMContractError
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     CandidateStatus,
-    PipelineV2Mode,
     ResearchClaim,
     ResearchPacket,
     RunStatus,
 )
-from brain_research.graph.nodes.expression_nodes import (
-    _expression_agent,
-    _recover_fallback_candidates,
-)
-from brain_research.graph.state import GraphStateModel, initial_state
-
-
-def test_recover_fallback_candidates_fails_closed():
-    """Verify _recover_fallback_candidates returns an empty list, refusing to fabricate rule-based catalog fallback candidates."""
-    catalog = default_catalog()
-    state = initial_state(
-        run_id="run-test-fail-closed",
-        research_topic="Momentum",
-    )
-    state["catalog"] = catalog.model_dump(mode="json")
-    current = GraphStateModel.from_state(state)
-    recovered = _recover_fallback_candidates(
-        current=current,
-        effective_mode=PipelineV2Mode.ENFORCED,
-        active_intent_map=None,
-    )
-    assert recovered == [], "Expected fail-closed empty recovery in 100% pure LLM mode"
+from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.graph.state import initial_state
 
 
 def test_expression_agent_fails_closed_when_llm_is_none():

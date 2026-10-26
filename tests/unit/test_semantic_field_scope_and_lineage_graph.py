@@ -222,12 +222,6 @@ def test_expression_node_keeps_prompt_fields_separate_from_allocation_fields() -
         unresolved_allocation_fields=["conceptual_cash_flow"],
         authoritative_scope_fields=["close"],
         rejected_expressions=[],
-        fallback_telemetry={
-            "pool_size": 128,
-            "selected_count": 3,
-            "seed_fingerprint": "seed-fp",
-            "required_field_preservation": True,
-        },
         usage={},
     )
     generator = MagicMock()
@@ -244,7 +238,6 @@ def test_expression_node_keeps_prompt_fields_separate_from_allocation_fields() -
     event_payload = output["audit_events"][-1]["payload"]
     assert event_payload["selected_prompt_fields"] == ["close"]
     assert event_payload["allocation_candidate_fields"] == ["cash_flow"]
-    assert event_payload["fallback_telemetry"] == generated.fallback_telemetry
     assert event_payload["unresolved_allocation_fields"] == ["conceptual_cash_flow"]
 
 
@@ -277,12 +270,6 @@ def test_generation_block_event_forwards_bounded_diagnostics() -> None:
         allocation_diagnostics=[
             {"field": "event_signal", "reason": "event_field_excluded"}
         ],
-        fallback_telemetry={
-            "pool_size": 128,
-            "selected_count": 0,
-            "seed_fingerprint": "blocked-seed-fp",
-            "required_field_preservation": False,
-        },
         usage={},
     )
     generator = MagicMock()
@@ -305,7 +292,6 @@ def test_generation_block_event_forwards_bounded_diagnostics() -> None:
     assert event_payload["excluded_field_names"] == ["excluded_signal"]
     assert event_payload["incompatible_required_intent_fields"] == ["event_signal"]
     assert event_payload["allocation_diagnostics"] == generated.allocation_diagnostics
-    assert event_payload["fallback_telemetry"] == generated.fallback_telemetry
 
 
 def test_generation_scope_block_event_preserves_incompatible_and_allocation_telemetry() -> (

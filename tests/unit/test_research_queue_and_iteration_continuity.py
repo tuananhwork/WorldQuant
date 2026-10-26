@@ -152,7 +152,6 @@ def test_expression_agent_allows_partial_intent_mapping(
         rejection_reasons={},
         rejection_diagnostics=[],
         historical_exclusion_count=0,
-        fallback_telemetry={},
         selected_prompt_fields=["sales", "subindustry"],
         allocation_candidate_fields=[],
         required_intent_fields=["sales"],

@@ -35,7 +35,6 @@ def test_expression_agent_does_not_inject_rank_variant() -> None:
 
     mock_result = MagicMock()
     mock_result.candidates = [candidate1, candidate2]
-    mock_result.fallback_telemetry = {}
     mock_result.prompt_hash = "hash123"
     mock_result.prompt_model_version = "v1"
     mock_generator.generate.return_value = mock_result

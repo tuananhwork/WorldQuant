@@ -48,7 +48,6 @@ class GenerationResult(StrictModel):
     candidates: list[AlphaCandidate] = Field(default_factory=list)
     rejected_expressions: list[str] = Field(default_factory=list)
     usage: dict[str, float] = Field(default_factory=dict)
-    fallback_telemetry: dict[str, Any] = Field(default_factory=dict)
     selected_prompt_fields: list[str] = Field(default_factory=list)
     required_intent_fields: list[str] = Field(default_factory=list)
     allocation_candidate_fields: list[str] = Field(default_factory=list)

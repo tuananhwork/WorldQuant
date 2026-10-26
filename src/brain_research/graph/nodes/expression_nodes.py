@@ -86,16 +86,6 @@ from brain_research.graph.workflow import _run_budget_expired
 from brain_research.persistence.simulation_cache import compute_settings_hash
 
 
-def _recover_fallback_candidates(
-    current: GraphStateModel,
-    effective_mode: Any,
-    active_intent_map: Any,
-    fallback_telemetry: dict[str, Any] | None = None,
-) -> list[AlphaCandidate]:
-    """Fail-closed 100% Pure LLM: Do not fabricate rule-based catalog fallback candidates."""
-    return []
-
-
 def _expression_agent(
     generator: AlphaGenerator | None,
     alpha_agent: AlphaAgent | None = None,
@@ -176,7 +166,6 @@ def _expression_agent(
         rejection_reasons: dict[str, int] = {}
         rejection_diagnostics: list[dict[str, Any]] = []
         historical_exclusion_count = 0
-        fallback_telemetry: dict[str, Any] = {}
         hyp_card = current.hypothesis_card
         if hyp_card is not None:
             if (
@@ -1150,7 +1139,6 @@ def _expression_agent(
                     incompatible_required_intent_fields=incompatible_required_intent_fields,
                     unresolved_allocation_fields=unresolved_allocation_fields,
                     allocation_diagnostics=allocation_diagnostics,
-                    fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = (
                     RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
@@ -1186,12 +1174,6 @@ def _expression_agent(
             ]
             historical_exclusion_count = int(
                 getattr(generated, "historical_exclusion_count", 0) or 0
-            )
-            raw_fallback_telemetry = getattr(generated, "fallback_telemetry", {}) or {}
-            fallback_telemetry = (
-                dict(raw_fallback_telemetry)
-                if isinstance(raw_fallback_telemetry, dict)
-                else {}
             )
             selected_prompt_fields = list(
                 dict.fromkeys(
@@ -1281,7 +1263,6 @@ def _expression_agent(
                     budget="llm_tokens",
                     used=total_tokens,
                     limit=token_budget,
-                    fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["budget_usage"] = budget_usage
@@ -1305,7 +1286,6 @@ def _expression_agent(
                     budget="llm_cost",
                     used=total_cost,
                     limit=cost_budget,
-                    fallback_telemetry=fallback_telemetry,
                 )
                 output["status"] = RunStatus.BLOCKED.value
                 output["budget_usage"] = budget_usage
@@ -1376,11 +1356,6 @@ def _expression_agent(
             rejected = []
 
         if not candidates:
-            candidates = _recover_fallback_candidates(
-                current, effective_mode, active_intent_map, fallback_telemetry
-            )
-
-        if not candidates:
             pop_res = _handle_hypothesis_queue_fallback(
                 current,
                 effective_mode,
@@ -1416,7 +1391,6 @@ def _expression_agent(
                 excluded_field_names=excluded_field_names,
                 incompatible_required_intent_fields=incompatible_required_intent_fields,
                 allocation_diagnostics=allocation_diagnostics,
-                fallback_telemetry=fallback_telemetry,
             )
             output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
             if current.candidate:
@@ -1472,7 +1446,6 @@ def _expression_agent(
             excluded_field_names=excluded_field_names,
             incompatible_required_intent_fields=incompatible_required_intent_fields,
             allocation_diagnostics=allocation_diagnostics,
-            fallback_telemetry=fallback_telemetry,
         )
         if current.hypothesis_card is not None and candidates:
             gate = ExpressionFeasibilityGate(
@@ -1527,44 +1500,20 @@ def _expression_agent(
                     passed_coverage_result.coverage.model_dump(mode="json")
                 )
             else:
-                recovered = _recover_fallback_candidates(
-                    current, effective_mode, active_intent_map
+                pop_res = _handle_hypothesis_queue_fallback(
+                    current,
+                    effective_mode,
+                    blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                    event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                    gate=last_coverage_result.blocking_gate
+                    if last_coverage_result
+                    else "FEASIBILITY",
+                    reasons=last_coverage_result.reasons
+                    if last_coverage_result
+                    else [],
                 )
-                if recovered:
-                    candidates = recovered
-                    passed_cov = gate.check(
-                        current.hypothesis_card,
-                        candidates[0].expression,
-                        field_intent_map=active_intent_map,
-                        structured_hypothesis=current.current_hypothesis,
-                        packet=current.research_packet,
-                        prior_experiments=current.experiments,
-                    )
-                    candidates[0] = candidates[0].model_copy(
-                        update={
-                            "card_hash": current.hypothesis_card.card_hash,
-                            "semantic_signature": passed_cov.semantic_signature,
-                            "field_intents": passed_cov.coverage.covered_intents,
-                        }
-                    )
-                    output["expression_coverage"] = passed_cov.coverage.model_dump(
-                        mode="json"
-                    )
-                else:
-                    pop_res = _handle_hypothesis_queue_fallback(
-                        current,
-                        effective_mode,
-                        blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
-                        event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                        gate=last_coverage_result.blocking_gate
-                        if last_coverage_result
-                        else "FEASIBILITY",
-                        reasons=last_coverage_result.reasons
-                        if last_coverage_result
-                        else [],
-                    )
-                    if pop_res is not None:
-                        return cast(GraphState, pop_res)
+                if pop_res is not None:
+                    return cast(GraphState, pop_res)
 
                 blocked = _with_event(
                     current,
@@ -1577,7 +1526,6 @@ def _expression_agent(
                     if last_coverage_result
                     else [],
                     card_hash=current.hypothesis_card.card_hash,
-                    fallback_telemetry=fallback_telemetry,
                 )
                 blocked.update(
                     {
@@ -1595,7 +1543,6 @@ def _expression_agent(
                         if candidates
                         else None,
                         "candidate_batch": [],
-                        "fallback_telemetry": fallback_telemetry,
                         "errors": bound_errors(
                             [
                                 *current.errors,
@@ -1629,11 +1576,6 @@ def _expression_agent(
                 rebound_candidates.append(bound_candidate)
         candidates = rebound_candidates
         if not candidates:
-            candidates = _recover_fallback_candidates(
-                current, effective_mode, active_intent_map
-            )
-
-        if not candidates:
             pop_res = _handle_hypothesis_queue_fallback(
                 current,
                 effective_mode,
@@ -1649,7 +1591,6 @@ def _expression_agent(
                 "expression_agent",
                 "GENERATION_BLOCKED",
                 reason="all generated candidates failed active contract rebinding",
-                fallback_telemetry=fallback_telemetry,
             )
             blocked.update(
                 {
@@ -1660,7 +1601,6 @@ def _expression_agent(
                     ),
                     "candidate_batch": [],
                     "candidate_queue": [],
-                    "fallback_telemetry": fallback_telemetry,
                     "errors": bound_errors(
                         [
                             *current.errors,

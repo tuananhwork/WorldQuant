@@ -148,7 +148,6 @@ class GraphState(TypedDict, total=False):
     batch_overview: NotRequired[list[dict[str, Any]]]
     best_composite_score: NotRequired[float | None]
     self_correlation: NotRequired[float | None]
-    fallback_telemetry: NotRequired[dict[str, Any]]
 
 
 MAX_STATE_AUDIT_EVENTS: int = 40
@@ -630,7 +629,6 @@ class GraphStateModel(StrictModel):
     pipeline_v2_mode: PipelineV2Mode = PipelineV2Mode.ENFORCED
     hypothesis_queue: list[dict[str, Any]] = Field(default_factory=list)
     parent_candidate: AlphaCandidate | dict[str, Any] | None = None
-    fallback_telemetry: dict[str, Any] = Field(default_factory=dict)
     peak_candidate_rollback_attempts: dict[str, int] = Field(default_factory=dict)
     motif_attempts: dict[str, int] = Field(default_factory=dict)
     rejection_reasons: list[str] = Field(default_factory=list)

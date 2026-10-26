@@ -366,7 +366,6 @@ def test_expression_agent_queue_recovery_on_generation_blocked():
                 model_name="mock",
                 prompt_hash="a" * 64,
                 generated_at=datetime.now(timezone.utc),
-                fallback_telemetry={"selected_count": 0, "pool_size": 0},
             )
 
     # Invoke node with a generator that returns 0 candidates
