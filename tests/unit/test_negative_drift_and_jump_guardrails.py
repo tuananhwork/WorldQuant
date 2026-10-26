@@ -20,7 +20,10 @@ from brain_research.domain.models import (
     ResearchGoal,
     ResearchPacket,
 )
-from brain_research.graph.nodes.hypothesis_nodes import _HypothesisStage
+from brain_research.graph.nodes.hypothesis_nodes import (
+    _hypothesis_agent,
+    _HypothesisStage,
+)
 
 
 def test_compact_feedback_severe_negative_drift() -> None:
