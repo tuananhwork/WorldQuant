@@ -406,43 +406,31 @@ def extract_actionable_lesson(
     turnover: float,
     fitness: float,
     rejection_reasons: list[str],
-    catalog_operators: list[str] | None = None,
 ) -> str:
-    """Generate concise, actionable synthesis and fix advice for a simulation outcome."""
-    reasons_upper = " ".join([r.upper() for r in rejection_reasons])
-    catalog_ops = list(catalog_operators) if catalog_operators else []
-    smooth_ops = [
-        op
-        for op in catalog_ops
-        if "time" in op.lower() or "smooth" in op.lower() or "decay" in op.lower()
-    ]
-    group_ops = [
-        op
-        for op in catalog_ops
-        if "group" in op.lower() or "normal" in op.lower() or "scale" in op.lower()
-    ]
-    ts_ops = [op for op in catalog_ops if "time" in op.lower() or op.startswith("ts_")]
+    """Summarize a simulation outcome as observed metrics versus policy limits.
 
+    [POLICY:PROMPT_RULES] Report observations only; never prescribe operators or fixes.
+    """
+    reasons_upper = " ".join([r.upper() for r in rejection_reasons])
     limits = resolve_policy_thresholds()
     if turnover > limits.max_turnover or "TURNOVER" in reasons_upper:
-        if smooth_ops:
-            return f"Turnover exceeded {limits.max_turnover:.2f}. Fix: Use smoothing ({', '.join(smooth_ops)}) to reduce turnover while preserving signal."
-        return f"Turnover exceeded {limits.max_turnover:.2f}. Fix: Apply time-series smoothing or extend lookback window to reduce turnover while preserving signal."
+        return (
+            f"Turnover {turnover:.2f} exceeded policy limit {limits.max_turnover:.2f}."
+        )
     if "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper:
-        if group_ops:
-            return f"Concentrated weight violation. Fix: choose a catalog-valid transformation from available options ({', '.join(group_ops)}) without assuming a specific group."
-        return "Concentrated weight violation. Fix: Apply cross-sectional group normalization or bounding to redistribute weights."
+        return "Concentrated weight or sub-universe check failed."
     if sharpe < limits.min_sharpe or "LOW_SHARPE" in reasons_upper:
-        if ts_ops:
-            return f"Sharpe below {limits.min_sharpe:.2f}. Fix: Combine short-term signal with medium-term trend or use ({', '.join(ts_ops)})."
-        return f"Sharpe below {limits.min_sharpe:.2f}. Fix: Combine short-term signal with medium-term trend or introduce cross-sectional ranking."
+        return f"Sharpe {sharpe:.2f} below policy minimum {limits.min_sharpe:.2f}."
     if fitness < limits.min_fitness or "LOW_FITNESS" in reasons_upper:
-        return "Low fitness despite Sharpe. Fix: Introduce fundamental or volatility normalization."
+        return (
+            f"Fitness {fitness:.2f} below policy minimum {limits.min_fitness:.2f} "
+            f"with Sharpe {sharpe:.2f}."
+        )
     if rejection_reasons:
-        return f"Failed validation: {rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
+        return f"Failed validation: {rejection_reasons[0]}."
     if passed is True or sharpe >= limits.min_sharpe:
-        return f"Passed validation with Sharpe {sharpe:.2f}. Positive few-shot pattern to emulate."
-    return "Experiment failed or unverified. Check expression formulation."
+        return f"Passed validation with Sharpe {sharpe:.2f}."
+    return "Experiment failed or unverified."
 
 
 _COMPILER_INSTANCE: Any = None
@@ -640,7 +628,6 @@ class SemanticMemoryIndex:
             turnover=turnover,
             fitness=fitness,
             rejection_reasons=reasons,
-            catalog_operators=catalog_operators or self.catalog_operators,
         )
 
         sim = getattr(exp, "simulation", None) or getattr(
@@ -917,10 +904,6 @@ class MemoryRetriever:
         pos_items: list[tuple[float, RelevantMemoryItem]] = []
         neg_items: list[tuple[float, RelevantMemoryItem]] = []
 
-        turnover_fix = "Fix: Reduce trading churn via multi-period lookbacks, threshold triggers, or allow simulator decay settings to handle execution smoothing."
-        weight_fix = "Fix: Diversify cross-sectional weights via categorical grouping, robust scaling, or non-linear compression."
-        sharpe_fix = "Fix: Re-examine fundamental hypothesis, test interaction terms, or reduce signal noise via statistical moments."
-
         for score, idx_item in scored:
             exp = idx_item.raw_object
             fail_reason = idx_item.error_code or (
@@ -933,31 +916,31 @@ class MemoryRetriever:
                 f"[PASSED - Sharpe {idx_item.sharpe:.2f}]: '{idx_item.expression}'"
                 if idx_item.is_positive
                 else (
-                    f"[FAILED - {fail_reason}]: '{idx_item.expression}' -> Reason: {fail_reason}. Fix: Avoid invalid operator usage or event-type arguments."
+                    f"[FAILED - {fail_reason}]: '{idx_item.expression}' -> Reason: {fail_reason}."
                     if (idx_item.sim_status == "FAILED" or idx_item.error_code)
                     else (
-                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded policy limit ({limits.max_turnover:.2f}). {turnover_fix}"
+                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded policy limit ({limits.max_turnover:.2f})."
                         if (
                             idx_item.turnover > limits.max_turnover
                             or "HIGH_TURNOVER"
                             in " ".join(idx_item.rejection_reasons).upper()
                         )
                         else (
-                            f"[FAILED - Low Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover below policy floor (< {limits.min_turnover:.2f}). Fix: Shorten lookback window or increase signal sensitivity."
+                            f"[FAILED - Low Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover below policy floor (< {limits.min_turnover:.2f})."
                             if (
                                 (0.0 < idx_item.turnover <= limits.min_turnover)
                                 or "LOW_TURNOVER"
                                 in " ".join(idx_item.rejection_reasons).upper()
                             )
                             else (
-                                f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight. {weight_fix}"
+                                f"[FAILED - Concentrated Weight]: '{idx_item.expression}' -> Reason: Concentrated weight."
                                 if "CONCENTRATED_WEIGHT"
                                 in " ".join(idx_item.rejection_reasons).upper()
                                 else (
-                                    f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below {limits.min_sharpe:.2f}. {sharpe_fix}"
+                                    f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below {limits.min_sharpe:.2f}."
                                     if idx_item.sharpe < limits.min_sharpe
                                     else (
-                                        f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
+                                        f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}."
                                         if idx_item.rejection_reasons
                                         else f"[FAILED]: '{idx_item.expression}'"
                                     )

@@ -299,7 +299,8 @@ def test_positive_negative_feedback_classification() -> None:
         None,
     )
     assert turnover_item is not None
-    assert "time-series smoothing" in turnover_item.lesson.lower()
+    assert "exceeded policy limit" in turnover_item.lesson.lower()
+    assert "fix:" not in turnover_item.lesson.lower()
     assert "[FAILED - High Turnover" in turnover_item.summary
 
     weight_item = next(
@@ -311,10 +312,8 @@ def test_positive_negative_feedback_classification() -> None:
         None,
     )
     assert weight_item is not None
-    assert (
-        "normalization" in weight_item.lesson.lower()
-        or "cross-sectional" in weight_item.lesson.lower()
-    )
+    assert "concentrated weight" in weight_item.lesson.lower()
+    assert "fix:" not in weight_item.lesson.lower()
 
 
 def test_catastrophic_forgetting_prevention() -> None:

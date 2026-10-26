@@ -832,19 +832,11 @@ def test_query_relevant_feedback_debiased_advice() -> None:
     )
     summaries = " ".join(item.summary for item in items)
 
-    # Check for open quantitative advice
-    assert (
-        "Reduce trading churn via multi-period lookbacks, threshold triggers, or allow simulator decay settings to handle execution smoothing."
-        in summaries
-    )
-    assert (
-        "Diversify cross-sectional weights via categorical grouping, robust scaling, or non-linear compression."
-        in summaries
-    )
-    assert (
-        "Re-examine fundamental hypothesis, test interaction terms, or reduce signal noise via statistical moments."
-        in summaries
-    )
+    # Summaries report observed metrics against policy limits and never prescribe fixes
+    assert "Turnover exceeded policy limit" in summaries
+    assert "Sharpe below" in summaries
+    assert "Concentrated weight" in summaries
+    assert "Fix:" not in summaries
 
     # Must NOT have operator lists in fixes
     assert "ts_decay_linear, ts_mean" not in summaries
