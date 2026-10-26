@@ -15,6 +15,39 @@ from brain_research.llm_contracts.generation.schemas import (
 )
 
 
+def _preflight_batch(
+    batch: GeneratedAlphaBatch, compiler: Any
+) -> tuple[int, list[str]]:
+    """Count expressions passing AST invariants and collect diagnostics for the rest."""
+    from brain_research.application.ast_validator import check_add_accumulation
+    from brain_research.domain.ast.stabilizers import ExpressionStabilizer
+
+    stabilizer = ExpressionStabilizer(getattr(compiler, "catalog", None))
+    valid_count = 0
+    batch_diagnostics: list[str] = []
+    for e in getattr(batch, "expressions", []) or []:
+        expr_str = str(e)
+        comp_val = compiler.validate(expr_str)
+        if not comp_val.valid:
+            err_detail = "; ".join(getattr(comp_val, "errors", []) or [])
+            batch_diagnostics.append(
+                f"{expr_str} -> INVALID_SYNTAX"
+                + (f": {err_detail}" if err_detail else "")
+            )
+            continue
+        # [GUARD:PURE_LLM] Inspect invariants without mutating the LLM expression
+        diag_res = stabilizer.validate_and_diagnose(expr_str)
+        has_add_trap, add_err = check_add_accumulation(expr_str)
+        if diag_res.is_valid and not has_add_trap:
+            valid_count += 1
+        else:
+            reasons_list = list(diag_res.modifications)
+            if has_add_trap and add_err:
+                reasons_list.append(add_err)
+            batch_diagnostics.append(f"{expr_str} -> " + "; ".join(reasons_list))
+    return valid_count, batch_diagnostics
+
+
 class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]):
     """Task for generating FASTEXPR alpha formula candidates from compiled context."""
 
@@ -82,37 +115,7 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
             if not compiler or not hasattr(compiler, "validate"):
                 return batch
 
-            from brain_research.domain.ast.stabilizers import ExpressionStabilizer
-
-            catalog = getattr(compiler, "catalog", None)
-            stabilizer = ExpressionStabilizer(catalog)
-
-            from brain_research.application.ast_validator import check_add_accumulation
-
-            valid_count = 0
-            batch_diagnostics: list[str] = []
-            for e in getattr(batch, "expressions", []) or []:
-                expr_str = str(e)
-                comp_val = compiler.validate(expr_str)
-                if not comp_val.valid:
-                    err_detail = "; ".join(getattr(comp_val, "errors", []) or [])
-                    batch_diagnostics.append(
-                        f"{expr_str} -> INVALID_SYNTAX"
-                        + (f": {err_detail}" if err_detail else "")
-                    )
-                    continue
-                # [GUARD:PURE_LLM] Inspect invariants without mutating the LLM expression
-                diag_res = stabilizer.validate_and_diagnose(expr_str)
-                has_add_trap, add_err = check_add_accumulation(expr_str)
-                if diag_res.is_valid and not has_add_trap:
-                    valid_count += 1
-                else:
-                    reasons_list = list(diag_res.modifications)
-                    if has_add_trap and add_err:
-                        reasons_list.append(add_err)
-                    batch_diagnostics.append(
-                        f"{expr_str} -> " + "; ".join(reasons_list)
-                    )
+            valid_count, batch_diagnostics = _preflight_batch(batch, compiler)
 
             if valid_count > 0:
                 return batch
