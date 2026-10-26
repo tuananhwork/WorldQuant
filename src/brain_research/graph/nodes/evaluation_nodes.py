@@ -28,7 +28,10 @@ from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
     evaluate_simulation,
 )
-from brain_research.domain.field_roles import PROTECTED_STRUCTURAL_FIELDS
+from brain_research.domain.field_roles import (
+    PROTECTED_STRUCTURAL_FIELDS,
+    UNNORMALIZED_ACCOUNTING_FIELDS,
+)
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -1898,30 +1901,7 @@ class _AnalyzeStage:
             if self.active_catalog
             else {}
         )
-        self.unnormalized_accounting_fields = {
-            "ebit",
-            "sales",
-            "debt",
-            "assets",
-            "cashflow",
-            "cashflow_op",
-            "net_income",
-            "capex",
-            "revenue",
-            "operating_income",
-            "gross_profit",
-            "inventory",
-            "liabilities",
-            "retained_earnings",
-            "total_debt",
-            "enterprise_value",
-            "market_cap",
-            "free_cash_flow",
-            "fcf",
-            "ebitda",
-            "book_value",
-            "working_capital",
-        }
+        self.unnormalized_accounting_fields = UNNORMALIZED_ACCOUNTING_FIELDS
         self.all_target_field_names = (
             set(self.catalog_field_names_lower.keys())
             | self.unnormalized_accounting_fields
