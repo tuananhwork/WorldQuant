@@ -477,6 +477,76 @@ class PipelineV2Mode(StrEnum):
     ENFORCED = "enforced"
 
 
+def _project_falsification(
+    raw: dict[str, Any], packet_data: dict[str, Any]
+) -> tuple[list[str], list[FalsificationMetricThreshold]]:
+    """Falsification criteria as readable text plus typed metric thresholds."""
+    criteria = list(
+        raw.get("falsification_criteria")
+        or packet_data.get("falsification_criteria")
+        or []
+    )
+    criteria_text: list[str] = []
+    thresholds: list[FalsificationMetricThreshold] = []
+    for item in criteria:
+        if isinstance(item, dict):
+            thresholds.append(
+                FalsificationMetricThreshold(
+                    metric=str(item.get("metric", "unknown")),
+                    operator=str(item.get("operator", "")),
+                    threshold=float(item.get("threshold", 0.0)),
+                    rationale=str(item.get("rationale", "")),
+                )
+            )
+            criteria_text.append(
+                f"{item.get('metric', '')}{item.get('operator', '')}{item.get('threshold', '')}"
+            )
+        else:
+            criteria_text.append(str(item))
+    for item in raw.get("falsification_thresholds") or []:
+        thresholds.append(FalsificationMetricThreshold.model_validate(item))
+    return criteria_text, thresholds
+
+
+def _project_intents(
+    raw: dict[str, Any], packet_data: dict[str, Any]
+) -> tuple[list[Any], list[Any]]:
+    """Required intents (first four) and the deduplicated allowed proxy intents."""
+    raw_required = list(
+        raw.get("required_intents")
+        or raw.get("target_intents")
+        or packet_data.get("target_intents")
+        or raw.get("conditioning")
+        or packet_data.get("conditioning")
+        or []
+    )
+    required = raw_required[:4]
+    proxies = list(
+        dict.fromkeys(
+            list(raw.get("allowed_proxy_intents") or raw.get("target_proxies") or [])
+            + raw_required[4:]
+        )
+    )
+    return required, proxies
+
+
+def _coerce_transferability(value: object) -> TransferabilityStatus:
+    """Normalize a transferability status, defaulting to UNVERIFIED."""
+    status = value or TransferabilityStatus.UNVERIFIED
+    if isinstance(status, TransferabilityStatus):
+        return status
+    return TransferabilityStatus(str(status))
+
+
+def _holding_horizon_days(raw: dict[str, Any]) -> int:
+    """Holding horizon from ``holding_horizon_days`` or a ``horizon`` mapping (default 20)."""
+    return int(
+        raw.get("holding_horizon_days") or (raw.get("horizon") or {}).get("value", 20)
+        if isinstance(raw.get("horizon"), dict)
+        else raw.get("holding_horizon_days") or 20
+    )
+
+
 class CanonicalHypothesisCard(StrictModel):
     """Immutable source of truth shared by research, planning, and generation.
 
@@ -591,30 +661,7 @@ class CanonicalHypothesisCard(StrictModel):
         )
         packet_data = packet.model_dump(mode="json") if packet is not None else {}
         goal_data = goal.model_dump(mode="json") if goal is not None else {}
-        criteria = list(
-            raw.get("falsification_criteria")
-            or packet_data.get("falsification_criteria")
-            or []
-        )
-        criteria_text: list[str] = []
-        thresholds: list[FalsificationMetricThreshold] = []
-        for item in criteria:
-            if isinstance(item, dict):
-                thresholds.append(
-                    FalsificationMetricThreshold(
-                        metric=str(item.get("metric", "unknown")),
-                        operator=str(item.get("operator", "")),
-                        threshold=float(item.get("threshold", 0.0)),
-                        rationale=str(item.get("rationale", "")),
-                    )
-                )
-                criteria_text.append(
-                    f"{item.get('metric', '')}{item.get('operator', '')}{item.get('threshold', '')}"
-                )
-            else:
-                criteria_text.append(str(item))
-        for item in raw.get("falsification_thresholds") or []:
-            thresholds.append(FalsificationMetricThreshold.model_validate(item))
+        criteria_text, thresholds = _project_falsification(raw, packet_data)
         direction = (
             raw.get("expected_direction")
             or packet_data.get("expected_direction")
@@ -622,23 +669,7 @@ class CanonicalHypothesisCard(StrictModel):
         )
         if isinstance(direction, dict):
             direction = direction.get("value", ExpectedDirection.NULL.value)
-        raw_required = list(
-            raw.get("required_intents")
-            or raw.get("target_intents")
-            or packet_data.get("target_intents")
-            or raw.get("conditioning")
-            or packet_data.get("conditioning")
-            or []
-        )
-        required = raw_required[:4]
-        proxies = list(
-            dict.fromkeys(
-                list(
-                    raw.get("allowed_proxy_intents") or raw.get("target_proxies") or []
-                )
-                + raw_required[4:]
-            )
-        )
+        required, proxies = _project_intents(raw, packet_data)
         hypothesis_id = str(
             raw.get("hypothesis_id")
             or packet_data.get("hypothesis_id")
@@ -647,13 +678,9 @@ class CanonicalHypothesisCard(StrictModel):
         lineage_id = str(
             raw.get("lineage_id") or packet_data.get("lineage_id") or hypothesis_id
         )
-        status = (
-            transferability_status
-            or packet_data.get("transferability_status")
-            or TransferabilityStatus.UNVERIFIED
+        status = _coerce_transferability(
+            transferability_status or packet_data.get("transferability_status")
         )
-        if not isinstance(status, TransferabilityStatus):
-            status = TransferabilityStatus(str(status))
         return cls(
             hypothesis_id=hypothesis_id,
             card_version="1",
@@ -674,12 +701,7 @@ class CanonicalHypothesisCard(StrictModel):
                 or ""
             ).strip(),
             expected_direction=direction,
-            holding_horizon_days=int(
-                raw.get("holding_horizon_days")
-                or (raw.get("horizon") or {}).get("value", 20)
-                if isinstance(raw.get("horizon"), dict)
-                else raw.get("holding_horizon_days") or 20
-            ),
+            holding_horizon_days=_holding_horizon_days(raw),
             target_region=str(target_region or goal_data.get("target_region") or "USA"),
             target_universe=str(
                 target_universe or goal_data.get("target_universe") or "TOP3000"
