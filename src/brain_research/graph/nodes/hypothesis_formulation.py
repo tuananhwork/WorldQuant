@@ -193,17 +193,12 @@ def _fallback_packet_claim(packet: ResearchPacket) -> Any:
     )
 
 
-def _build_hypothesis_from_formulation(
+def _parse_falsification_criteria(
     formulation: HypothesisFormulation,
-    *,
-    goal_id: str,
     packet: ResearchPacket,
-    tags: list[str],
-    policy: Any | None = None,
-    valid_categories: list[str] | None = None,
-    allow_active: bool = True,
-) -> tuple[ResearchHypothesis, ResearchPacket]:
-    packet_contract_complete = packet.has_falsifiable_contract
+    policy: Any | None,
+) -> list[FalsificationCriterion]:
+    """Resolve falsification criteria: formulation, policy hurdles, then the packet."""
     parsed_criteria: list[FalsificationCriterion] = []
     raw_thresholds = formulation.falsification_thresholds
     if isinstance(raw_thresholds, dict):
@@ -276,6 +271,81 @@ def _build_hypothesis_from_formulation(
                 "Changed horizon requires explicit falsification window reconciliation"
             )
         parsed_criteria = list(packet.falsification_criteria)
+    return parsed_criteria
+
+
+_UNSUPPORTED_DATA_MARKERS = (
+    "13f",
+    "insider",
+    "borrow_fee",
+    "loan_utilization",
+    "t10y2y",
+    "macro_yield_curve",
+)
+
+
+def _normalize_target_fields(
+    formulation: HypothesisFormulation,
+    packet: ResearchPacket,
+    valid_categories: list[str] | None,
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Drop unsupported data markers and derive target categories, keywords, descriptions."""
+    cond = [
+        str(c)
+        for c in (formulation.target_proxies or list(packet.conditioning))
+        if not any(u in str(c).lower() for u in _UNSUPPORTED_DATA_MARKERS)
+    ]
+    target_cats = list(getattr(formulation, "target_categories", []) or [])
+    if valid_categories:
+        target_cats = _retain_supported_target_categories(target_cats, valid_categories)
+    raw_target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
+    target_kws = [
+        kw
+        for kw in raw_target_kws
+        if not any(u in str(kw).lower() for u in _UNSUPPORTED_DATA_MARKERS)
+    ]
+    raw_target_descs = list(
+        getattr(formulation, "target_field_descriptions", [])
+        or getattr(formulation, "target_data_descriptions", [])
+        or []
+    )
+    target_descs = [desc for desc in raw_target_descs if str(desc).strip()]
+    if not target_descs:
+        if formulation.mechanism:
+            target_descs = [formulation.mechanism[:256]]
+        elif formulation.statement:
+            target_descs = [formulation.statement[:256]]
+    return cond, target_cats, target_kws, target_descs
+
+
+def _validated_claim_ids(
+    formulation: HypothesisFormulation, packet: ResearchPacket
+) -> list[str]:
+    """Deduplicate supporting claim ids, rejecting ids absent from the dossier."""
+    valid_claim_ids = {
+        claim.claim_id for claim in build_evidence_dossier(packet).claims
+    }
+    unknown_ids = [
+        cid for cid in formulation.supporting_claim_ids if cid not in valid_claim_ids
+    ]
+    if unknown_ids:
+        raise ValueError(f"Unknown supporting claim IDs: {unknown_ids}")
+    supporting_claim_ids = list(dict.fromkeys(formulation.supporting_claim_ids))
+    return supporting_claim_ids
+
+
+def _build_hypothesis_from_formulation(
+    formulation: HypothesisFormulation,
+    *,
+    goal_id: str,
+    packet: ResearchPacket,
+    tags: list[str],
+    policy: Any | None = None,
+    valid_categories: list[str] | None = None,
+    allow_active: bool = True,
+) -> tuple[ResearchHypothesis, ResearchPacket]:
+    packet_contract_complete = packet.has_falsifiable_contract
+    parsed_criteria = _parse_falsification_criteria(formulation, packet, policy)
 
     statement = formulation.statement.strip()
     hyp_id = (
@@ -298,49 +368,11 @@ def _build_hypothesis_from_formulation(
         value=max(1, formulation.holding_horizon_days),
         unit=HorizonUnit.DAYS,
     )
-    unsupported_markers = {
-        "13f",
-        "insider",
-        "borrow_fee",
-        "loan_utilization",
-        "t10y2y",
-        "macro_yield_curve",
-    }
-    cond = [
-        str(c)
-        for c in (formulation.target_proxies or list(packet.conditioning))
-        if not any(u in str(c).lower() for u in unsupported_markers)
-    ]
-    target_cats = list(getattr(formulation, "target_categories", []) or [])
-    if valid_categories:
-        target_cats = _retain_supported_target_categories(target_cats, valid_categories)
-    raw_target_kws = list(getattr(formulation, "target_field_keywords", []) or [])
-    target_kws = [
-        kw
-        for kw in raw_target_kws
-        if not any(u in str(kw).lower() for u in unsupported_markers)
-    ]
-    raw_target_descs = list(
-        getattr(formulation, "target_field_descriptions", [])
-        or getattr(formulation, "target_data_descriptions", [])
-        or []
+    cond, target_cats, target_kws, target_descs = _normalize_target_fields(
+        formulation, packet, valid_categories
     )
-    target_descs = [desc for desc in raw_target_descs if str(desc).strip()]
-    if not target_descs:
-        if formulation.mechanism:
-            target_descs = [formulation.mechanism[:256]]
-        elif formulation.statement:
-            target_descs = [formulation.statement[:256]]
 
-    valid_claim_ids = {
-        claim.claim_id for claim in build_evidence_dossier(packet).claims
-    }
-    unknown_ids = [
-        cid for cid in formulation.supporting_claim_ids if cid not in valid_claim_ids
-    ]
-    if unknown_ids:
-        raise ValueError(f"Unknown supporting claim IDs: {unknown_ids}")
-    supporting_claim_ids = list(dict.fromkeys(formulation.supporting_claim_ids))
+    supporting_claim_ids = _validated_claim_ids(formulation, packet)
 
     updated_packet = packet.model_copy(
         update={

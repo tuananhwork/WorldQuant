@@ -393,6 +393,129 @@ def _planner_agent(
     return node
 
 
+def _parse_queued_hypothesis(q_item: Any) -> ResearchHypothesis | None:
+    """Validate one hypothesis_queue entry, logging and skipping malformed items."""
+    try:
+        if isinstance(q_item, dict):
+            return ResearchHypothesis.model_validate(q_item)
+        if isinstance(q_item, ResearchHypothesis):
+            return q_item
+        return ResearchHypothesis.model_validate(dict(q_item))
+    except Exception as exc:
+        logger.warning(
+            "Failed to validate hypothesis from hypothesis_queue during recovery: %s",
+            exc,
+        )
+        return None
+
+
+def _align_supporting_claims(
+    hypothesis: ResearchHypothesis, packet: ResearchPacket
+) -> ResearchHypothesis:
+    """Re-point a hypothesis at the packet's claims when none of its own resolve."""
+    packet_claim_ids = (
+        [c.claim_id for c in packet.claims]
+        if packet.claims
+        else list(packet.supporting_claim_ids)
+    )
+    if not packet_claim_ids and packet.claims:
+        fallback_c = _fallback_packet_claim(packet)
+        if fallback_c:
+            packet_claim_ids = [fallback_c.claim_id]
+    valid_claim_ids = set(packet_claim_ids)
+    if packet_claim_ids and (
+        not hypothesis.supporting_claim_ids
+        or not any(cid in valid_claim_ids for cid in hypothesis.supporting_claim_ids)
+    ):
+        return hypothesis.model_copy(
+            update={"supporting_claim_ids": packet_claim_ids[:8]}
+        )
+    return hypothesis
+
+
+def _packet_for_hypothesis(
+    packet: ResearchPacket | None, hypothesis: ResearchHypothesis
+) -> ResearchPacket | None:
+    """Project a queued hypothesis onto the research packet."""
+    if not packet:
+        return None
+    target_cats = list(
+        getattr(hypothesis, "target_categories", [])
+        or getattr(packet, "target_categories", [])
+        or []
+    )
+    target_kws = list(
+        getattr(hypothesis, "target_field_keywords", [])
+        or getattr(packet, "target_field_keywords", [])
+        or []
+    )
+    return packet.model_copy(
+        update={
+            "hypothesis": hypothesis.statement[:8192],
+            "mechanism": hypothesis.mechanism,
+            "expected_direction": hypothesis.expected_direction,
+            "horizon": hypothesis.horizon,
+            "conditioning": list(hypothesis.conditioning)[:64],
+            "falsification_criteria": list(hypothesis.falsification_criteria),
+            "hypothesis_id": hypothesis.hypothesis_id,
+            "lineage_id": hypothesis.lineage_id or hypothesis.hypothesis_id,
+            "target_categories": target_cats[:16],
+            "target_field_keywords": target_kws[:32],
+            "supporting_claim_ids": list(hypothesis.supporting_claim_ids),
+            "target_intents": list(hypothesis.target_intents)[:8],
+            "card_hash": None,
+        }
+    )
+
+
+def _target_scope(current: GraphStateModel) -> tuple[str, str]:
+    """Target universe and region from simulation settings, then the research goal."""
+    settings = current.simulation_settings or {}
+    goal = current.research_goal
+    universe = (
+        settings.get("universe")
+        or (goal.target_universe if goal else "TOP3000")
+        or "TOP3000"
+    )
+    region = settings.get("region") or (goal.target_region if goal else "USA") or "USA"
+    return universe, region
+
+
+def _card_for_queued_hypothesis(
+    current: GraphStateModel,
+    hypothesis: ResearchHypothesis,
+    packet: ResearchPacket | None,
+) -> CanonicalHypothesisCard:
+    """Build the canonical card (with transferability) for a queued hypothesis."""
+    from brain_research.application.pipeline_contracts import (
+        ResearchSourceGate,
+        card_from_inputs,
+        set_card_transferability,
+    )
+
+    target_univ, target_reg = _target_scope(current)
+    goal = current.research_goal or ResearchGoal(
+        goal_id=f"goal-{current.run_id}",
+        description=f"Autonomous research for '{current.research_topic}'",
+        target_universe=target_univ,
+        target_region=target_reg,
+    )
+    card = card_from_inputs(
+        hypothesis,
+        packet=packet,
+        goal=goal,
+        target_region=target_reg,
+        target_universe=target_univ,
+        target_delay=current.simulation_settings.get("delay", "1"),
+    )
+    if packet:
+        card = set_card_transferability(
+            card,
+            ResearchSourceGate().evaluate(card, packet, target_universe=target_univ),
+        )
+    return card
+
+
 def _pop_next_supported_hypothesis(
     current: GraphStateModel,
     effective_mode: Any,
@@ -422,125 +545,20 @@ def _pop_next_supported_hypothesis(
     remaining_queue: list[Any] = list(current.hypothesis_queue or [])
 
     while remaining_queue:
-        q_item = remaining_queue.pop(0)
-        try:
-            if isinstance(q_item, dict):
-                candidate_hyp = ResearchHypothesis.model_validate(q_item)
-            elif isinstance(q_item, ResearchHypothesis):
-                candidate_hyp = q_item
-            else:
-                candidate_hyp = ResearchHypothesis.model_validate(dict(q_item))
-        except Exception as exc:
-            logger.warning(
-                "Failed to validate hypothesis from hypothesis_queue during recovery: %s",
-                exc,
-            )
+        candidate_hyp = _parse_queued_hypothesis(remaining_queue.pop(0))
+        if candidate_hyp is None:
             continue
-
-        if candidate_hyp is not None and current.research_packet:
-            packet_claim_ids = (
-                [c.claim_id for c in current.research_packet.claims]
-                if current.research_packet.claims
-                else list(current.research_packet.supporting_claim_ids)
+        if current.research_packet:
+            candidate_hyp = _align_supporting_claims(
+                candidate_hyp, current.research_packet
             )
-            if not packet_claim_ids and current.research_packet.claims:
-                fallback_c = _fallback_packet_claim(current.research_packet)
-                if fallback_c:
-                    packet_claim_ids = [fallback_c.claim_id]
-            valid_claim_ids = set(packet_claim_ids)
-            if packet_claim_ids and (
-                not candidate_hyp.supporting_claim_ids
-                or not any(
-                    cid in valid_claim_ids for cid in candidate_hyp.supporting_claim_ids
-                )
-            ):
-                candidate_hyp = candidate_hyp.model_copy(
-                    update={"supporting_claim_ids": packet_claim_ids[:8]}
-                )
-
         scoped_hyp = _scope_hypothesis_to_run(
             candidate_hyp,
             run_id=current.run_id,
             iteration_id=current.iteration_id,
         )
-        target_cats = list(
-            getattr(scoped_hyp, "target_categories", [])
-            or getattr(current.research_packet, "target_categories", [])
-            or []
-        )
-        target_kws = list(
-            getattr(scoped_hyp, "target_field_keywords", [])
-            or getattr(current.research_packet, "target_field_keywords", [])
-            or []
-        )
-        cand_packet = (
-            current.research_packet.model_copy(
-                update={
-                    "hypothesis": scoped_hyp.statement[:8192],
-                    "mechanism": scoped_hyp.mechanism,
-                    "expected_direction": scoped_hyp.expected_direction,
-                    "horizon": scoped_hyp.horizon,
-                    "conditioning": list(scoped_hyp.conditioning)[:64],
-                    "falsification_criteria": list(scoped_hyp.falsification_criteria),
-                    "hypothesis_id": scoped_hyp.hypothesis_id,
-                    "lineage_id": scoped_hyp.lineage_id or scoped_hyp.hypothesis_id,
-                    "target_categories": target_cats[:16],
-                    "target_field_keywords": target_kws[:32],
-                    "supporting_claim_ids": list(scoped_hyp.supporting_claim_ids),
-                    "target_intents": list(scoped_hyp.target_intents)[:8],
-                    "card_hash": None,
-                }
-            )
-            if current.research_packet
-            else None
-        )
-        target_univ = (
-            (
-                current.simulation_settings.get("universe")
-                if current.simulation_settings
-                else None
-            )
-            or (
-                current.research_goal.target_universe
-                if current.research_goal
-                else "TOP3000"
-            )
-            or "TOP3000"
-        )
-        target_reg = (
-            (
-                current.simulation_settings.get("region")
-                if current.simulation_settings
-                else None
-            )
-            or (current.research_goal.target_region if current.research_goal else "USA")
-            or "USA"
-        )
-        cand_goal = current.research_goal or ResearchGoal(
-            goal_id=f"goal-{current.run_id}",
-            description=f"Autonomous research for '{current.research_topic}'",
-            target_universe=target_univ,
-            target_region=target_reg,
-        )
-        from brain_research.application.pipeline_contracts import (
-            ResearchSourceGate,
-            card_from_inputs,
-            set_card_transferability,
-        )
-
-        cand_card = card_from_inputs(
-            scoped_hyp,
-            packet=cand_packet,
-            goal=cand_goal,
-            target_region=target_reg,
-            target_universe=target_univ,
-            target_delay=current.simulation_settings.get("delay", "1"),
-        )
-        if cand_packet:
-            source_gate_res = ResearchSourceGate().evaluate(
-                cand_card, cand_packet, target_universe=target_univ
-            )
-            cand_card = set_card_transferability(cand_card, source_gate_res)
+        cand_packet = _packet_for_hypothesis(current.research_packet, scoped_hyp)
+        cand_card = _card_for_queued_hypothesis(current, scoped_hyp, cand_packet)
         cand_intent_map = FieldIntentMapper(
             resolve_active_catalog(current.catalog), mode=effective_mode.value
         ).map(
@@ -564,11 +582,11 @@ def _pop_next_supported_hypothesis(
             new_packet = cand_packet
             updated_hyps_list.append(popped_hyp)
             break
-        else:
-            unsupp_hyp = scoped_hyp.model_copy(
+        updated_hyps_list.append(
+            scoped_hyp.model_copy(
                 update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
             )
-            updated_hyps_list.append(unsupp_hyp)
+        )
 
     return (
         popped_hyp,
