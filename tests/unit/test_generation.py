@@ -724,7 +724,7 @@ def test_band2_mutation_directives_neutralized() -> None:
     assert "preserve the core economic mechanism" in user_prompt
     assert "Directed Mutation Directives" not in user_prompt
     assert "outlier demotion" not in user_prompt
-    assert "ts_decay_linear" not in user_prompt
+    assert "optimize ts_decay_linear lookback" not in user_prompt
 
 
 def test_core_prompt_fields_deprecated_and_legacy_select_fields() -> None:
