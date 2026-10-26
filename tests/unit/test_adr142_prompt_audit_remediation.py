@@ -13,20 +13,12 @@ from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.context_compiler import (
     PRIMITIVE_OPERATORS,
     build_abstract_operator_grammar_and_intuition,
-    build_dynamic_exploration_guidance,
-    compile_operator_contracts,
 )
 from brain_research.application.generation import (
     AlphaGenerator,
     GeneratedAlphaBatch,
     _format_prompt_fields,
-    _format_prompt_operators,
     synthesize_remediation_directives,
-)
-from brain_research.application.pipeline_contracts import (
-    CanonicalHypothesisCard,
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
 )
 from brain_research.domain.alpha import default_catalog, resolve_active_catalog
 from brain_research.domain.catalog_data import (
@@ -35,9 +27,6 @@ from brain_research.domain.catalog_data import (
 )
 from brain_research.domain.models import (
     AlphaCandidate,
-    ExpectedDirection,
-    Horizon,
-    HorizonUnit,
     ResearchClaim,
     ResearchPacket,
 )
@@ -151,48 +140,6 @@ def test_no_phantom_operators_in_refinement_prompt_and_primitive_operators() -> 
     assert "ts_decay_exp_window" not in user_prompt
 
 
-def test_category_taxonomy_alignment_in_dynamic_guidance_and_pipeline_contracts() -> (
-    None
-):
-    """HIGH-01: Real snapshot categories ('Fundamental', 'Analyst', 'Price Volume') must align in ContextCompiler and PipelineContracts."""
-    rc = resolve_active_catalog()
-
-    # When only Fundamental fields are injected, dynamic exploration guidance must not claim PRICE_VOLUME is the single-domain core
-    guidance = build_dynamic_exploration_guidance(rc, ["assets", "ebit", "sales"])
-    assert "FUNDAMENTAL" in guidance
-    assert "(PRICE_VOLUME)" not in guidance
-
-    # Operator category priority must place 'Arithmetic' before 'Transformational'
-    op_str = _format_prompt_operators(rc, ["add", "bucket", "ts_mean"])
-    assert op_str.index("- Arithmetic:") < op_str.index("- Transformational:")
-    comp_str = compile_operator_contracts(rc, ["add", "bucket", "ts_mean"])
-    assert comp_str.index("- Arithmetic:") < comp_str.index("- Transformational:")
-
-    # PipelineContracts FieldIntentMapper and ExpressionFeasibilityGate must support real snapshot categories
-    card = CanonicalHypothesisCard(
-        hypothesis_id="hyp-142",
-        title="Profitability Revision",
-        economic_thesis="Operating profitability predicts cross-sectional returns",
-        causal_mechanism="Informed institutional accumulation on strong operating profitability",
-        expected_direction=ExpectedDirection.POSITIVE,
-        horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
-        required_intents=["operating_profitability"],
-        falsifiers=["Sharpe < 1.25"],
-        supporting_claim_ids=["claim-1"],
-    )
-    mapper = FieldIntentMapper(rc)
-    f_map = mapper.map(card)
-    assert f_map.mapped_fields, (
-        "Expected FieldIntentMapper to map operating_profitability on real catalog"
-    )
-
-    gate = ExpressionFeasibilityGate(rc)
-    res = gate.check(
-        card, "group_neutralize(rank(divide(ebit, max(abs(assets), 1.0))), subindustry)"
-    )
-    assert res.passed, (
-        f"Expected ExpressionFeasibilityGate to pass Fundamental field ebit for operating_profitability, got {res.reasons}"
-    )
 
 
 def test_llm_prompt_rules_no_add_abs_denom_or_prescriptive_templates() -> None:

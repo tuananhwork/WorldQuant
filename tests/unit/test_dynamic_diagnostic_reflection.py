@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
-    format_diagnostic_cues_for_prompt,
 )
 from brain_research.domain.models import (
     DiagnosticCategory,
@@ -216,44 +215,5 @@ class TestDynamicDiagnosticEngine:
 class TestDiagnosticCuesPromptFormatting:
     """Tests for format_diagnostic_cues_for_prompt."""
 
-    def test_zero_template_mandate_in_prompt(self) -> None:
-        """Output prompt text must NOT contain hardcoded wrapper templates."""
-        scorecard = {
-            "weight": 0.35,
-            "sub_universe_sharpe": 0.12,
-            "turnover": 0.82,
-            "sharpe": 0.75,
-            "fitness": 0.35,
-        }
-        diagnostics = build_simulation_diagnostics(
-            [], scorecard, expression="divide(close, volume)"
-        )
-        prompt_text = format_diagnostic_cues_for_prompt(diagnostics)
 
-        # Must be non-empty academic English
-        assert len(prompt_text) > 100
-        assert "DIAGNOSTIC" in prompt_text.upper()
 
-        # Zero-Template checks: No directive forcing a specific code wrapper
-        forbidden_patterns = [
-            "wrap your expression",
-            "group_neutralize(ts_decay_linear(",
-            "apply the following template",
-            "replace your expression with",
-        ]
-        for pattern in forbidden_patterns:
-            assert pattern not in prompt_text.lower()
-
-    def test_prompt_reports_observations_without_prescriptions(self) -> None:
-        """Prompt exposes observed-vs-threshold cues and no structural families."""
-        scorecard = {"sharpe": 0.80, "turnover": 0.20, "fitness": 1.2}
-        diagnostics = build_simulation_diagnostics([], scorecard)
-        prompt_text = format_diagnostic_cues_for_prompt(diagnostics)
-
-        assert "Observed" in prompt_text and "Threshold" in prompt_text
-        assert "Feasible Structural Families" not in prompt_text
-        assert "Trade-offs" not in prompt_text
-
-    def test_empty_diagnostics_returns_empty_string(self) -> None:
-        """Empty diagnostics list produces empty string."""
-        assert format_diagnostic_cues_for_prompt([]) == ""

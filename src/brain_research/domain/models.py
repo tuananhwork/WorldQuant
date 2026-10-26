@@ -98,12 +98,6 @@ SCREENING_SIMULATION_SETTINGS: dict[str, Any] = {
 }
 
 
-class FidelityStage(StrEnum):
-    SCREENING = "SCREENING"
-    STANDARD = "STANDARD"
-    ROBUSTNESS = "ROBUSTNESS"
-
-
 def utc_now() -> datetime:
     """Return a timezone-aware UTC timestamp."""
 

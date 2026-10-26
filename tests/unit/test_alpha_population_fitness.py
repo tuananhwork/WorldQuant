@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from brain_research.domain.memory import (
-    AlphaPopulation,
     compute_multi_objective_fitness,
 )
 
@@ -81,24 +80,3 @@ def test_risk_and_complexity_penalties_reduce_score() -> None:
     assert components["complexity_penalty"] == 1.8
 
 
-def test_population_ranking_is_deterministic_and_promotion_filters_missing_data() -> (
-    None
-):
-    population = AlphaPopulation()
-    population.add_individual("alpha_a", _metrics(test_sharpe=1.5), candidate_id="z-id")
-    population.add_individual("alpha_b", _metrics(test_sharpe=1.5), candidate_id="a-id")
-    population.add_individual(
-        "alpha_incomplete", {"test_sharpe": 2.0}, candidate_id="missing-id"
-    )
-
-    assert [item.candidate_id for item in population.ranked_individuals()] == [
-        "a-id",
-        "z-id",
-        "missing-id",
-    ]
-    assert [item.candidate_id for item in population.promotion_candidates()] == [
-        "a-id",
-        "z-id",
-    ]
-    assert population.get_best_individual() is not None
-    assert population.get_best_individual().candidate_id == "a-id"

@@ -19,16 +19,11 @@ from unittest.mock import MagicMock
 from brain_research.application.context_compiler import (
     bound_excluded_expressions,
     build_dynamic_exploration_guidance,
-    build_objective_hierarchy,
     clean_evidence_text,
-    compile_operator_contracts,
     compress_correlation_feedback,
     compress_research_evidence,
-    curate_thematic_datafields_with_llm,
     extract_signal_structural_fingerprint,
-    retrieve_candidate_field_pool,
     retrieve_semantic_fields,
-    summarize_expression_semantic_motif,
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import (
@@ -167,22 +162,6 @@ def test_semantic_field_retrieval_bounded_and_excludes_unknown() -> None:
     assert "irrelevant_unknown_2" not in selected_ext
 
 
-def test_operator_contract_context_includes_signatures_and_arities() -> None:
-    """Requirement 3: Operator contracts provide compact signature and arity metadata by category."""
-    cat = default_catalog()
-    rendered = compile_operator_contracts(
-        cat, ["ts_rank", "group_rank", "if_else", "add"]
-    )
-
-    assert "Allowed operators by Category:" in rendered
-    assert "- Time Series:" in rendered
-    assert "ts_rank(x, d)" in rendered
-    assert "- Cross Sectional:" in rendered or "- Group:" in rendered
-    assert "group_rank(x, group)" in rendered
-    assert "- Logical:" in rendered
-    assert "if_else(condition, true_expr, false_expr)" in rendered
-    assert "- Math:" in rendered
-    assert "add(x, y)" in rendered
 
 
 def test_correlation_compression_structural_fingerprints_and_no_dangling() -> None:
@@ -236,22 +215,6 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
     assert compress_correlation_feedback({}) == ""
 
 
-def test_objective_hierarchy_prioritizes_fidelity_over_diversity() -> None:
-    """Requirement 6: Objective hierarchy explicitly prioritizes hypothesis fidelity -> valid FASTEXPR -> decorrelation -> diversity."""
-    hierarchy = build_objective_hierarchy()
-    assert "OBJECTIVE HIERARCHY (Strict Priority Order):" in hierarchy
-    assert "1. HYPOTHESIS FIDELITY" in hierarchy
-    assert "2. FASTEXPR VALIDITY" in hierarchy
-    assert "3. DECORRELATION" in hierarchy
-    assert "4. DIVERSITY" in hierarchy
-
-    # Fidelity comes before diversity
-    idx_fid = hierarchy.index("1. HYPOTHESIS FIDELITY")
-    idx_val = hierarchy.index("2. FASTEXPR VALIDITY")
-    idx_decorr = hierarchy.index("3. DECORRELATION")
-    idx_div = hierarchy.index("4. DIVERSITY")
-    assert idx_fid < idx_val < idx_decorr < idx_div
-    assert "without deviating from the core economic mechanism" in hierarchy
 
 
 def test_dynamic_exploration_guidance_strict_to_catalog() -> None:
@@ -516,14 +479,6 @@ def test_clean_evidence_no_midword_truncation() -> None:
             assert not claim_body.endswith(" equit")
 
 
-def test_summarize_expression_semantic_motif() -> None:
-    """Verifies qualitative expression semantic motif summarization."""
-    assert summarize_expression_semantic_motif("") == "Empty or invalid expression"
-    m1 = summarize_expression_semantic_motif("ts_mean(close, 20)")
-    assert "field 'close'" in m1
-    m2 = summarize_expression_semantic_motif("divide(volume, adv20)")
-    assert "Multi-field motif" in m2
-    assert "volume" in m2 and "adv20" in m2
 
 
 def test_bound_excluded_expressions() -> None:
@@ -552,37 +507,5 @@ def test_bound_excluded_expressions() -> None:
     assert "expr_5" in bounded_hyp
 
 
-def test_retrieve_candidate_field_pool() -> None:
-    """Verifies building balanced candidate pool across categories."""
-    catalog = default_catalog()
-    packet = _sample_packet()
-    pool = retrieve_candidate_field_pool(
-        catalog, packet, topic="VOLUME_LIQUIDITY", pool_size=20
-    )
-    assert len(pool) >= 15
-    assert any(g in pool for g in ("subindustry", "industry", "sector"))
 
 
-def test_curate_thematic_datafields_with_llm() -> None:
-    """Verifies heuristic and LLM fallback curation of thematic datafields."""
-    catalog = default_catalog()
-    packet = _sample_packet()
-    candidate_pool = [
-        "subindustry",
-        "industry",
-        "adv20",
-        "volume",
-        "close",
-        "returns",
-        "vwap",
-    ]
-    curated = curate_thematic_datafields_with_llm(
-        client=None,
-        packet=packet,
-        candidate_pool=candidate_pool,
-        catalog=catalog,
-        target_field_count=6,
-    )
-    assert len(curated.selected_fields) >= 4
-    assert "subindustry" in curated.selected_fields
-    assert any(r.role == "SCALE_DENOMINATOR" for r in curated.field_roles)

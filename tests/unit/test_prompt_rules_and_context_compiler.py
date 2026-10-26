@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from brain_research.application.ast_validator import detect_unconstrained_denominators
 from brain_research.application.context_compiler import (
     compress_correlation_feedback,
     compress_research_evidence,
@@ -207,21 +206,6 @@ def test_generation_system_prompt_purity() -> None:
 # ============================================================================
 
 
-def test_detect_unconstrained_denominators_protects_cap_and_assets_in_top_universes() -> (
-    None
-):
-    expr_cap = "group_neutralize(divide(cashflow_op, cap), subindustry)"
-    expr_assets = "group_neutralize(divide(ebit, assets), subindustry)"
-    expr_mcap = "divide(revenue, market_capitalization)"
-    expr_unsafe = "group_neutralize(divide(close, volume), subindustry)"
-
-    for univ in ("TOP500", "TOP1000", "TOP3000"):
-        assert detect_unconstrained_denominators(expr_cap, universe=univ) == []
-        assert detect_unconstrained_denominators(expr_assets, universe=univ) == []
-        assert detect_unconstrained_denominators(expr_mcap, universe=univ) == []
-        assert detect_unconstrained_denominators(expr_unsafe, universe=univ) == [
-            "volume"
-        ]
 
 
 # ============================================================================

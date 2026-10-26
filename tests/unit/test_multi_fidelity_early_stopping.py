@@ -28,7 +28,6 @@ from brain_research.domain.models import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
-    FidelityStage,
     PolicySnapshot,
     ResearchClaim,
     ResearchPacket,
@@ -144,12 +143,6 @@ def test_screening_simulation_settings_profile():
     assert SCREENING_SIMULATION_SETTINGS["lookback_years"] == 2
 
 
-def test_fidelity_stage_enum_and_candidate_status():
-    """Verify FidelityStage and CandidateStatus.REJECTED_EARLY definitions."""
-    assert FidelityStage.SCREENING == "SCREENING"
-    assert FidelityStage.STANDARD == "STANDARD"
-    assert FidelityStage.ROBUSTNESS == "ROBUSTNESS"
-    assert CandidateStatus.REJECTED_EARLY == "REJECTED_EARLY"
 
 
 def test_screening_evaluation_policy_defaults():

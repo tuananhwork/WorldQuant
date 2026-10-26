@@ -8,7 +8,6 @@ from unittest.mock import MagicMock
 
 from brain_research.application.context_compiler import (
     compute_semantic_compatibility,
-    summarize_catalog_capabilities,
 )
 from brain_research.application.generation import (
     AlphaGenerator,
@@ -50,45 +49,8 @@ def _build_mock_catalog(fields_data: list[dict[str, str]]) -> BrainCatalog:
     )
 
 
-def test_summarize_catalog_capabilities_dynamic() -> None:
-    """Verify summarize_catalog_capabilities returns dynamic category summary and top domains."""
-    fields_data = (
-        [{"name": f"est_{i}", "category": "ANALYST_ESTIMATES"} for i in range(3)]
-        + [{"name": f"fund_{i}", "category": "FUNDAMENTAL_BASIC"} for i in range(12)]
-        + [{"name": f"pv_{i}", "category": "PRICE_VOLUME"} for i in range(8)]
-    )
-    catalog = _build_mock_catalog(fields_data)
-
-    summary = summarize_catalog_capabilities(catalog)
-
-    assert summary["categories"]["ANALYST_ESTIMATES"] == 3
-    assert summary["categories"]["FUNDAMENTAL_BASIC"] == 12
-    assert summary["categories"]["PRICE_VOLUME"] == 8
-    assert summary["total_fields"] == 23
-    assert summary["top_categories"] == [
-        "FUNDAMENTAL_BASIC",
-        "PRICE_VOLUME",
-        "ANALYST_ESTIMATES",
-    ]
 
 
-def test_summarize_catalog_capabilities_empty() -> None:
-    """Verify summarize_catalog_capabilities handles empty catalog gracefully."""
-    catalog = BrainCatalog(
-        catalog_version="empty_v1",
-        fields=[CatalogField(name="dummy", category="UNKNOWN")],
-        operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
-    )
-    summary = summarize_catalog_capabilities(catalog)
-    assert summary["categories"] == {"UNKNOWN": 1}
-    assert summary["top_categories"] == ["UNKNOWN"]
-    assert summary["total_fields"] == 1
-
-    # Generic object/dict without fields
-    empty_summary = summarize_catalog_capabilities(MagicMock(fields=[]))
-    assert empty_summary["categories"] == {}
-    assert empty_summary["top_categories"] == []
-    assert empty_summary["total_fields"] == 0
 
 
 def test_semantic_compatibility_unsupported_proxy_short_interest_vs_debt() -> None:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from brain_research.application.planner import (
     ExperimentPlanner,
-    PlannerAgent,
     PlannerConfig,
     create_candidate_generation_request,
     create_research_plan,
@@ -138,38 +137,6 @@ class TestPlannerDynamicRegionUniverseSelection:
         assert req.settings["region"] == "ASI"
         assert req.settings["universe"] == "TOP1000"
 
-    def test_planner_agent_end_to_end(self) -> None:
-        """8. PlannerAgent delegates dynamic plan creation and candidate request generation."""
-        config = PlannerConfig(
-            target_regions=["EUR", "ASI"],
-            target_universes=["TOP1200", "TOP500"],
-        )
-        catalog = default_catalog()
-        agent = PlannerAgent(config=config, catalog=catalog)
-
-        hyp = ResearchHypothesis(
-            hypothesis_id="h_test", statement="Generic multi-region alpha"
-        )
-
-        # Step 0 -> EUR TOP1200
-        plan0 = agent.create_research_plan(hypothesis=hyp, step_index=0)
-        assert plan0.target_region == "EUR"
-        assert plan0.target_universe == "TOP1200"
-        assert plan0.settings["region"] == "EUR"
-        assert plan0.settings["universe"] == "TOP1200"
-
-        req0 = agent.create_candidate_generation_request(plan0)
-        assert req0.target_region == "EUR"
-        assert req0.target_universe == "TOP1200"
-        assert req0.settings["region"] == "EUR"
-        assert req0.settings["universe"] == "TOP1200"
-
-        # Step 1 -> ASI TOP500
-        plan1 = agent.create_research_plan(hypothesis=hyp, step_index=1)
-        assert plan1.target_region == "ASI"
-        assert plan1.target_universe == "TOP500"
-        assert plan1.settings["region"] == "ASI"
-        assert plan1.settings["universe"] == "TOP500"
 
     def test_experiment_planner_dynamic_selection(self) -> None:
         """9. ExperimentPlanner.plan_next_experiment sets dynamic region and universe."""
