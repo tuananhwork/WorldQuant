@@ -4,18 +4,22 @@ from __future__ import annotations
 
 from brain_research.application.generation.diversity import _select_diverse_expressions
 from brain_research.application.generation.feedback import (
-    EVENT_TYPE_BACKFILL_DIRECTIVE,
-    LOOKBACK_POSITIVE_DIRECTIVE,
     _build_cartography_feedback,
     _build_correlation_feedback,
     _build_prior_feedback,
-    _extract_experiment_details,
-    _format_compact_experiment_feedback,
     abstract_diagnostic_culprit,
     build_remediation_feedback,
     lint_prompt_compliance,
     lint_prompt_text,
     synthesize_remediation_directives,
+)
+from brain_research.application.generation.feedback_compact import (
+    EVENT_TYPE_BACKFILL_DIRECTIVE,
+    LOOKBACK_POSITIVE_DIRECTIVE,
+)
+from brain_research.application.generation.feedback_prior import (
+    _extract_experiment_details,
+    _format_compact_experiment_feedback,
 )
 from brain_research.application.generation.formatting import (
     CORE_PROMPT_FIELDS,

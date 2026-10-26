@@ -7,10 +7,8 @@ Verifies:
 4. 100% compliant with LLM_PROMPT_RULES.md (English-only, no sample alphas, no prescriptive operators).
 """
 
-from brain_research.application.generation.feedback import (
-    _format_compact_experiment_feedback,
-    lint_prompt_compliance,
-)
+from brain_research.application.generation.feedback import lint_prompt_compliance
+from brain_research.application.generation.feedback_prior import _format_compact_experiment_feedback
 from brain_research.application.generation.formatting import (
     _format_prompt_fields,
 )

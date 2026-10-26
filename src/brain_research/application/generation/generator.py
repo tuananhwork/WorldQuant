@@ -26,8 +26,8 @@ import logging
 import re
 from typing import Any, Callable, Literal, Sequence
 
-from brain_research.application.context_compiler import (
-    compress_research_evidence,
+from brain_research.application.context_compiler import compress_research_evidence
+from brain_research.application.context_compiler_compression import (
     extract_academic_math_context,
 )
 from brain_research.application.context_compiler_support import (

@@ -589,7 +589,7 @@ class _ResearchDecisionStageRollbackAndQueue(_ResearchDecisionStageBase):
             )
         elif self.target_cand and getattr(self.target_cand, "expression", None):
             try:
-                from brain_research.application.context_compiler import (
+                from brain_research.application.context_compiler_compression import (
                     extract_signal_structural_fingerprint,
                 )
 

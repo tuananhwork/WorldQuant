@@ -81,18 +81,20 @@ from brain_research.graph.nodes.persistence_nodes import (
     _route_after_dedupe,
     _route_after_evaluation,
     _route_after_expression,
-    _route_after_manager,
     _route_after_optimize,
-    _route_after_persist,
     _route_after_policy,
     _route_after_preflight,
     _route_after_promotion,
     _route_after_research,
-    _route_after_research_decision,
     _route_after_robustness,
     _route_after_screening_evaluate,
     _route_after_simulation,
     _route_after_static_validate,
+)
+from brain_research.graph.nodes.persistence_routes import (
+    _route_after_manager,
+    _route_after_persist,
+    _route_after_research_decision,
 )
 from brain_research.graph.nodes.planning_nodes import (
     _planner_agent,

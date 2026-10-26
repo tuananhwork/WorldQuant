@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
-from brain_research.application.context_compiler import (
+from brain_research.application.context_compiler_compression import (
     truncate_at_sentence_boundary,
 )
 from brain_research.application.hypothesis_planning import (

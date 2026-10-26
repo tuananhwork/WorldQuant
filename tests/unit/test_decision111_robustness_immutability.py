@@ -270,7 +270,7 @@ def test_browser_submit_reads_dynamic_jaccard_similarity() -> None:
     from unittest.mock import patch
 
     with patch(
-        "brain_research.graph.nodes.decision_promotion.check_in_memory_decorrelation"
+        "brain_research.graph.nodes.promotion_submit.check_in_memory_decorrelation"
     ) as mock_decorr:
         from brain_research.domain.models import DecorrelationPreCheckResult
 

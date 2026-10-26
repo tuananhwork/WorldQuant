@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from brain_research.graph.nodes.persistence_nodes import _route_after_research_decision
+from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphState
 
 

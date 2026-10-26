@@ -10,10 +10,8 @@ from unittest.mock import MagicMock
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.ast_validator import StrictAstPreflightValidator
-from brain_research.application.context_compiler import (
-    PRIMITIVE_OPERATORS,
-    build_abstract_operator_grammar_and_intuition,
-)
+from brain_research.application.context_compiler import build_abstract_operator_grammar_and_intuition
+from brain_research.application.context_compiler_compression import PRIMITIVE_OPERATORS
 from brain_research.application.generation import (
     AlphaGenerator,
     GeneratedAlphaBatch,

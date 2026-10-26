@@ -8,6 +8,8 @@ from typing import Any, Literal
 from brain_research.application.context_compiler import (
     build_dynamic_exploration_guidance,
     build_options_sparsity_safeguard_directive,
+)
+from brain_research.application.context_compiler_compression import (
     extract_signal_structural_fingerprint,
 )
 from brain_research.application.context_compiler_support import (

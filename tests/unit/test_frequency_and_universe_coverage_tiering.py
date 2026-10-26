@@ -20,11 +20,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from brain_research.application.context_compiler import (
-    build_options_sparsity_safeguard_directive,
-    is_short_horizon_context,
-    retrieve_semantic_fields,
-)
+from brain_research.application.context_compiler import build_options_sparsity_safeguard_directive, retrieve_semantic_fields
+from brain_research.application.context_compiler_vector import is_short_horizon_context
 from brain_research.application.context_compiler_support import (
     is_field_incompatible_with_short_horizon,
     is_long_tenor_field,

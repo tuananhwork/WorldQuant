@@ -7,10 +7,8 @@ Tests TDD requirements for Decision 33 and Dual-Band Memory Sanitization:
 3. Correlation feedback sanitizes phantom fields and protects primitive 1-2 level operators from negative bans.
 """
 
-from brain_research.application.context_compiler import (
-    compress_correlation_feedback,
-    extract_negative_patterns,
-)
+from brain_research.application.context_compiler import compress_correlation_feedback
+from brain_research.application.context_compiler_compression import extract_negative_patterns
 from brain_research.application.generation import (
     RelevantMemoryItem,
     _build_prior_feedback,

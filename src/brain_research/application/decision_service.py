@@ -378,7 +378,7 @@ def _research_decision(
         isinstance(output, dict)
         and output.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value
     ):
-        from brain_research.graph.nodes.persistence_nodes import (
+        from brain_research.graph.nodes.persistence_routes import (
             _should_refresh_packet_for_queue,
         )
 

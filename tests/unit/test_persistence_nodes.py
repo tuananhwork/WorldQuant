@@ -9,10 +9,8 @@ from brain_research.domain.models import (
     ExperimentDecision,
     RunStatus,
 )
-from brain_research.graph.nodes.persistence_nodes import (
-    _route_after_persist,
-    _route_after_simulation,
-)
+from brain_research.graph.nodes.persistence_nodes import _route_after_simulation
+from brain_research.graph.nodes.persistence_routes import _route_after_persist
 from brain_research.graph.state import GraphStateModel
 
 

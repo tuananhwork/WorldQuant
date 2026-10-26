@@ -24,7 +24,7 @@ from brain_research.graph.nodes.decision_nodes import (
     _inner_research_decision_impl,
     _research_decision,
 )
-from brain_research.graph.nodes.persistence_nodes import _route_after_research_decision
+from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphStateModel
 
 

@@ -13,9 +13,11 @@ from brain_research.application.ast_validator import (
 )
 from brain_research.application.context_compiler import (
     build_abstract_operator_grammar_and_intuition,
-    extract_signal_structural_fingerprint,
-    is_short_horizon_context,
 )
+from brain_research.application.context_compiler_compression import (
+    extract_signal_structural_fingerprint,
+)
+from brain_research.application.context_compiler_vector import is_short_horizon_context
 from brain_research.application.generation.diversity import (
     _select_diverse_expressions,
 )

@@ -34,9 +34,7 @@ from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.hypothesis_contract import (
     _align_hypothesis_to_allocation,
 )
-from brain_research.graph.nodes.persistence_nodes import (
-    _route_after_research_decision,
-)
+from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.nodes.planning_nodes import _planner_agent
 from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 from brain_research.persistence.models import EvaluationRecord

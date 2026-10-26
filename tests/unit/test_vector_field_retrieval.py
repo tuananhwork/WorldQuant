@@ -450,7 +450,7 @@ def test_vfr_raises_unsupported_for_fewer_than_four_fields(
 
 def test_is_short_horizon_context_expansion() -> None:
     """is_short_horizon_context correctly identifies horizons up to 30 days and volatility topics."""
-    from brain_research.application.context_compiler import is_short_horizon_context
+    from brain_research.application.context_compiler_vector import is_short_horizon_context
 
     assert is_short_horizon_context(target_horizon_days=20) is True
     assert is_short_horizon_context(target_horizon_days=30) is True

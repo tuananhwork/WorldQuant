@@ -36,11 +36,8 @@ from brain_research.graph.nodes.evaluation_nodes import (
     _screening_evaluate,
 )
 from brain_research.graph.nodes.expression_nodes import _expression_agent
-from brain_research.graph.nodes.persistence_nodes import (
-    _persist_memory,
-    _route_after_persist,
-    _route_after_research_decision,
-)
+from brain_research.graph.nodes.persistence_nodes import _persist_memory
+from brain_research.graph.nodes.persistence_routes import _route_after_persist, _route_after_research_decision
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
@@ -1319,9 +1316,7 @@ def test_trace4_finding_budget_expired_routes_to_persist_memory_after_decision()
     from datetime import datetime, timedelta, timezone
 
     from brain_research.domain.models import PolicySnapshot, RunLimits
-    from brain_research.graph.nodes.persistence_nodes import (
-        _route_after_research_decision,
-    )
+    from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 
     expired_started = datetime.now(timezone.utc) - timedelta(seconds=3700)
     policy = PolicySnapshot(
@@ -1675,10 +1670,8 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
 def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_failed():
     """_persist_memory must recover to RUNNING if queue has items, or transition to COMPLETED_WITHOUT_SUBMISSION on GENERATION_FAILED."""
     from brain_research.domain.models import ResearchHypothesis, RunStatus
-    from brain_research.graph.nodes.persistence_nodes import (
-        _persist_memory,
-        _route_after_persist,
-    )
+    from brain_research.graph.nodes.persistence_nodes import _persist_memory
+    from brain_research.graph.nodes.persistence_routes import _route_after_persist
     from brain_research.graph.state import GraphStateModel
 
     packet = _make_packet("pkt-t7")

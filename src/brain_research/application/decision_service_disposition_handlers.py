@@ -284,7 +284,7 @@ class _ResearchDecisionStageDispositionHandlers(_ResearchDecisionStageRollbackAn
                 reason="STRATEGIST_CHOSE_NEW_HYPOTHESIS",
                 economic_diagnosis=self.reflection_decision.economic_diagnosis,
             )
-            from brain_research.graph.nodes.persistence_nodes import (
+            from brain_research.graph.nodes.persistence_routes import (
                 _should_refresh_packet_for_queue,
             )
 

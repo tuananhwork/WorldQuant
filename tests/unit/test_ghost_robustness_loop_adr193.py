@@ -16,7 +16,7 @@ from brain_research.domain.robustness import (
     RobustnessStatus,
     RobustnessTestType,
 )
-from brain_research.graph.nodes.persistence_nodes import _route_after_manager
+from brain_research.graph.nodes.persistence_routes import _route_after_manager
 from brain_research.graph.state import GraphStateModel
 
 

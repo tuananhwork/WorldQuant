@@ -9,7 +9,7 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.graph.nodes.decision_nodes import _research_decision
-from brain_research.graph.nodes.persistence_nodes import _route_after_research_decision
+from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphStateModel
 
 

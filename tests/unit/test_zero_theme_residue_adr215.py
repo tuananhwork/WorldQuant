@@ -38,11 +38,12 @@ def test_production_graph_nodes_do_not_import_theme_framework() -> None:
         r"from .*cartography import .*FactorTheme",
     ]
 
-    for fname in [
-        "hypothesis_nodes.py",
-        "decision_promotion.py",
-        "hypothesis_contract.py",
-    ]:
+    for fname in sorted(
+        f
+        for f in os.listdir(nodes_dir)
+        if f.endswith(".py")
+        and f.startswith(("hypothesis_", "decision_promotion", "promotion_"))
+    ):
         fpath = os.path.join(nodes_dir, fname)
         with open(fpath, "r", encoding="utf-8") as fp:
             content = fp.read()
@@ -55,19 +56,22 @@ def test_production_graph_nodes_do_not_import_theme_framework() -> None:
 
 def test_zero_exploration_focus_forcing_in_hypothesis_prompts() -> None:
     """Verify zero prompt forcing ('Exploration Focus:', 'Exploration Context Guidance') in hypothesis nodes."""
-    hyp_nodes_path = os.path.join(
-        os.path.dirname(__file__),
-        "../../src/brain_research/graph/nodes/hypothesis_nodes.py",
+    nodes_dir = os.path.join(
+        os.path.dirname(__file__), "../../src/brain_research/graph/nodes"
     )
-    with open(hyp_nodes_path, "r", encoding="utf-8") as fp:
-        content = fp.read()
-
-    assert "Exploration Focus:" not in content, (
-        "Found legacy 'Exploration Focus:' prompt forcing in hypothesis_nodes.py"
-    )
-    assert "Exploration Context Guidance:" not in content, (
-        "Found legacy 'Exploration Context Guidance:' in hypothesis_nodes.py"
-    )
+    for fname in sorted(
+        f
+        for f in os.listdir(nodes_dir)
+        if f.startswith("hypothesis_nodes") and f.endswith(".py")
+    ):
+        with open(os.path.join(nodes_dir, fname), "r", encoding="utf-8") as fp:
+            content = fp.read()
+        assert "Exploration Focus:" not in content, (
+            f"Found legacy 'Exploration Focus:' prompt forcing in {fname}"
+        )
+        assert "Exploration Context Guidance:" not in content, (
+            f"Found legacy 'Exploration Context Guidance:' in {fname}"
+        )
 
 
 def test_opportunity_engine_discovers_categories_without_theme_enums() -> None:
