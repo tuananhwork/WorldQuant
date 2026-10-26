@@ -335,3 +335,14 @@ def test_promote_without_queue_or_backlog_still_ends_after_persist() -> None:
     st["research_decision"] = "PROMOTE"
 
     assert _route_after_persist(st) == END
+
+
+def test_dedupe_route_stops_on_completed_without_submission() -> None:
+    from brain_research.graph.nodes.persistence_nodes import _route_after_dedupe
+
+    st: GraphState = initial_state(
+        workflow_mode="autonomous", candidate=_cand("c-term")
+    )
+    st["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+
+    assert _route_after_dedupe(st) == "persist_memory"

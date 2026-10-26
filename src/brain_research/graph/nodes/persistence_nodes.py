@@ -42,6 +42,21 @@ from brain_research.graph.workflow import (
     _run_budget_expired,
 )
 
+# [GUARD:TERMINAL_STATUS] Single source of truth for statuses that must stop routing.
+_TERMINAL_RUN_STATUSES: frozenset[str] = frozenset(
+    {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }
+)
+
 
 def _route_after_policy(
     state: GraphState,
@@ -184,17 +199,7 @@ def _route_after_expression(
     state: GraphState,
 ) -> Literal["static_validate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     raw_status = (
         current.status.value
         if hasattr(current.status, "value")
@@ -235,17 +240,7 @@ def _route_after_static_validate(
         CandidateStatus.BLOCKED.value,
     }:
         return "persist_memory"
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     if current.status in terminal_statuses:
         return "persist_memory"
     return "dedupe"
@@ -263,16 +258,7 @@ def _route_after_dedupe(
         CandidateStatus.REJECTED_EARLY,
     }:
         return "persist_memory"
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     if current.status in terminal_statuses:
         return "persist_memory"
 
@@ -311,17 +297,7 @@ def _route_after_simulation(
     state: GraphState,
 ) -> Literal["evaluate", "reconcile", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     status_val = (
         current.status.value
         if hasattr(current.status, "value")
@@ -365,17 +341,7 @@ def _route_after_analyze(
     state: GraphState,
 ) -> Literal["research_decision", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     return (
         "persist_memory"
         if current.status.value in terminal_statuses
@@ -397,17 +363,7 @@ def _route_after_research_decision(
     "persist_memory",
 ]:
     current = GraphStateModel.from_state(state)
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     if current.status.value in terminal_statuses or _run_budget_expired(current):
         return "persist_memory"
     decision_value = (
@@ -509,17 +465,7 @@ def _route_after_optimize(
     state: GraphState,
 ) -> Literal["robustness_agent", "persist_memory"]:
     current = GraphStateModel.from_state(state)
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     if current.status in terminal_statuses:
         return "persist_memory"
     # [GUARD:OPTIMIZER_PASS] `improved=True` alone is not enough: the best candidate
@@ -564,17 +510,7 @@ def _route_after_persist(
     state: GraphState,
 ) -> str:
     current = GraphStateModel.from_state(state)
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
-    }
+    terminal_statuses = _TERMINAL_RUN_STATUSES
     if current.status in terminal_statuses:
         return END
 
