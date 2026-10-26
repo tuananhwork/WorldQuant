@@ -74,6 +74,47 @@ def _safe_get_list(obj: Any, key: str) -> list[Any]:
     return list(val) if isinstance(val, (list, tuple)) else []
 
 
+def _hypothesis_identity(h: Any) -> tuple[str, str]:
+    """Hypothesis id and statement from a dict or object."""
+    if isinstance(h, dict):
+        return (
+            str(h.get("hypothesis_id", "")).strip(),
+            str(h.get("statement", "")).strip(),
+        )
+    return (
+        str(getattr(h, "hypothesis_id", "")).strip(),
+        str(getattr(h, "statement", "")).strip(),
+    )
+
+
+def _recent_hypothesis_statements(
+    hypotheses: list[Any], max_hypotheses: int
+) -> list[dict[str, Any]]:
+    """Newest meaningful hypotheses, oldest first; boilerplate lineage ones only as fallback."""
+    valid_hyps: list[dict[str, Any]] = []
+    # Traverse hypotheses from newest to oldest to pick the most recent meaningful ones
+    for h in reversed(hypotheses):
+        hid, stmt = _hypothesis_identity(h)
+        if not stmt:
+            continue
+        # Filter out boilerplate lineage hypotheses
+        if stmt.lower().startswith("historical experiment hypothesis lineage"):
+            continue
+        valid_hyps.append({"hypothesis_id": hid, "statement": stmt})
+        if len(valid_hyps) >= max_hypotheses:
+            break
+
+    # If all hypotheses were boilerplate, fall back to raw recent hypotheses so we don't return empty
+    if not valid_hyps and hypotheses:
+        for h in reversed(hypotheses):
+            hid, stmt = _hypothesis_identity(h)
+            if stmt:
+                valid_hyps.append({"hypothesis_id": hid, "statement": stmt})
+                if len(valid_hyps) >= max_hypotheses:
+                    break
+    return list(reversed(valid_hyps))
+
+
 def compact_research_memory_summary(
     memory: Any | None,
     *,
@@ -89,41 +130,7 @@ def compact_research_memory_summary(
     submitted = _safe_get_list(memory, "submitted_alpha_exprs")
     promising = _safe_get_list(memory, "promising_alphas")
 
-    valid_hyps: list[dict[str, Any]] = []
-    # Traverse hypotheses from newest to oldest to pick the most recent meaningful ones
-    for h in reversed(hypotheses):
-        if isinstance(h, dict):
-            hid = str(h.get("hypothesis_id", "")).strip()
-            stmt = str(h.get("statement", "")).strip()
-        else:
-            hid = str(getattr(h, "hypothesis_id", "")).strip()
-            stmt = str(getattr(h, "statement", "")).strip()
-
-        if not stmt:
-            continue
-        # Filter out boilerplate lineage hypotheses
-        if stmt.lower().startswith("historical experiment hypothesis lineage"):
-            continue
-
-        valid_hyps.append({"hypothesis_id": hid, "statement": stmt})
-        if len(valid_hyps) >= max_hypotheses:
-            break
-
-    # If all hypotheses were boilerplate, fallback to raw recent hypotheses so we don't return empty
-    if not valid_hyps and hypotheses:
-        for h in reversed(hypotheses):
-            if isinstance(h, dict):
-                hid = str(h.get("hypothesis_id", "")).strip()
-                stmt = str(h.get("statement", "")).strip()
-            else:
-                hid = str(getattr(h, "hypothesis_id", "")).strip()
-                stmt = str(getattr(h, "statement", "")).strip()
-            if stmt:
-                valid_hyps.append({"hypothesis_id": hid, "statement": stmt})
-                if len(valid_hyps) >= max_hypotheses:
-                    break
-
-    recent_hyps = list(reversed(valid_hyps))
+    recent_hyps = _recent_hypothesis_statements(hypotheses, max_hypotheses)
 
     raw_findings: list[str] = []
     falsified_mechanisms: list[str] = []
