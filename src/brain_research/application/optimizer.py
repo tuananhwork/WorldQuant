@@ -96,6 +96,15 @@ class _OptimizeRun:
     def __init__(self, owner: "AlphaOptimizerEngine") -> None:
         self.owner = owner
         self.sim_res: SimulationResult
+        self.best_cand: AlphaCandidate
+        self.best_metrics: dict[str, float]
+        self.best_sim: SimulationResult
+        self.best_eval: EvaluationDecision
+        self.best_score: float
+        self.improved: bool
+        self.simulations_run: int
+        self.variants_skipped: int
+        self.batch_size: int
 
     def run(
         self,
@@ -130,190 +139,10 @@ class _OptimizeRun:
         self.hypothesis = hypothesis
         self.packet = packet
         self.initial_variants = initial_variants
-        self.eval_policy = self.evaluation_policy or EvaluationPolicy(
-            version="default-optimizer"
-        )
-        self.initial_metrics = self.initial_simulation.metrics.copy()
-        if self.initial_evaluation.scorecard:
-            self.initial_metrics.update(self.initial_evaluation.scorecard)
-
-        self.best_cand = self.candidate
-        self.best_metrics = self.initial_metrics
-        self.best_sim = self.initial_simulation
-        self.best_eval = self.initial_evaluation
-        self.best_score = calculate_composite_fitness_score(
-            self.initial_metrics, passed=self.initial_evaluation.passed
-        )
-
-        self.improved = False
-        self.iterations_run = 0
-        self.simulations_run = 0
-        self.deadline_exceeded = False
-        self.variants_skipped = 0
-        self.termination_reason = "COMPLETED"
-
-        self.history: list[dict[str, Any]] = [
-            {
-                "step": 0,
-                "candidate_id": self.candidate.candidate_id,
-                "expression": self.candidate.expression,
-                "score": self.best_score,
-                "metrics": self.initial_metrics,
-                "passed": self.initial_evaluation.passed,
-            }
-        ]
-
-        logger.info(
-            f"[Optimizer] Starting Post-IS Optimization for candidate {self.candidate.candidate_id} "
-            f"(Initial Score: {self.best_score:.4f}, Passed: {self.initial_evaluation.passed}, "
-            f"Sharpe: {self.initial_metrics.get('sharpe', 0.0):.2f})"
-        )
+        self._initialize_state()
 
         # [POLICY:check-repair] Deterministic settings ladder before any LLM step.
-        self.repair_failed = only_wq_checks_failed(
-            getattr(self.initial_evaluation, "rejection_reasons", []) or []
-        )
-        if self.repair_failed and not self.deadline_reached():
-            self.ladder_settings = self.owner._check_repair_ladder(
-                self.repair_failed,
-                dict(
-                    self.base_settings
-                    or self.initial_simulation.settings
-                    or DEFAULT_SIMULATION_SETTINGS
-                ),
-            )
-            for self.fix_idx, self.fix_settings in enumerate(
-                self.ladder_settings, start=1
-            ):
-                if self.deadline_reached():
-                    self.deadline_exceeded = True
-                    self.termination_reason = "DEADLINE_EXCEEDED"
-                    self.variants_skipped += (
-                        len(self.ladder_settings) - self.fix_idx + 1
-                    )
-                    break
-                if (
-                    self.max_simulations is not None
-                    and self.simulations_run >= self.max_simulations
-                ):
-                    break
-                self.fix_id = f"{self.candidate.candidate_id}-opt-fix{self.fix_idx}"
-                try:
-                    self.fix_cand = self.owner.compiler.compile(
-                        candidate_id=self.fix_id,
-                        expression=self.best_cand.expression,
-                        lineage=[
-                            *self.candidate.lineage,
-                            self.candidate.candidate_id,
-                            "opt-fix",
-                        ],
-                        hypothesis_id=self.candidate.hypothesis_id,
-                    )
-                except ValueError as ex:
-                    logger.warning(
-                        f"[Optimizer] Failed to compile fix {self.fix_id}: {ex}"
-                    )
-                    continue
-                if self.candidate_gate is not None:
-                    self.gated = self.candidate_gate(self.fix_cand)
-                    if self.gated is None:
-                        continue
-                    self.fix_cand = self.gated
-                self.fix_req = SimulationRequest(
-                    operation_key=f"sim-opt-{self.run_id}-{self.iteration_id}-{self.fix_id}",
-                    candidate_id=self.fix_id,
-                    expression=self.fix_cand.expression,
-                    settings=self.fix_settings,
-                )
-                try:
-                    self.simulations_run += 1
-                    self.fix_sim = self.browser.simulate(self.fix_req)
-                except Exception as exc:
-                    logger.warning(
-                        f"[Optimizer] Fix simulation failed for {self.fix_id}: {exc}"
-                    )
-                    self.variants_skipped += 1
-                    continue
-                if (
-                    not isinstance(self.fix_sim, SimulationResult)
-                    or self.fix_sim.status != ExternalOperationStatus.SUCCEEDED
-                ):
-                    continue
-                if not self.fix_sim.settings:
-                    self.fix_sim = self.fix_sim.model_copy(
-                        update={"settings": self.fix_settings}
-                    )
-                self.fix_eval = evaluate_simulation(
-                    policy=self.eval_policy,
-                    metrics=self.fix_sim.metrics,
-                    metric_sets=self.fix_sim.metric_sets,
-                    metrics_source=self.fix_sim.metrics_source,
-                    quality_grade=self.fix_sim.quality_grade,
-                    checks=self.fix_sim.checks,
-                    candidate_id=self.fix_id,
-                    provenance=self.fix_sim.provenance,
-                    fitness_mode=self.fix_sim.fitness_mode,
-                    train_dataset_id=self.fix_sim.train_dataset_id,
-                    test_dataset_id=self.fix_sim.test_dataset_id,
-                    holdout_is_derived=self.fix_sim.holdout_is_derived,
-                )
-                self.fix_metrics = self.fix_sim.metrics.copy()
-                if self.fix_eval.scorecard:
-                    self.fix_metrics.update(self.fix_eval.scorecard)
-                self.fix_score = calculate_composite_fitness_score(
-                    self.fix_metrics, passed=self.fix_eval.passed
-                )
-                self.history.append(
-                    {
-                        "step": 0,
-                        "phase": "check_repair",
-                        "candidate_id": self.fix_id,
-                        "expression": self.fix_cand.expression,
-                        "settings": self.fix_settings,
-                        "score": self.fix_score,
-                        "metrics": self.fix_metrics,
-                        "passed": self.fix_eval.passed,
-                    }
-                )
-                self.beats = (self.fix_eval.passed and not self.best_eval.passed) or (
-                    self.fix_eval.passed == self.best_eval.passed
-                    and self.fix_score
-                    >= self.best_score * (1.0 + self.owner.min_improvement)
-                )
-                if self.beats:
-                    self.best_cand, self.best_sim, self.best_eval = (
-                        self.fix_cand,
-                        self.fix_sim,
-                        self.fix_eval,
-                    )
-                    self.best_metrics, self.best_score = (
-                        self.fix_metrics,
-                        self.fix_score,
-                    )
-                    self.improved = True
-                if self.fix_eval.passed:
-                    break
-            if self.best_eval.passed and self.improved:
-                from brain_research.config import load_settings
-
-                self.cfg = load_settings()
-                if (
-                    getattr(self.cfg, "optimizer_pass_early_exit_enabled", True)
-                    and float(self.best_metrics.get("sharpe", 0.0) or 0.0)
-                    >= getattr(self.cfg, "optimizer_pass_early_exit_sharpe", 1.70)
-                    and float(self.best_metrics.get("fitness", 0.0) or 0.0)
-                    >= getattr(self.cfg, "optimizer_pass_early_exit_fitness", 1.00)
-                    and float(self.best_metrics.get("margin", 0.0) or 0.0) * 10000
-                    >= getattr(self.cfg, "optimizer_pass_early_exit_margin_bps", 5.0)
-                ):
-                    self.termination_reason = "CHECK_REPAIR_PASSED"
-                    self.max_steps_eff = 0
-                else:
-                    self.max_steps_eff = self.owner.max_steps
-            else:
-                self.max_steps_eff = self.owner.max_steps
-        else:
-            self.max_steps_eff = self.owner.max_steps
+        self._run_repair_ladder()
         if self.deadline_exceeded:
             self.max_steps_eff = 0
 
@@ -1150,6 +979,194 @@ class _OptimizeRun:
                     f"Margin={(self.var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Terminating remaining batches for this step."
                 )
                 self.early_exit_triggered = True
+
+    def _initialize_state(self) -> None:
+        """Snapshot the incumbent, counters and history before optimizing."""
+        self.eval_policy = self.evaluation_policy or EvaluationPolicy(
+            version="default-optimizer"
+        )
+        self.initial_metrics = self.initial_simulation.metrics.copy()
+        if self.initial_evaluation.scorecard:
+            self.initial_metrics.update(self.initial_evaluation.scorecard)
+
+        self.best_cand = self.candidate
+        self.best_metrics = self.initial_metrics
+        self.best_sim = self.initial_simulation
+        self.best_eval = self.initial_evaluation
+        self.best_score = calculate_composite_fitness_score(
+            self.initial_metrics, passed=self.initial_evaluation.passed
+        )
+
+        self.improved = False
+        self.iterations_run = 0
+        self.simulations_run = 0
+        self.deadline_exceeded = False
+        self.variants_skipped = 0
+        self.termination_reason = "COMPLETED"
+
+        self.history: list[dict[str, Any]] = [
+            {
+                "step": 0,
+                "candidate_id": self.candidate.candidate_id,
+                "expression": self.candidate.expression,
+                "score": self.best_score,
+                "metrics": self.initial_metrics,
+                "passed": self.initial_evaluation.passed,
+            }
+        ]
+
+        logger.info(
+            f"[Optimizer] Starting Post-IS Optimization for candidate {self.candidate.candidate_id} "
+            f"(Initial Score: {self.best_score:.4f}, Passed: {self.initial_evaluation.passed}, "
+            f"Sharpe: {self.initial_metrics.get('sharpe', 0.0):.2f})"
+        )
+
+    def _run_repair_ladder(self) -> None:
+        """Try the check-repair settings ladder when only WQ checks failed."""
+        self.repair_failed = only_wq_checks_failed(
+            getattr(self.initial_evaluation, "rejection_reasons", []) or []
+        )
+        if self.repair_failed and not self.deadline_reached():
+            self.ladder_settings = self.owner._check_repair_ladder(
+                self.repair_failed,
+                dict(
+                    self.base_settings
+                    or self.initial_simulation.settings
+                    or DEFAULT_SIMULATION_SETTINGS
+                ),
+            )
+            for self.fix_idx, self.fix_settings in enumerate(
+                self.ladder_settings, start=1
+            ):
+                if self.deadline_reached():
+                    self.deadline_exceeded = True
+                    self.termination_reason = "DEADLINE_EXCEEDED"
+                    self.variants_skipped += (
+                        len(self.ladder_settings) - self.fix_idx + 1
+                    )
+                    break
+                if (
+                    self.max_simulations is not None
+                    and self.simulations_run >= self.max_simulations
+                ):
+                    break
+                self.fix_id = f"{self.candidate.candidate_id}-opt-fix{self.fix_idx}"
+                try:
+                    self.fix_cand = self.owner.compiler.compile(
+                        candidate_id=self.fix_id,
+                        expression=self.best_cand.expression,
+                        lineage=[
+                            *self.candidate.lineage,
+                            self.candidate.candidate_id,
+                            "opt-fix",
+                        ],
+                        hypothesis_id=self.candidate.hypothesis_id,
+                    )
+                except ValueError as ex:
+                    logger.warning(
+                        f"[Optimizer] Failed to compile fix {self.fix_id}: {ex}"
+                    )
+                    continue
+                if self.candidate_gate is not None:
+                    self.gated = self.candidate_gate(self.fix_cand)
+                    if self.gated is None:
+                        continue
+                    self.fix_cand = self.gated
+                self.fix_req = SimulationRequest(
+                    operation_key=f"sim-opt-{self.run_id}-{self.iteration_id}-{self.fix_id}",
+                    candidate_id=self.fix_id,
+                    expression=self.fix_cand.expression,
+                    settings=self.fix_settings,
+                )
+                try:
+                    self.simulations_run += 1
+                    self.fix_sim = self.browser.simulate(self.fix_req)
+                except Exception as exc:
+                    logger.warning(
+                        f"[Optimizer] Fix simulation failed for {self.fix_id}: {exc}"
+                    )
+                    self.variants_skipped += 1
+                    continue
+                if (
+                    not isinstance(self.fix_sim, SimulationResult)
+                    or self.fix_sim.status != ExternalOperationStatus.SUCCEEDED
+                ):
+                    continue
+                if not self.fix_sim.settings:
+                    self.fix_sim = self.fix_sim.model_copy(
+                        update={"settings": self.fix_settings}
+                    )
+                self.fix_eval = evaluate_simulation(
+                    policy=self.eval_policy,
+                    metrics=self.fix_sim.metrics,
+                    metric_sets=self.fix_sim.metric_sets,
+                    metrics_source=self.fix_sim.metrics_source,
+                    quality_grade=self.fix_sim.quality_grade,
+                    checks=self.fix_sim.checks,
+                    candidate_id=self.fix_id,
+                    provenance=self.fix_sim.provenance,
+                    fitness_mode=self.fix_sim.fitness_mode,
+                    train_dataset_id=self.fix_sim.train_dataset_id,
+                    test_dataset_id=self.fix_sim.test_dataset_id,
+                    holdout_is_derived=self.fix_sim.holdout_is_derived,
+                )
+                self.fix_metrics = self.fix_sim.metrics.copy()
+                if self.fix_eval.scorecard:
+                    self.fix_metrics.update(self.fix_eval.scorecard)
+                self.fix_score = calculate_composite_fitness_score(
+                    self.fix_metrics, passed=self.fix_eval.passed
+                )
+                self.history.append(
+                    {
+                        "step": 0,
+                        "phase": "check_repair",
+                        "candidate_id": self.fix_id,
+                        "expression": self.fix_cand.expression,
+                        "settings": self.fix_settings,
+                        "score": self.fix_score,
+                        "metrics": self.fix_metrics,
+                        "passed": self.fix_eval.passed,
+                    }
+                )
+                self.beats = (self.fix_eval.passed and not self.best_eval.passed) or (
+                    self.fix_eval.passed == self.best_eval.passed
+                    and self.fix_score
+                    >= self.best_score * (1.0 + self.owner.min_improvement)
+                )
+                if self.beats:
+                    self.best_cand, self.best_sim, self.best_eval = (
+                        self.fix_cand,
+                        self.fix_sim,
+                        self.fix_eval,
+                    )
+                    self.best_metrics, self.best_score = (
+                        self.fix_metrics,
+                        self.fix_score,
+                    )
+                    self.improved = True
+                if self.fix_eval.passed:
+                    break
+            if self.best_eval.passed and self.improved:
+                from brain_research.config import load_settings
+
+                self.cfg = load_settings()
+                if (
+                    getattr(self.cfg, "optimizer_pass_early_exit_enabled", True)
+                    and float(self.best_metrics.get("sharpe", 0.0) or 0.0)
+                    >= getattr(self.cfg, "optimizer_pass_early_exit_sharpe", 1.70)
+                    and float(self.best_metrics.get("fitness", 0.0) or 0.0)
+                    >= getattr(self.cfg, "optimizer_pass_early_exit_fitness", 1.00)
+                    and float(self.best_metrics.get("margin", 0.0) or 0.0) * 10000
+                    >= getattr(self.cfg, "optimizer_pass_early_exit_margin_bps", 5.0)
+                ):
+                    self.termination_reason = "CHECK_REPAIR_PASSED"
+                    self.max_steps_eff = 0
+                else:
+                    self.max_steps_eff = self.owner.max_steps
+            else:
+                self.max_steps_eff = self.owner.max_steps
+        else:
+            self.max_steps_eff = self.owner.max_steps
 
 
 class AlphaOptimizerEngine:
