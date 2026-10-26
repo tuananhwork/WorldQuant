@@ -26,6 +26,377 @@ from brain_research.domain.research import (
 logger = logging.getLogger(__name__)
 
 
+class _PacketAssembly:
+    """Method-object form of `ResearchAgent.build_packet`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "ResearchAgent") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        source_uris: Sequence[str],
+        *,
+        hypothesis: str,
+        contract: HypothesisContract | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        selected_index: int | None = None,
+        topic: str | None = None,
+        rejection_reasons: Iterable[str] | None = None,
+        objective: str | None = None,
+        packet_id: str | None = None,
+        hypothesis_id: str | None = None,
+        lineage_id: str | None = None,
+        call_id: str | None = None,
+        iteration_id: str | None = None,
+    ) -> ResearchPacket:
+        self.source_uris = source_uris
+        self.hypothesis = hypothesis
+        self.contract = contract
+        self.seen_titles = seen_titles
+        self.seen_ids = seen_ids
+        self.selected_index = selected_index
+        self.topic = topic
+        self.rejection_reasons = rejection_reasons
+        self.objective = objective
+        self.packet_id = packet_id
+        self.hypothesis_id = hypothesis_id
+        self.lineage_id = lineage_id
+        self.call_id = call_id
+        self.iteration_id = iteration_id
+        self._choose_source_uris()
+
+        self._fetch_artifacts()
+
+        early = self._build_from_artifacts()
+        if early is not None:
+            return early
+
+        self.seed_hash = hashlib.sha256(
+            f"{self.hypothesis}:{self.iteration_id}:{len(self.owner._seen_titles)}:{self.topic}".encode()
+        ).hexdigest()[:8]
+        self.fallback_text = (
+            f"Synthetic fallback exploration scaffold [iter={self.iteration_id or self.seed_hash}]; "
+            f"NOT external research evidence. Hypothesis context: {self.hypothesis}. "
+            f"Novelty seed: {self.seed_hash}."
+        )
+        self.fallback_bytes = self.fallback_text.encode("utf-8")
+        self.now = datetime.now(timezone.utc)
+        self.fallback_artifact = SourceArtifact(
+            source_id="source-fallback",
+            uri="synthetic://research-fallback",
+            tier="synthetic-fallback",
+            retrieved_at=self.now,
+            content_type="text/plain",
+            sha256=hashlib.sha256(self.fallback_bytes).hexdigest(),
+            byte_size=len(self.fallback_bytes),
+            publication_date=None,
+            text=self.fallback_text,
+            evidence_quality=EvidenceQuality.SYNTHETIC_FALLBACK,
+        )
+        return self.owner.packet_builder.build(
+            [self.fallback_artifact],
+            hypothesis=self.hypothesis,
+            contract=self.contract,
+            topic=self.topic,
+            objective=self.objective,
+            packet_id=self.packet_id,
+            hypothesis_id=self.hypothesis_id,
+            lineage_id=self.lineage_id,
+            call_id=self.call_id,
+            iteration_id=self.iteration_id,
+        )
+
+    def _choose_source_uris(self) -> None:
+        """Choose unseen source URIs, generating novel thematic ones when none are given."""
+        self.owner.load_seen_memory(
+            seen_titles=self.seen_titles, seen_ids=self.seen_ids, load_db=False
+        )
+        self.seen_set = {str(s).strip().lower() for s in (self.seen_ids or ()) if s}
+        self.seen_set.update(self.owner._seen_uris)
+
+        self.effective_uris = [
+            uri
+            for uri in (self.source_uris or [])
+            if str(uri).strip().lower() not in self.seen_set
+        ]
+        if not self.effective_uris:
+            try:
+                from brain_research.application.sources import (
+                    build_research_sources,
+                )
+
+                self.start_offset = max(20, (self.owner._retrigger_count * 20) % 200)
+                self.novel_uris = build_research_sources(
+                    topic=self.topic,
+                    hypothesis=self.hypothesis,
+                    start_index=self.start_offset,
+                    max_results=3,
+                )
+                self.effective_uris = [
+                    u
+                    for u in self.novel_uris
+                    if str(u).strip().lower() not in self.seen_set
+                ]
+                if not self.effective_uris:
+                    self.effective_uris = self.novel_uris
+            except Exception as exc:
+                logger.warning("Failed to generate novel thematic URIs: %s", exc)
+                self.effective_uris = list(self.source_uris or [])
+
+        for u in self.effective_uris:
+            self.owner._seen_uris.add(str(u).strip().lower())
+
+    def _fetch_artifacts(self) -> None:
+        """Fetch every source spec, skipping the ones that fail."""
+        self.specs = [
+            SourceSpec(
+                source_id=f"source-{index + 1}",
+                uri=uri,
+                tier=_source_tier(uri),
+                allowlisted=True,
+            )
+            for index, uri in enumerate(self.effective_uris)
+        ]
+        self.has_academic_source = any(
+            spec.tier == "academic-paper" for spec in self.specs
+        )
+        self.artifacts: list[SourceArtifact] = []
+        for spec in self.specs:
+            try:
+                self.artifact = self.owner.collector.fetch(spec)
+                self.artifacts.append(self.artifact)
+            except Exception as exc:
+                logger.warning(
+                    "Skipping source %s due to fetch error: %s", spec.uri, exc
+                )
+
+    def _build_from_artifacts(self) -> ResearchPacket | None:
+        """Build the packet from fetched artifacts when it carries a hypothesis."""
+        self.effective_seen_titles = list(
+            set(self.seen_titles or ()) | self.owner._seen_titles
+        )
+        if self.selected_index is None:
+            self.seed_key = f"{self.packet_id}:{self.hypothesis_id}:{self.call_id}:{self.iteration_id}:{self.hypothesis}:{len(self.owner._seen_titles)}"
+            self.selected_index = int(
+                hashlib.sha256(self.seed_key.encode("utf-8")).hexdigest()[:8], 16
+            )
+
+        if self.artifacts:
+            self.academic_success = any(
+                a.tier == "academic-paper" for a in self.artifacts
+            )
+            try:
+                self.packet = self.owner.packet_builder.build(
+                    self.artifacts,
+                    hypothesis=self.hypothesis,
+                    contract=self.contract,
+                    seen_titles=self.effective_seen_titles,
+                    seen_ids=self.seen_ids,
+                    selected_index=self.selected_index,
+                    requested_sources_count=len(self.specs),
+                    has_academic_source=self.has_academic_source,
+                    academic_success=self.academic_success,
+                    topic=self.topic,
+                    objective=self.objective,
+                    packet_id=self.packet_id,
+                    hypothesis_id=self.hypothesis_id,
+                    lineage_id=self.lineage_id,
+                    call_id=self.call_id,
+                    iteration_id=self.iteration_id,
+                )
+                if (
+                    self.packet.hypothesis_payload
+                    and self.packet.hypothesis_payload.anomaly_name
+                ):
+                    self.owner._seen_titles.add(
+                        self.packet.hypothesis_payload.anomaly_name.strip().lower()
+                    )
+                elif self.packet.hypothesis:
+                    self.owner._seen_titles.add(
+                        self.packet.hypothesis[:100].strip().lower()
+                    )
+                return self.packet
+            except Exception as exc:
+                logger.warning("Failed to build packet from fetched artifacts: %s", exc)
+        return None
+
+
+class _PacketResolution:
+    """Method-object form of `ResearchAgent.resolve_packet`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "ResearchAgent") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        *,
+        existing: ResearchPacket | None,
+        seed: ResearchPacket | None,
+        topic: str,
+        provider: Callable[[str], ResearchPacket] | None = None,
+        category: MultiFactorCategory | str | None = None,
+        force_refresh: bool = False,
+        rejection_reasons: list[str] | None = None,
+        memory: Any | None = None,
+        seen_titles: Iterable[str] | None = None,
+        seen_uris: Iterable[str] | None = None,
+        goal: Any | None = None,
+        catalog: Any | None = None,
+    ) -> ResearchPacket | None:
+        self.existing = existing
+        self.seed = seed
+        self.topic = topic
+        self.provider = provider
+        self.category = category
+        self.force_refresh = force_refresh
+        self.rejection_reasons = rejection_reasons
+        self.memory = memory
+        self.seen_titles = seen_titles
+        self.seen_uris = seen_uris
+        self.goal = goal
+        self.catalog = catalog
+        self.owner.load_seen_memory(
+            memory=self.memory, seen_titles=self.seen_titles, seen_uris=self.seen_uris
+        )
+
+        self._detect_refresh_need()
+
+        # Respect explicit seed packet if passed without rejection/refresh
+        if (
+            self.seed is not None
+            and self.existing is None
+            and not self.force_refresh
+            and not self.has_rejections
+            and not self.topic_changed
+        ):
+            return self.seed
+
+        # Pure-LLM Research Priority (Single Source of Truth inside LangGraph node)
+        self.mode = getattr(self.owner.settings, "research_engine_mode", "pure_llm")
+        if self.mode == "pure_llm":
+            early = self._synthesize_pure_llm()
+            if early is not None:
+                return early
+
+            # Fail-Closed enforcement: Never fallback to external paper fetching in pure_llm mode
+            if (
+                self.existing is not None
+                and not self.force_refresh
+                and not self.has_rejections
+            ):
+                return self.existing
+            return None
+
+        # Non-pure_llm legacy branch (paper_fetch / hybrid)
+        early = self._refresh_from_sources()
+        if early is not None:
+            return early
+
+        if self.existing is not None:
+            return self.existing
+        if self.seed is not None:
+            return self.seed
+        if self.provider is not None:
+            return self.provider(self.topic)
+        return None
+
+    def _detect_refresh_need(self) -> None:
+        """Decide whether the existing packet must be refreshed."""
+        self.topic_changed = False
+        if self.existing is not None and self.topic:
+            self.existing_hyp = (
+                str(getattr(self.existing, "hypothesis", "") or "").strip().lower()
+            )
+            self.top_lower = self.topic.strip().lower()
+            if (
+                self.existing_hyp
+                and self.top_lower
+                and self.top_lower not in self.existing_hyp
+                and self.existing_hyp not in self.top_lower
+            ):
+                self.topic_changed = True
+
+        self.has_rejections = bool(self.rejection_reasons)
+        self.should_refresh = (
+            self.existing is None
+            or self.force_refresh
+            or self.topic_changed
+            or self.has_rejections
+        )
+
+    def _synthesize_pure_llm(self) -> ResearchPacket | None:
+        """Synthesize a packet with the pure-LLM generator, retrying on failure."""
+        if (
+            self.should_refresh or self.existing is None
+        ) and self.owner.research_generator is not None:
+            self.max_retries = 3
+            for self.attempt in range(self.max_retries):
+                try:
+                    self.pure_packet = self.owner.synthesize_pure_llm_packet(
+                        topic=self.topic
+                        or (str(self.category) if self.category else None),
+                        goal=self.goal,
+                        memory=self.memory,
+                        catalog=self.catalog,
+                    )
+                    if self.pure_packet is not None:
+                        return self.pure_packet
+                except Exception as exc:
+                    logger.warning(
+                        "Pure LLM research synthesis attempt %d/%d failed: %s",
+                        self.attempt + 1,
+                        self.max_retries,
+                        exc,
+                    )
+                    if self.attempt == self.max_retries - 1:
+                        logger.error("All Pure LLM research synthesis attempts failed.")
+        return None
+
+    def _refresh_from_sources(self) -> ResearchPacket | None:
+        """Refresh from the provider or newly discovered sources."""
+        if self.should_refresh:
+            if self.provider is not None:
+                self.fresh_packet = self.provider(self.topic)
+                if self.fresh_packet is not None:
+                    return self.fresh_packet
+
+            if self.existing is not None or self.force_refresh or self.has_rejections:
+                self.owner._retrigger_count += 1
+                self.start_offset = (self.owner._retrigger_count * 20) % 200
+                try:
+                    from brain_research.application.sources import (
+                        build_research_sources,
+                    )
+
+                    self.topic_arg = (
+                        (str(self.category) if self.category else None)
+                        or self.topic
+                        or None
+                    )
+                    self.novel_uris = build_research_sources(
+                        topic=self.topic_arg,
+                        hypothesis=self.topic or None,
+                        start_index=self.start_offset,
+                        max_results=3,
+                        rejection_reasons=self.rejection_reasons,
+                    )
+                    if self.novel_uris:
+                        self.fresh_packet = self.owner.build_packet(
+                            self.novel_uris,
+                            hypothesis=self.topic or "Novel Quantitative Signal",
+                            topic=self.topic_arg,
+                            rejection_reasons=self.rejection_reasons,
+                        )
+                        if self.fresh_packet is not None:
+                            return self.fresh_packet
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to build refreshed packet on re-trigger: %s", exc
+                    )
+        return None
+
+
 class ResearchAgent:
     """Build or resolve a cited packet without browser or submit capabilities."""
 
@@ -73,24 +444,39 @@ class ResearchAgent:
         load_db: bool = True,
     ) -> None:
         """Load seen paper titles and URIs from ResearchMemory, explicit iterables, or DB."""
-        if seen_titles:
-            for t in seen_titles:
-                if t and isinstance(t, str) and t.strip():
-                    self._seen_titles.add(t.strip().lower())
-        if seen_uris:
-            for u in seen_uris:
-                if u and isinstance(u, str) and u.strip():
-                    self._seen_uris.add(u.strip().lower())
-        if seen_ids:
-            for s in seen_ids:
-                if s and isinstance(s, str) and s.strip():
-                    if s.strip().startswith("http://") or s.strip().startswith(
-                        "https://"
-                    ):
-                        self._seen_uris.add(s.strip().lower())
-                    else:
-                        self._seen_titles.add(s.strip().lower())
+        for title in seen_titles or ():
+            self._remember_title(title)
+        for uri in seen_uris or ():
+            if uri and isinstance(uri, str) and uri.strip():
+                self._seen_uris.add(uri.strip().lower())
+        for seen_id in seen_ids or ():
+            self._remember_reference(seen_id)
 
+        mem_dict = self._memory_as_dict(memory, load_db)
+        if mem_dict:
+            self._absorb_hypotheses(mem_dict)
+            self._absorb_findings(mem_dict)
+            self._absorb_experiments(mem_dict)
+
+    def _remember_title(self, value: object, limit: int | None = None) -> None:
+        """Record a non-empty string as a seen title (optionally truncated first)."""
+        if value and isinstance(value, str) and value.strip():
+            text = value[:limit] if limit is not None else value
+            self._seen_titles.add(text.strip().lower())
+
+    def _remember_reference(self, value: object) -> None:
+        """Record a URL as a seen URI and any other string as a seen title."""
+        if not (value and isinstance(value, str) and value.strip()):
+            return
+        ref = value.strip().lower()
+        if ref.startswith(("http://", "https://")):
+            self._seen_uris.add(ref)
+        else:
+            self._seen_titles.add(ref)
+
+    @staticmethod
+    def _memory_as_dict(memory: Any | None, load_db: bool) -> dict[str, Any] | None:
+        """Memory as a dict from the given object, else from the database when allowed."""
         mem_dict: dict[str, Any] | None = None
         if memory is not None and hasattr(memory, "model_dump"):
             try:
@@ -108,70 +494,50 @@ class ResearchAgent:
                     create_runtime_engine,
                 )
 
-                settings = load_settings()
-                engine = create_runtime_engine(settings)
-                repo = DomainStateRepository(engine)
-                loaded = repo.load_research_memory(limit=100)
+                engine = create_runtime_engine(load_settings())
+                loaded = DomainStateRepository(engine).load_research_memory(limit=100)
                 if isinstance(loaded, dict):
                     mem_dict = loaded
             except Exception as exc:
                 logger.debug("Could not load research memory in ResearchAgent: %s", exc)
+        return mem_dict
 
-        if mem_dict:
-            for h in mem_dict.get("hypotheses", []):
-                if isinstance(h, dict):
-                    for key in (
-                        "title",
-                        "statement",
-                        "anomaly_name",
-                        "source_citation",
-                    ):
-                        val = h.get(key)
-                        if val and isinstance(val, str) and val.strip():
-                            self._seen_titles.add(val.strip().lower())
-                    for ref in h.get("provenance_refs") or []:
-                        if isinstance(ref, str) and ref.strip():
-                            ref_str = ref.strip().lower()
-                            if ref_str.startswith("http://") or ref_str.startswith(
-                                "https://"
-                            ):
-                                self._seen_uris.add(ref_str)
-                            else:
-                                self._seen_titles.add(ref_str)
+    def _absorb_hypotheses(self, mem_dict: dict[str, Any]) -> None:
+        for h in mem_dict.get("hypotheses", []):
+            if not isinstance(h, dict):
+                continue
+            for key in ("title", "statement", "anomaly_name", "source_citation"):
+                self._remember_title(h.get(key))
+            for ref in h.get("provenance_refs") or []:
+                self._remember_reference(ref)
 
-            for f in mem_dict.get("findings", []):
-                if isinstance(f, dict):
-                    for key in (
-                        "hypothesis_statement",
-                        "evidence_summary",
-                        "anomaly_name",
-                    ):
-                        val = f.get(key)
-                        if val and isinstance(val, str) and val.strip():
-                            self._seen_titles.add(val.strip().lower())
+    def _absorb_findings(self, mem_dict: dict[str, Any]) -> None:
+        for f in mem_dict.get("findings", []):
+            if not isinstance(f, dict):
+                continue
+            for key in ("hypothesis_statement", "evidence_summary", "anomaly_name"):
+                self._remember_title(f.get(key))
 
-            for exp in mem_dict.get("experiments", []):
-                if isinstance(exp, dict):
-                    pkt = exp.get("research_packet") or exp.get("packet")
-                    if isinstance(pkt, dict):
-                        hyp = pkt.get("hypothesis")
-                        if hyp and isinstance(hyp, str) and hyp.strip():
-                            self._seen_titles.add(hyp[:100].strip().lower())
-                        for claim in pkt.get("claims") or []:
-                            if isinstance(claim, dict):
-                                text = claim.get("text")
-                                if text and isinstance(text, str) and text.strip():
-                                    self._seen_titles.add(text[:100].strip().lower())
-                                for src_id in claim.get("source_ids") or []:
-                                    if isinstance(src_id, str) and src_id.startswith(
-                                        "http"
-                                    ):
-                                        self._seen_uris.add(src_id.strip().lower())
-                        for manifest in pkt.get("source_manifest") or []:
-                            if isinstance(manifest, dict):
-                                uri = manifest.get("uri")
-                                if uri and isinstance(uri, str) and uri.strip():
-                                    self._seen_uris.add(uri.strip().lower())
+    def _absorb_experiments(self, mem_dict: dict[str, Any]) -> None:
+        for exp in mem_dict.get("experiments", []):
+            if not isinstance(exp, dict):
+                continue
+            pkt = exp.get("research_packet") or exp.get("packet")
+            if not isinstance(pkt, dict):
+                continue
+            self._remember_title(pkt.get("hypothesis"), limit=100)
+            for claim in pkt.get("claims") or []:
+                if not isinstance(claim, dict):
+                    continue
+                self._remember_title(claim.get("text"), limit=100)
+                for src_id in claim.get("source_ids") or []:
+                    if isinstance(src_id, str) and src_id.startswith("http"):
+                        self._seen_uris.add(src_id.strip().lower())
+            for manifest in pkt.get("source_manifest") or []:
+                if isinstance(manifest, dict):
+                    uri = manifest.get("uri")
+                    if uri and isinstance(uri, str) and uri.strip():
+                        self._seen_uris.add(uri.strip().lower())
 
     def build_packet(
         self,
@@ -192,126 +558,15 @@ class ResearchAgent:
         iteration_id: str | None = None,
     ) -> ResearchPacket:
         """Collect the bounded source set and assemble a replayable packet."""
-
-        self.load_seen_memory(seen_titles=seen_titles, seen_ids=seen_ids, load_db=False)
-        seen_set = {str(s).strip().lower() for s in (seen_ids or ()) if s}
-        seen_set.update(self._seen_uris)
-
-        effective_uris = [
-            uri
-            for uri in (source_uris or [])
-            if str(uri).strip().lower() not in seen_set
-        ]
-        if not effective_uris:
-            try:
-                from brain_research.application.sources import (
-                    build_research_sources,
-                )
-
-                start_offset = max(20, (self._retrigger_count * 20) % 200)
-                novel_uris = build_research_sources(
-                    topic=topic,
-                    hypothesis=hypothesis,
-                    start_index=start_offset,
-                    max_results=3,
-                )
-                effective_uris = [
-                    u for u in novel_uris if str(u).strip().lower() not in seen_set
-                ]
-                if not effective_uris:
-                    effective_uris = novel_uris
-            except Exception as exc:
-                logger.warning("Failed to generate novel thematic URIs: %s", exc)
-                effective_uris = list(source_uris or [])
-
-        for u in effective_uris:
-            self._seen_uris.add(str(u).strip().lower())
-
-        specs = [
-            SourceSpec(
-                source_id=f"source-{index + 1}",
-                uri=uri,
-                tier=_source_tier(uri),
-                allowlisted=True,
-            )
-            for index, uri in enumerate(effective_uris)
-        ]
-        has_academic_source = any(spec.tier == "academic-paper" for spec in specs)
-        artifacts: list[SourceArtifact] = []
-        for spec in specs:
-            try:
-                artifact = self.collector.fetch(spec)
-                artifacts.append(artifact)
-            except Exception as exc:
-                logger.warning(
-                    "Skipping source %s due to fetch error: %s", spec.uri, exc
-                )
-
-        effective_seen_titles = list(set(seen_titles or ()) | self._seen_titles)
-        if selected_index is None:
-            seed_key = f"{packet_id}:{hypothesis_id}:{call_id}:{iteration_id}:{hypothesis}:{len(self._seen_titles)}"
-            selected_index = int(
-                hashlib.sha256(seed_key.encode("utf-8")).hexdigest()[:8], 16
-            )
-
-        if artifacts:
-            academic_success = any(a.tier == "academic-paper" for a in artifacts)
-            try:
-                packet = self.packet_builder.build(
-                    artifacts,
-                    hypothesis=hypothesis,
-                    contract=contract,
-                    seen_titles=effective_seen_titles,
-                    seen_ids=seen_ids,
-                    selected_index=selected_index,
-                    requested_sources_count=len(specs),
-                    has_academic_source=has_academic_source,
-                    academic_success=academic_success,
-                    topic=topic,
-                    objective=objective,
-                    packet_id=packet_id,
-                    hypothesis_id=hypothesis_id,
-                    lineage_id=lineage_id,
-                    call_id=call_id,
-                    iteration_id=iteration_id,
-                )
-                if packet.hypothesis_payload and packet.hypothesis_payload.anomaly_name:
-                    self._seen_titles.add(
-                        packet.hypothesis_payload.anomaly_name.strip().lower()
-                    )
-                elif packet.hypothesis:
-                    self._seen_titles.add(packet.hypothesis[:100].strip().lower())
-                return packet
-            except Exception as exc:
-                logger.warning("Failed to build packet from fetched artifacts: %s", exc)
-
-        seed_hash = hashlib.sha256(
-            f"{hypothesis}:{iteration_id}:{len(self._seen_titles)}:{topic}".encode()
-        ).hexdigest()[:8]
-        fallback_text = (
-            f"Synthetic fallback exploration scaffold [iter={iteration_id or seed_hash}]; "
-            f"NOT external research evidence. Hypothesis context: {hypothesis}. "
-            f"Novelty seed: {seed_hash}."
-        )
-        fallback_bytes = fallback_text.encode("utf-8")
-        now = datetime.now(timezone.utc)
-        fallback_artifact = SourceArtifact(
-            source_id="source-fallback",
-            uri="synthetic://research-fallback",
-            tier="synthetic-fallback",
-            retrieved_at=now,
-            content_type="text/plain",
-            sha256=hashlib.sha256(fallback_bytes).hexdigest(),
-            byte_size=len(fallback_bytes),
-            publication_date=None,
-            text=fallback_text,
-            evidence_quality=EvidenceQuality.SYNTHETIC_FALLBACK,
-        )
-        return self.packet_builder.build(
-            [fallback_artifact],
+        return _PacketAssembly(self).run(
+            source_uris=source_uris,
             hypothesis=hypothesis,
             contract=contract,
+            seen_titles=seen_titles,
+            seen_ids=seen_ids,
+            selected_index=selected_index,
             topic=topic,
+            rejection_reasons=rejection_reasons,
             objective=objective,
             packet_id=packet_id,
             hypothesis_id=hypothesis_id,
@@ -402,117 +657,20 @@ class ResearchAgent:
         catalog: Any | None = None,
     ) -> ResearchPacket | None:
         """Resolve graph input without allowing research to invoke external writes."""
-        self.load_seen_memory(
-            memory=memory, seen_titles=seen_titles, seen_uris=seen_uris
+        return _PacketResolution(self).run(
+            existing=existing,
+            seed=seed,
+            topic=topic,
+            provider=provider,
+            category=category,
+            force_refresh=force_refresh,
+            rejection_reasons=rejection_reasons,
+            memory=memory,
+            seen_titles=seen_titles,
+            seen_uris=seen_uris,
+            goal=goal,
+            catalog=catalog,
         )
-
-        topic_changed = False
-        if existing is not None and topic:
-            existing_hyp = (
-                str(getattr(existing, "hypothesis", "") or "").strip().lower()
-            )
-            top_lower = topic.strip().lower()
-            if (
-                existing_hyp
-                and top_lower
-                and top_lower not in existing_hyp
-                and existing_hyp not in top_lower
-            ):
-                topic_changed = True
-
-        has_rejections = bool(rejection_reasons)
-        should_refresh = (
-            existing is None or force_refresh or topic_changed or has_rejections
-        )
-
-        # Respect explicit seed packet if passed without rejection/refresh
-        if (
-            seed is not None
-            and existing is None
-            and not force_refresh
-            and not has_rejections
-            and not topic_changed
-        ):
-            return seed
-
-        # Pure-LLM Research Priority (Single Source of Truth inside LangGraph node)
-        mode = getattr(self.settings, "research_engine_mode", "pure_llm")
-        if mode == "pure_llm":
-            if (
-                should_refresh or existing is None
-            ) and self.research_generator is not None:
-                max_retries = 3
-                for attempt in range(max_retries):
-                    try:
-                        pure_packet = self.synthesize_pure_llm_packet(
-                            topic=topic or (str(category) if category else None),
-                            goal=goal,
-                            memory=memory,
-                            catalog=catalog,
-                        )
-                        if pure_packet is not None:
-                            return pure_packet
-                    except Exception as exc:
-                        logger.warning(
-                            "Pure LLM research synthesis attempt %d/%d failed: %s",
-                            attempt + 1,
-                            max_retries,
-                            exc,
-                        )
-                        if attempt == max_retries - 1:
-                            logger.error(
-                                "All Pure LLM research synthesis attempts failed."
-                            )
-
-            # Fail-Closed enforcement: Never fallback to external paper fetching in pure_llm mode
-            if existing is not None and not force_refresh and not has_rejections:
-                return existing
-            return None
-
-        # Non-pure_llm legacy branch (paper_fetch / hybrid)
-        if should_refresh:
-            if provider is not None:
-                fresh_packet = provider(topic)
-                if fresh_packet is not None:
-                    return fresh_packet
-
-            if existing is not None or force_refresh or has_rejections:
-                self._retrigger_count += 1
-                start_offset = (self._retrigger_count * 20) % 200
-                try:
-                    from brain_research.application.sources import (
-                        build_research_sources,
-                    )
-
-                    topic_arg = (str(category) if category else None) or topic or None
-                    novel_uris = build_research_sources(
-                        topic=topic_arg,
-                        hypothesis=topic or None,
-                        start_index=start_offset,
-                        max_results=3,
-                        rejection_reasons=rejection_reasons,
-                    )
-                    if novel_uris:
-                        fresh_packet = self.build_packet(
-                            novel_uris,
-                            hypothesis=topic or "Novel Quantitative Signal",
-                            topic=topic_arg,
-                            rejection_reasons=rejection_reasons,
-                        )
-                        if fresh_packet is not None:
-                            return fresh_packet
-                except Exception as exc:
-                    logger.warning(
-                        "Failed to build refreshed packet on re-trigger: %s", exc
-                    )
-
-        if existing is not None:
-            return existing
-        if seed is not None:
-            return seed
-        if provider is not None:
-            return provider(topic)
-        return None
 
 
 def _source_tier(uri: str) -> str:
