@@ -23,7 +23,7 @@ Audit sau PR #2 cho thấy ADR-76/212 chưa được thực thi hết: `AlphaGen
 3. **Ngữ cảnh LLM chỉ chứa quan sát**: xóa `OperatorFamilyRecommendation` và toàn bộ gợi ý họ toán tử; các nhãn `Fix:` trong compact feedback, lesson của semantic memory, hint của validator được thay bằng `Diagnostic:` nêu số liệu quan sát so với ngưỡng policy. Con số trong văn bản prompt lấy từ policy, không hardcode.
 4. **Một nguồn ngưỡng**: `domain/policy_thresholds.resolve_policy_thresholds(policy, settings)` (policy → Settings → default của field). Kết quả chỉ-theo-Settings được cache theo biến môi trường `EVALUATION_*`/`ALPHA_INVERSION_MAX_SHARPE` và mtime `.env`. Thêm `Settings.alpha_inversion_max_sharpe` và dải “promising” (`PROMISING_MARGIN`).
 5. **Không nuốt lỗi âm thầm**: mọi `except Exception: pass/continue` ghi `logger.debug(..., exc_info=True)`.
-6. **Node mỏng**: `data_cartographer`, `planner_agent`, `dedupe`, `static_validate` ≤ 100 dòng; logic nằm trong helper/service (`CandidateDeduper`, `StaticCandidateValidator`).
+6. **Node mỏng**: mọi hàm dưới `graph/` ≤ 100 dòng. Các thân node khổng lồ được chuyển thành method-object theo pha (`ExpressionGenerationStage`, `_ResearchDecisionStage`, `_HypothesisStage`, `_EvaluateStage`, `_AnalyzeStage`, `_BrowserSimulateStage`, `_PersistMemoryStage`, `_OptimizeStage`, `_RobustnessStage`, `_BrowserSubmitStage`, `_GenerationPass`); wiring của `build_autonomous_workflow` dùng bảng dữ liệu. Hành vi giữ nguyên (đồ thị tự động có cùng tập node/cạnh).
 
 ## 3. Hệ quả
 
@@ -33,6 +33,6 @@ Audit sau PR #2 cho thấy ADR-76/212 chưa được thực thi hết: `AlphaGen
 
 ## 4. Nợ kỹ thuật còn lại (chưa thuộc ADR này)
 
-- `_expression_agent.node` (~1.600 dòng), `_inner_research_decision_impl`, `_hypothesis_agent`, `AlphaGenerator.generate` và ~100 hàm > 150 dòng cần tách theo pha trong các thay đổi riêng, mỗi lần một hàm kèm test hồi quy.
+- ~100 hàm > 100 dòng ngoài `graph/` (`context_compiler.retrieve_semantic_fields`, `tracing._extract_node_output_summary`, `api.create_app`, `optimizer.optimize`, `domain/alpha._validate_cached`, `service._run_once_impl`, …) cần tách theo pha trong các thay đổi riêng, mỗi lần một hàm kèm test hồi quy.
 - `AlphaPromotionPolicy` vẫn có default riêng (`min_fitness=0.70`) khác Settings; cần quyết định nghiệp vụ.
 - Trường `ResearchMemory.catalog_operators` giữ lại vì schema persisted (`extra="forbid"`).

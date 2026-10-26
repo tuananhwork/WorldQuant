@@ -155,70 +155,46 @@ class _GenerationPass:
         self.failure_context = failure_context
         self.kwargs = kwargs
         self.actual_packet: ResearchPacket
-        self._unpack_request()
-
-        self._init_generation_context()
-
-        self._resolve_allocation_fields()
-        # ADR-131: Enforce hard minimum coverage (0.65 for TOP3000 / standard universes)
-        # to eliminate low-coverage datafields that cause NaN dropping on large cross-sections.
-        self._resolve_field_scope()
-
-        self._select_prompt_fields()
-        self._read_intent_bindings()
-
-        self._apply_intent_compatibility()
-        self._derive_allowed_context_fields()
-        self._build_intent_contract_section()
-
-        self._build_feedback_sections()
-
-        self._build_failure_and_catalog_sections()
-
-        self._build_allocation_section()
-
-        self._assemble_runtime_prompt()
-
-        # Determine normalized trade polarity (ADR-202)
-        self._append_polarity_directive()
-
-        # Concept-to-Datafield Interaction Mapping (ADR-202)
-        self._append_concept_sections()
-
-        self._append_feedback_sections()
-
-        self._finalize_prompt()
-        # The selector/compiler is the sole compatibility authority. Never
-        # recompute from selected fields here: doing so can erase mandatory
-        # driver failures (for example an unsupported SHORT_INTEREST category).
-        self._normalize_compatibility()
-
-        # ADR-205: Execute via typed AlphaGenerationTask with reprompting
-        self._build_prompt_metadata()
-        self._run_generation_task()
-        self._collect_historical_expressions()
-
-        # Historical structural fingerprints (topology skeletons) should only track
-        # prior experiments belonging to the active hypothesis scope.
-        # Global excluded_expressions from unrelated historical packets/categories must not ban
-        # standard group_neutralize/decay wrappers for a brand new hypothesis exploring fresh datafields!
-        self._collect_structural_fingerprints()
-
-        # The live model can satisfy the semantic contract with an unstable
-
-        # Derive catalog operator families/categories
-        self._validate_response_expressions()
-
-        # Preserve LLM candidate ranking order for hygienic expressions
-        self._filter_hygienic_expressions()
-
-        # In real rollout modes, semantic admission is evaluated across the
-        # whole LLM batch before the first candidate is exposed downstream.
-        # This prevents a syntactically valid but partial first expression
-        # from hiding a later compliant expression.
-        self._apply_semantic_gate()
-
-        self._compile_candidates()
+        for phase in (
+            self._unpack_request,
+            self._init_generation_context,
+            self._resolve_allocation_fields,
+            # ADR-131: hard minimum field coverage keeps low-coverage datafields
+            # from causing NaN dropping on large cross-sections.
+            self._resolve_field_scope,
+            self._select_prompt_fields,
+            self._read_intent_bindings,
+            self._apply_intent_compatibility,
+            self._derive_allowed_context_fields,
+            self._build_intent_contract_section,
+            self._build_feedback_sections,
+            self._build_failure_and_catalog_sections,
+            self._build_allocation_section,
+            self._assemble_runtime_prompt,
+            # ADR-202: normalized trade polarity and concept-to-datafield mapping.
+            self._append_polarity_directive,
+            self._append_concept_sections,
+            self._append_feedback_sections,
+            self._finalize_prompt,
+            # The selector/compiler is the sole compatibility authority; never
+            # recompute from selected fields here (it can erase mandatory driver
+            # failures such as an unsupported SHORT_INTEREST category).
+            self._normalize_compatibility,
+            # ADR-205: typed AlphaGenerationTask with reprompting.
+            self._build_prompt_metadata,
+            self._run_generation_task,
+            self._collect_historical_expressions,
+            # Structural fingerprints track only the active hypothesis scope;
+            # unrelated excluded expressions must not ban standard wrappers.
+            self._collect_structural_fingerprints,
+            self._validate_response_expressions,
+            self._filter_hygienic_expressions,
+            # Semantic admission is evaluated across the whole LLM batch before
+            # the first candidate is exposed downstream.
+            self._apply_semantic_gate,
+            self._compile_candidates,
+        ):
+            phase()
 
         return self._build_result()
 
