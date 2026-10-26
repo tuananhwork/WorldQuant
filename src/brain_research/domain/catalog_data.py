@@ -1978,33 +1978,29 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     return "MARKET_DAILY"
 
 
-def infer_field_handling_hint(
+_FIELD_CHARACTERISTICS: dict[str, str] = {
+    "VECTOR_AGGREGATE": "Vector-valued field; the platform requires a vec_* aggregation operator (vec_avg, vec_sum) to produce a matrix series before any other use",
+    "FLOW_QUARTERLY": "Sparse quarterly reporting flow; values are missing between report dates and scale with company size",
+    "POINT_IN_TIME_STOCK": "Point-in-time balance-sheet quantity; sparse between reports and dimensional in scale",
+    "OPTIONS_IMPLIED_VOLATILITY": "Daily implied-volatility surface; noisy at daily frequency",
+    "OPTIONS_MARKET": "Daily options-market quantity; noisy at daily frequency",
+    "DAILY_HIGH_NOISE": "High day-to-day noise at daily frequency",
+    "POINT_IN_TIME_ESTIMATE": "Analyst estimate series; revisions arrive at irregular dates and scale with company size",
+    "GROUP_CLASSIFICATION": "Classification identifier; valid as the grouping argument of group operators",
+    "FINANCIAL_RATIO": "Pre-computed ratio",
+    "MARKET_DAILY": "Daily market series with day-to-day noise",
+}
+
+
+def infer_field_characteristics(
     name: str, category: str = "", nature: str = "", data_type: str = ""
 ) -> str:
-    """Generate safe preprocessing and denominator hygiene hints based on field nature."""
+    """Describe observable data characteristics (frequency, sparsity, scale); never an operator choice."""
     if not nature:
         nature = infer_field_nature(name, category, data_type)
-
-    if nature == "VECTOR_AGGREGATE":
-        return "Vector data; aggregate into a continuous matrix series using vec_avg(x) or vec_sum(x) before applying time-series or cross-sectional operators"
-    elif nature == "FLOW_QUARTERLY":
-        return "Apply ts_backfill for sparse quarterly reporting; normalize by scale denominator or cross-sectional rank"
-    elif nature == "POINT_IN_TIME_STOCK":
-        return "Apply ts_backfill for point-in-time balance sheet reporting; suitable as scale denominator"
-    elif nature in ("OPTIONS_IMPLIED_VOLATILITY", "OPTIONS_MARKET"):
-        return "Smooth daily implied volatility surface; normalize cross-sectionally or protect ratio denominator"
-    elif nature == "DAILY_HIGH_NOISE":
-        return "Apply rolling average smoothing to suppress noise; normalize with rank or group_zscore"
-    elif nature == "POINT_IN_TIME_ESTIMATE":
-        return "Measure revision momentum with ts_delta or ts_zscore; normalize by scale denominator"
-    elif nature == "GROUP_CLASSIFICATION":
-        return "Use as classification identifier in group_rank, group_neutralize, or group_mean"
-    elif nature == "FINANCIAL_RATIO":
-        return "Pre-computed ratio; apply cross-sectional rank or time-series standardization"
-    elif nature == "MARKET_DAILY":
-        return "Smooth daily noise with ts_decay_linear or ts_mean; normalize cross-sectionally with rank or group_rank"
-    else:
-        return "Normalize cross-sectionally or protect scale denominator"
+    return _FIELD_CHARACTERISTICS.get(
+        nature, "Scale-dependent field; units are not specified"
+    )
 
 
 def infer_field_metadata(name: str) -> tuple[str, str, str]:

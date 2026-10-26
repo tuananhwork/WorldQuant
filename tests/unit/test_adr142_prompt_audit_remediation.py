@@ -30,7 +30,7 @@ from brain_research.application.pipeline_contracts import (
 )
 from brain_research.domain.alpha import default_catalog, resolve_active_catalog
 from brain_research.domain.catalog_data import (
-    infer_field_handling_hint,
+    infer_field_characteristics,
     infer_field_nature,
 )
 from brain_research.domain.models import (
@@ -64,13 +64,13 @@ def _make_packet() -> ResearchPacket:
     )
 
 
-def test_vector_fields_nature_and_handling_hint_requires_vec_aggregation() -> None:
+def test_vector_fields_nature_and_characteristics_require_vec_aggregation() -> None:
     """CRITICAL-01: Vector fields must be classified as VECTOR_AGGREGATE and require vec_avg/vec_sum."""
     assert (
         infer_field_nature("anl4_ads1detailafv110_estvalue", "Analyst", "vector")
         == "VECTOR_AGGREGATE"
     )
-    hint = infer_field_handling_hint(
+    hint = infer_field_characteristics(
         "anl4_ads1detailafv110_estvalue", "Analyst", "VECTOR_AGGREGATE"
     )
     assert "vec_avg" in hint and "vec_sum" in hint

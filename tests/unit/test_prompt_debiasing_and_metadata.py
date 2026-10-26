@@ -32,7 +32,7 @@ from brain_research.application.research_synthesis import (
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.catalog_data import (
-    infer_field_handling_hint,
+    infer_field_characteristics,
     infer_field_nature,
 )
 from brain_research.domain.memory import ResearchMemory
@@ -59,9 +59,13 @@ class MockLLMClient:
         self.response = response
 
     def complete_json(
-        self, *, system: str, user: str, response_model: type, temperature: float = 0.7,
+        self,
+        *,
+        system: str,
+        user: str,
+        response_model: type,
+        temperature: float = 0.7,
         **_kwargs: object,
-
     ) -> Any:
         self.last_system = system
         self.last_user = user
@@ -138,7 +142,11 @@ def test_abstract_operator_grammar_and_economic_intuition_guidelines() -> None:
     guidance = build_abstract_operator_grammar_and_intuition()
     assert "FASTEXPR GRAMMAR GUIDANCE" in guidance
     # Guidance stays structure-agnostic: no predefined economic archetypes.
-    for archetype in ("Quality & Profitability", "Value & Multiples", "Momentum & Trend"):
+    for archetype in (
+        "Quality & Profitability",
+        "Value & Multiples",
+        "Momentum & Trend",
+    ):
         assert archetype not in guidance
     # Must not contain concrete formula recipes
     assert lint_prompt_compliance(guidance) == []
@@ -205,35 +213,25 @@ def test_infer_field_nature_classification() -> None:
     assert infer_field_nature("subindustry") == "GROUP_CLASSIFICATION"
 
 
-def test_infer_field_handling_hints() -> None:
-    """Verify infer_field_handling_hint provides safe preprocessing advice."""
-    hint_flow = infer_field_handling_hint(
-        "sales", "FUNDAMENTAL_BASIC", "FLOW_QUARTERLY"
-    )
-    assert "ts_backfill" in hint_flow
-    assert "denominator" in hint_flow or "max(abs(" in hint_flow
-
-    hint_stock = infer_field_handling_hint(
-        "assets", "FUNDAMENTAL_BASIC", "POINT_IN_TIME_STOCK"
-    )
-    assert "ts_backfill" in hint_stock
-    assert "max(abs(" in hint_stock or "denominator" in hint_stock
-
-    hint_market = infer_field_handling_hint("close", "PRICE_VOLUME", "MARKET_DAILY")
-    assert (
-        "ts_decay_linear" in hint_market
-        or "ts_mean" in hint_market
-        or "rank" in hint_market
-    )
-
-    hint_group = infer_field_handling_hint(
-        "sector", "CLASSIFICATION", "GROUP_CLASSIFICATION"
-    )
-    assert "group" in hint_group.lower()
+_OPERATOR_NAMES = ("ts_backfill", "ts_decay_linear", "ts_mean", "group_zscore", "rank")
 
 
-def test_format_prompt_fields_includes_enriched_nature_and_handling_hints() -> None:
-    """Verify _format_prompt_fields injects structured nature and handling_hint into prompt context."""
+def test_infer_field_characteristics_describe_data_without_operators() -> None:
+    """Characteristics state observable data properties and never recommend operators."""
+    cases = [
+        ("sales", "FUNDAMENTAL_BASIC", "FLOW_QUARTERLY", "quarterly"),
+        ("assets", "FUNDAMENTAL_BASIC", "POINT_IN_TIME_STOCK", "balance-sheet"),
+        ("close", "PRICE_VOLUME", "MARKET_DAILY", "daily"),
+        ("sector", "CLASSIFICATION", "GROUP_CLASSIFICATION", "grouping"),
+    ]
+    for name, category, nature, keyword in cases:
+        text = infer_field_characteristics(name, category, nature)
+        assert keyword in text.lower()
+        assert not any(op in text for op in _OPERATOR_NAMES)
+
+
+def test_format_prompt_fields_includes_enriched_nature_and_characteristics() -> None:
+    """_format_prompt_fields injects structured nature and characteristics into prompt context."""
     catalog = default_catalog()
     fields = [
         "sales",
@@ -249,8 +247,8 @@ def test_format_prompt_fields_includes_enriched_nature_and_handling_hints() -> N
         "nature=FLOW_QUARTERLY" in formatted
         or "nature=POINT_IN_TIME_STOCK" in formatted
     )
-    assert "handling_hint=" in formatted
-    assert "max(abs(" in formatted or "ts_backfill" in formatted
+    assert "characteristics=" in formatted
+    assert not any(op in formatted for op in ("ts_backfill", "max(abs("))
     assert "sector [category=CLASSIFICATION" in formatted
 
 

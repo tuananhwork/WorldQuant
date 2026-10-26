@@ -628,8 +628,8 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
 
     def format_field(name: str, field: Any) -> str:
         from brain_research.domain.catalog_data import (
+            infer_field_characteristics,
             infer_field_frequency,
-            infer_field_handling_hint,
             infer_field_metadata,
             infer_field_nature,
         )
@@ -638,10 +638,10 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
             freq = infer_field_frequency(name)
             nature = infer_field_nature(name, inf_cat, inf_dtype)
-            hint = infer_field_handling_hint(name, inf_cat, nature)
+            characteristics = infer_field_characteristics(name, inf_cat, nature)
             return (
                 f"{name} [category={inf_cat}, type={inf_dtype}, nature={nature}, "
-                f"update_frequency={freq}, handling_hint={hint}, description={inf_desc}]"
+                f"update_frequency={freq}, characteristics={characteristics}, description={inf_desc}]"
             )
         raw_category = field_value(field, "category", "")
         category = (
@@ -676,14 +676,9 @@ def _format_prompt_fields(catalog: BrainCatalog | Any, field_names: list[str]) -
             if freq:
                 parts.append(f"update_frequency={freq}")
 
-        raw_hint = field_value(field, "handling_hint")
-        handling_hint = (
-            str(raw_hint).strip()
-            if raw_hint
-            else infer_field_handling_hint(name, category, nature)
+        parts.append(
+            f"characteristics={infer_field_characteristics(name, category, nature)}"
         )
-        if handling_hint:
-            parts.append(f"handling_hint={handling_hint}")
 
         metadata_fields = (
             ("unit", "unit"),
