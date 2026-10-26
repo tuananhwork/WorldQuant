@@ -307,6 +307,340 @@ def check_cross_correlation_decorrelation(
     return is_pass, max_corr, corr_id, rejection_reasons
 
 
+class _RobustnessAnalysis:
+    """Method-object form of `RobustnessAnalyzer.analyze`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "RobustnessAnalyzer") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        *,
+        candidate_id: str,
+        base_expression: str,
+        test_type: RobustnessTestType,
+        experiments: list[CandidateExperiment] | list[Experiment] | Any,
+        total_trials: int = 1,
+        all_trial_sharpes: list[float] | None = None,
+        base_sharpe: float | None = None,
+        max_drop_tolerance: float = 0.3,
+        min_configurations: int = 2,
+        min_pass_rate: float = 0.75,
+        ledger: GlobalExperimentLedger | Sequence[LedgerEntry] | None = None,
+        trial_policy: TrialAccountingPolicy | None = None,
+        scope_run_id: str | None = None,
+    ) -> RobustnessReport:
+        self.candidate_id = candidate_id
+        self.base_expression = base_expression
+        self.test_type = test_type
+        self.experiments = experiments
+        self.total_trials = total_trials
+        self.all_trial_sharpes = all_trial_sharpes
+        self.base_sharpe = base_sharpe
+        self.max_drop_tolerance = max_drop_tolerance
+        self.min_configurations = min_configurations
+        self.min_pass_rate = min_pass_rate
+        self.ledger = ledger
+        self.trial_policy = trial_policy
+        self.scope_run_id = scope_run_id
+        if not self.experiments:
+            return RobustnessReport(
+                candidate_id=self.candidate_id,
+                test_type=self.test_type,
+                base_expression=self.base_expression,
+                passed=False,
+                status=RobustnessStatus.NOT_TESTED,
+                configurations_tested=0,
+                summary="No robustness experiments executed.",
+            )
+
+        self._collect_trial_metrics()
+
+        self._score_configurations()
+
+        self._measure_stability()
+
+        # Deflated Sharpe Ratio calculation with Global Experiment Ledger integration
+        self._apply_deflated_sharpe()
+
+        # Multi-evidence requirement rule
+        self._classify_status()
+
+        return RobustnessReport(
+            candidate_id=self.candidate_id,
+            test_type=self.test_type,
+            base_expression=self.base_expression,
+            passed=self.passed,
+            status=self.status,
+            configurations_tested=self.total_tested,
+            passed_count=self.passed_count,
+            failed_count=self.failed_count,
+            pass_rate=self.pass_rate,
+            metric_stability=self.metric_stability,
+            deflated_sharpe_ratio=self.dsr,
+            parameter_cliff_detected=self.cliff_detected,
+            failure_patterns=self.all_failures,
+            confidence=self.confidence,
+            evidences=self.evidences,
+            global_ledger_report=self.global_report,
+            effective_trials=self.eff_trials,
+            total_raw_attempts=self.raw_attempts,
+            unique_candidates=self.unique_cands,
+            details={
+                "metric_stability": self.metric_stability,
+                "pass_rate": self.pass_rate,
+                "tested_configurations": self.total_tested,
+                "deflated_sharpe_ratio": self.dsr,
+                "parameter_cliff_detected": self.cliff_detected,
+                "effective_trials": self.eff_trials,
+            },
+            summary=self.summary,
+        )
+
+    def _collect_trial_metrics(self) -> None:
+        """Collect Sharpe and turnover values across configurations."""
+        self.evidences: list[RobustnessEvidence] = []
+        self.sharpe_values: list[float] = []
+        self.turnover_values: list[float] = []
+        self.all_failures: list[str] = []
+
+        for self.exp in self.experiments:
+            self.metrics = self.exp.metrics if hasattr(self.exp, "metrics") else {}
+            self.s = self.metrics.get("sharpe")
+            if self.s is not None and isinstance(self.s, (int, float)):
+                self.sharpe_values.append(float(self.s))
+            self.t = self.metrics.get("turnover")
+            if self.t is not None and isinstance(self.t, (int, float)):
+                self.turnover_values.append(float(self.t))
+
+        self.effective_base_sharpe = (
+            self.base_sharpe
+            if self.base_sharpe is not None
+            else (
+                self.sharpe_values[0]
+                if self.sharpe_values
+                else resolve_policy_thresholds().min_sharpe
+            )
+        )
+
+    def _score_configurations(self) -> None:
+        """Score each configuration and record its evidence."""
+        self.passed_count = 0
+        for self.exp in self.experiments:
+            self.metrics = self.exp.metrics if hasattr(self.exp, "metrics") else {}
+            self.passed = (
+                self.exp.evaluation.passed
+                if (hasattr(self.exp, "evaluation") and self.exp.evaluation)
+                else False
+            )
+            self.s = self.metrics.get("sharpe")
+            # If not passed under strict IS qualification policy, check relative drop tolerance
+            # for robustness variants (parameter perturbation, decay variations).
+            # A parameter perturbation is robust if it preserves positive Sharpe and does not drop
+            # by more than max_drop_tolerance (e.g. 30%) from base_sharpe.
+            if (
+                not self.passed
+                and self.test_type
+                in (
+                    RobustnessTestType.PARAMETER_PERTURBATION,
+                    RobustnessTestType.DECAY,
+                )
+                and self.s is not None
+                and isinstance(self.s, (int, float))
+            ):
+                self.s_float = float(self.s)
+                if self.s_float > 0.0 and self.effective_base_sharpe > 0.0:
+                    self.rel_drop = (
+                        self.effective_base_sharpe - self.s_float
+                    ) / self.effective_base_sharpe
+                    if self.rel_drop <= self.max_drop_tolerance:
+                        self.passed = True
+
+            if self.passed:
+                self.passed_count += 1
+            self.rej_reasons = (
+                list(self.exp.rejection_reasons)
+                if hasattr(self.exp, "rejection_reasons")
+                else []
+            )
+            for self.r in self.rej_reasons:
+                if self.r not in self.all_failures:
+                    self.all_failures.append(self.r)
+
+            self.cfg_dict = getattr(self.exp, "experiment_config", {}) or {}
+            self.cfg_name = self.cfg_dict.get(
+                "configuration_name", f"variant-{len(self.evidences) + 1}"
+            )
+            self.expr_str = (
+                self.exp.candidate.expression
+                if hasattr(self.exp, "candidate")
+                else getattr(self.exp, "expression", self.base_expression)
+            )
+            self.evidences.append(
+                RobustnessEvidence(
+                    configuration_name=str(self.cfg_name),
+                    parameter_key=str(self.cfg_dict.get("parameter_key", "")),
+                    parameter_value=self.cfg_dict.get("parameter_value"),
+                    expression=self.expr_str,
+                    metrics=dict(self.metrics),
+                    passed=self.passed,
+                    rejection_reasons=self.rej_reasons,
+                )
+            )
+
+    def _measure_stability(self) -> None:
+        """Compute the pass rate and metric stability, detecting performance cliffs."""
+        self.total_tested = len(self.evidences)
+        self.failed_count = self.total_tested - self.passed_count
+        self.pass_rate = (
+            round(self.passed_count / self.total_tested, 3)
+            if self.total_tested > 0
+            else 0.0
+        )
+
+        self.metric_stability: dict[str, float] = {}
+        self.cliff_detected = False
+        if self.sharpe_values:
+            self.mean_s = statistics.mean(self.sharpe_values)
+            self.metric_stability["mean_sharpe"] = round(self.mean_s, 3)
+            self.std_s = (
+                statistics.stdev(self.sharpe_values)
+                if len(self.sharpe_values) > 1
+                else 0.0
+            )
+            self.metric_stability["sharpe_std_dev"] = round(self.std_s, 3)
+            # Parameter cliff: min sharpe is less than 50% of peak sharpe
+            self.max_s = max(self.sharpe_values)
+            self.min_s = min(self.sharpe_values)
+            if self.max_s >= resolve_policy_thresholds().min_sharpe and self.min_s < (
+                0.50 * self.max_s
+            ):
+                self.cliff_detected = True
+                if "PARAMETER_CLIFF_OVERFIT" not in self.all_failures:
+                    self.all_failures.append("PARAMETER_CLIFF_OVERFIT")
+
+        if self.turnover_values:
+            self.metric_stability["mean_turnover"] = round(
+                statistics.mean(self.turnover_values), 3
+            )
+
+    def _apply_deflated_sharpe(self) -> None:
+        """Deflate the Sharpe against the experiment ledger and flag selection bias."""
+        self.ledger_obj: GlobalExperimentLedger
+        if isinstance(self.ledger, GlobalExperimentLedger):
+            self.ledger_obj = self.ledger
+        elif isinstance(self.ledger, Sequence):
+            self.ledger_obj = GlobalExperimentLedger(entries=list(self.ledger))
+        else:
+            self.ledger_obj = GlobalExperimentLedger()
+            for self.exp in self.experiments:
+                self.m = self.exp.metrics if hasattr(self.exp, "metrics") else {}
+                self.s = self.m.get("sharpe")
+                self.ledger_obj.record_event(
+                    LedgerEntry(
+                        entry_id=f"entry-{getattr(self.exp, 'experiment_id', id(self.exp))}",
+                        run_id=self.scope_run_id or "local-run",
+                        event_type=LedgerEventType.SIMULATION_COMPLETED
+                        if self.s is not None
+                        else LedgerEventType.SIMULATION_FAILED,
+                        candidate_id=self.exp.candidate.candidate_id
+                        if hasattr(self.exp, "candidate")
+                        else self.candidate_id,
+                        expression=getattr(
+                            self.exp, "expression", self.base_expression
+                        ),
+                        metrics=dict(self.m),
+                        rejection_reasons=list(
+                            getattr(self.exp, "rejection_reasons", [])
+                        ),
+                        status="PASSED"
+                        if (
+                            hasattr(self.exp, "evaluation")
+                            and self.exp.evaluation
+                            and self.exp.evaluation.passed
+                        )
+                        else "FAILED",
+                    )
+                )
+
+        self.base_sharpe = self.effective_base_sharpe
+        self.global_report = DeflatedSharpeCalculator.compute_dsr_with_ledger(
+            observed_sharpe=self.base_sharpe,
+            ledger=self.ledger_obj,
+            policy=self.trial_policy or TrialAccountingPolicy(),
+            n_trials=max(self.total_trials, len(self.experiments)),
+            all_trial_sharpes=self.all_trial_sharpes or self.sharpe_values,
+            candidate_id=self.candidate_id,
+            scope_run_id=self.scope_run_id,
+        )
+        self.dsr = self.global_report.deflated_sharpe_ratio
+        self.eff_trials = self.global_report.trial_accounting.effective_trials
+        self.raw_attempts = self.global_report.trial_accounting.raw_attempts
+        self.unique_cands = self.global_report.trial_accounting.unique_candidates
+
+        if self.dsr < 0.80 and "SELECTION_BIAS_HIGH_DSR_FAIL" not in self.all_failures:
+            self.all_failures.append("SELECTION_BIAS_HIGH_DSR_FAIL")
+
+    def _classify_status(self) -> None:
+        """Classify robust, fragile or inconclusive from pass rate and cliffs."""
+        if self.total_tested < self.min_configurations:
+            self.status = RobustnessStatus.INCONCLUSIVE
+            self.confidence = 0.40
+            self.passed = False
+            self.summary = (
+                f"Robustness test INCONCLUSIVE: only {self.total_tested} tested "
+                f"(minimum {self.min_configurations} required for multi-evidence)."
+            )
+        elif (
+            self.pass_rate >= self.min_pass_rate
+            and not self.cliff_detected
+            and self.dsr >= 0.85
+        ):
+            self.status = RobustnessStatus.ROBUST
+            self.confidence = round(
+                min(0.98, 0.65 + 0.05 * self.total_tested + 0.20 * self.dsr), 2
+            )
+            self.passed = True
+            self.mean_s = self.metric_stability.get("mean_sharpe", 0.0)
+            self.std_s = self.metric_stability.get("sharpe_std_dev", 0.0)
+            self.summary = (
+                f"Alpha validated as ROBUST across {self.total_tested} configs with "
+                f"{self.pass_rate * 100:.1f}% pass rate (N_eff={self.eff_trials}). Mean Sharpe={self.mean_s:.2f} "
+                f"(std={self.std_s:.2f}), DSR={self.dsr:.2f}."
+            )
+        elif (
+            (
+                (self.metric_stability.get("mean_sharpe", 0.0) >= 1.70)
+                or (bool(self.sharpe_values) and max(self.sharpe_values) >= 1.80)
+            )
+            and self.pass_rate >= 0.60
+            and not self.cliff_detected
+            and self.dsr >= 0.80
+        ):
+            # ADR-196: Soft robustness parity for elite alphas with pass_rate >= 60%
+            self.status = RobustnessStatus.ROBUST
+            self.confidence = round(
+                min(0.95, 0.60 + 0.05 * self.total_tested + 0.15 * self.dsr), 2
+            )
+            self.passed = True
+            self.mean_s = self.metric_stability.get("mean_sharpe", 0.0)
+            self.std_s = self.metric_stability.get("sharpe_std_dev", 0.0)
+            self.summary = (
+                f"Alpha validated as ROBUST (Elite Soft Parity) across {self.total_tested} configs with "
+                f"{self.pass_rate * 100:.1f}% pass rate (N_eff={self.eff_trials}). Mean Sharpe={self.mean_s:.2f} "
+                f"(std={self.std_s:.2f}), DSR={self.dsr:.2f}."
+            )
+        else:
+            self.status = RobustnessStatus.FRAGILE
+            self.confidence = round(min(0.90, 0.60 + 0.10 * self.failed_count), 2)
+            self.passed = False
+            self.summary = (
+                f"Alpha failed robustness (FRAGILE): {self.failed_count}/{self.total_tested} "
+                f"failed ({self.pass_rate * 100:.1f}% pass rate, DSR={self.dsr:.2f}). "
+                f"Failures: {', '.join(self.all_failures) or 'None'}."
+            )
+
+
 class RobustnessAnalyzer:
     """Synthesizes evidence from multiple robustness test variants and computes DSR.
 
@@ -347,257 +681,20 @@ class RobustnessAnalyzer:
         trial_policy: TrialAccountingPolicy | None = None,
         scope_run_id: str | None = None,
     ) -> RobustnessReport:
-        if not experiments:
-            return RobustnessReport(
-                candidate_id=candidate_id,
-                test_type=test_type,
-                base_expression=base_expression,
-                passed=False,
-                status=RobustnessStatus.NOT_TESTED,
-                configurations_tested=0,
-                summary="No robustness experiments executed.",
-            )
-
-        evidences: list[RobustnessEvidence] = []
-        sharpe_values: list[float] = []
-        turnover_values: list[float] = []
-        all_failures: list[str] = []
-
-        for exp in experiments:
-            metrics = exp.metrics if hasattr(exp, "metrics") else {}
-            s = metrics.get("sharpe")
-            if s is not None and isinstance(s, (int, float)):
-                sharpe_values.append(float(s))
-            t = metrics.get("turnover")
-            if t is not None and isinstance(t, (int, float)):
-                turnover_values.append(float(t))
-
-        effective_base_sharpe = (
-            base_sharpe
-            if base_sharpe is not None
-            else (
-                sharpe_values[0]
-                if sharpe_values
-                else resolve_policy_thresholds().min_sharpe
-            )
-        )
-
-        passed_count = 0
-        for exp in experiments:
-            metrics = exp.metrics if hasattr(exp, "metrics") else {}
-            passed = (
-                exp.evaluation.passed
-                if (hasattr(exp, "evaluation") and exp.evaluation)
-                else False
-            )
-            s = metrics.get("sharpe")
-            # If not passed under strict IS qualification policy, check relative drop tolerance
-            # for robustness variants (parameter perturbation, decay variations).
-            # A parameter perturbation is robust if it preserves positive Sharpe and does not drop
-            # by more than max_drop_tolerance (e.g. 30%) from base_sharpe.
-            if (
-                not passed
-                and test_type
-                in (
-                    RobustnessTestType.PARAMETER_PERTURBATION,
-                    RobustnessTestType.DECAY,
-                )
-                and s is not None
-                and isinstance(s, (int, float))
-            ):
-                s_float = float(s)
-                if s_float > 0.0 and effective_base_sharpe > 0.0:
-                    rel_drop = (effective_base_sharpe - s_float) / effective_base_sharpe
-                    if rel_drop <= max_drop_tolerance:
-                        passed = True
-
-            if passed:
-                passed_count += 1
-            rej_reasons = (
-                list(exp.rejection_reasons) if hasattr(exp, "rejection_reasons") else []
-            )
-            for r in rej_reasons:
-                if r not in all_failures:
-                    all_failures.append(r)
-
-            cfg_dict = getattr(exp, "experiment_config", {}) or {}
-            cfg_name = cfg_dict.get(
-                "configuration_name", f"variant-{len(evidences) + 1}"
-            )
-            expr_str = (
-                exp.candidate.expression
-                if hasattr(exp, "candidate")
-                else getattr(exp, "expression", base_expression)
-            )
-            evidences.append(
-                RobustnessEvidence(
-                    configuration_name=str(cfg_name),
-                    parameter_key=str(cfg_dict.get("parameter_key", "")),
-                    parameter_value=cfg_dict.get("parameter_value"),
-                    expression=expr_str,
-                    metrics=dict(metrics),
-                    passed=passed,
-                    rejection_reasons=rej_reasons,
-                )
-            )
-
-        total_tested = len(evidences)
-        failed_count = total_tested - passed_count
-        pass_rate = round(passed_count / total_tested, 3) if total_tested > 0 else 0.0
-
-        metric_stability: dict[str, float] = {}
-        cliff_detected = False
-        if sharpe_values:
-            mean_s = statistics.mean(sharpe_values)
-            metric_stability["mean_sharpe"] = round(mean_s, 3)
-            std_s = statistics.stdev(sharpe_values) if len(sharpe_values) > 1 else 0.0
-            metric_stability["sharpe_std_dev"] = round(std_s, 3)
-            # Parameter cliff: min sharpe is less than 50% of peak sharpe
-            max_s = max(sharpe_values)
-            min_s = min(sharpe_values)
-            if max_s >= resolve_policy_thresholds().min_sharpe and min_s < (
-                0.50 * max_s
-            ):
-                cliff_detected = True
-                if "PARAMETER_CLIFF_OVERFIT" not in all_failures:
-                    all_failures.append("PARAMETER_CLIFF_OVERFIT")
-
-        if turnover_values:
-            metric_stability["mean_turnover"] = round(
-                statistics.mean(turnover_values), 3
-            )
-
-        # Deflated Sharpe Ratio calculation with Global Experiment Ledger integration
-        ledger_obj: GlobalExperimentLedger
-        if isinstance(ledger, GlobalExperimentLedger):
-            ledger_obj = ledger
-        elif isinstance(ledger, Sequence):
-            ledger_obj = GlobalExperimentLedger(entries=list(ledger))
-        else:
-            ledger_obj = GlobalExperimentLedger()
-            for exp in experiments:
-                m = exp.metrics if hasattr(exp, "metrics") else {}
-                s = m.get("sharpe")
-                ledger_obj.record_event(
-                    LedgerEntry(
-                        entry_id=f"entry-{getattr(exp, 'experiment_id', id(exp))}",
-                        run_id=scope_run_id or "local-run",
-                        event_type=LedgerEventType.SIMULATION_COMPLETED
-                        if s is not None
-                        else LedgerEventType.SIMULATION_FAILED,
-                        candidate_id=exp.candidate.candidate_id
-                        if hasattr(exp, "candidate")
-                        else candidate_id,
-                        expression=getattr(exp, "expression", base_expression),
-                        metrics=dict(m),
-                        rejection_reasons=list(getattr(exp, "rejection_reasons", [])),
-                        status="PASSED"
-                        if (
-                            hasattr(exp, "evaluation")
-                            and exp.evaluation
-                            and exp.evaluation.passed
-                        )
-                        else "FAILED",
-                    )
-                )
-
-        base_sharpe = effective_base_sharpe
-        global_report = DeflatedSharpeCalculator.compute_dsr_with_ledger(
-            observed_sharpe=base_sharpe,
-            ledger=ledger_obj,
-            policy=trial_policy or TrialAccountingPolicy(),
-            n_trials=max(total_trials, len(experiments)),
-            all_trial_sharpes=all_trial_sharpes or sharpe_values,
+        return _RobustnessAnalysis(self).run(
             candidate_id=candidate_id,
-            scope_run_id=scope_run_id,
-        )
-        dsr = global_report.deflated_sharpe_ratio
-        eff_trials = global_report.trial_accounting.effective_trials
-        raw_attempts = global_report.trial_accounting.raw_attempts
-        unique_cands = global_report.trial_accounting.unique_candidates
-
-        if dsr < 0.80 and "SELECTION_BIAS_HIGH_DSR_FAIL" not in all_failures:
-            all_failures.append("SELECTION_BIAS_HIGH_DSR_FAIL")
-
-        # Multi-evidence requirement rule
-        if total_tested < min_configurations:
-            status = RobustnessStatus.INCONCLUSIVE
-            confidence = 0.40
-            passed = False
-            summary = (
-                f"Robustness test INCONCLUSIVE: only {total_tested} tested "
-                f"(minimum {min_configurations} required for multi-evidence)."
-            )
-        elif pass_rate >= min_pass_rate and not cliff_detected and dsr >= 0.85:
-            status = RobustnessStatus.ROBUST
-            confidence = round(min(0.98, 0.65 + 0.05 * total_tested + 0.20 * dsr), 2)
-            passed = True
-            mean_s = metric_stability.get("mean_sharpe", 0.0)
-            std_s = metric_stability.get("sharpe_std_dev", 0.0)
-            summary = (
-                f"Alpha validated as ROBUST across {total_tested} configs with "
-                f"{pass_rate * 100:.1f}% pass rate (N_eff={eff_trials}). Mean Sharpe={mean_s:.2f} "
-                f"(std={std_s:.2f}), DSR={dsr:.2f}."
-            )
-        elif (
-            (
-                (metric_stability.get("mean_sharpe", 0.0) >= 1.70)
-                or (bool(sharpe_values) and max(sharpe_values) >= 1.80)
-            )
-            and pass_rate >= 0.60
-            and not cliff_detected
-            and dsr >= 0.80
-        ):
-            # ADR-196: Soft robustness parity for elite alphas with pass_rate >= 60%
-            status = RobustnessStatus.ROBUST
-            confidence = round(min(0.95, 0.60 + 0.05 * total_tested + 0.15 * dsr), 2)
-            passed = True
-            mean_s = metric_stability.get("mean_sharpe", 0.0)
-            std_s = metric_stability.get("sharpe_std_dev", 0.0)
-            summary = (
-                f"Alpha validated as ROBUST (Elite Soft Parity) across {total_tested} configs with "
-                f"{pass_rate * 100:.1f}% pass rate (N_eff={eff_trials}). Mean Sharpe={mean_s:.2f} "
-                f"(std={std_s:.2f}), DSR={dsr:.2f}."
-            )
-        else:
-            status = RobustnessStatus.FRAGILE
-            confidence = round(min(0.90, 0.60 + 0.10 * failed_count), 2)
-            passed = False
-            summary = (
-                f"Alpha failed robustness (FRAGILE): {failed_count}/{total_tested} "
-                f"failed ({pass_rate * 100:.1f}% pass rate, DSR={dsr:.2f}). "
-                f"Failures: {', '.join(all_failures) or 'None'}."
-            )
-
-        return RobustnessReport(
-            candidate_id=candidate_id,
-            test_type=test_type,
             base_expression=base_expression,
-            passed=passed,
-            status=status,
-            configurations_tested=total_tested,
-            passed_count=passed_count,
-            failed_count=failed_count,
-            pass_rate=pass_rate,
-            metric_stability=metric_stability,
-            deflated_sharpe_ratio=dsr,
-            parameter_cliff_detected=cliff_detected,
-            failure_patterns=all_failures,
-            confidence=confidence,
-            evidences=evidences,
-            global_ledger_report=global_report,
-            effective_trials=eff_trials,
-            total_raw_attempts=raw_attempts,
-            unique_candidates=unique_cands,
-            details={
-                "metric_stability": metric_stability,
-                "pass_rate": pass_rate,
-                "tested_configurations": total_tested,
-                "deflated_sharpe_ratio": dsr,
-                "parameter_cliff_detected": cliff_detected,
-                "effective_trials": eff_trials,
-            },
-            summary=summary,
+            test_type=test_type,
+            experiments=experiments,
+            total_trials=total_trials,
+            all_trial_sharpes=all_trial_sharpes,
+            base_sharpe=base_sharpe,
+            max_drop_tolerance=max_drop_tolerance,
+            min_configurations=min_configurations,
+            min_pass_rate=min_pass_rate,
+            ledger=ledger,
+            trial_policy=trial_policy,
+            scope_run_id=scope_run_id,
         )
 
 
