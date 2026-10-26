@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING, Any, Callable, Generator
 
 from brain_research.config import Settings, load_settings
+
+logger = logging.getLogger(__name__)
+
 
 if TYPE_CHECKING:
     from brain_research.graph.state import GraphState
@@ -48,7 +52,9 @@ def _configure_opentelemetry_context_safety() -> None:
                 return True
 
         otel_logger = logging.getLogger("opentelemetry.context")
-        if not any(isinstance(f, _OtelContextDetachFilter) for f in otel_logger.filters):
+        if not any(
+            isinstance(f, _OtelContextDetachFilter) for f in otel_logger.filters
+        ):
             otel_logger.addFilter(_OtelContextDetachFilter())
 
         orig_detach = opentelemetry.context.detach
@@ -66,6 +72,10 @@ def _configure_opentelemetry_context_safety() -> None:
 
             opentelemetry.context.detach = _safe_otel_detach
     except Exception:
+        logger.debug(
+            "Suppressed exception in _configure_opentelemetry_context_safety()",
+            exc_info=True,
+        )
         pass
 
 
@@ -94,6 +104,9 @@ def set_active_trace_context(trace_context: Any | None) -> Generator[None, None,
             try:
                 _ACTIVE_TRACE_CONTEXT.reset(token)
             except Exception:
+                logger.debug(
+                    "Suppressed exception in set_active_trace_context()", exc_info=True
+                )
                 pass
 
 
@@ -150,6 +163,7 @@ def _mark_observation_error(
             output=output,
         )
     except Exception:
+        logger.debug("Suppressed exception in _mark_observation_error()", exc_info=True)
         pass
 
 
@@ -278,6 +292,9 @@ def _activate_observation(observation: Any) -> Generator[None, None, None]:
             try:
                 _ACTIVE_TRACE_CONTEXT.reset(token)
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _activate_observation()", exc_info=True
+                )
                 pass
 
 
@@ -475,6 +492,9 @@ class LangfuseTracer:
                         if client is not None and hasattr(client, "flush"):
                             client.flush()
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in trace_run()", exc_info=True
+                        )
                         pass
                 yield obs
         except Exception as exc:
@@ -486,15 +506,18 @@ class LangfuseTracer:
                 try:
                     obs_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug("Suppressed exception in trace_run()", exc_info=True)
                     pass
             if prop_cm is not None:
                 try:
                     prop_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug("Suppressed exception in trace_run()", exc_info=True)
                     pass
             try:
                 client.flush()
             except Exception:
+                logger.debug("Suppressed exception in trace_run()", exc_info=True)
                 pass
 
     @classmethod
@@ -583,9 +606,7 @@ class LangfuseTracer:
             else None
         )
         gen_token = (
-            _ACTIVE_GENERATION_MANAGER.set(gen_mgr)
-            if gen_mgr is not None
-            else None
+            _ACTIVE_GENERATION_MANAGER.set(gen_mgr) if gen_mgr is not None else None
         )
         try:
             with _activate_observation(obs):
@@ -601,6 +622,9 @@ class LangfuseTracer:
                         if client is not None and hasattr(client, "flush"):
                             client.flush()
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in trace_iteration()", exc_info=True
+                        )
                         pass
                 yield obs
         except Exception as exc:
@@ -615,11 +639,17 @@ class LangfuseTracer:
                 try:
                     gen_mgr.close_active()
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in trace_iteration()", exc_info=True
+                    )
                     pass
             if gen_token is not None:
                 try:
                     _ACTIVE_GENERATION_MANAGER.reset(gen_token)
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in trace_iteration()", exc_info=True
+                    )
                     pass
             run_log.write(
                 "iteration_end",
@@ -630,16 +660,25 @@ class LangfuseTracer:
                 try:
                     obs_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in trace_iteration()", exc_info=True
+                    )
                     pass
             if prop_cm is not None:
                 try:
                     prop_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in trace_iteration()", exc_info=True
+                    )
                     pass
             if client is not None and not is_nested:
                 try:
                     client.flush()
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in trace_iteration()", exc_info=True
+                    )
                     pass
 
     @classmethod
@@ -694,6 +733,7 @@ class LangfuseTracer:
                 try:
                     obs_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug("Suppressed exception in trace_node()", exc_info=True)
                     pass
 
     @classmethod
@@ -746,6 +786,9 @@ class LangfuseTracer:
                 try:
                     obs_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in trace_generation()", exc_info=True
+                    )
                     pass
 
     @classmethod
@@ -801,6 +844,7 @@ class LangfuseTracer:
                 try:
                     obs_cm.__exit__(*exit_info)
                 except Exception:
+                    logger.debug("Suppressed exception in trace_span()", exc_info=True)
                     pass
 
     @classmethod
@@ -849,6 +893,7 @@ class LangfuseTracer:
         try:
             client.create_score(**score_kwargs)
         except Exception:
+            logger.debug("Suppressed exception in record_score()", exc_info=True)
             pass
 
     @classmethod
@@ -858,6 +903,7 @@ class LangfuseTracer:
             try:
                 client.flush()
             except Exception:
+                logger.debug("Suppressed exception in flush()", exc_info=True)
                 pass
 
 
@@ -887,6 +933,7 @@ def _safe_dict(data: Any, key: str | None = None) -> dict[str, Any]:
             if isinstance(dumped, dict):
                 return dumped
         except Exception:
+            logger.debug("Suppressed exception in _safe_dict()", exc_info=True)
             pass
     if hasattr(target, "__dict__"):
         return {k: v for k, v in target.__dict__.items() if not k.startswith("_")}
@@ -988,6 +1035,7 @@ def traced_graph_route(
                         }
                     )
                 except Exception:
+                    logger.debug("Suppressed exception in wrapped()", exc_info=True)
                     pass
             return target
 
@@ -2549,7 +2597,7 @@ class GenerationSpanManager:
                     val = float(cand_sharpe)
                     if self.best_sharpe is None or val > self.best_sharpe:
                         self.best_sharpe = val
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     pass
 
     def close_active(self, state: Any = None) -> None:
@@ -2591,16 +2639,27 @@ class GenerationSpanManager:
                         out_summary["experiment_count"] = exp_count
                     self.active_obs.update(output=out_summary)
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in close_active()", exc_info=True
+                    )
                     pass
             if self.active_obs_cm is not None:
                 try:
                     self.active_obs_cm.__exit__(None, None, None)
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in close_active()", exc_info=True
+                    )
                     pass
-            elif hasattr(self.active_obs, "end") and callable(getattr(self.active_obs, "end")):
+            elif hasattr(self.active_obs, "end") and callable(
+                getattr(self.active_obs, "end")
+            ):
                 try:
                     self.active_obs.end()
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in close_active()", exc_info=True
+                    )
                     pass
             self.active_obs = None
             self.active_obs_cm = None
@@ -2634,7 +2693,9 @@ def traced_graph_node(
             effective_ctx = state_trace_ctx or trace_context_for_state(active_ctx_var)
             gen_mgr = _ACTIVE_GENERATION_MANAGER.get()
             if gen_mgr is not None:
-                effective_ctx = gen_mgr.get_effective_trace_context(state, effective_ctx)
+                effective_ctx = gen_mgr.get_effective_trace_context(
+                    state, effective_ctx
+                )
             node_meta = _extract_node_trace_metadata(name, state)
 
             with LangfuseTracer.trace_node(
@@ -2718,6 +2779,9 @@ def traced_graph_node(
                                     "terminal_summary"
                                 ]
                             except Exception:
+                                logger.debug(
+                                    "Suppressed exception in wrapped()", exc_info=True
+                                )
                                 pass
 
                         output_summary = _extract_node_output_summary(
@@ -2845,6 +2909,7 @@ def traced_graph_node(
 
                         obs.update(output=output_summary, metadata=node_meta)
                     except Exception:
+                        logger.debug("Suppressed exception in wrapped()", exc_info=True)
                         pass
                 if isinstance(result, dict):
                     # Preserve the iteration trace_context across sibling nodes in the DAG

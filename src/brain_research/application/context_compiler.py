@@ -1634,6 +1634,10 @@ def retrieve_fields_by_vector_descriptions(
         vs_client = get_vector_store_client()
         vs_model = get_embedding_model()
     except Exception:
+        logger.debug(
+            "Suppressed exception in retrieve_fields_by_vector_descriptions()",
+            exc_info=True,
+        )
         pass
 
     # ADR-179: Concept-by-Concept Stratified Atomic Allocation
@@ -1663,6 +1667,10 @@ def retrieve_fields_by_vector_descriptions(
                             if picked_for_desc >= 2:
                                 break
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in retrieve_fields_by_vector_descriptions()",
+                        exc_info=True,
+                    )
                     pass
 
             # B. If this description still has 0 fields, query batch_search_field_descriptions
@@ -1679,6 +1687,10 @@ def retrieve_fields_by_vector_descriptions(
                             if picked_for_desc >= 2:
                                 break
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in retrieve_fields_by_vector_descriptions()",
+                        exc_info=True,
+                    )
                     pass
 
     # Global fallback if fewer than 3 fields selected across all descriptions
@@ -1692,6 +1704,10 @@ def retrieve_fields_by_vector_descriptions(
             for f in raw_vector_fields:
                 try_add(f)
         except Exception:
+            logger.debug(
+                "Suppressed exception in retrieve_fields_by_vector_descriptions()",
+                exc_info=True,
+            )
             pass
 
     # Check if a classification / grouping field is present

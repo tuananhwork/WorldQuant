@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import random
 import re
 from dataclasses import dataclass, field
@@ -23,6 +24,8 @@ from brain_research.application.pipeline_contracts import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.models import ResearchPacket
 
+logger = logging.getLogger(__name__)
+
 
 def _get_dynamic_prompt_fields() -> tuple[str, ...]:
     try:
@@ -32,6 +35,9 @@ def _get_dynamic_prompt_fields() -> tuple[str, ...]:
         if fields:
             return fields
     except Exception:
+        logger.debug(
+            "Suppressed exception in _get_dynamic_prompt_fields()", exc_info=True
+        )
         pass
     try:
         from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG

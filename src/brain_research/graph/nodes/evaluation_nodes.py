@@ -580,6 +580,10 @@ def _evaluate_impl(
                                 }
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in _evaluate_impl()",
+                                exc_info=True,
+                            )
                             pass
 
                     obs_id = (
@@ -767,6 +771,9 @@ def _evaluate_impl(
                             }
                         )
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in _evaluate_impl()", exc_info=True
+                        )
                         pass
 
                 obs_id = (

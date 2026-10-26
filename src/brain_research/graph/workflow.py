@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from datetime import timedelta
 from typing import Any, Callable, Literal, cast
@@ -55,6 +56,8 @@ from brain_research.graph.state import (
     make_terminal_summary,
     pipeline_mode_for_run,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def next_iteration_id(current_iteration_id: str | None) -> str:
@@ -237,6 +240,7 @@ def _with_event(
             if act_ctx:
                 trace_context.update(act_ctx)
         except Exception:
+            logger.debug("Suppressed exception in _with_event()", exc_info=True)
             pass
     if state.current_hypothesis is not None:
         trace_context["hypothesis_id"] = state.current_hypothesis.hypothesis_id

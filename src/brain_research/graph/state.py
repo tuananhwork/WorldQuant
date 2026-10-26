@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from datetime import datetime
 from typing import Any, NotRequired, TypedDict
@@ -49,6 +50,8 @@ from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision
 from brain_research.domain.robustness import RobustnessReport
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
+
+logger = logging.getLogger(__name__)
 
 
 class GraphState(TypedDict, total=False):
@@ -523,6 +526,9 @@ def adapt_legacy_checkpoint(state: GraphState | dict[str, Any]) -> dict[str, Any
             except Exception:
                 # A legacy hypothesis may intentionally be incomplete.  Keep
                 # it readable and let the new gate report the missing contract.
+                logger.debug(
+                    "Suppressed exception in adapt_legacy_checkpoint()", exc_info=True
+                )
                 pass
     return adapted
 

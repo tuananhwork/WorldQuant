@@ -824,6 +824,10 @@ def assemble_research_packet_from_llm_idea(
                         matched_fields.append(str(fname))
                         seen_matched_stems.add(f_stem)
         except Exception:
+            logger.debug(
+                "Suppressed exception in assemble_research_packet_from_llm_idea()",
+                exc_info=True,
+            )
             pass
 
     # Fallback to catalog category fields ONLY if both vector search AND idea keywords are sparse/empty

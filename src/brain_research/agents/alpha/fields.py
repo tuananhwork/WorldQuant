@@ -170,6 +170,9 @@ def _resolve_thematic_fields(
                     if f_name not in vector_field_names:
                         vector_field_names.append(f_name)
         except Exception:
+            logger.debug(
+                "Suppressed exception in _resolve_thematic_fields()", exc_info=True
+            )
             pass
 
     from brain_research.application.context_compiler import (

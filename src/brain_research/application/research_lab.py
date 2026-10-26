@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
@@ -59,6 +60,9 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.research import SourceArtifact, SourceSpec
 from brain_research.llm_contracts.base import StrictContractModel
+
+logger = logging.getLogger(__name__)
+
 
 MAX_INTENT_GUIDE_ENTRIES = 160
 
@@ -1048,6 +1052,7 @@ def _load_catalog(settings: Settings) -> BrainCatalog:
                 snapshot.read_text(encoding="utf-8")
             )
         except Exception:
+            logger.debug("Suppressed exception in _load_catalog()", exc_info=True)
             pass
     return default_catalog()
 

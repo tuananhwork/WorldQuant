@@ -6,6 +6,7 @@ multi-evidence synthesis for alpha candidate robustness testing.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import Any
 
@@ -28,6 +29,8 @@ from brain_research.domain.robustness import (
     RobustnessTestType,
 )
 from brain_research.domain.unit_validation import expression_validation_errors
+
+logger = logging.getLogger(__name__)
 
 
 class RobustnessService:
@@ -240,6 +243,9 @@ class RobustnessService:
                         }
                     )
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in run_progressive_suite()", exc_info=True
+                    )
                     pass
 
         univ_sharpe = float(univ_sim.metrics.get("sharpe", 0.0))
@@ -413,6 +419,10 @@ class RobustnessService:
                                 }
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in run_progressive_suite()",
+                                exc_info=True,
+                            )
                             pass
                 var_exp = CandidateExperiment(
                     candidate=var,

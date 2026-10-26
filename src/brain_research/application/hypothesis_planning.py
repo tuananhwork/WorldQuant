@@ -413,7 +413,9 @@ def normalize_hypothesis_formulation(
         )
         raw_statement = str(formulation.get("statement") or "")
         if target_universe:
-            raw_statement = normalize_hypothesis_universe(raw_statement, target_universe)
+            raw_statement = normalize_hypothesis_universe(
+                raw_statement, target_universe
+            )
         if not rationale:
             raise ValueError("hypothesis proposal is missing an economic rationale")
         form_dict = dict(formulation)

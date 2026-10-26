@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from typing import Any, Literal, Protocol, Sequence
 
@@ -38,6 +39,8 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     apply_metric_remediation,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _safe_candidate_id(
@@ -180,6 +183,7 @@ class AlphaAgent:
             try:
                 self.generator.temperature = max(0.0, min(float(temperature), 2.0))
             except Exception:
+                logger.debug("Suppressed exception in generate()", exc_info=True)
                 pass
 
         negative_constraints: list[str] = []

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 from typing import Any
 
 from brain_research.domain.alpha import (
@@ -18,6 +19,8 @@ from brain_research.domain.ast.parser import (
     _has_outer_matching_parens,
     parse_fast_expr,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def sanitize_ast_root_wrappers(
@@ -151,6 +154,9 @@ def sanitize_ast_root_wrappers(
         compiler = _get_default_compiler()
         compiler.validate(clean_expr)
     except Exception:
+        logger.debug(
+            "Suppressed exception in sanitize_ast_root_wrappers()", exc_info=True
+        )
         pass
 
     return clean_expr, clean_settings
@@ -306,5 +312,9 @@ def remove_duplicate_outer_neutralization(
         if val.valid:
             return val.normalized_expression
     except Exception:
+        logger.debug(
+            "Suppressed exception in remove_duplicate_outer_neutralization()",
+            exc_info=True,
+        )
         pass
     return expr

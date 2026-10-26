@@ -679,6 +679,7 @@ def _hypothesis_agent(
                 existing_f_ids.add(f_obj.finding_id)
                 mem_domain.findings.append(f_obj)
         except Exception:
+            logger.debug("Suppressed exception in _hypothesis_agent()", exc_info=True)
             pass
 
     positive_seeds, falsified_mechanisms = mem_domain.get_topic_scaffolded_findings(
@@ -1329,6 +1330,9 @@ def _hypothesis_agent(
                             if txt and txt not in existing_hyp_texts:
                                 existing_hyp_texts.append(txt)
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in _hypothesis_agent()", exc_info=True
+                        )
                         pass
 
                 prior_hyp_context = ""

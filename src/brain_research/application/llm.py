@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import random
 import re
@@ -16,6 +17,9 @@ from pydantic import BaseModel, ValidationError
 from brain_research.application.tracing import LangfuseTracer, compute_model_cost
 from brain_research.config import Settings
 from brain_research.llm_contracts.base import StepResult
+
+logger = logging.getLogger(__name__)
+
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -347,6 +351,9 @@ class OpenAICompatibleClient:
                                 update_kwargs["cost_details"] = cost_details
                             generation_obs.update(**update_kwargs)
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in complete_json()", exc_info=True
+                            )
                             pass
                     return result
                 except (
@@ -542,18 +549,21 @@ def _parse_json_content(content: Any) -> Any:
     try:
         return json.loads(cleaned)
     except Exception:
+        logger.debug("Suppressed exception in _parse_json_content()", exc_info=True)
         pass
     match_fenced = re.search(r"```(?:json)?\s*(.*?)\s*```", cleaned, flags=re.DOTALL)
     if match_fenced:
         try:
             return json.loads(match_fenced.group(1).strip())
         except Exception:
+            logger.debug("Suppressed exception in _parse_json_content()", exc_info=True)
             pass
     match_object = re.search(r"(\{.*\}|\[.*\])", cleaned, flags=re.DOTALL)
     if match_object:
         try:
             return json.loads(match_object.group(1).strip())
         except Exception:
+            logger.debug("Suppressed exception in _parse_json_content()", exc_info=True)
             pass
     return json.loads(cleaned)
 
@@ -610,6 +620,9 @@ def _first_cli_proxy_api_key(path: Path) -> str | None:
                 if first:
                     return first
     except Exception:
+        logger.debug(
+            "Suppressed exception in _first_cli_proxy_api_key()", exc_info=True
+        )
         pass
 
     in_api_keys = False

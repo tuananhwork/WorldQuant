@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -24,6 +25,8 @@ from brain_research.domain.models import (
 from brain_research.domain.models import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CatalogField(StrictModel):
@@ -1447,6 +1450,9 @@ def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
                 _ACTIVE_CATALOG_CACHE = cat
                 return cat.model_copy(deep=True)
         except Exception:
+            logger.debug(
+                "Suppressed exception in resolve_active_catalog()", exc_info=True
+            )
             pass
     return default_catalog()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
@@ -41,6 +42,9 @@ from brain_research.graph.state import (
 from brain_research.graph.workflow import (
     _run_budget_expired,
 )
+
+logger = logging.getLogger(__name__)
+
 
 # [GUARD:TERMINAL_STATUS] Single source of truth for statuses that must stop routing.
 _TERMINAL_RUN_STATUSES: frozenset[str] = frozenset(
@@ -979,6 +983,7 @@ def _persist_memory(
                             if fb.correlated_records and not corr_id:
                                 corr_id = fb.correlated_records[0].target_alpha_id
                     except Exception:
+                        logger.debug("Suppressed exception in node()", exc_info=True)
                         pass
 
                     memory.record_actual_correlation(
@@ -1203,6 +1208,7 @@ def _persist_memory(
                             }
                         )
                     except Exception:
+                        logger.debug("Suppressed exception in node()", exc_info=True)
                         pass
         return output
 

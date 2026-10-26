@@ -64,23 +64,27 @@ def _research_agent(
 
         mem_dict = auto._ensure_research_memory_loaded(current)
         target_univ = (
-            current.simulation_settings.get("universe")
-            if current.simulation_settings
-            else None
-        ) or (
-            current.research_goal.target_universe
-            if current.research_goal
-            else "TOP3000"
-        ) or "TOP3000"
+            (
+                current.simulation_settings.get("universe")
+                if current.simulation_settings
+                else None
+            )
+            or (
+                current.research_goal.target_universe
+                if current.research_goal
+                else "TOP3000"
+            )
+            or "TOP3000"
+        )
         target_reg = (
-            current.simulation_settings.get("region")
-            if current.simulation_settings
-            else None
-        ) or (
-            current.research_goal.target_region
-            if current.research_goal
-            else "USA"
-        ) or "USA"
+            (
+                current.simulation_settings.get("region")
+                if current.simulation_settings
+                else None
+            )
+            or (current.research_goal.target_region if current.research_goal else "USA")
+            or "USA"
+        )
         goal = current.research_goal or ResearchGoal(
             goal_id=f"goal-{current.run_id}",
             description=(

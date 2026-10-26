@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import re
 from collections import Counter
@@ -31,6 +32,8 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.predictive import PredictiveEvidence, score_candidate
+
+logger = logging.getLogger(__name__)
 
 
 class MemoryIsolationError(TypeError):
@@ -1440,6 +1443,10 @@ class ResearchMemory(StrictModel):
                         }
                     ]
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in hydrate_from_submitted_alphas()",
+                        exc_info=True,
+                    )
                     pass
 
             self.submitted_alphas.append(

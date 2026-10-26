@@ -1200,6 +1200,10 @@ def remediate_raw_fundamental_fields(
                 if v.valid:
                     return v.normalized_expression
             except Exception:
+                logger.debug(
+                    "Suppressed exception in remediate_raw_fundamental_fields()",
+                    exc_info=True,
+                )
                 continue
         return expr
     except Exception:
@@ -1330,6 +1334,10 @@ def generate_near_miss_parameter_variants(
                             seen.add(val_w.normalized_expression)
                             variants.append(val_w.normalized_expression)
     except Exception:
+        logger.debug(
+            "Suppressed exception in generate_near_miss_parameter_variants()",
+            exc_info=True,
+        )
         pass
 
     return variants

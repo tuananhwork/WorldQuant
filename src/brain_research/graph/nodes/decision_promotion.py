@@ -598,6 +598,9 @@ def _robustness_agent(
                                     output={"status": "TIMEOUT", "error": str(exc)}
                                 )
                             except Exception:
+                                logger.debug(
+                                    "Suppressed exception in node()", exc_info=True
+                                )
                                 pass
                         break
                     rob_eval_policy = current.evaluation_policy
@@ -639,6 +642,9 @@ def _robustness_agent(
                                 }
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in node()", exc_info=True
+                            )
                             pass
                 exp = CandidateExperiment(
                     candidate=variant,

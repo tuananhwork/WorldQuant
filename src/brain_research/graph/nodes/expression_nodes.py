@@ -2385,6 +2385,7 @@ def _dedupe(
                     try:
                         persist(GraphStateModel.from_state(p_state))
                     except Exception:
+                        logger.debug("Suppressed exception in node()", exc_info=True)
                         pass
             output = _with_event(
                 current,
@@ -2467,6 +2468,7 @@ def _dedupe(
             try:
                 persist(GraphStateModel.from_state(p_state))
             except Exception:
+                logger.debug("Suppressed exception in node()", exc_info=True)
                 pass
         output = _with_event(
             current,

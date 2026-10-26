@@ -696,6 +696,10 @@ def extract_source_evidence(
                                     p["published"].replace("Z", "+00:00")
                                 )
                             except Exception:
+                                logger.debug(
+                                    "Suppressed exception in extract_source_evidence()",
+                                    exc_info=True,
+                                )
                                 pass
                     lines.append(f"  Abstract: {p.get('summary', '')[:1500]}")
                 return "\n".join(lines), patterns, pub_date
@@ -712,6 +716,10 @@ def extract_source_evidence(
                         tzinfo=timezone.utc
                     )
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in extract_source_evidence()",
+                        exc_info=True,
+                    )
                     pass
             evidence = (
                 f"[FRED Macro Data: Series {macro['series_id']}]\n"
@@ -733,6 +741,10 @@ def extract_source_evidence(
                         tzinfo=timezone.utc
                     )
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in extract_source_evidence()",
+                        exc_info=True,
+                    )
                     pass
             filed_info = f" | Filed: {facts['filed']}" if facts.get("filed") else ""
             sec_text = (
@@ -759,6 +771,10 @@ def extract_source_evidence(
                                 f["published"].replace("Z", "+00:00")
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in extract_source_evidence()",
+                                exc_info=True,
+                            )
                             pass
                 lines.append(f"  Summary: {f.get('summary', '')[:500]}")
             return "\n".join(lines), patterns, pub_date

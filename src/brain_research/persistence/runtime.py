@@ -140,6 +140,10 @@ def _auto_migrate_missing_columns(engine: Engine) -> None:
                     col["name"] for col in inspector.get_columns(table_name)
                 }
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _auto_migrate_missing_columns()",
+                    exc_info=True,
+                )
                 continue
 
             for col in table.columns:
@@ -187,6 +191,10 @@ def _auto_migrate_missing_columns(engine: Engine) -> None:
                     idx["name"] for idx in inspector.get_indexes(table_name)
                 }
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _auto_migrate_missing_columns()",
+                    exc_info=True,
+                )
                 continue
 
             for index in table.indexes:
@@ -1512,6 +1520,10 @@ class DomainStateRepository:
                             category=category,
                         )
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in load_research_memory()",
+                            exc_info=True,
+                        )
                         continue
                 scored = idx.search(
                     query=query or "",

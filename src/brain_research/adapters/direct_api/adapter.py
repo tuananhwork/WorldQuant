@@ -873,6 +873,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                 synced_count += 1
                                 continue
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in sync_os_daily_pnl()", exc_info=True
+                        )
                         pass
 
                 # Fetch daily PnL from API
@@ -993,6 +996,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
 
                 db_engine = create_runtime_engine(self.settings)
             except Exception:
+                logger.debug(
+                    "Suppressed exception in check_candidate_decorrelation()",
+                    exc_info=True,
+                )
                 pass
         if db_engine is not None:
             proxy.load_os_daily_pnl_from_db(db_engine)
@@ -1162,6 +1169,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     if isinstance(resp_json, dict):
                         sim_id = resp_json.get("id") or resp_json.get("simulation_id")
                 except Exception:
+                    logger.debug("Suppressed exception in simulate()", exc_info=True)
                     pass
 
             if not sim_id:
@@ -1527,6 +1535,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                 metadata=cache_meta or None,
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in simulate_batch()",
+                                exc_info=True,
+                            )
                             pass
 
                 results[idx] = reused_res
@@ -1608,6 +1620,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
                                 metadata=sim_meta or None,
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in _record_span_result()",
+                                exc_info=True,
+                            )
                             pass
                     return result_obj
 
@@ -2209,6 +2225,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                             )
                             self._ingest_correlation_feedback(feedback, request)
                     except Exception:
+                        logger.debug("Suppressed exception in _submit()", exc_info=True)
                         pass
                 resp = resp1
                 reconciled_details = self._fetch_alpha_details(
@@ -2310,6 +2327,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                             )
                             self._ingest_correlation_feedback(feedback, request)
                     except Exception:
+                        logger.debug("Suppressed exception in _submit()", exc_info=True)
                         pass
 
             is_metrics = (

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal
@@ -44,6 +45,8 @@ from brain_research.domain.models import (
     TransferabilityStatus,
 )
 from brain_research.domain.transformations import has_unconstrained_divide
+
+logger = logging.getLogger(__name__)
 
 
 def _norm(value: object) -> str:
@@ -1262,6 +1265,7 @@ def semantic_signature(
             else:
                 normalized = canonical_norm
         except Exception:
+            logger.debug("Suppressed exception in semantic_signature()", exc_info=True)
             pass
     fields = []
     for name in validation.referenced_fields:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Sequence
@@ -13,6 +14,8 @@ from brain_research.application.context_compiler import compress_correlation_fee
 from brain_research.domain.memory import RelevantMemoryItem
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
+
+logger = logging.getLogger(__name__)
 
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
@@ -546,16 +549,25 @@ def _build_prior_feedback(
             try:
                 max_turnover = float(settings["evaluation_max_turnover"])
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _build_prior_feedback()", exc_info=True
+                )
                 pass
         if "evaluation_min_sharpe" in settings:
             try:
                 min_sharpe = float(settings["evaluation_min_sharpe"])
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _build_prior_feedback()", exc_info=True
+                )
                 pass
         if "evaluation_min_fitness" in settings:
             try:
                 min_fitness = float(settings["evaluation_min_fitness"])
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _build_prior_feedback()", exc_info=True
+                )
                 pass
 
     items_to_format: list[RelevantMemoryItem] = []

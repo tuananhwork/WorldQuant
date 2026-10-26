@@ -318,6 +318,7 @@ class SourceCollector:
                         }
                     )
                 except Exception:
+                    logger.debug("Suppressed exception in fetch()", exc_info=True)
                     pass
             return artifact
 

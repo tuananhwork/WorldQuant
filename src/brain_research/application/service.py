@@ -235,6 +235,9 @@ class AutonomousRunService:
                             }
                         )
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in run_once()", exc_info=True
+                        )
                         pass
                 return result
         finally:
@@ -322,6 +325,7 @@ class AutonomousRunService:
                         }
                     )
                 except Exception:
+                    logger.debug("Suppressed exception in _run_once()", exc_info=True)
                     pass
             return result
 
@@ -360,6 +364,9 @@ class AutonomousRunService:
                         }
                     )
                 except Exception:
+                    logger.debug(
+                        "Suppressed exception in _run_once_impl()", exc_info=True
+                    )
                     pass
         cartography_data = memory_data.get("cartography")
         cartography = (
@@ -663,6 +670,10 @@ class AutonomousRunService:
                                 }
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in _run_once_impl()",
+                                exc_info=True,
+                            )
                             pass
                 try:
                     with LangfuseTracer.trace_span(
@@ -701,6 +712,10 @@ class AutonomousRunService:
                                     }
                                 )
                             except Exception:
+                                logger.debug(
+                                    "Suppressed exception in _run_once_impl()",
+                                    exc_info=True,
+                                )
                                 pass
                 except TypeError:
                     packet = self._build_research_packet(resolved_sources)
@@ -1100,6 +1115,7 @@ class AutonomousRunService:
                         }
                     )
                 except Exception:
+                    logger.debug("Suppressed exception in run_loop()", exc_info=True)
                     pass
         return results
 

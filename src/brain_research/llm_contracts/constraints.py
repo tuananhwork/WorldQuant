@@ -61,10 +61,11 @@ class PolicyRequirements(StrictContractModel):
         for name in cls.model_fields:
             raw = getattr(policy, name, None)
             values[name] = (
-                float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else None
+                float(raw)
+                if isinstance(raw, (int, float)) and not isinstance(raw, bool)
+                else None
             )
         return cls(**values)
-
 
     @classmethod
     def resolve(cls, policy: Any | None, settings: Any) -> PolicyRequirements:
@@ -74,14 +75,17 @@ class PolicyRequirements(StrictContractModel):
             value is not None for value in explicit.model_dump().values()
         ):
             return explicit
-        return cls.from_policy(
-            _SettingsView(
-                min_sharpe=getattr(settings, "evaluation_min_sharpe", None),
-                min_fitness=getattr(settings, "evaluation_min_fitness", None),
-                max_turnover=getattr(settings, "evaluation_max_turnover", None),
-                min_turnover=getattr(settings, "evaluation_min_turnover", None),
+        return (
+            cls.from_policy(
+                _SettingsView(
+                    min_sharpe=getattr(settings, "evaluation_min_sharpe", None),
+                    min_fitness=getattr(settings, "evaluation_min_fitness", None),
+                    max_turnover=getattr(settings, "evaluation_max_turnover", None),
+                    min_turnover=getattr(settings, "evaluation_min_turnover", None),
+                )
             )
-        ) or cls()
+            or cls()
+        )
 
 
 class _SettingsView:
@@ -114,7 +118,9 @@ def render_policy_requirements(policy: PolicyRequirements | None) -> str:
                 lines.append(f"- {label} {op} {value:g}")
                 rendered += 1
     if rendered == 0:
-        lines.append("- No numeric thresholds supplied; do not assume fixed metric targets.")
+        lines.append(
+            "- No numeric thresholds supplied; do not assume fixed metric targets."
+        )
     lines.append(
         f"- Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, {FITNESS_TURNOVER_FLOOR:g})): "
         f"turnover below {FITNESS_TURNOVER_FLOOR:g} earns no additional Fitness benefit."
@@ -178,8 +184,6 @@ GENERATION_DIVERSITY = (
     "only in lookback values or field substitution. Do not follow a predefined archetype; derive "
     "the formulation from the hypothesis mechanism and the catalog metadata."
 )
-
-
 
 
 def render_output_contract(

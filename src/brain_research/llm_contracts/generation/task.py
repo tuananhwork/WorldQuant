@@ -110,7 +110,9 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
                     reasons_list = list(diag_res.modifications)
                     if has_add_trap and add_err:
                         reasons_list.append(add_err)
-                    batch_diagnostics.append(f"{expr_str} -> " + "; ".join(reasons_list))
+                    batch_diagnostics.append(
+                        f"{expr_str} -> " + "; ".join(reasons_list)
+                    )
 
             if valid_count > 0:
                 return batch

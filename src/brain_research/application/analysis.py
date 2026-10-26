@@ -1230,6 +1230,10 @@ class FindingSynthesizer:
                 if x is not None and x > total_exps:
                     return True
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _contains_unverified_or_invalid_claims()",
+                    exc_info=True,
+                )
                 pass
 
         return False
@@ -1506,6 +1510,9 @@ class FindingSynthesizer:
                     raw_response = res
                     break
             except Exception:
+                logger.debug(
+                    "Suppressed exception in _reflect_with_generator()", exc_info=True
+                )
                 continue
 
         if (

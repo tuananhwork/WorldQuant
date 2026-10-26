@@ -35,6 +35,7 @@ GENERATION_OUTPUT_CONTRACT = render_output_contract(
     "identity block of the user message."
 )
 
+
 def build_generation_system_prompt(payload: AlphaGenerationInput) -> str:
     """Single system prompt for alpha generation; every number is injected, none is typed here."""
     if payload.system_prompt:

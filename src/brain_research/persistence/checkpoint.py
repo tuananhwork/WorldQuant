@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import pickle
 import sqlite3
 from collections.abc import Iterator, Sequence
@@ -13,6 +14,8 @@ from typing import Any
 
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
+
+logger = logging.getLogger(__name__)
 
 
 class PickleCheckpointSerializer:
@@ -95,6 +98,9 @@ def _extract_checkpoint_timestamp(
                     return ts_val.replace(tzinfo=timezone.utc)
                 return ts_val
     except Exception:
+        logger.debug(
+            "Suppressed exception in _extract_checkpoint_timestamp()", exc_info=True
+        )
         pass
     return None
 

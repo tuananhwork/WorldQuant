@@ -175,6 +175,9 @@ class DataCartographerAgent:
                             ):
                                 suggested_fields.append(fname)
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in explore_and_map()", exc_info=True
+                        )
                         pass
                     try:
                         exact_hits = self.tools.search_fields_by_exact_terms(
@@ -189,6 +192,9 @@ class DataCartographerAgent:
                             ):
                                 suggested_fields.append(fname)
                     except Exception:
+                        logger.debug(
+                            "Suppressed exception in explore_and_map()", exc_info=True
+                        )
                         pass
 
                 verified_sample = (
@@ -384,6 +390,10 @@ class DataCartographerAgent:
                                 contract, hypothesis, discovered_fields
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in explore_and_map()",
+                                exc_info=True,
+                            )
                             pass
 
                 # 2. Structured completion fallback matching DataCartographyContract
@@ -605,7 +615,9 @@ class DataCartographerAgent:
                 else None
             )
             # Catalog metadata is authoritative; lexical guesses are not evidence.
-            cov = float(getattr(cat_field, "coverage", 1.0) or 1.0) if cat_field else 1.0
+            cov = (
+                float(getattr(cat_field, "coverage", 1.0) or 1.0) if cat_field else 1.0
+            )
             is_evt = bool(getattr(cat_field, "is_event", False)) if cat_field else False
             is_sparse = cov < 0.70 or is_evt
             field_specs[f] = FieldSpecification(

@@ -961,6 +961,10 @@ class AlphaOptimizerEngine:
                                         }
                                     )
                                 except Exception:
+                                    logger.debug(
+                                        "Suppressed exception in optimize()",
+                                        exc_info=True,
+                                    )
                                     pass
 
                             # Record Root Trace Evaluation Scores in Langfuse
@@ -1192,6 +1196,9 @@ class AlphaOptimizerEngine:
                                 }
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in optimize()", exc_info=True
+                            )
                             pass
                 else:
                     # ADR-186: Do NOT early-stop at Step 1 if the only evaluated variants were inherited initial_variants!
@@ -1213,6 +1220,9 @@ class AlphaOptimizerEngine:
                                     }
                                 )
                             except Exception:
+                                logger.debug(
+                                    "Suppressed exception in optimize()", exc_info=True
+                                )
                                 pass
                         continue
 
@@ -1229,6 +1239,9 @@ class AlphaOptimizerEngine:
                                 }
                             )
                         except Exception:
+                            logger.debug(
+                                "Suppressed exception in optimize()", exc_info=True
+                            )
                             pass
                     break
 

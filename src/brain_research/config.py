@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -17,6 +18,8 @@ for _ca_path in (
 
 from pydantic import Field, SecretStr, field_validator, model_validator  # noqa: E402
 from pydantic_settings import BaseSettings, SettingsConfigDict  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -376,6 +379,9 @@ class Settings(BaseSettings):
                 if env_pass and len(env_pass) > len(value):
                     return env_pass
             except Exception:
+                logger.debug(
+                    "Suppressed exception in empty_password_as_none()", exc_info=True
+                )
                 pass
         return value
 

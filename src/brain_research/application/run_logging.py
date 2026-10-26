@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import json
+import logging
 import os
 import re
 import threading
@@ -11,6 +12,9 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger(__name__)
+
 
 _ACTIVE_RUN_LOG: contextvars.ContextVar["RunLog | None"] = contextvars.ContextVar(
     "active_run_log", default=None
@@ -144,11 +148,13 @@ def safe_value(value: Any, key: str = "") -> Any:
         try:
             return safe_value(value.model_dump(mode="json"))
         except Exception:
+            logger.debug("Suppressed exception in safe_value()", exc_info=True)
             pass
     if hasattr(value, "dict"):
         try:
             return safe_value(value.dict())
         except Exception:
+            logger.debug("Suppressed exception in safe_value()", exc_info=True)
             pass
     return str(value)
 
@@ -206,6 +212,7 @@ class RunLog:
                 finally:
                     fd.close()
         except Exception:
+            logger.debug("Suppressed exception in _write_raw()", exc_info=True)
             pass
 
     def write(self, event: str, **fields: Any) -> None:
@@ -262,6 +269,7 @@ def reset_run_log(token: contextvars.Token[RunLog | None]) -> None:
     try:
         _ACTIVE_RUN_LOG.reset(token)
     except Exception:
+        logger.debug("Suppressed exception in reset_run_log()", exc_info=True)
         pass
 
 

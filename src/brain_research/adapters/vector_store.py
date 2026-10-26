@@ -31,6 +31,9 @@ def _close_all_vector_clients() -> None:
         try:
             client.close()
         except Exception:
+            logger.debug(
+                "Suppressed exception in _close_all_vector_clients()", exc_info=True
+            )
             pass
     _CLIENT_CACHE.clear()
 
