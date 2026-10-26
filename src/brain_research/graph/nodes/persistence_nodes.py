@@ -172,9 +172,25 @@ def _route_after_expression(
     state: GraphState,
 ) -> Literal["static_validate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
+    terminal_statuses = {
+        RunStatus.PAUSED.value,
+        RunStatus.BLOCKED.value,
+        RunStatus.NEEDS_REVIEW.value,
+        RunStatus.FAILED.value,
+        RunStatus.RATE_LIMITED.value,
+        RunStatus.AUTH_REQUIRED.value,
+        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        RunStatus.COMPLETED.value,
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
+    }
+    raw_status = (
+        current.status.value
+        if hasattr(current.status, "value")
+        else str(current.status)
+    )
     if (
-        state.get("status")
-        in {RunStatus.BLOCKED.value, RunStatus.COMPLETED_WITHOUT_SUBMISSION.value}
+        raw_status in terminal_statuses
+        or state.get("status") in terminal_statuses
         or current.candidate is None
         or (
             current.candidate
@@ -186,6 +202,10 @@ def _route_after_expression(
                     CandidateStatus.BLOCKED.value,
                     CandidateStatus.REJECTED_EARLY,
                     CandidateStatus.REJECTED_EARLY.value,
+                    CandidateStatus.REJECTED_PREFLIGHT,
+                    CandidateStatus.REJECTED_PREFLIGHT.value,
+                    CandidateStatus.DUPLICATE,
+                    CandidateStatus.DUPLICATE.value,
                 }
             )
         )
@@ -377,7 +397,7 @@ def _route_after_research_decision(
         RunStatus.COMPLETED.value,
         RunStatus.COMPLETED_WITHOUT_SUBMISSION.value,
     }
-    if current.status.value in terminal_statuses:
+    if current.status.value in terminal_statuses or _run_budget_expired(current):
         return "persist_memory"
     decision_value = (
         current.research_decision.value
@@ -473,7 +493,30 @@ def _route_after_research_decision(
     if decision_value in ("REMAP_FIELDS", "remap_fields"):
         return "data_cartographer_agent"
 
+    def _has_stale_cartography_context() -> bool:
+        if (
+            current.data_cartography_contract is None
+            or current.current_hypothesis is None
+            or not current.cartography_context_hash
+        ):
+            return False
+        from brain_research.application.cartography_context import (
+            cartography_context_identity,
+        )
+        from brain_research.domain.alpha import resolve_active_catalog
+
+        expected = cartography_context_identity(
+            current.current_hypothesis,
+            current.hypothesis_card,
+            resolve_active_catalog(current.catalog),
+            current.simulation_settings,
+            [*current.excluded_field_names, *current.quarantined_fields],
+        )
+        return expected != current.cartography_context_hash
+
     if decision_value in ("ORTHOGONAL_PIVOT", "orthogonal_pivot"):
+        if _has_stale_cartography_context():
+            return "data_cartographer_agent"
         return "expression_agent"
 
     if decision_value == ExperimentDecision.NEW_HYPOTHESIS.value:
@@ -481,11 +524,13 @@ def _route_after_research_decision(
             return "hypothesis_agent"
         return "research_agent"
 
-    if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        return "expression_agent"
-
     if current.next_candidate_queued:
         return "persist_memory"
+
+    if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        if _has_stale_cartography_context():
+            return "data_cartographer_agent"
+        return "expression_agent"
 
     return "persist_memory"
 
@@ -687,11 +732,9 @@ def _route_after_persist(
     if current.candidate is None and current.current_hypothesis is not None:
         return "expression_agent"
 
-    if (
-        not current.hypothesis_queue
-        and not current.candidate_queue
-        and not current.next_candidate_queued
-    ):
+    if not current.candidate_queue and not current.next_candidate_queued:
+        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
+            return "hypothesis_agent"
         return "research_agent"
 
     if current.status in {
@@ -778,22 +821,49 @@ def _persist_memory(
             in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
         ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+        _recoverable_block_events = {
+            "GENERATION_BLOCKED",
+            "GENERATION_FAILED",
+            "DATA_CARTOGRAPHY_FAILED",
+            "PLANNER_BLOCKED",
+            "EXPRESSION_GATE_BLOCKED",
+            "CARD_PARITY_BLOCKED",
+            "TARGET_HYPOTHESIS_MISMATCH",
+        }
+        _recovered_queued_hypothesis = False
         if (
+            status in {RunStatus.BLOCKED, RunStatus.BLOCKED.value, RunStatus.FAILED, RunStatus.FAILED.value}
+            or str(status) in ("BLOCKED", "FAILED")
+        ) and any(
             (
-                status in {RunStatus.BLOCKED, RunStatus.BLOCKED.value}
-                or str(status) == "BLOCKED"
+                isinstance(evt, dict)
+                and evt.get("event_type") in _recoverable_block_events
             )
-            and not current.hypothesis_queue
-            and any(
-                (
-                    isinstance(evt, dict)
-                    and evt.get("event_type") == "GENERATION_BLOCKED"
-                )
-                or getattr(evt, "event_type", None) == "GENERATION_BLOCKED"
-                for evt in (current.audit_events or [])
-            )
+            or getattr(evt, "event_type", None) in _recoverable_block_events
+            for evt in (current.audit_events or [])
         ):
-            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+            if current.hypothesis_queue and not (
+                exps_count >= max_exps
+                or _run_budget_expired(current)
+                or current.consecutive_duplicates >= 5
+            ):
+                status = RunStatus.RUNNING
+                _recovered_queued_hypothesis = True
+                current = current.model_copy(
+                    update={
+                        "status": RunStatus.RUNNING,
+                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS,
+                        "current_hypothesis": None,
+                        "data_cartography_contract": None,
+                        "cartography_context_hash": None,
+                        "selected_prompt_fields": [],
+                        "candidate": None,
+                        "candidate_queue": [],
+                        "next_candidate_queued": False,
+                    }
+                )
+            else:
+                status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         memory = (
             _research_memory_from_payload(current.research_memory)
             if current.research_memory
@@ -804,6 +874,12 @@ def _persist_memory(
                 e.experiment_id == exp.experiment_id for e in memory.experiments
             ):
                 memory.add_experiment(exp)
+        for hyp in current.hypotheses:
+            memory.add_hypothesis(hyp)
+        if current.current_hypothesis is not None:
+            memory.add_hypothesis(current.current_hypothesis)
+        for finding in current.findings:
+            memory.add_finding(finding)
 
         if (
             current.promotion_decision is not None
@@ -943,6 +1019,19 @@ def _persist_memory(
         )
         output["status"] = status.value
         output["research_memory"] = memory.model_dump(mode="json")
+        if _recovered_queued_hypothesis:
+            output.update(
+                {
+                    "graph_status": RunStatus.RUNNING.value,
+                    "current_hypothesis": None,
+                    "data_cartography_contract": None,
+                    "cartography_context_hash": None,
+                    "selected_prompt_fields": [],
+                    "candidate": None,
+                    "candidate_queue": [],
+                    "next_candidate_queued": False,
+                }
+            )
         # Remediation BUG-04: Preserve research_decision for downstream routing and history
         if current.research_decision is not None:
             output["research_decision"] = (

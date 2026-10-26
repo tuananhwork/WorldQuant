@@ -140,31 +140,55 @@ def _research_agent(
             }
         )
         if current.current_hypothesis and packet:
-            packet_claim_ids = (
-                [c.claim_id for c in packet.claims]
-                if packet.claims
-                else list(packet.supporting_claim_ids)
-            )
-            valid_claim_ids = set(packet_claim_ids)
             curr_hyp = current.current_hypothesis
-            if packet_claim_ids and (
-                not curr_hyp.supporting_claim_ids
-                or not any(
-                    cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids
+            is_fresh_packet = bool(
+                (curr_hyp.packet_id and curr_hyp.packet_id != packet.packet_id)
+                or (
+                    current.research_packet is not None
+                    and current.research_packet.packet_id != packet.packet_id
                 )
-            ):
-                updated_hyp = curr_hyp.model_copy(
-                    update={
-                        "supporting_claim_ids": packet_claim_ids[:8],
-                        "target_categories": list(packet.target_categories[:16])
-                        if packet.target_categories
-                        else curr_hyp.target_categories,
-                        "target_field_keywords": list(packet.target_field_keywords[:32])
-                        if packet.target_field_keywords
-                        else curr_hyp.target_field_keywords,
+            )
+            if is_fresh_packet:
+                output.update(
+                    {
+                        "current_hypothesis": None,
+                        "hypothesis_card": None,
+                        "field_intent_map": None,
+                        "data_cartography_contract": None,
+                        "cartography_context_hash": None,
+                        "selected_prompt_fields": [],
+                        "excluded_field_names": [],
+                        "quarantined_fields": [],
+                        "research_decision": None,
                     }
                 )
-                output["current_hypothesis"] = updated_hyp.model_dump(mode="json")
+            else:
+                packet_claim_ids = (
+                    [c.claim_id for c in packet.claims]
+                    if packet.claims
+                    else list(packet.supporting_claim_ids)
+                )
+                valid_claim_ids = set(packet_claim_ids)
+                if packet_claim_ids and (
+                    not curr_hyp.supporting_claim_ids
+                    or not any(
+                        cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids
+                    )
+                ):
+                    updated_hyp = curr_hyp.model_copy(
+                        update={
+                            "supporting_claim_ids": packet_claim_ids[:8],
+                            "target_categories": list(packet.target_categories[:16])
+                            if packet.target_categories
+                            else curr_hyp.target_categories,
+                            "target_field_keywords": list(
+                                packet.target_field_keywords[:32]
+                            )
+                            if packet.target_field_keywords
+                            else curr_hyp.target_field_keywords,
+                        }
+                    )
+                    output["current_hypothesis"] = updated_hyp.model_dump(mode="json")
         if mem_dict:
             output["research_memory"] = mem_dict
         return output

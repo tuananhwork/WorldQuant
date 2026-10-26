@@ -993,7 +993,9 @@ def _inner_research_decision_impl(
             output["research_decision"] = "REMAP_FIELDS"
             output["research_decision_reason"] = "QUARANTINE_EVIDENCE_REQUIRED"
             output["quarantined_fields"] = list(current.quarantined_fields or [])
-            output["status"] = RunStatus.NEEDS_REVIEW.value
+            output["data_cartography_contract"] = None
+            output["cartography_context_hash"] = None
+            output["status"] = _resolve_status_for_running(current)
             output["candidate_batch"] = []
             output["candidate_queue"] = []
             output["next_candidate_queued"] = False
@@ -1014,6 +1016,8 @@ def _inner_research_decision_impl(
         output["research_decision"] = "REMAP_FIELDS"
         output["research_decision_reason"] = "STRATEGIST_CHOSE_REMAP_FIELDS"
         output["quarantined_fields"] = updated_quarantined
+        output["data_cartography_contract"] = None
+        output["cartography_context_hash"] = None
         output["candidate_batch"] = []
         output["candidate_queue"] = []
         output["next_candidate_queued"] = False
@@ -1088,9 +1092,14 @@ def _inner_research_decision_impl(
             reason="STRATEGIST_CHOSE_NEW_HYPOTHESIS",
             economic_diagnosis=reflection_decision.economic_diagnosis,
         )
+        from brain_research.graph.nodes.persistence_nodes import (
+            _should_refresh_packet_for_queue,
+        )
+
         output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
         output["research_decision_reason"] = "STRATEGIST_CHOSE_NEW_HYPOTHESIS"
-        output["research_packet"] = None
+        if not current.hypothesis_queue or _should_refresh_packet_for_queue(current):
+            output["research_packet"] = None
         output["current_hypothesis"] = None
         output["hypothesis_card"] = None
         output["field_intent_map"] = None
@@ -1164,8 +1173,24 @@ def _inner_research_decision_impl(
 
     peak_exp = None
     peak_sharpe = -999.0
+    curr_hyp_id_for_peak = (
+        getattr(current.current_hypothesis, "hypothesis_id", None)
+        if current.current_hypothesis
+        else None
+    )
     for exp in current.experiments:
         if exp.candidate:
+            exp_hid = getattr(exp.candidate, "hypothesis_id", None) or getattr(
+                exp, "hypothesis_id", None
+            )
+            if exp_hid == "default-hypothesis":
+                exp_hid = None
+            if (
+                curr_hyp_id_for_peak
+                and exp_hid
+                and str(exp_hid) != str(curr_hyp_id_for_peak)
+            ):
+                continue
             s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
             if s > peak_sharpe:
                 peak_sharpe = s
@@ -1360,7 +1385,12 @@ def _inner_research_decision_impl(
         if current.current_hypothesis
         else ""
     )
-    hyp_exp_count = (
+    batch_cand_ids = {
+        getattr(bc, "candidate_id", None)
+        or (bc.get("candidate_id") if isinstance(bc, dict) else None)
+        for bc in (current.candidate_batch or [])
+    }
+    prior_hyp_exp_count = (
         sum(
             1
             for e in (current.experiments or [])
@@ -1369,10 +1399,32 @@ def _inner_research_decision_impl(
                 or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
             )
             == active_hyp_id
+            and (
+                (
+                    getattr(getattr(e, "candidate", None), "candidate_id", None)
+                    if not isinstance(e, dict)
+                    else (e.get("candidate") or {}).get("candidate_id")
+                )
+                not in batch_cand_ids
+            )
         )
         if active_hyp_id
         else 0
     )
+    has_current_batch_exp = bool(
+        active_hyp_id
+        and any(
+            (
+                getattr(e, "hypothesis_id", "")
+                or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
+            )
+            == active_hyp_id
+            for e in (current.experiments or [])
+        )
+    )
+    hyp_exp_count = prior_hyp_exp_count + (1 if has_current_batch_exp and batch_cand_ids else 0)
+    if not batch_cand_ids and active_hyp_id:
+        hyp_exp_count = prior_hyp_exp_count
     from brain_research.config import load_settings
 
     settings = getattr(current, "settings", None) or load_settings()
@@ -1456,54 +1508,60 @@ def _inner_research_decision_impl(
 
     # Invoke Modeler (AlphaRefiner)
     refined_candidates: list[AlphaCandidate] = []
-    if hasattr(active_agent, "refine_with_strategic_directive"):
-        try:
-            refined_candidates = active_agent.refine_with_strategic_directive(
-                decision=reflection_decision,
-                target_candidate=target_cand,
-                simulation=target_simulation,
-                evaluation=target_evaluation,
-                failed_checks=target_simulation.checks if target_simulation else None,
-                rejection_reasons=target_evaluation.rejection_reasons
-                if target_evaluation
-                else None,
-                hypothesis=active_hypothesis,
-                packet=current.research_packet,
-                policy=current.policy,
-                excluded_expressions=current.excluded_expressions,
-                excluded_field_names=current.excluded_field_names,
-                reflection_directives=current.reflection_directives,
-                diagnostic_culprits=current.diagnostic_culprits,
-                quarantined_fields=current.quarantined_fields,
-            )
-            if not isinstance(refined_candidates, list) or not all(
-                isinstance(c, AlphaCandidate) for c in refined_candidates
-            ):
+    if _run_budget_expired(current):
+        logger.info(
+            "Run duration budget expired before candidate refinement (limit=%ds); skipping LLM refinement.",
+            current.policy.limits.max_duration_seconds,
+        )
+    else:
+        if hasattr(active_agent, "refine_with_strategic_directive"):
+            try:
+                refined_candidates = active_agent.refine_with_strategic_directive(
+                    decision=reflection_decision,
+                    target_candidate=target_cand,
+                    simulation=target_simulation,
+                    evaluation=target_evaluation,
+                    failed_checks=target_simulation.checks if target_simulation else None,
+                    rejection_reasons=target_evaluation.rejection_reasons
+                    if target_evaluation
+                    else None,
+                    hypothesis=active_hypothesis,
+                    packet=current.research_packet,
+                    policy=current.policy,
+                    excluded_expressions=current.excluded_expressions,
+                    excluded_field_names=current.excluded_field_names,
+                    reflection_directives=current.reflection_directives,
+                    diagnostic_culprits=current.diagnostic_culprits,
+                    quarantined_fields=current.quarantined_fields,
+                )
+                if not isinstance(refined_candidates, list) or not all(
+                    isinstance(c, AlphaCandidate) for c in refined_candidates
+                ):
+                    refined_candidates = []
+            except Exception:
                 refined_candidates = []
-        except Exception:
-            refined_candidates = []
 
-    if not refined_candidates and hasattr(active_agent, "refine_candidate_with_llm"):
-        try:
-            refined_candidates = active_agent.refine_candidate_with_llm(
-                candidate=target_cand,
-                simulation=target_simulation,
-                evaluation=target_evaluation,
-                hypothesis=active_hypothesis,
-                packet=current.research_packet,
-                policy=current.policy,
-                excluded_expressions=current.excluded_expressions,
-                excluded_field_names=current.excluded_field_names,
-                reflection_directives=current.reflection_directives,
-                diagnostic_culprits=current.diagnostic_culprits,
-                quarantined_fields=current.quarantined_fields,
-            )
-            if not isinstance(refined_candidates, list) or not all(
-                isinstance(c, AlphaCandidate) for c in refined_candidates
-            ):
+        if not refined_candidates and hasattr(active_agent, "refine_candidate_with_llm"):
+            try:
+                refined_candidates = active_agent.refine_candidate_with_llm(
+                    candidate=target_cand,
+                    simulation=target_simulation,
+                    evaluation=target_evaluation,
+                    hypothesis=active_hypothesis,
+                    packet=current.research_packet,
+                    policy=current.policy,
+                    excluded_expressions=current.excluded_expressions,
+                    excluded_field_names=current.excluded_field_names,
+                    reflection_directives=current.reflection_directives,
+                    diagnostic_culprits=current.diagnostic_culprits,
+                    quarantined_fields=current.quarantined_fields,
+                )
+                if not isinstance(refined_candidates, list) or not all(
+                    isinstance(c, AlphaCandidate) for c in refined_candidates
+                ):
+                    refined_candidates = []
+            except Exception:
                 refined_candidates = []
-        except Exception:
-            refined_candidates = []
 
     reflection_feedback = (
         current.reflection_feedback if not is_peak_rollback else None
@@ -1656,8 +1714,12 @@ def _inner_research_decision_impl(
     # (Sharpe >= 1.25, Fitness >= 1.00, 0 failed checks), PROMOTE IT DIRECTLY!
     # Do NOT mutate, do NOT route to optimizer, and do NOT replace it with an inferior variant.
     winning_cand: AlphaCandidate | None = None
+    winning_sim: Any = None
+    winning_eval: Any = None
     if current.candidate and current.evaluation and current.evaluation.passed:
         winning_cand = current.candidate
+        winning_sim = current.simulation
+        winning_eval = current.evaluation
     else:
         for exp in reversed(current.experiments or []):
             if (
@@ -1666,6 +1728,8 @@ def _inner_research_decision_impl(
                 and getattr(exp.evaluation, "passed", False)
             ):
                 winning_cand = exp.candidate
+                winning_sim = exp.simulation
+                winning_eval = exp.evaluation
                 break
 
     if winning_cand is not None:
@@ -1686,6 +1750,18 @@ def _inner_research_decision_impl(
                 "status": _resolve_status_for_running(current),
             }
         )
+        if winning_sim is not None:
+            output["simulation"] = (
+                winning_sim.model_dump(mode="json")
+                if hasattr(winning_sim, "model_dump")
+                else winning_sim
+            )
+        if winning_eval is not None:
+            output["evaluation"] = (
+                winning_eval.model_dump(mode="json")
+                if hasattr(winning_eval, "model_dump")
+                else winning_eval
+            )
         return output
 
     cand_expr = current.candidate.expression if current.candidate else ""
@@ -2196,9 +2272,16 @@ def _research_decision(
         isinstance(output, dict)
         and output.get("research_decision") == ExperimentDecision.NEW_HYPOTHESIS.value
     ):
+        from brain_research.graph.nodes.persistence_nodes import (
+            _should_refresh_packet_for_queue,
+        )
+
         # Every fresh-direction branch shares the same attempt boundary. Keep
         # durable experiments/findings, but never reuse their operational state.
-        output["research_packet"] = None
+        if not current_input.hypothesis_queue or _should_refresh_packet_for_queue(
+            current_input
+        ):
+            output["research_packet"] = None
         output["current_hypothesis"] = None
         output["data_cartography_contract"] = None
         output["simulation"] = None

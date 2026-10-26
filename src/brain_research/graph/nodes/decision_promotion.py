@@ -233,6 +233,13 @@ def _optimize_agent(
         deadline_at = current.started_at + timedelta(
             seconds=current.policy.limits.max_duration_seconds
         )
+        opt_initial_variants = (
+            list(current.candidate_batch)
+            if current.candidate_batch
+            else list(current.candidate_queue)
+            if current.candidate_queue
+            else None
+        )
         try:
             result = engine.optimize(
                 candidate=current.candidate,
@@ -258,13 +265,7 @@ def _optimize_agent(
                     )
                 ),
                 packet=getattr(current, "seed_packet", None),
-                initial_variants=(
-                    list(current.candidate_batch)
-                    if current.candidate_batch
-                    else list(current.candidate_queue)
-                    if current.candidate_queue
-                    else None
-                ),
+                initial_variants=opt_initial_variants,
             )
         except BrowserOperationTimeoutError as exc:
             logger.warning(
@@ -285,6 +286,62 @@ def _optimize_agent(
                 }
             )
             return output
+        except Exception as exc:
+            logger.warning(
+                "[Optimizer] Unexpected error during optimization: %s; proceeding with current state",
+                exc,
+            )
+            output = _with_event(
+                current,
+                "optimize_agent",
+                "OPTIMIZATION_ERROR_SKIPPED",
+                reason=str(exc)[:500],
+            )
+            output.update(
+                {
+                    "optimization_report": None,
+                    "status": RunStatus.RUNNING.value,
+                }
+            )
+            return output
+
+        def _apply_improved_candidate(out: Any) -> None:
+            if not result.improved or result.best_candidate is None:
+                return
+            from brain_research.domain.models import (
+                CandidateExperiment,
+                CandidateStatus,
+            )
+
+            eval_status = (
+                CandidateStatus.EVALUATED
+                if result.best_evaluation is not None
+                else getattr(
+                    result.best_candidate, "status", CandidateStatus.STATIC_VALID
+                )
+            )
+            best_cand = result.best_candidate.model_copy(update={"status": eval_status})
+            out["candidate"] = best_cand.model_dump(mode="json")
+            out["candidate_id"] = best_cand.candidate_id
+            if result.best_simulation is not None:
+                out["simulation"] = result.best_simulation.model_dump(mode="json")
+            if result.best_evaluation is not None:
+                out["evaluation"] = result.best_evaluation.model_dump(mode="json")
+
+            opt_exp = CandidateExperiment(
+                candidate=best_cand,
+                simulation=result.best_simulation,
+                evaluation=result.best_evaluation,
+            )
+            existing_exps = list(current.experiments or [])
+            exps_list: list[dict[str, Any]] = [
+                e.model_dump(mode="json")
+                if hasattr(e, "model_dump")
+                else cast(dict[str, Any], e)
+                for e in existing_exps
+            ]
+            exps_list.append(opt_exp.model_dump(mode="json"))
+            out["experiments"] = exps_list
 
         if result.deadline_exceeded:
             output = _with_event(
@@ -315,6 +372,7 @@ def _optimize_agent(
                 queue_remaining=len(current.candidate_queue),
                 resumable=bool(current.candidate_queue),
             ).model_dump(mode="json")
+            _apply_improved_candidate(output)
             return output
 
         output = _with_event(
@@ -334,42 +392,24 @@ def _optimize_agent(
         output["simulation_count"] = current.simulation_count + max(
             0, result.simulations_run
         )
-        if result.improved:
-            from brain_research.domain.models import (
-                CandidateExperiment,
-                CandidateStatus,
+        consumed_variant_ids = {
+            getattr(v, "candidate_id", None)
+            or (v.get("candidate_id") if isinstance(v, dict) else None)
+            for v in (opt_initial_variants or [])
+        }
+        output["candidate_batch"] = []
+        output["candidate_queue"] = [
+            q.model_dump(mode="json")
+            if hasattr(q, "model_dump")
+            else cast(dict[str, Any], q)
+            for q in (current.candidate_queue or [])
+            if (
+                getattr(q, "candidate_id", None)
+                or (q.get("candidate_id") if isinstance(q, dict) else None)
             )
-
-            eval_status = (
-                CandidateStatus.EVALUATED
-                if result.best_evaluation is not None
-                else getattr(
-                    result.best_candidate, "status", CandidateStatus.STATIC_VALID
-                )
-            )
-            best_cand = result.best_candidate.model_copy(update={"status": eval_status})
-            output["candidate"] = best_cand.model_dump(mode="json")
-            output["candidate_id"] = best_cand.candidate_id
-            if result.best_simulation is not None:
-                output["simulation"] = result.best_simulation.model_dump(mode="json")
-            if result.best_evaluation is not None:
-                output["evaluation"] = result.best_evaluation.model_dump(mode="json")
-
-            opt_exp = CandidateExperiment(
-                candidate=best_cand,
-                simulation=result.best_simulation,
-                evaluation=result.best_evaluation,
-            )
-            existing_exps = list(current.experiments or [])
-            formatted_exps: list[dict[str, Any]] = [
-                e.model_dump(mode="json")
-                if hasattr(e, "model_dump")
-                else cast(dict[str, Any], e)
-                for e in existing_exps
-            ]
-            formatted_exps.append(opt_exp.model_dump(mode="json"))
-            output["experiments"] = formatted_exps
-
+            not in consumed_variant_ids
+        ]
+        _apply_improved_candidate(output)
         output["status"] = RunStatus.RUNNING.value
         return output
 
@@ -867,6 +907,22 @@ def _submit_preflight_full(
         output["status"] = RunStatus.BLOCKED.value
         return output
     active_candidate = current.candidate
+    if current.research_memory:
+        memory = _research_memory_from_payload(current.research_memory)
+        is_corr, max_corr, corr_id = memory.is_known_correlated(
+            active_candidate.expression, threshold=0.70
+        )
+        if is_corr:
+            output = _with_event(
+                current,
+                "submit_preflight",
+                "SUBMISSION_BLOCKED",
+                reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                max_correlation=max_corr,
+                correlated_alpha_id=corr_id,
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            return output
     if not current.policy.autonomous_submit_enabled:
         # ADR-134 & ADR-204: Autonomous Harvester Mode (Policy-Deferred Submission)
         # Persist the promoted alpha with status PENDING_APPROVAL into submission store

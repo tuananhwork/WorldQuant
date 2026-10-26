@@ -641,6 +641,13 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
         if plan is not None and isinstance(plan.parameters, dict)
         else {}
     )
+    # [GUARD:SYNC_LINEAGE] If plan belongs to a different hypothesis, synchronize plan_contract with active contract
+    if (
+        plan is not None
+        and current.current_hypothesis is not None
+        and plan.hypothesis_id != current.current_hypothesis.hypothesis_id
+    ):
+        plan_contract = dict(contract)
     if expected_candidate_field_keys:
         plan_fields = normalized(plan_contract.get("candidate_fields", []))
         if not plan_fields:

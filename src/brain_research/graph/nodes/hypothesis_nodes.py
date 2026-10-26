@@ -31,6 +31,7 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CanonicalHypothesisCard,
     ExperimentDecision,
+    ExperimentPlan,
     HypothesisFormulation,
     HypothesisStatus,
     PipelineV2Mode,
@@ -93,6 +94,7 @@ __all__ = [
     "_clean_boundary_truncate",
     "_enforce_hypothesis_intent_feasibility",
     "_extract_available_catalog_categories",
+    "_ensure_horizon_change_reason",
     "_fallback_intents_for_packet",
     "_fallback_packet_claim",
     "_handle_hypothesis_queue_fallback",
@@ -107,6 +109,55 @@ __all__ = [
     "_supply_reflection_next_actions",
     "_sync_allocation_contract_with_hypothesis",
 ]
+
+
+def _ensure_horizon_change_reason(
+    formulation: Any,
+    packet: ResearchPacket | None,
+) -> Any:
+    """Ensure formulation has an explicit horizon_change_reason if holding horizon differs from packet."""
+    if packet is None or formulation is None:
+        return formulation
+    source_h = (
+        packet.hypothesis_payload.horizon
+        if packet.hypothesis_payload
+        else packet.horizon
+    )
+    if source_h is None or getattr(source_h, "unit", None) is None:
+        return formulation
+
+    source_days = getattr(source_h, "value", None)
+    if not isinstance(source_days, int):
+        return formulation
+
+    prop_days = (
+        formulation.get("holding_horizon_days", 20)
+        if isinstance(formulation, dict)
+        else getattr(formulation, "holding_horizon_days", 20)
+    )
+    curr_reason = (
+        formulation.get("horizon_change_reason", "")
+        if isinstance(formulation, dict)
+        else getattr(formulation, "horizon_change_reason", "")
+    )
+    if (source_h.unit.value != "days" or source_days != prop_days) and not str(curr_reason).strip():
+        rationale = (
+            formulation.get("rationale") or formulation.get("mechanism") or ""
+            if isinstance(formulation, dict)
+            else getattr(formulation, "rationale", "") or getattr(formulation, "mechanism", "") or ""
+        )
+        synth_reason = (
+            f"Adapted holding horizon from {source_days} to {prop_days} days to align with {str(rationale).strip()[:100]}"
+            if str(rationale).strip()
+            else f"Adapted holding horizon from {source_days} to {prop_days} days to capture anomaly realization window"
+        )
+        if isinstance(formulation, dict):
+            updated = dict(formulation)
+            updated["horizon_change_reason"] = synth_reason
+            return updated
+        if hasattr(formulation, "model_copy"):
+            return formulation.model_copy(update={"horizon_change_reason": synth_reason})
+    return formulation
 
 
 def _enforce_hypothesis_intent_feasibility(
@@ -450,6 +501,7 @@ def _hypothesis_agent(
                         else None
                     ),
                     "excluded_field_names": [],
+                    "quarantined_fields": [],
                 }
             )
             if (
@@ -809,7 +861,7 @@ def _hypothesis_agent(
                 f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
                 "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
                 "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
-                "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
+                "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
                 "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, target_field_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
                 "VECTOR RETRIEVAL DIRECTIVE: Provide target_field_descriptions with 3 to 5 precise English descriptions. ATOMIC VARIABLE PRINCIPLE: Each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions ('and', 'alongside', 'as well as') into a single compound description item.\n"
                 "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
@@ -916,6 +968,9 @@ def _hypothesis_agent(
 
             if pivot_formulation is not None:
                 try:
+                    pivot_formulation = _ensure_horizon_change_reason(
+                        pivot_formulation, current_packet
+                    )
                     pivot_formulation = normalize_hypothesis_formulation(
                         pivot_formulation,
                         build_evidence_dossier(current_packet),
@@ -930,6 +985,7 @@ def _hypothesis_agent(
 
             for extra_f in extra_formulations:
                 try:
+                    extra_f = _ensure_horizon_change_reason(extra_f, current_packet)
                     norm_extra = normalize_hypothesis_formulation(
                         extra_f,
                         build_evidence_dossier(current_packet),
@@ -943,7 +999,7 @@ def _hypothesis_agent(
                         goal_id=goal.goal_id,
                         packet=current_packet,
                         tags=["llm_formulated_hypothesis"],
-                        policy=current.policy,
+                        policy=current.evaluation_policy or current.policy,
                         valid_categories=valid_catalog_categories,
                         allow_active=current_packet.sufficient_for_promotion,
                     )
@@ -971,7 +1027,7 @@ def _hypothesis_agent(
                             else []
                         ),
                     ],
-                    policy=current.policy,
+                    policy=current.evaluation_policy or current.policy,
                     valid_categories=valid_catalog_categories,
                     allow_active=current_packet.sufficient_for_promotion,
                 )
@@ -1293,7 +1349,7 @@ def _hypothesis_agent(
                     f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
                     "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
                     "Do not use pure macro series as single-stock features. "
-                    "Return a JSON object containing a top-level 'hypotheses' key with a list of 1 to 3 hypothesis objects: {\"hypotheses\": [{...}]}. "
+                    "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
                     "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
                     "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
                     "target_categories, assumptions. "
@@ -1337,6 +1393,7 @@ def _hypothesis_agent(
                         formulation = batch_res.hypotheses[0]
                         for extra_f in batch_res.hypotheses[1:]:
                             try:
+                                extra_f = _ensure_horizon_change_reason(extra_f, current_packet)
                                 norm_extra = normalize_hypothesis_formulation(
                                     extra_f,
                                     build_evidence_dossier(current_packet),
@@ -1352,7 +1409,7 @@ def _hypothesis_agent(
                                     tags=[
                                         "llm_formulated_hypothesis",
                                     ],
-                                    policy=current.policy,
+                                    policy=current.evaluation_policy or current.policy,
                                     valid_categories=valid_catalog_categories,
                                     allow_active=current_packet.sufficient_for_promotion,
                                 )
@@ -1384,6 +1441,7 @@ def _hypothesis_agent(
 
             if formulation is not None:
                 try:
+                    formulation = _ensure_horizon_change_reason(formulation, current_packet)
                     formulation = normalize_hypothesis_formulation(
                         formulation,
                         build_evidence_dossier(current_packet),
@@ -1406,7 +1464,7 @@ def _hypothesis_agent(
                         "llm_formulated_hypothesis",
                         "initial_hypothesis",
                     ],
-                    policy=current.policy,
+                    policy=current.evaluation_policy or current.policy,
                     valid_categories=valid_catalog_categories,
                     allow_active=current_packet.sufficient_for_promotion,
                 )
@@ -1654,6 +1712,7 @@ def _hypothesis_agent(
                 else None
             ),
             "excluded_field_names": [],
+            "quarantined_fields": [],
         }
     )
     if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
@@ -1728,6 +1787,53 @@ def _handle_hypothesis_queue_fallback(
         catalog=current.catalog,
     )
     eff_packet = new_packet or current.research_packet
+    popped_prompt_fields = (
+        list(
+            dict.fromkeys(
+                f
+                for b in (new_intent_map.bindings or [])
+                for f in (getattr(b, "selected_fields", []) or [])
+                if f
+            )
+        )
+        if new_intent_map is not None
+        else []
+    )
+    new_plan: ExperimentPlan
+    if current.experiment_plan is not None:
+        plan_params = dict(current.experiment_plan.parameters or {})
+        plan_params["allocation_contract"] = dict(updated_contract)
+        plan_params["hypothesis_id"] = popped_hyp.hypothesis_id
+        plan_params["card_hash"] = new_card.card_hash
+        plan_params["required_intents"] = list(new_card.required_intents)
+        new_plan = current.experiment_plan.model_copy(
+            update={
+                "plan_id": f"plan-fallback-{popped_hyp.hypothesis_id[:12]}",
+                "hypothesis_id": popped_hyp.hypothesis_id,
+                "objective": f"Formulate and test alpha for hypothesis: {popped_hyp.title or popped_hyp.hypothesis_id}",
+                "parameters": plan_params,
+                "card_hash": new_card.card_hash,
+                "required_intents": list(new_card.required_intents),
+            }
+        )
+    else:
+        plan_params = {
+            "allocation_contract": dict(updated_contract),
+            "hypothesis_id": popped_hyp.hypothesis_id,
+            "card_hash": new_card.card_hash,
+            "required_intents": list(new_card.required_intents),
+        }
+        new_plan = ExperimentPlan(
+            plan_id=f"plan-fallback-{popped_hyp.hypothesis_id[:12]}",
+            hypothesis_id=popped_hyp.hypothesis_id,
+            objective=f"Formulate and test alpha for hypothesis: {popped_hyp.title or popped_hyp.hypothesis_id}",
+            parameters=plan_params,
+            card_hash=new_card.card_hash,
+            required_intents=list(new_card.required_intents),
+            target_region=(current.simulation_settings or {}).get("region", "USA"),
+            target_universe=(current.simulation_settings or {}).get("universe", "TOP200"),
+            settings=current.simulation_settings or {},
+        )
     pop_event.update(
         {
             "current_hypothesis": popped_hyp.model_dump(mode="json"),
@@ -1736,12 +1842,14 @@ def _handle_hypothesis_queue_fallback(
             if new_intent_map
             else None,
             "allocation_contract": updated_contract,
+            "experiment_plan": new_plan.model_dump(mode="json"),
             "research_packet": (
                 eff_packet.model_dump(mode="json") if eff_packet is not None else None
             ),
             "hypotheses": [h.model_dump(mode="json") for h in updated_hyps_list],
             "hypothesis_queue": remaining_queue,
             "excluded_field_names": [],
+            "quarantined_fields": [],
             "reflection_directives": [],
             "diagnostic_culprits": [],
             "status": RunStatus.RUNNING.value,
@@ -1749,7 +1857,7 @@ def _handle_hypothesis_queue_fallback(
             "candidate_batch": [],
             "candidate_queue": [],
             "candidate": None,
-            "selected_prompt_fields": [],
+            "selected_prompt_fields": popped_prompt_fields,
             "data_cartography_contract": None,
             "cartography_context_hash": None,
         }

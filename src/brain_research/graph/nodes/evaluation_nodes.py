@@ -205,7 +205,8 @@ def _screening_evaluate(
                 update={"status": CandidateStatus.REJECTED_EARLY}
             )
             output["candidate"] = rej_candidate.model_dump(mode="json")
-            output["status"] = RunStatus.BLOCKED.value
+            if not current.candidate_queue and not current.hypothesis_queue:
+                output["status"] = RunStatus.BLOCKED.value
 
             fc = decision.failure_context or make_failure_context(
                 current, "SCREENING_REJECTED"
@@ -1868,6 +1869,60 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         )
     else:
         output["quarantined_fields"] = list(current.quarantined_fields or [])
+
+    if (
+        current.data_cartography_contract is not None
+        and current.current_hypothesis is not None
+    ):
+        from brain_research.application.cartography_context import (
+            cartography_context_identity,
+        )
+        from brain_research.domain.alpha import resolve_active_catalog
+
+        active_cat = resolve_active_catalog(current.catalog)
+        all_restricted = [
+            *updated_excluded_fields,
+            *output["quarantined_fields"],
+        ]
+        restricted_lower = {str(f).casefold() for f in all_restricted if f}
+        rem_fields = [
+            f
+            for f in current.data_cartography_contract.final_selected_fields
+            if f in active_cat.field_names and f.casefold() not in restricted_lower
+        ]
+        updated_mappings = [
+            m.model_copy(
+                update={
+                    "selected_fields": [
+                        f for f in m.selected_fields if f in rem_fields
+                    ]
+                }
+            )
+            for m in current.data_cartography_contract.mapped_concepts
+        ]
+        if rem_fields and all(m.selected_fields for m in updated_mappings):
+            updated_contract = current.data_cartography_contract.model_copy(
+                update={
+                    "final_selected_fields": rem_fields,
+                    "mapped_concepts": updated_mappings,
+                    "field_specifications": {
+                        k: v
+                        for k, v in current.data_cartography_contract.field_specifications.items()
+                        if k in rem_fields
+                    },
+                }
+            )
+            output["data_cartography_contract"] = updated_contract.model_dump(
+                mode="json"
+            )
+            output["selected_prompt_fields"] = list(rem_fields)
+            output["cartography_context_hash"] = cartography_context_identity(
+                current.current_hypothesis,
+                current.hypothesis_card,
+                active_cat,
+                current.simulation_settings,
+                all_restricted,
+            )
 
     if eval_passed and not evaluation_failed:
         output["workflow_mode"] = "exploitation"

@@ -59,8 +59,6 @@ from brain_research.domain.models import (
     ResearchPacket,
     RunStatus,
 )
-
-# Denominator stabilization mutations removed for LLM formula sovereignty
 from brain_research.graph.nodes.common import (
     DuplicateCheck,
     PersistCallback,
@@ -82,6 +80,9 @@ from brain_research.graph.state import (
     bound_errors,
     pipeline_mode_for_run,
 )
+
+# Denominator stabilization mutations removed for LLM formula sovereignty
+from brain_research.graph.workflow import _run_budget_expired
 from brain_research.persistence.simulation_cache import compute_settings_hash
 
 
@@ -118,6 +119,18 @@ def _expression_agent(
 
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "expression_agent",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_errors(
+                [*current.errors, "run duration budget exceeded before expression generation"]
+            )
+            return output
         if (
             current.data_cartography_contract is not None
             and current.current_hypothesis is not None
@@ -603,12 +616,21 @@ def _expression_agent(
                             new_packet,
                             catalog=current.catalog,
                         )
+                        popped_prompt_fields = list(
+                            dict.fromkeys(
+                                f
+                                for b in (new_intent_map.bindings or [])
+                                for f in (getattr(b, "selected_fields", []) or [])
+                                if f
+                            )
+                        )
                         current.allocation_contract = updated_contract
                         current.hypothesis_queue = unsupp_remaining_queue
-                        current.selected_prompt_fields = []
+                        current.selected_prompt_fields = popped_prompt_fields
                         current.data_cartography_contract = None
                         current.cartography_context_hash = None
                         active_intent_map = new_intent_map
+                        selected_prompt_fields = list(popped_prompt_fields)
                         packet_to_use = new_packet
                         if current.experiment_plan is not None:
                             current.experiment_plan = (
@@ -629,7 +651,7 @@ def _expression_agent(
                                     mode="json"
                                 ),
                                 "allocation_contract": updated_contract,
-                                "selected_prompt_fields": [],
+                                "selected_prompt_fields": popped_prompt_fields,
                                 "data_cartography_contract": None,
                                 "cartography_context_hash": None,
                                 "research_packet": new_packet.model_dump(mode="json"),
@@ -693,6 +715,7 @@ def _expression_agent(
                                 ),
                                 "hypothesis_queue": [],
                                 "excluded_field_names": [],
+                                "quarantined_fields": [],
                                 "reflection_directives": [],
                                 "diagnostic_culprits": [],
                                 "failure_context": None,
@@ -738,53 +761,54 @@ def _expression_agent(
                             if finding.failure_patterns:
                                 diag_culprits = list(finding.failure_patterns)
                                 break
-                    compiler = ExpressionCompiler(
-                        resolve_active_catalog(current.catalog)
+
+                compiler = ExpressionCompiler(
+                    resolve_active_catalog(current.catalog)
+                )
+                valid_queue = []
+                for qc in current.candidate_queue:
+                    cand_obj = (
+                        AlphaCandidate.model_validate(qc)
+                        if isinstance(qc, dict)
+                        else qc
                     )
-                    valid_queue = []
-                    for qc in current.candidate_queue:
-                        cand_obj = (
-                            AlphaCandidate.model_validate(qc)
-                            if isinstance(qc, dict)
-                            else qc
-                        )
-                        if (
-                            current.current_hypothesis
-                            and cand_obj.hypothesis_id
-                            and cand_obj.hypothesis_id
-                            != current.current_hypothesis.hypothesis_id
-                        ):
-                            continue
-                        v = compiler.validate(cand_obj.expression)
-                        if not v.valid:
-                            continue
-                        bound_candidate = _bind_candidate_to_current_contract(
-                            current, cand_obj, active_intent_map=active_intent_map
-                        )
-                        if bound_candidate is not None:
-                            valid_queue.append(bound_candidate)
-                    if valid_queue:
-                        cand_obj = valid_queue[0]
-                        remaining_queue = valid_queue[1:]
-                        output = _with_event(
-                            current,
-                            "expression_agent",
-                            "QUEUE_CANDIDATE_CONSUMED",
-                            candidate_id=cand_obj.candidate_id,
-                            remaining_in_queue=len(remaining_queue),
-                        )
-                        output.update(
-                            {
-                                "candidate": cand_obj.model_dump(mode="json"),
-                                "candidate_id": cand_obj.candidate_id,
-                                "candidate_queue": [
-                                    c.model_dump(mode="json") for c in remaining_queue
-                                ],
-                                "candidate_batch": [],
-                                "next_candidate_queued": False,
-                            }
-                        )
-                        return output
+                    if (
+                        current.current_hypothesis
+                        and cand_obj.hypothesis_id
+                        and cand_obj.hypothesis_id
+                        != current.current_hypothesis.hypothesis_id
+                    ):
+                        continue
+                    v = compiler.validate(cand_obj.expression)
+                    if not v.valid:
+                        continue
+                    bound_candidate = _bind_candidate_to_current_contract(
+                        current, cand_obj, active_intent_map=active_intent_map
+                    )
+                    if bound_candidate is not None:
+                        valid_queue.append(bound_candidate)
+                if valid_queue:
+                    cand_obj = valid_queue[0]
+                    remaining_queue = valid_queue[1:]
+                    output = _with_event(
+                        current,
+                        "expression_agent",
+                        "QUEUE_CANDIDATE_CONSUMED",
+                        candidate_id=cand_obj.candidate_id,
+                        remaining_in_queue=len(remaining_queue),
+                    )
+                    output.update(
+                        {
+                            "candidate": cand_obj.model_dump(mode="json"),
+                            "candidate_id": cand_obj.candidate_id,
+                            "candidate_queue": [
+                                c.model_dump(mode="json") for c in remaining_queue
+                            ],
+                            "candidate_batch": [],
+                            "next_candidate_queued": False,
+                        }
+                    )
+                    return output
 
                 try:
                     bounded_excluded = bound_excluded_expressions(
@@ -1043,7 +1067,22 @@ def _expression_agent(
                         status_val = RunStatus.PAUSED.value
                     else:
                         # Timeout, ReadTimeout, network disconnect, or LLM contract error:
-                        # Mark FAILED so autonomous loop continues to next iteration instead of pausing the entire run.
+                        if current.hypothesis_queue:
+                            pop_res = _handle_hypothesis_queue_fallback(
+                                current,
+                                effective_mode,
+                                blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                                event_type="GENERATION_FAILED_HYPOTHESIS_POPPED_NEXT",
+                                reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
+                                if is_infra_error
+                                else "LLM_CONTRACT_ERROR",
+                                error_code=error_code or type(exc).__name__,
+                                error_type=type(exc).__name__,
+                                error_message=error_message[:2048],
+                            )
+                            if pop_res is not None:
+                                return cast(GraphState, pop_res)
+
                         event_type = "GENERATION_FAILED"
                         status_val = RunStatus.FAILED.value
 
@@ -1059,6 +1098,9 @@ def _expression_agent(
                         error_message=error_message[:2048],
                     )
                     output["status"] = status_val
+                    output["candidate"] = None
+                    output["candidate_batch"] = []
+                    output["candidate_queue"] = []
                     if current.hypothesis_queue:
                         output["hypothesis_queue"] = [
                             h if isinstance(h, dict) else h.model_dump(mode="json")
@@ -1787,6 +1829,8 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
                     if current.candidate
                     else None,
                 )
+                output["status"] = RunStatus.RUNNING.value
+                output["errors"] = []
                 output["candidate"] = valid_dump
                 output["candidate_id"] = next_cand_obj.candidate_id
                 output["candidate_queue"] = [
@@ -1884,6 +1928,8 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
             valid_count=len(valid_batch),
             total_count=len(current.candidate_batch),
         )
+        output["status"] = RunStatus.RUNNING.value
+        output["errors"] = []
         output["candidate"] = valid_batch[0].model_dump(mode="json")
         output["candidate_id"] = valid_batch[0].candidate_id
         output["candidate_batch"] = [c.model_dump(mode="json") for c in valid_batch]
@@ -1982,6 +2028,8 @@ def _static_validate(current: GraphStateModel) -> dict[str, Any]:
         }
     )
     output = _with_event(current, "static_validate", "STATIC_VALIDATION_PASSED")
+    output["status"] = RunStatus.RUNNING.value
+    output["errors"] = []
     output["candidate"] = candidate.model_dump(mode="json")
     output["candidate_batch"] = []
     output["next_candidate_queued"] = False

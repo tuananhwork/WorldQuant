@@ -41,7 +41,8 @@ from brain_research.domain.models import (
     RunStatus,
 )
 from brain_research.graph.nodes.common import _with_event, typed_node
-from brain_research.graph.state import GraphState, GraphStateModel
+from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
+from brain_research.graph.workflow import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,18 @@ def _data_cartographer_agent(
 
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:
+        if _run_budget_expired(current):
+            output = _with_event(
+                current,
+                "data_cartographer_agent",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            output["status"] = RunStatus.BLOCKED.value
+            output["errors"] = bound_errors(
+                [*current.errors, "run duration budget exceeded before cartography"]
+            )
+            return dict(output)
         if current.current_hypothesis is None:
             return dict(
                 _with_event(
@@ -135,6 +148,16 @@ def _data_cartographer_agent(
                 f"Saturated / Highly Utilized Fields across submitted alphas: {', '.join(top_sat)}. "
                 "Where the economic hypothesis permits, prioritize orthogonal catalog fields with adequate cross-sectional coverage to avoid self-correlation."
             )
+
+        restricted = sorted(
+            {*current.excluded_field_names, *current.quarantined_fields}
+        )
+        if restricted:
+            saturation_feedback = (
+                f"{saturation_feedback or ''} Forbidden fields (excluded or "
+                f"quarantined; the mapping is rejected if it uses any): "
+                f"{', '.join(restricted)}."
+            ).strip()
 
         # Execute autonomous exploration
         contract: DataCartographyContract | None = None

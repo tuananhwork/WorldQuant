@@ -212,11 +212,38 @@ class AlphaStrategist:
             failed_checks_raw=failed_checks_raw,
         )
 
+        active_hyp_id = cand_hyp_id or (
+            getattr(hypothesis, "hypothesis_id", None)
+            if hypothesis and not isinstance(hypothesis, dict)
+            else (hypothesis.get("hypothesis_id") if isinstance(hypothesis, dict) else None)
+        )
+        scoped_experiments: list[Any] = []
+        for exp in experiments or []:
+            exp_hid = (
+                getattr(exp, "hypothesis_id", None)
+                if not isinstance(exp, dict)
+                else exp.get("hypothesis_id")
+            )
+            if not exp_hid:
+                exp_cand = (
+                    getattr(exp, "candidate", None)
+                    if not isinstance(exp, dict)
+                    else exp.get("candidate")
+                )
+                if exp_cand is not None:
+                    exp_hid = (
+                        getattr(exp_cand, "hypothesis_id", None)
+                        if not isinstance(exp_cand, dict)
+                        else exp_cand.get("hypothesis_id")
+                    )
+            if not active_hyp_id or not exp_hid or str(exp_hid) == str(active_hyp_id):
+                scoped_experiments.append(exp)
+
         formatted_experiments: list[dict[str, Any]] = (
             compact_historical_experiments(
-                experiments, top_k_sharpe=5, top_k_failures=3
+                scoped_experiments, top_k_sharpe=5, top_k_failures=3
             )
-            if experiments
+            if scoped_experiments
             else []
         )
 
@@ -376,7 +403,7 @@ class AlphaStrategist:
             "differential_lineage_contrast": _compute_differential_lineage_contrast(
                 cand_id,
                 scorecard_lookup,
-                experiments or formatted_experiments,
+                scoped_experiments or formatted_experiments,
             ),
             "recent_research_findings": recent_findings_summary,
             "current_hypothesis": {
@@ -422,7 +449,7 @@ class AlphaStrategist:
             differential_lineage_contrast=_compute_differential_lineage_contrast(
                 cand_id,
                 scorecard_lookup,
-                experiments or formatted_experiments,
+                scoped_experiments or formatted_experiments,
             ),
             current_batch_candidates=user_payload.get("current_batch_candidates", []),
             recent_research_findings=recent_findings_summary,
