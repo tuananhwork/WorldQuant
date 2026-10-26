@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from brain_research.application.generation.fallbacks import (
-    _catalog_fallback_expressions,
-    _select_diverse_expressions,
-)
+from brain_research.application.generation.diversity import _select_diverse_expressions
 from brain_research.application.generation.feedback import (
     EVENT_TYPE_BACKFILL_DIRECTIVE,
     LOOKBACK_POSITIVE_DIRECTIVE,
@@ -95,7 +92,6 @@ __all__ = [
     "_build_cartography_feedback",
     "_build_correlation_feedback",
     "_build_prior_feedback",
-    "_catalog_fallback_expressions",
     "_extract_experiment_details",
     "_format_arity_range",
     "_format_arity_signature",

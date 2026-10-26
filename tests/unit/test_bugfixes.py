@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from brain_research.agents.evaluation_agent import EvaluationAgent
-from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.evaluation import (
     EvaluationPolicy,
     evaluate_simulation,
 )
-from brain_research.application.generation import AlphaGenerator
 from brain_research.application.planner import (
     ExperimentPlanner,
     ResearchPlanner,
@@ -22,11 +18,8 @@ from brain_research.domain.models import (
     CandidateExperiment,
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchClaim,
-    ResearchPacket,
     SimulationResult,
 )
-from brain_research.domain.research import MultiFactorCategory
 
 
 class DummyLLMClient:
@@ -102,52 +95,6 @@ def test_bug1_single_period_and_alias_evaluation():
     )
     agent_decision = agent.evaluate(candidate_id=sim.candidate_id, simulation=sim)
     assert agent_decision.passed is True
-
-
-def test_bug2_diversified_decayed_fallbacks():
-    """Verify fallbacks produce diverse candidates with decay (turnover < 50%)."""
-    catalog = default_catalog()
-    client = DummyLLMClient()
-    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=4)
-
-    packet = ResearchPacket(
-        packet_id="pkt-fallback-1",
-        source_manifest=["source-1"],
-        claims=[
-            ResearchClaim(
-                claim_id="claim-1",
-                text="Decay smoothed price reversal hypothesis",
-                source_ids=["src-1"],
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-        hypothesis="Test momentum signal with decay fallback",
-        created_at=datetime.now(timezone.utc),
-    )
-
-    result = generator.generate(packet)
-    assert len(result.candidates) > 1, "Should generate multiple fallback candidates"
-
-    expressions = [c.expression for c in result.candidates]
-    # Check that fallback expressions span diverse operator families
-    for expr in expressions:
-        assert any(
-            op in expr
-            for op in (
-                "ts_decay_linear",
-                "ts_mean",
-                "ts_zscore",
-                "group_zscore",
-                "rank",
-                "winsorize",
-            )
-        ), f"Expression {expr} missing valid operator family"
-
-    # Check distinctness
-    assert len(set(expressions)) == len(expressions), (
-        "Fallback candidates must be distinct"
-    )
 
 
 def test_bug3_runaway_nested_mutation_prevention():
@@ -284,97 +231,6 @@ def test_auto_signal_inversion_negative_sharpe():
         policy=policy,
     )
     assert decision_weak_neg.passed is False
-
-
-def test_pattern2_diverse_multi_factor_hypothesis_and_fallbacks():
-    """Verify hypothesis space and candidate fallbacks span categories."""
-    # 1. Verify MultiFactorCategory coverage in domain specs
-    categories = [cat.value for cat in MultiFactorCategory]
-    assert len(categories) == 5
-    expected_categories = {
-        "Fundamental Data & Financial Ratios",
-        "Analyst Estimates & Earnings Momentum",
-        "Volume & Volatility Dynamics",
-        "Multi-Timeframe Trend & Momentum",
-        "Liquidity Imbalance & Microstructure Reversal",
-    }
-    assert set(categories) == expected_categories
-
-    # 2. Verify ResearchAgent diverse hypotheses defaults to empty and accepts caller hypotheses
-    settings = Settings()
-    research_agent = ResearchAgent(
-        settings=settings, allowed_hosts={"worldquantbrain.com"}
-    )
-    assert research_agent.get_diverse_hypotheses() == {}
-
-    caller_hyps = {
-        cat_name: f"Hypothesis for {cat_name}" for cat_name in expected_categories
-    }
-    diverse_hyps = research_agent.get_diverse_hypotheses(caller_hyps)
-    assert len(diverse_hyps) == 5
-    for cat_name in expected_categories:
-        assert cat_name in diverse_hyps
-        assert len(diverse_hyps[cat_name]) > 10
-
-    # 3. Verify AlphaGenerator multi-factor fallback expression pool
-    catalog = default_catalog()
-    client = DummyLLMClient()
-    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=14)
-
-    packet = ResearchPacket(
-        packet_id="pkt-mf-pattern2",
-        source_manifest=["source-1"],
-        claims=[
-            ResearchClaim(
-                claim_id="claim-mf",
-                text="Multi-factor factor research claim",
-                source_ids=["src-mf"],
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-        hypothesis="Multi-factor quantitative alpha research",
-        created_at=datetime.now(timezone.utc),
-    )
-
-    result = generator.generate(packet)
-    assert len(result.candidates) >= 5, "Should produce fallback candidates"
-
-    expressions = [c.expression for c in result.candidates]
-    joined_exprs = " ".join(expressions)
-
-    # Category 1: Fundamental Data & Financial Ratios (pb, roic, pe)
-    assert any(k in joined_exprs for k in ["pb", "roic", "pe"]), (
-        "Missing fundamental ratio candidates"
-    )
-
-    # Category 2: Analyst Estimates & Earnings Momentum (eps, roe, ebitda)
-    assert any(k in joined_exprs for k in ["eps", "roe", "ebitda"]), (
-        "Missing earnings/analyst momentum candidates"
-    )
-
-    # Category 3: Volume & Volatility Dynamics (volume, adv20, ts_std_dev)
-    assert any(k in joined_exprs for k in ["ts_std_dev", "adv20"]), (
-        "Missing volume/volatility candidates"
-    )
-
-    # Category 4: Multi-Timeframe Trend & Momentum (5-day, 20-day, 60-day lookbacks)
-    assert "5" in joined_exprs and "20" in joined_exprs and "60" in joined_exprs, (
-        "Missing multi-timeframe trend lookbacks"
-    )
-
-    # Category 5: Liquidity Imbalance & Microstructure Reversal
-    assert any(k in joined_exprs for k in ["vwap", "turnover"]), (
-        "Missing microstructure reversal candidates"
-    )
-
-    # Verify static validation of all generated fallback candidates
-    compiler = ExpressionCompiler(catalog)
-    for c in result.candidates:
-        val = compiler.validate(c.expression)
-        assert val.valid is True, (
-            f"Expression {c.expression} failed static validation: {val.error_message}"
-        )
 
 
 def test_submit_verification_two_step_and_failed_status():

@@ -451,212 +451,6 @@ def test_generation_context_includes_fields_bound_to_required_intents(monkeypatc
     client.close()
 
 
-def test_catalog_fallback_preserves_all_required_intent_fields():
-    from brain_research.application.generation import _catalog_fallback_expressions
-
-    catalog = BrainCatalog(
-        catalog_version="intent-fallback",
-        fields=[
-            CatalogField(name="sentiment_score", category="News", data_type="matrix"),
-            CatalogField(name="momentum", category="Model", data_type="matrix"),
-            CatalogField(name="returns", category="Price Volume", data_type="matrix"),
-        ],
-        operators=[
-            CatalogOperator(
-                name="multiply",
-                category="Arithmetic",
-                min_args=2,
-                max_args=2,
-                signature="multiply(x, y)",
-            )
-        ],
-    )
-
-    fallbacks = _catalog_fallback_expressions(
-        catalog,
-        limit=1,
-        required_fields=["sentiment_score", "momentum", "returns"],
-    )
-
-    assert fallbacks
-    assert all(
-        field in fallbacks[0] for field in ["sentiment_score", "momentum", "returns"]
-    )
-
-
-def test_catalog_fallback_batch_keeps_semantic_contract_across_variants():
-    from brain_research.application.generation import _catalog_fallback_expressions
-
-    catalog = BrainCatalog(
-        catalog_version="intent-fallback-batch",
-        fields=[
-            CatalogField(name=name, category="Model", data_type="matrix")
-            for name in ["sentiment_score", "momentum", "returns"]
-        ],
-        operators=[
-            CatalogOperator(
-                name="add",
-                category="Arithmetic",
-                min_args=2,
-                max_args=2,
-                signature="add(x, y)",
-            ),
-            CatalogOperator(
-                name="multiply",
-                category="Arithmetic",
-                min_args=2,
-                max_args=2,
-                signature="multiply(x, y)",
-            ),
-            CatalogOperator(
-                name="rank",
-                category="Cross Sectional",
-                min_args=1,
-                max_args=1,
-                signature="rank(x)",
-            ),
-            CatalogOperator(
-                name="reverse",
-                category="Transformational",
-                min_args=1,
-                max_args=1,
-                signature="reverse(x)",
-            ),
-            CatalogOperator(
-                name="zscore",
-                category="Cross Sectional",
-                min_args=1,
-                max_args=1,
-                signature="zscore(x)",
-            ),
-        ],
-    )
-
-    fallbacks = _catalog_fallback_expressions(
-        catalog,
-        limit=4,
-        required_fields=["sentiment_score", "momentum", "returns"],
-    )
-
-    assert len(fallbacks) == 4
-    assert len(set(fallbacks)) == 4
-    assert all(
-        all(field in expression for field in ["sentiment_score", "momentum", "returns"])
-        for expression in fallbacks
-    )
-
-    next_fallbacks = _catalog_fallback_expressions(
-        catalog,
-        limit=1,
-        required_fields=["sentiment_score", "momentum", "returns"],
-        excluded_expressions=fallbacks,
-    )
-    assert next_fallbacks
-    assert all(
-        field in next_fallbacks[0]
-        for field in ["sentiment_score", "momentum", "returns"]
-    )
-
-
-def test_catalog_fallback_multifield_novelty_survives_bounded_history():
-    from brain_research.application.generation import _catalog_fallback_expressions
-
-    catalog = BrainCatalog(
-        catalog_version="bounded-multifield-novelty",
-        fields=[
-            CatalogField(
-                name="quality_signal", category="FUNDAMENTAL", data_type="matrix"
-            ),
-            CatalogField(
-                name="growth_signal", category="FUNDAMENTAL", data_type="matrix"
-            ),
-            CatalogField(name="sector", category="CLASSIFICATION", data_type="group"),
-            CatalogField(name="industry", category="CLASSIFICATION", data_type="group"),
-        ],
-        operators=[
-            CatalogOperator(
-                name="add",
-                category="Arithmetic",
-                min_args=2,
-                max_args=2,
-                signature="add(x, y)",
-            ),
-            CatalogOperator(
-                name="multiply",
-                category="Arithmetic",
-                min_args=2,
-                max_args=2,
-                signature="multiply(x, y)",
-            ),
-            CatalogOperator(
-                name="subtract",
-                category="Arithmetic",
-                min_args=2,
-                max_args=2,
-                signature="subtract(x, y)",
-            ),
-            CatalogOperator(
-                name="rank",
-                category="Cross Sectional",
-                min_args=1,
-                max_args=1,
-                signature="rank(x)",
-            ),
-            CatalogOperator(
-                name="zscore",
-                category="Cross Sectional",
-                min_args=1,
-                max_args=1,
-                signature="zscore(x)",
-            ),
-            CatalogOperator(
-                name="ts_mean",
-                category="Time Series",
-                min_args=2,
-                max_args=2,
-                signature="ts_mean(x, d)",
-            ),
-            CatalogOperator(
-                name="group_neutralize",
-                category="Group",
-                min_args=2,
-                max_args=2,
-                signature="group_neutralize(x, group)",
-            ),
-            CatalogOperator(
-                name="group_rank",
-                category="Group",
-                min_args=2,
-                max_args=2,
-                signature="group_rank(x, group)",
-            ),
-        ],
-    )
-    required_fields = ["quality_signal", "growth_signal"]
-    compiler = ExpressionCompiler(catalog)
-
-    historical = _catalog_fallback_expressions(
-        catalog,
-        limit=24,
-        required_fields=required_fields,
-    )
-    novel = _catalog_fallback_expressions(
-        catalog,
-        limit=8,
-        required_fields=required_fields,
-        excluded_expressions=historical,
-    )
-
-    assert len(historical) == 24
-    assert novel
-    assert set(novel).isdisjoint(historical)
-    assert all(compiler.validate(expression).valid for expression in novel)
-    assert all(
-        all(field in expression for field in required_fields) for expression in novel
-    )
-    assert any("industry" in expression for expression in novel)
-
-
 def test_enforced_generation_admits_parsimonious_candidate_covering_partial_intent(
     monkeypatch,
 ):
@@ -762,7 +556,7 @@ def test_enforced_generation_admits_parsimonious_candidate_covering_partial_inte
     client.close()
 
 
-def test_enforced_generation_replaces_zero_intent_batch_with_semantic_fallback(
+def test_enforced_generation_fails_closed_on_zero_intent_batch(
     monkeypatch,
 ):
     from brain_research.application.pipeline_contracts import FieldIntentMapper
@@ -862,11 +656,8 @@ def test_enforced_generation_replaces_zero_intent_batch_with_semantic_fallback(
         pipeline_v2_mode="enforced",
     )
 
-    assert result.candidates
-    assert all(
-        field in result.candidates[0].expression
-        for field in ["sentiment_score", "momentum", "returns"]
-    )
+    assert result.candidates == []
+    assert result.rejection_reasons
     client.close()
 
 
@@ -1226,64 +1017,6 @@ def test_raw_expressions_validated_and_deduped_before_selecting_top_n(monkeypatc
 
     assert len(result.candidates) == 4
     assert len(result.rejected_expressions) == 8
-
-
-def test_fallback_does_not_use_absent_field(monkeypatch):
-    from brain_research.domain.alpha import BrainCatalog, CatalogField
-
-    cat = BrainCatalog(
-        catalog_version="custom-v1",
-        fields=[
-            CatalogField(name="close", category="price"),
-            CatalogField(name="open", category="price"),
-            CatalogField(name="high", category="price"),
-            CatalogField(name="low", category="price"),
-            CatalogField(name="volume", category="volume"),
-            CatalogField(name="vwap", category="price"),
-            CatalogField(name="returns", category="price"),
-            CatalogField(name="fcf", category="fundamental"),
-            CatalogField(name="cap", category="fundamental"),
-            CatalogField(name="subindustry", category="group"),
-        ],
-        operators=default_catalog().operators,
-    )
-
-    settings = Settings(llm_api_key="test-key")
-    client = OpenAICompatibleClient(settings)
-
-    monkeypatch.setattr(
-        client,
-        "complete_json",
-        lambda **_: GeneratedAlphaBatch(
-            hypothesis="Fail",
-            expressions=["invalid_expr()"],
-        ),
-    )
-    packet = ResearchPacket(
-        packet_id="packet-fb",
-        source_manifest=["hash"],
-        claims=[
-            ResearchClaim(
-                claim_id="claim",
-                text="Test claim",
-                source_ids=["source"],
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-        hypothesis="Fail",
-        created_at=datetime.now(timezone.utc),
-    )
-
-    generator = AlphaGenerator(client=client, catalog=cat, max_candidates=4)
-    result = generator.generate(packet)
-
-    assert len(result.candidates) > 0
-    compiler = ExpressionCompiler(cat)
-    for cand in result.candidates:
-        val = compiler.validate(cand.expression)
-        assert val.valid
-        assert "free_cash_flow" not in val.referenced_fields
 
 
 def test_negative_sharpe_inversion_round_trips_compiler_valid():

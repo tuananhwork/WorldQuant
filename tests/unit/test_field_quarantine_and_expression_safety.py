@@ -23,7 +23,6 @@ from brain_research.agents.alpha_agent import (
 from brain_research.application.ast_validator import (
     StrictAstPreflightValidator,
 )
-from brain_research.application.generation import _catalog_fallback_expressions
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
@@ -203,30 +202,6 @@ def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(
     for qf in quarantined:
         assert qf not in prompt_thematic, (
             f"Quarantined field '{qf}' leaked into user prompt thematic_fields: {prompt_thematic}"
-        )
-
-
-def test_catalog_fallback_never_generates_divide_rank_expressions(
-    test_catalog: BrainCatalog,
-) -> None:
-    """_catalog_fallback_expressions must never combine rank/zscore via raw divide."""
-    fallback_exprs = _catalog_fallback_expressions(
-        test_catalog,
-        required_fields=["ebitda", "debt", "assets"],
-        limit=50,
-    )
-    assert len(fallback_exprs) > 0
-
-    for expr in fallback_exprs:
-        # Check no divide(rank(..., divide(zscore(..., etc.
-        assert "divide(divide(" not in expr.replace(" ", ""), (
-            f"Illegal nested divide expression in fallback pool: {expr}"
-        )
-        assert "divide(rank(" not in expr.replace(" ", ""), (
-            f"Illegal divide(rank(...) expression in fallback pool: {expr}"
-        )
-        assert "divide(group_rank(" not in expr.replace(" ", ""), (
-            f"Illegal divide(group_rank(...) expression in fallback pool: {expr}"
         )
 
 

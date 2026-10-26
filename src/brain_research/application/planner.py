@@ -14,7 +14,6 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.application.exploration import select_cost_aware_candidates
-from brain_research.application.generation import _catalog_fallback_expressions
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import (
@@ -1318,20 +1317,10 @@ class ExperimentPlanner:
             )
 
         # Fallback structural variant
-        clean_target = (target_expr or "").strip()
-        if not clean_target:
-            fallbacks = _catalog_fallback_expressions(self.catalog, 1)
-            fallback = (
-                fallbacks[0]
-                if fallbacks
-                else (
-                    next(iter(self.catalog.field_names))
-                    if self.catalog.field_names
-                    else "close"
-                )
-            )
-        else:
-            fallback = clean_target
+        # [GUARD:PURE_LLM] No catalog-synthesized expression when no target exists.
+        fallback = (target_expr or "").strip()
+        if not fallback:
+            raise ValueError("no target expression available for structural variant")
         val = self.compiler.validate(fallback)
         if not val.valid:
             raise ValueError("no catalog-valid fallback expression is available")
@@ -1675,12 +1664,7 @@ class ExperimentPlanner:
                 break
 
         if partner_expr is None:
-            fallback_pool = _catalog_fallback_expressions(self.catalog, 8)
-            fallback_pool = [expr for expr in fallback_pool if expr != target_expr]
-            if fallback_pool:
-                partner_expr = fallback_pool[0]
-            else:
-                partner_expr = target_expr
+            partner_expr = target_expr
 
         offspring = ast_crossover(
             target_expr, partner_expr, catalog=self.catalog, max_offspring=3
@@ -1723,18 +1707,6 @@ class ExperimentPlanner:
         jump_expr = exploration_jump(
             target_expr, catalog=self.catalog, allowed_fields=allowed
         )
-        if (not jump_expr or jump_expr == target_expr) and required_fields:
-            all_excluded = list(
-                dict.fromkeys([*(excluded_expressions or []), target_expr])
-            )
-            semantic_fallbacks = _catalog_fallback_expressions(
-                self.catalog,
-                limit=1,
-                required_fields=required_fields,
-                excluded_expressions=all_excluded,
-            )
-            if semantic_fallbacks:
-                jump_expr = semantic_fallbacks[0]
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,

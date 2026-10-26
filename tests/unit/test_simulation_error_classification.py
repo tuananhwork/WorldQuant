@@ -110,30 +110,6 @@ def test_distinct_candidate_ids_across_multiple_batches_for_same_packet():
         )
 
 
-def test_fallback_candidate_ids_unique_across_generations():
-    """Fallback candidates must also generate distinct candidate IDs across invocations."""
-    client = _make_mock_client(["invalid_expression_syntax_xxx()"])
-    catalog = default_catalog()
-    generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
-    packet = _make_packet("pkt-fallback-test")
-
-    batch_1 = generator.generate(packet)
-    batch_2 = generator.generate(packet)
-
-    ids_1 = [c.candidate_id for c in batch_1.candidates]
-    ids_2 = [c.candidate_id for c in batch_2.candidates]
-
-    assert len(ids_1) > 0
-    assert len(ids_2) > 0
-
-    all_ids = ids_1 + ids_2
-    assert len(set(all_ids)) == len(all_ids), (
-        f"Duplicate fallback candidate IDs found: {all_ids}"
-    )
-    for cid in all_ids:
-        assert len(cid) <= 48
-
-
 # ---------------------------------------------------------------------------
 # Task 2 Tests: Simulation Error Handling & Classification in direct_api.py
 # ---------------------------------------------------------------------------

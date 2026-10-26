@@ -120,7 +120,6 @@ def _topology_rotation_fixture() -> tuple[
 def _run_provider_topology_rotation_case(
     monkeypatch: Any,
     *,
-    fallback_expressions: list[str],
     gate_admitted: set[str],
 ) -> tuple[Any, dict[str, Any]]:
     packet, card, intent_map, historical = _topology_rotation_fixture()
@@ -159,13 +158,6 @@ def _run_provider_topology_rotation_case(
             )
 
     monkeypatch.setattr(generation_module, "ExpressionFeasibilityGate", Gate)
-    monkeypatch.setattr(
-        generation_module,
-        "_catalog_fallback_expressions",
-        lambda *args, **kwargs: (
-            fallback_calls.update(fallback=kwargs) or fallback_expressions
-        ),
-    )
 
     generator = AlphaGenerator(
         client=client, catalog=default_catalog(), max_candidates=4
@@ -188,24 +180,18 @@ def _run_provider_topology_rotation_case(
     return result, fallback_calls
 
 
-def test_provider_survivor_repeating_historical_topology_uses_seeded_fallback(
+def test_provider_survivors_repeating_historical_topology_fail_closed(
     monkeypatch: Any,
 ) -> None:
     provider_expression = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    fallback_expression = "ts_mean(cashflow_op,20)"
-    result, fallback_calls = _run_provider_topology_rotation_case(
+    result, _ = _run_provider_topology_rotation_case(
         monkeypatch,
-        fallback_expressions=[fallback_expression],
-        gate_admitted={provider_expression, fallback_expression},
+        gate_admitted={provider_expression},
     )
 
-    assert [candidate.expression for candidate in result.candidates] == [
-        fallback_expression
-    ]
-    assert fallback_calls["fallback"]["required_fields"] == ["cashflow_op"]
-    assert fallback_calls["fallback"]["allowed_field_scope"]
-    assert fallback_calls["fallback"]["selection_seed"]
+    assert result.candidates == []
     assert result.rejection_reasons["structural_repeat"] >= 1
+    assert result.rejection_reasons["structural_repeat_exhausted"] == 1
 
 
 def test_novel_provider_survivor_remains_without_fallback(monkeypatch: Any) -> None:
@@ -213,37 +199,16 @@ def test_novel_provider_survivor_remains_without_fallback(monkeypatch: Any) -> N
     novel_provider_expression = "rank(close)"
     result, fallback_calls = _run_provider_topology_rotation_case(
         monkeypatch,
-        fallback_expressions=["ts_mean(cashflow_op,20)"],
         gate_admitted={provider_expression, novel_provider_expression},
     )
 
     assert [candidate.expression for candidate in result.candidates] == [
         novel_provider_expression
     ]
-    assert "fallback" not in fallback_calls
     assert any(
         expression.startswith("group_neutralize(ts_decay_linear(group_rank(")
         for expression, _ in fallback_calls["gate"]
     )
-
-
-def test_provider_survivor_is_preserved_when_no_novel_fallback_passes(
-    monkeypatch: Any,
-) -> None:
-    provider_expression = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    repeated_fallback = "group_neutralize(ts_decay_linear(group_rank(cashflow_op,subindustry),5),subindustry)"
-    result, fallback_calls = _run_provider_topology_rotation_case(
-        monkeypatch,
-        fallback_expressions=[repeated_fallback],
-        gate_admitted={provider_expression},
-    )
-
-    assert [candidate.expression for candidate in result.candidates] == [
-        provider_expression
-    ]
-    assert "-fb-" not in result.candidates[0].candidate_id
-    assert fallback_calls["fallback"]["selection_seed"]
-    assert result.rejection_reasons["structural_repeat"] >= 1
 
 
 def test_formula_patterns_not_injected_into_user_prompt() -> None:
@@ -881,11 +846,6 @@ def test_generation_block_diagnostics_classify_rejections_and_bound_telemetry(
             compatibility={"catalog_supported": True, "is_supported": True},
         ),
     )
-    monkeypatch.setattr(
-        generation_module,
-        "_catalog_fallback_expressions",
-        lambda *args, **kwargs: [],
-    )
 
     def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
         model_cls: type = kwargs["response_model"]
@@ -915,111 +875,6 @@ def test_generation_block_diagnostics_classify_rejections_and_bound_telemetry(
     assert result.rejection_reasons["out_of_context"] == 1
     assert result.rejection_reasons["hygiene"] == 1
     assert result.rejection_reasons["duplicate_raw"] == 1
-    assert result.rejection_reasons["fallback_unavailable"] == 1
     assert result.historical_exclusion_count == 1
     assert len(result.rejection_diagnostics) <= 8
     assert all("reason" in item for item in result.rejection_diagnostics)
-
-
-def test_generation_block_diagnostics_capture_semantic_fallback_rejection(
-    monkeypatch: Any,
-) -> None:
-    catalog = default_catalog()
-    mock_client = MagicMock()
-    mock_client.current_model_name = "test-model"
-    mock_client.last_usage = {}
-    monkeypatch.setattr(
-        generation_module,
-        "_catalog_fallback_expressions",
-        lambda *args, **kwargs: ["rank(volume)"],
-    )
-
-    class RejectingGate:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            pass
-
-        def check(self, *args: Any, **kwargs: Any) -> Any:
-            return type(
-                "GateResult",
-                (),
-                {"passed": False, "reasons": ["REQUIRED_INTENT_COVERAGE"]},
-            )()
-
-    monkeypatch.setattr(generation_module, "ExpressionFeasibilityGate", RejectingGate)
-    packet = _make_packet("Semantic diagnostic block")
-    hypothesis = ResearchHypothesis(
-        hypothesis_id="hyp-semantic-diagnostics",
-        statement=packet.hypothesis,
-        lineage_id="hyp-semantic-diagnostics",
-    )
-    card = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet)
-
-    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
-        model_cls: type = kwargs["response_model"]
-        return model_cls(hypothesis=packet.hypothesis, expressions=["rank(volume)"])
-
-    mock_client.complete_json = mock_complete_json
-    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
-        packet,
-        canonical_hypothesis_card=card,
-        pipeline_v2_mode="enforced",
-    )
-
-    assert result.candidates == []
-    assert result.rejection_reasons["semantic_rejection"] >= 1
-    assert result.rejection_reasons["semantic_fallback_rejection"] >= 1
-    assert result.rejection_diagnostics[0]["reason"] == "semantic_rejection"
-
-
-def test_enforced_generation_seeds_catalog_fallback_and_reports_telemetry(
-    monkeypatch: Any,
-) -> None:
-    catalog = default_catalog()
-    mock_client = MagicMock()
-    mock_client.current_model_name = "test-model"
-    mock_client.last_usage = {}
-    packet = _make_packet("Seeded catalog fallback")
-    hypothesis = ResearchHypothesis(
-        hypothesis_id="hyp-seeded-fallback",
-        statement=packet.hypothesis,
-        lineage_id="hyp-seeded-fallback",
-    )
-    card = CanonicalHypothesisCard.from_hypothesis(hypothesis, packet=packet)
-    calls: list[dict[str, Any]] = []
-    original_fallback = generation_module._catalog_fallback_expressions
-
-    def traced_fallback(*args: Any, **kwargs: Any) -> list[str]:
-        calls.append(dict(kwargs))
-        return original_fallback(*args, **kwargs)
-
-    monkeypatch.setattr(
-        generation_module,
-        "_catalog_fallback_expressions",
-        traced_fallback,
-    )
-
-    def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
-        model_cls: type = kwargs["response_model"]
-        return model_cls(
-            hypothesis=packet.hypothesis,
-            expressions=["unknown_operator(volume)"],
-        )
-
-    mock_client.complete_json = mock_complete_json
-    result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
-        packet,
-        canonical_hypothesis_card=card,
-        pipeline_v2_mode="enforced",
-        fallback_selection_seed="explicit-fallback-seed",
-    )
-
-    assert calls
-    assert all(call["selection_seed"] == "explicit-fallback-seed" for call in calls)
-    assert (
-        result.fallback_telemetry["pool_size"]
-        >= result.fallback_telemetry["selected_count"]
-    )
-    assert result.fallback_telemetry["seed_fingerprint"]
-    assert result.usage["fallback_pool_size"] == float(
-        result.fallback_telemetry["pool_size"]
-    )
