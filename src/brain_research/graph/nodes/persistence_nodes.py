@@ -115,6 +115,17 @@ def _route_after_manager(
         ):
             is_processed_candidate = True
 
+    alloc_dict = state.get("research_allocation")
+    # [GUARD:TERMINATE] A blocked terminal allocation wins over candidate/decision
+    # restoration paths below.
+    if (
+        alloc_dict
+        and alloc_dict.get("action")
+        in {ResearchAction.TERMINATE.value, ResearchAction.ABANDON_BRANCH.value}
+        and state.get("status") == RunStatus.BLOCKED.value
+    ):
+        return "persist_memory"
+
     decision_val = (
         current.research_decision.value
         if isinstance(current.research_decision, ExperimentDecision)
@@ -131,15 +142,9 @@ def _route_after_manager(
     if is_unprocessed_restored_candidate:
         return "static_validate"
 
-    alloc_dict = state.get("research_allocation")
     if not alloc_dict:
         return "hypothesis_agent"
     action = alloc_dict.get("action")
-    if (
-        action in {ResearchAction.TERMINATE.value, ResearchAction.ABANDON_BRANCH.value}
-        and state.get("status") == RunStatus.BLOCKED.value
-    ):
-        return "persist_memory"
     if action == ResearchAction.RUN_ROBUSTNESS.value:
         cand_expr = (
             getattr(current.candidate, "expression", None)
@@ -649,6 +654,9 @@ def _route_after_persist(
             ExperimentDecision.PORTFOLIO_TEST.value,
         }
         and _passed_backlog_experiment(current) is None
+        # [GUARD:PROMOTE_UNPASSED] Mirrors the decision router, which downgrades an
+        # unpassed PROMOTE to CONTINUE; queued candidates must still be processed.
+        and not (current.next_candidate_queued or current.candidate_queue)
     ):
         return END
 

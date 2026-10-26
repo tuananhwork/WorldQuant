@@ -316,3 +316,22 @@ def test_promote_does_not_end_while_passed_backlog_waits() -> None:
     st["candidate_queue"] = [waiting.model_dump(mode="json")]
     st["research_decision"] = "PROMOTE"
     assert _route_after_persist(st) != END
+
+
+def test_unpassed_promote_with_queued_candidate_keeps_running_after_persist() -> None:
+    """PROMOTE downgraded to CONTINUE by the decision router must not end the run."""
+    st: GraphState = initial_state(workflow_mode="autonomous")
+    st["status"] = RunStatus.RUNNING.value
+    st["research_decision"] = "PROMOTE"
+    st["next_candidate_queued"] = True
+
+    assert _route_after_research_decision(st) == "persist_memory"
+    assert _route_after_persist(st) == "static_validate"
+
+
+def test_promote_without_queue_or_backlog_still_ends_after_persist() -> None:
+    st: GraphState = initial_state(workflow_mode="autonomous")
+    st["status"] = RunStatus.RUNNING.value
+    st["research_decision"] = "PROMOTE"
+
+    assert _route_after_persist(st) == END
