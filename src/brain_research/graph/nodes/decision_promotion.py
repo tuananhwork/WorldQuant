@@ -1046,63 +1046,174 @@ def _promotion_agent(
     return node
 
 
-def _submit_preflight_full(
-    state: GraphState,
-    submission_store: SubmissionStore | None = None,
+_KNOWN_CORRELATION_THRESHOLD = 0.70
+
+
+def _preflight_blocked(
+    current: GraphStateModel, reason: str, **payload: Any
 ) -> GraphState:
-    current = GraphStateModel.from_state(state)
-    if not current.policy.submit_contract_verified:
-        output = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="SUBMIT_CONTRACT_UNVERIFIED",
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    if current.candidate is None:
-        output = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="MISSING_CANDIDATE",
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    active_candidate = current.candidate
-    if current.research_memory:
-        memory = _research_memory_from_payload(current.research_memory)
-        is_corr, max_corr, corr_id = memory.is_known_correlated(
-            active_candidate.expression, threshold=0.70
-        )
-        if is_corr:
-            output = _with_event(
-                current,
-                "submit_preflight",
-                "SUBMISSION_BLOCKED",
-                reason="KNOWN_SELF_CORRELATION_PRECHECK",
-                max_correlation=max_corr,
-                correlated_alpha_id=corr_id,
+    """Build a blocked submit_preflight output with the given reason."""
+    output = _with_event(
+        current, "submit_preflight", "SUBMISSION_BLOCKED", reason=reason, **payload
+    )
+    output["status"] = RunStatus.BLOCKED.value
+    return output
+
+
+def _known_correlation_block(
+    current: GraphStateModel, candidate: AlphaCandidate
+) -> GraphState | None:
+    """Block when research memory already knows a correlated alpha."""
+    if not current.research_memory:
+        return None
+    memory = _research_memory_from_payload(current.research_memory)
+    is_corr, max_corr, corr_id = memory.is_known_correlated(
+        candidate.expression, threshold=_KNOWN_CORRELATION_THRESHOLD
+    )
+    if not is_corr:
+        return None
+    return _preflight_blocked(
+        current,
+        "KNOWN_SELF_CORRELATION_PRECHECK",
+        max_correlation=max_corr,
+        correlated_alpha_id=corr_id,
+    )
+
+
+def _harvest_submission_record(
+    current: GraphStateModel, active_candidate: AlphaCandidate
+) -> SubmissionRecord:
+    """Build the PENDING_APPROVAL record for a harvested alpha."""
+    alpha_id = (
+        current.simulation.alpha_id or current.simulation.external_id
+        if current.simulation
+        else None
+    )
+    op_key = _submission_operation_key(
+        current.run_id,
+        current.iteration_id,
+        active_candidate.candidate_id,
+    )
+    sim_metrics = dict(current.simulation.metrics if current.simulation else {})
+    sim_checks = list(
+        current.simulation.checks
+        if current.simulation and current.simulation.checks
+        else []
+    )
+    req_hash = hashlib.sha256(f"{op_key}:{alpha_id}".encode()).hexdigest()
+    sub_rec = SubmissionRecord(
+        operation_key=op_key,
+        candidate_id=active_candidate.candidate_id,
+        candidate_fingerprint=active_candidate.fingerprint,
+        request_hash=req_hash,
+        status=SubmissionStatus.PENDING,
+        alpha_id=alpha_id,
+        external_id=alpha_id,
+        stage="HARVESTED",
+        evidence_refs=list(
+            current.simulation.evidence_refs
+            if current.simulation
+            else [active_candidate.candidate_id]
+        ),
+        sharpe=float(sim_metrics.get("sharpe", 0.0))
+        if "sharpe" in sim_metrics
+        else None,
+        fitness=float(sim_metrics.get("fitness", 0.0))
+        if "fitness" in sim_metrics
+        else None,
+        turnover=float(sim_metrics.get("turnover", 0.0))
+        if "turnover" in sim_metrics
+        else None,
+        returns=float(sim_metrics.get("returns", 0.0))
+        if "returns" in sim_metrics
+        else None,
+        expression=active_candidate.expression,
+        checks=sim_checks,
+        settings=dict(
+            (current.simulation.settings if current.simulation else None)
+            or current.simulation_settings
+            or {}
+        ),
+    )
+    return sub_rec
+
+
+def _harvest_memory_payload(
+    current: GraphStateModel, active_candidate: AlphaCandidate
+) -> dict[str, Any]:
+    """Fold a harvested candidate into research memory so later iterations retain it."""
+    # Record harvested candidate into research memory so subsequent iterations retain it
+    mem_payload = current.research_memory
+    if isinstance(mem_payload, ResearchMemory):
+        mem_dict = mem_payload.model_dump(mode="json")
+    elif isinstance(mem_payload, dict):
+        mem_dict = dict(mem_payload)
+    else:
+        mem_dict = {}
+
+    if active_candidate is not None:
+        submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
+        if active_candidate.expression not in submitted_alphas:
+            submitted_alphas.append(active_candidate.expression)
+        mem_dict["submitted_alpha_exprs"] = submitted_alphas
+
+        promising_alphas = list(mem_dict.get("promising_alphas") or [])
+        if active_candidate.expression not in promising_alphas:
+            promising_alphas.append(active_candidate.expression)
+        mem_dict["promising_alphas"] = promising_alphas
+
+        sh_val = float(
+            (current.simulation.metrics if current.simulation else {}).get(
+                "sharpe", 0.0
             )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-    if (
-        current.research_packet is not None
-        and not current.research_packet.sufficient_for_promotion
-    ):
-        output = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK",
-            evidence_quality=current.research_packet.evidence_quality.value,
-            fallback_reason=current.research_packet.fallback_reason or "unspecified",
+            or 0.0
         )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    # Promotion is the sole producer of the readiness certificate.  Preflight
-    # must consume that persisted decision rather than infer eligibility from
-    # heuristic metrics (or allow an LLM to alter thresholds).
+        fit_val = float(
+            (current.simulation.metrics if current.simulation else {}).get(
+                "fitness", 0.0
+            )
+            or 0.0
+        )
+        findings_list = list(mem_dict.get("findings") or [])
+        findings_list.append(
+            {
+                "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
+                "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
+                or "hyp-harvested",
+                "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
+                "failure_patterns": [],
+            }
+        )
+        mem_dict["findings"] = findings_list
+    return mem_dict
+
+
+def _harvest_alpha(
+    current: GraphStateModel,
+    active_candidate: AlphaCandidate,
+    submission_store: SubmissionStore | None,
+) -> GraphState:
+    """ADR-134 & ADR-204: persist a policy-deferred alpha as PENDING_APPROVAL."""
+    if submission_store is not None:
+        sub_rec = _harvest_submission_record(current, active_candidate)
+        try:
+            submission_store.create_pending(sub_rec)
+        except Exception as exc:
+            logger.warning(
+                "Failed to persist harvested alpha submission record: %s", exc
+            )
+    output = _with_event(
+        current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
+    )
+    output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+    output["research_memory"] = _harvest_memory_payload(current, active_candidate)
+    return output
+
+
+def _resolve_submit_readiness(
+    current: GraphStateModel, active_candidate: AlphaCandidate
+) -> CandidateReadinessDecision | None:
+    """Consume the promotion certificate, synthesizing one for a passed evaluation."""
     readiness = current.candidate_readiness
     if (
         (readiness is None or not readiness.eligible_for_submit)
@@ -1118,30 +1229,40 @@ def _submit_preflight_full(
             reasons=["EVALUATION_PASSED"],
         )
         current.candidate_readiness = readiness
-    if readiness is None or not readiness.eligible_for_submit:
-        # If no promotion certificate exists, legacy preflight gates still run
-        # first when available (notably known self-correlation).
-        if readiness is None and current.research_memory:
-            memory = _research_memory_from_payload(current.research_memory)
-            is_corr, max_corr, corr_id = memory.is_known_correlated(
-                active_candidate.expression, threshold=0.70
-            )
-            if is_corr:
-                output = _with_event(
-                    current,
-                    "submit_preflight",
-                    "SUBMISSION_BLOCKED",
-                    reason="KNOWN_SELF_CORRELATION_PRECHECK",
-                    max_correlation=max_corr,
-                    correlated_alpha_id=corr_id,
-                )
-                output["status"] = RunStatus.BLOCKED.value
-                return output
-        output = _with_event(
+    return readiness
+
+
+def _submit_preflight_full(
+    state: GraphState,
+    submission_store: SubmissionStore | None = None,
+) -> GraphState:
+    current = GraphStateModel.from_state(state)
+    if not current.policy.submit_contract_verified:
+        return _preflight_blocked(current, "SUBMIT_CONTRACT_UNVERIFIED")
+    if current.candidate is None:
+        return _preflight_blocked(current, "MISSING_CANDIDATE")
+    active_candidate = current.candidate
+    blocked = _known_correlation_block(current, active_candidate)
+    if blocked is not None:
+        return blocked
+    if (
+        current.research_packet is not None
+        and not current.research_packet.sufficient_for_promotion
+    ):
+        return _preflight_blocked(
             current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="CANDIDATE_NOT_ELIGIBLE_FOR_SUBMIT",
+            "INSUFFICIENT_RESEARCH_EVIDENCE:SYNTHETIC_FALLBACK",
+            evidence_quality=current.research_packet.evidence_quality.value,
+            fallback_reason=current.research_packet.fallback_reason or "unspecified",
+        )
+    # Promotion is the sole producer of the readiness certificate.  Preflight
+    # must consume that persisted decision rather than infer eligibility from
+    # heuristic metrics (or allow an LLM to alter thresholds).
+    readiness = _resolve_submit_readiness(current, active_candidate)
+    if readiness is None or not readiness.eligible_for_submit:
+        output = _preflight_blocked(
+            current,
+            "CANDIDATE_NOT_ELIGIBLE_FOR_SUBMIT",
             readiness=readiness.readiness.value if readiness is not None else "MISSING",
             readiness_reasons=readiness.reasons
             if readiness is not None
@@ -1149,156 +1270,15 @@ def _submit_preflight_full(
         )
         if readiness is not None:
             output["candidate_readiness"] = readiness.model_dump(mode="json")
-        output["status"] = RunStatus.BLOCKED.value
         return output
     if current.evaluation is None or not current.evaluation.passed:
-        output = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="EVALUATION_FAILED",
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
+        return _preflight_blocked(current, "EVALUATION_FAILED")
     if current.simulation is None:
-        output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="NO_SIMULATION"
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    if current.research_memory:
-        memory = _research_memory_from_payload(current.research_memory)
-        is_corr, max_corr, corr_id = memory.is_known_correlated(
-            active_candidate.expression, threshold=0.70
-        )
-        if is_corr:
-            output = _with_event(
-                current,
-                "submit_preflight",
-                "SUBMISSION_BLOCKED",
-                reason="KNOWN_SELF_CORRELATION_PRECHECK",
-                max_correlation=max_corr,
-                correlated_alpha_id=corr_id,
-            )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
+        return _preflight_blocked(current, "NO_SIMULATION")
     # [GUARD:HARVEST_AFTER_ELIGIBILITY] harvest only candidates that passed every
     # eligibility check above.
     if not current.policy.autonomous_submit_enabled:
-        # ADR-134 & ADR-204: Autonomous Harvester Mode (Policy-Deferred Submission)
-        # Persist the promoted alpha with status PENDING_APPROVAL into submission store
-        # so it is discoverable and submittable via CLI approve-submit.
-        if submission_store is not None:
-            alpha_id = (
-                current.simulation.alpha_id or current.simulation.external_id
-                if current.simulation
-                else None
-            )
-            op_key = _submission_operation_key(
-                current.run_id,
-                current.iteration_id,
-                active_candidate.candidate_id,
-            )
-            sim_metrics = dict(current.simulation.metrics if current.simulation else {})
-            sim_checks = list(
-                current.simulation.checks
-                if current.simulation and current.simulation.checks
-                else []
-            )
-            req_hash = hashlib.sha256(f"{op_key}:{alpha_id}".encode()).hexdigest()
-            sub_rec = SubmissionRecord(
-                operation_key=op_key,
-                candidate_id=active_candidate.candidate_id,
-                candidate_fingerprint=active_candidate.fingerprint,
-                request_hash=req_hash,
-                status=SubmissionStatus.PENDING,
-                alpha_id=alpha_id,
-                external_id=alpha_id,
-                stage="HARVESTED",
-                evidence_refs=list(
-                    current.simulation.evidence_refs
-                    if current.simulation
-                    else [active_candidate.candidate_id]
-                ),
-                sharpe=float(sim_metrics.get("sharpe", 0.0))
-                if "sharpe" in sim_metrics
-                else None,
-                fitness=float(sim_metrics.get("fitness", 0.0))
-                if "fitness" in sim_metrics
-                else None,
-                turnover=float(sim_metrics.get("turnover", 0.0))
-                if "turnover" in sim_metrics
-                else None,
-                returns=float(sim_metrics.get("returns", 0.0))
-                if "returns" in sim_metrics
-                else None,
-                expression=active_candidate.expression,
-                checks=sim_checks,
-                settings=dict(
-                    (current.simulation.settings if current.simulation else None)
-                    or current.simulation_settings
-                    or {}
-                ),
-            )
-            try:
-                submission_store.create_pending(sub_rec)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to persist harvested alpha submission record: %s", exc
-                )
-
-        output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
-        )
-        # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
-        output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-
-        # Record harvested candidate into research memory so subsequent iterations retain it
-        mem_payload = current.research_memory
-        if isinstance(mem_payload, ResearchMemory):
-            mem_dict = mem_payload.model_dump(mode="json")
-        elif isinstance(mem_payload, dict):
-            mem_dict = dict(mem_payload)
-        else:
-            mem_dict = {}
-
-        if active_candidate is not None:
-            submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
-            if active_candidate.expression not in submitted_alphas:
-                submitted_alphas.append(active_candidate.expression)
-            mem_dict["submitted_alpha_exprs"] = submitted_alphas
-
-            promising_alphas = list(mem_dict.get("promising_alphas") or [])
-            if active_candidate.expression not in promising_alphas:
-                promising_alphas.append(active_candidate.expression)
-            mem_dict["promising_alphas"] = promising_alphas
-
-            sh_val = float(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "sharpe", 0.0
-                )
-                or 0.0
-            )
-            fit_val = float(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "fitness", 0.0
-                )
-                or 0.0
-            )
-            findings_list = list(mem_dict.get("findings") or [])
-            findings_list.append(
-                {
-                    "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
-                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
-                    or "hyp-harvested",
-                    "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
-                    "failure_patterns": [],
-                }
-            )
-            mem_dict["findings"] = findings_list
-
-        output["research_memory"] = mem_dict
-        return output
+        return _harvest_alpha(current, active_candidate, submission_store)
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,
@@ -1337,6 +1317,357 @@ def _make_submit_preflight_node(
     return node
 
 
+class _BrowserSubmitStage:
+    """Phase state for one `node` pass of `_browser_submit` (method-object form)."""
+
+    def __init__(self, browser: Any, service: Any) -> None:
+        self.browser = browser
+        self.service = service
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        if self.current.candidate is None:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="MISSING_CANDIDATE",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        self.active_candidate = self.current.candidate
+        if self.current.submission_request is None:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="NO_SUBMISSION_REQUEST",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        self.request = self.current.submission_request
+        # In-Memory Decorrelation Pre-Check
+        early = self._precheck_expression_decorrelation()
+        if early is not None:
+            return early
+
+        # Date-Aligned Daily PnL Decorrelation Pre-Check
+        early = self._precheck_pnl_decorrelation()
+        if early is not None:
+            return early
+
+        early = self._dispatch_submission()
+        if early is not None:
+            return early
+        self.operation_status = (
+            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
+            if self.result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+            else ExternalOperationStatus.SUCCEEDED
+        )
+        self.operation = ExternalOperation(
+            operation_key=self.result.operation_key,
+            operation_type="SUBMIT_ALPHA",
+            status=self.operation_status,
+            request_hash=self.result.request_hash,
+            external_id=self.result.external_id,
+            evidence_refs=self.result.evidence_refs,
+        )
+        self.output = _with_event(
+            self.current,
+            "browser_submit",
+            "SUBMISSION_RECORDED",
+            status=self.result.status.value,
+        )
+        self.submitted_cand = None
+        if self.result.status == SubmissionStatus.SUCCEEDED:
+            self.submitted_cand = self.active_candidate.model_copy(
+                update={
+                    "status": CandidateStatus.SUBMITTED,
+                    "alpha_id": self.result.external_id
+                    or self.active_candidate.alpha_id,
+                }
+            )
+            # Instantly persist newly submitted alpha to known_os_daily_pnl cache (ADR-117)
+            self.sub_alpha_id = (
+                self.result.external_id or self.active_candidate.alpha_id
+            )
+            self._record_submitted_pnl()
+        self.output.update(
+            {
+                "submission": self.result.model_dump(mode="json"),
+                "last_external_operation": self.operation.model_dump(mode="json"),
+                "candidate": (
+                    self.submitted_cand.model_dump(mode="json")
+                    if self.submitted_cand is not None
+                    else self.active_candidate.model_dump(mode="json")
+                ),
+                "status": (
+                    RunStatus.UNKNOWN_EXTERNAL_RESULT.value
+                    if self.result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
+                    else (
+                        RunStatus.COMPLETED.value
+                        if self.result.status == SubmissionStatus.SUCCEEDED
+                        else RunStatus.RUNNING.value
+                    )
+                ),
+            }
+        )
+        return self.output
+
+    def _precheck_expression_decorrelation(self) -> GraphState | None:
+        """Block submission when the expression correlates with a known alpha."""
+        if self.request.expression:
+            try:
+                self.ast_tree = parse_ast(self.request.expression)
+                self.cand_fields = [
+                    f.name for f in extract_field_nodes(self.ast_tree) if f.name
+                ]
+                self.known_alphas = (
+                    self.browser.get_known_submitted_alphas()
+                    if hasattr(self.browser, "get_known_submitted_alphas")
+                    else []
+                )
+                self.raw_jaccard = (
+                    getattr(
+                        self.current.evaluation_policy, "max_self_correlation", None
+                    )
+                    or getattr(
+                        self.current.evaluation_policy, "max_jaccard_similarity", None
+                    )
+                    or getattr(
+                        getattr(self.browser, "settings", None),
+                        "evaluation_max_correlation",
+                        None,
+                    )
+                )
+                self.max_jaccard = (
+                    float(self.raw_jaccard)
+                    if isinstance(self.raw_jaccard, (int, float))
+                    else 0.70
+                )
+                self.decorr = check_in_memory_decorrelation(
+                    self.cand_fields,
+                    self.known_alphas,
+                    max_allowed_jaccard=self.max_jaccard,
+                )
+                if not self.decorr.passed:
+                    logger.warning(
+                        "In-memory decorrelation pre-check rejected: %s",
+                        self.decorr.message,
+                    )
+                    self.output = _with_event(
+                        self.current,
+                        "browser_submit",
+                        "SUBMISSION_PREFLIGHT_REJECTED",
+                        reason="CORRELATED_SUBMITTED_PORTFOLIO",
+                        detail=self.decorr.message,
+                        max_jaccard_similarity=self.decorr.max_jaccard_similarity,
+                        correlated_alpha_id=self.decorr.correlated_alpha_id,
+                    )
+                    self.output["status"] = RunStatus.FAILED.value
+                    return self.output
+            except Exception as decorr_exc:
+                logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
+        return None
+
+    def _precheck_pnl_decorrelation(self) -> GraphState | None:
+        """Block submission when the daily PnL correlates with a known alpha."""
+        if self.request.alpha_id and hasattr(
+            self.browser, "check_candidate_decorrelation"
+        ):
+            try:
+                self.raw_max_corr = getattr(
+                    self.current.evaluation_policy, "max_self_correlation", None
+                ) or getattr(
+                    getattr(self.browser, "settings", None),
+                    "evaluation_max_correlation",
+                    None,
+                )
+                self.max_corr_threshold = (
+                    float(self.raw_max_corr)
+                    if isinstance(self.raw_max_corr, (int, float))
+                    else 0.70
+                )
+                self.is_pnl_decorr, self.max_pnl_corr, self.corr_alpha_id = (
+                    self.browser.check_candidate_decorrelation(
+                        self.request.alpha_id, threshold=self.max_corr_threshold
+                    )
+                )
+                if not self.is_pnl_decorr:
+                    logger.warning(
+                        "Local Daily PnL self-correlation pre-check rejected alpha %s: max_corr=%.4f with %s (threshold=%.2f)",
+                        self.request.alpha_id,
+                        self.max_pnl_corr,
+                        self.corr_alpha_id,
+                        self.max_corr_threshold,
+                    )
+                    self.output = _with_event(
+                        self.current,
+                        "browser_submit",
+                        "SUBMISSION_PREFLIGHT_REJECTED",
+                        reason="KNOWN_SELF_CORRELATION_PRECHECK",
+                        max_correlation=self.max_pnl_corr,
+                        correlated_alpha_id=self.corr_alpha_id,
+                    )
+                    self.output["status"] = RunStatus.FAILED.value
+                    return self.output
+            except Exception as pnl_decorr_exc:
+                logger.debug(
+                    "Daily PnL decorrelation pre-check skipped: %s", pnl_decorr_exc
+                )
+        return None
+
+    def _dispatch_submission(self) -> GraphState | None:
+        """Submit the request and translate infrastructure failures into outputs."""
+        try:
+            self.result = self.service.submit(self.request)
+        except BrowserOperationTimeoutError as exc:
+            self.operation = ExternalOperation(
+                operation_key=exc.operation_key,
+                operation_type="SUBMIT_ALPHA",
+                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+                request_hash=self.request.candidate_fingerprint,
+            )
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "EXTERNAL_RESULT_UNKNOWN",
+                reason="BROWSER_TIMEOUT",
+            )
+            self.output.update(
+                {
+                    "submission": {
+                        "operation_key": exc.operation_key,
+                        "candidate_id": self.active_candidate.candidate_id,
+                        "candidate_fingerprint": self.active_candidate.fingerprint,
+                        "request_hash": self.request.candidate_fingerprint,
+                        "status": SubmissionStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    },
+                    "last_external_operation": self.operation.model_dump(mode="json"),
+                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                    "extraction_status": "UNKNOWN",
+                    "evaluation_status": "SKIPPED",
+                    "failure_context": make_failure_context(
+                        self.current, "BROWSER_TIMEOUT"
+                    ).model_dump(mode="json"),
+                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                }
+            )
+            return self.output
+        except QuotaExceededError:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_RATE_LIMITED",
+                reason="DAILY_QUOTA_EXHAUSTED",
+            )
+            self.output["status"] = RunStatus.RATE_LIMITED.value
+            return self.output
+        except EmergencyStopError:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="EMERGENCY_STOP",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        except RunPausedError:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_PAUSED",
+            )
+            self.output["status"] = RunStatus.PAUSED.value
+            return self.output
+        except BrowserAuthenticationRequiredError:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_AUTH_REQUIRED",
+            )
+            self.output["status"] = RunStatus.AUTH_REQUIRED.value
+            return self.output
+        except BrowserContractError:
+            self.output = _with_event(
+                self.current,
+                "browser_submit",
+                "SUBMISSION_BLOCKED",
+                reason="BROWSER_CONTRACT",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        return None
+
+    def _record_submitted_pnl(self) -> None:
+        """Fetch and store the daily PnL of the submitted alpha."""
+        if self.sub_alpha_id and hasattr(self.browser, "fetch_alpha_daily_pnl"):
+            try:
+                self.pnl_series = self.browser.fetch_alpha_daily_pnl(self.sub_alpha_id)
+                if self.pnl_series:
+                    from sqlalchemy.orm import Session
+
+                    from brain_research.config import load_settings
+                    from brain_research.persistence.models import (
+                        KnownOsDailyPnlRecord,
+                    )
+                    from brain_research.persistence.runtime import (
+                        create_runtime_engine,
+                    )
+
+                    self.settings_cfg = load_settings()
+                    self.metrics_map = (
+                        self.current.simulation.metrics
+                        if self.current.simulation
+                        else {}
+                    )
+                    self.sim_settings = dict(
+                        self.current.simulation_settings
+                        or (
+                            self.current.simulation.settings
+                            if self.current.simulation
+                            else {}
+                        )
+                        or {}
+                    )
+                    self.region_val = str(self.sim_settings.get("region", "USA"))
+                    self.univ_val = str(self.sim_settings.get("universe", "TOP3000"))
+                    self.engine = create_runtime_engine(self.settings_cfg)
+                    with Session(self.engine) as self.db_sess:
+                        self.pnl_rec = KnownOsDailyPnlRecord(
+                            alpha_id=self.sub_alpha_id,
+                            name=f"alpha-{self.sub_alpha_id}",
+                            expression=self.request.expression
+                            or self.active_candidate.expression,
+                            date_submitted=utc_now(),
+                            region=self.region_val,
+                            universe=self.univ_val,
+                            sharpe=float(self.metrics_map.get("sharpe", 0.0) or 0.0),
+                            fitness=float(self.metrics_map.get("fitness", 0.0) or 0.0),
+                            turnover=float(
+                                self.metrics_map.get("turnover", 0.0) or 0.0
+                            ),
+                            returns=float(self.metrics_map.get("returns", 0.0) or 0.0),
+                            daily_pnl_json=self.pnl_series,
+                            trading_days_count=len(self.pnl_series),
+                        )
+                        self.db_sess.merge(self.pnl_rec)
+                        self.db_sess.commit()
+                        logger.info(
+                            "Auto-persisted submitted alpha %s to known_os_daily_pnl cache (%d days)",
+                            self.sub_alpha_id,
+                            len(self.pnl_series),
+                        )
+            except Exception as sync_exc:
+                logger.warning(
+                    "Auto-sync of submitted alpha %s daily PnL skipped: %s",
+                    self.sub_alpha_id,
+                    sync_exc,
+                )
+
+
 def _browser_submit(
     browser: BrowserAdapter,
     store: SubmissionStore,
@@ -1344,304 +1675,6 @@ def _browser_submit(
     service = SubmissionService(store, browser)
 
     def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
-        if current.candidate is None:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_BLOCKED",
-                reason="MISSING_CANDIDATE",
-            )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        active_candidate = current.candidate
-        if current.submission_request is None:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_BLOCKED",
-                reason="NO_SUBMISSION_REQUEST",
-            )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        request = current.submission_request
-        # In-Memory Decorrelation Pre-Check
-        if request.expression:
-            try:
-                ast_tree = parse_ast(request.expression)
-                cand_fields = [f.name for f in extract_field_nodes(ast_tree) if f.name]
-                known_alphas = (
-                    browser.get_known_submitted_alphas()
-                    if hasattr(browser, "get_known_submitted_alphas")
-                    else []
-                )
-                raw_jaccard = (
-                    getattr(current.evaluation_policy, "max_self_correlation", None)
-                    or getattr(
-                        current.evaluation_policy, "max_jaccard_similarity", None
-                    )
-                    or getattr(
-                        getattr(browser, "settings", None),
-                        "evaluation_max_correlation",
-                        None,
-                    )
-                )
-                max_jaccard = (
-                    float(raw_jaccard)
-                    if isinstance(raw_jaccard, (int, float))
-                    else 0.70
-                )
-                decorr = check_in_memory_decorrelation(
-                    cand_fields, known_alphas, max_allowed_jaccard=max_jaccard
-                )
-                if not decorr.passed:
-                    logger.warning(
-                        "In-memory decorrelation pre-check rejected: %s", decorr.message
-                    )
-                    output = _with_event(
-                        current,
-                        "browser_submit",
-                        "SUBMISSION_PREFLIGHT_REJECTED",
-                        reason="CORRELATED_SUBMITTED_PORTFOLIO",
-                        detail=decorr.message,
-                        max_jaccard_similarity=decorr.max_jaccard_similarity,
-                        correlated_alpha_id=decorr.correlated_alpha_id,
-                    )
-                    output["status"] = RunStatus.FAILED.value
-                    return output
-            except Exception as decorr_exc:
-                logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
-
-        # Date-Aligned Daily PnL Decorrelation Pre-Check
-        if request.alpha_id and hasattr(browser, "check_candidate_decorrelation"):
-            try:
-                raw_max_corr = getattr(
-                    current.evaluation_policy, "max_self_correlation", None
-                ) or getattr(
-                    getattr(browser, "settings", None),
-                    "evaluation_max_correlation",
-                    None,
-                )
-                max_corr_threshold = (
-                    float(raw_max_corr)
-                    if isinstance(raw_max_corr, (int, float))
-                    else 0.70
-                )
-                is_pnl_decorr, max_pnl_corr, corr_alpha_id = (
-                    browser.check_candidate_decorrelation(
-                        request.alpha_id, threshold=max_corr_threshold
-                    )
-                )
-                if not is_pnl_decorr:
-                    logger.warning(
-                        "Local Daily PnL self-correlation pre-check rejected alpha %s: max_corr=%.4f with %s (threshold=%.2f)",
-                        request.alpha_id,
-                        max_pnl_corr,
-                        corr_alpha_id,
-                        max_corr_threshold,
-                    )
-                    output = _with_event(
-                        current,
-                        "browser_submit",
-                        "SUBMISSION_PREFLIGHT_REJECTED",
-                        reason="KNOWN_SELF_CORRELATION_PRECHECK",
-                        max_correlation=max_pnl_corr,
-                        correlated_alpha_id=corr_alpha_id,
-                    )
-                    output["status"] = RunStatus.FAILED.value
-                    return output
-            except Exception as pnl_decorr_exc:
-                logger.debug(
-                    "Daily PnL decorrelation pre-check skipped: %s", pnl_decorr_exc
-                )
-
-        try:
-            result = service.submit(request)
-        except BrowserOperationTimeoutError as exc:
-            operation = ExternalOperation(
-                operation_key=exc.operation_key,
-                operation_type="SUBMIT_ALPHA",
-                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                request_hash=request.candidate_fingerprint,
-            )
-            output = _with_event(
-                current,
-                "browser_submit",
-                "EXTERNAL_RESULT_UNKNOWN",
-                reason="BROWSER_TIMEOUT",
-            )
-            output.update(
-                {
-                    "submission": {
-                        "operation_key": exc.operation_key,
-                        "candidate_id": active_candidate.candidate_id,
-                        "candidate_fingerprint": active_candidate.fingerprint,
-                        "request_hash": request.candidate_fingerprint,
-                        "status": SubmissionStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    },
-                    "last_external_operation": operation.model_dump(mode="json"),
-                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "extraction_status": "UNKNOWN",
-                    "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(
-                        current, "BROWSER_TIMEOUT"
-                    ).model_dump(mode="json"),
-                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                }
-            )
-            return output
-        except QuotaExceededError:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_RATE_LIMITED",
-                reason="DAILY_QUOTA_EXHAUSTED",
-            )
-            output["status"] = RunStatus.RATE_LIMITED.value
-            return output
-        except EmergencyStopError:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_BLOCKED",
-                reason="EMERGENCY_STOP",
-            )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        except RunPausedError:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_PAUSED",
-            )
-            output["status"] = RunStatus.PAUSED.value
-            return output
-        except BrowserAuthenticationRequiredError:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_AUTH_REQUIRED",
-            )
-            output["status"] = RunStatus.AUTH_REQUIRED.value
-            return output
-        except BrowserContractError:
-            output = _with_event(
-                current,
-                "browser_submit",
-                "SUBMISSION_BLOCKED",
-                reason="BROWSER_CONTRACT",
-            )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        operation_status = (
-            ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
-            if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
-            else ExternalOperationStatus.SUCCEEDED
-        )
-        operation = ExternalOperation(
-            operation_key=result.operation_key,
-            operation_type="SUBMIT_ALPHA",
-            status=operation_status,
-            request_hash=result.request_hash,
-            external_id=result.external_id,
-            evidence_refs=result.evidence_refs,
-        )
-        output = _with_event(
-            current,
-            "browser_submit",
-            "SUBMISSION_RECORDED",
-            status=result.status.value,
-        )
-        submitted_cand = None
-        if result.status == SubmissionStatus.SUCCEEDED:
-            submitted_cand = active_candidate.model_copy(
-                update={
-                    "status": CandidateStatus.SUBMITTED,
-                    "alpha_id": result.external_id or active_candidate.alpha_id,
-                }
-            )
-            # Instantly persist newly submitted alpha to known_os_daily_pnl cache (ADR-117)
-            sub_alpha_id = result.external_id or active_candidate.alpha_id
-            if sub_alpha_id and hasattr(browser, "fetch_alpha_daily_pnl"):
-                try:
-                    pnl_series = browser.fetch_alpha_daily_pnl(sub_alpha_id)
-                    if pnl_series:
-                        from sqlalchemy.orm import Session
-
-                        from brain_research.config import load_settings
-                        from brain_research.persistence.models import (
-                            KnownOsDailyPnlRecord,
-                        )
-                        from brain_research.persistence.runtime import (
-                            create_runtime_engine,
-                        )
-
-                        settings_cfg = load_settings()
-                        metrics_map = (
-                            current.simulation.metrics if current.simulation else {}
-                        )
-                        sim_settings = dict(
-                            current.simulation_settings
-                            or (
-                                current.simulation.settings
-                                if current.simulation
-                                else {}
-                            )
-                            or {}
-                        )
-                        region_val = str(sim_settings.get("region", "USA"))
-                        univ_val = str(sim_settings.get("universe", "TOP3000"))
-                        engine = create_runtime_engine(settings_cfg)
-                        with Session(engine) as db_sess:
-                            pnl_rec = KnownOsDailyPnlRecord(
-                                alpha_id=sub_alpha_id,
-                                name=f"alpha-{sub_alpha_id}",
-                                expression=request.expression
-                                or active_candidate.expression,
-                                date_submitted=utc_now(),
-                                region=region_val,
-                                universe=univ_val,
-                                sharpe=float(metrics_map.get("sharpe", 0.0) or 0.0),
-                                fitness=float(metrics_map.get("fitness", 0.0) or 0.0),
-                                turnover=float(metrics_map.get("turnover", 0.0) or 0.0),
-                                returns=float(metrics_map.get("returns", 0.0) or 0.0),
-                                daily_pnl_json=pnl_series,
-                                trading_days_count=len(pnl_series),
-                            )
-                            db_sess.merge(pnl_rec)
-                            db_sess.commit()
-                            logger.info(
-                                "Auto-persisted submitted alpha %s to known_os_daily_pnl cache (%d days)",
-                                sub_alpha_id,
-                                len(pnl_series),
-                            )
-                except Exception as sync_exc:
-                    logger.warning(
-                        "Auto-sync of submitted alpha %s daily PnL skipped: %s",
-                        sub_alpha_id,
-                        sync_exc,
-                    )
-        output.update(
-            {
-                "submission": result.model_dump(mode="json"),
-                "last_external_operation": operation.model_dump(mode="json"),
-                "candidate": (
-                    submitted_cand.model_dump(mode="json")
-                    if submitted_cand is not None
-                    else active_candidate.model_dump(mode="json")
-                ),
-                "status": (
-                    RunStatus.UNKNOWN_EXTERNAL_RESULT.value
-                    if result.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
-                    else (
-                        RunStatus.COMPLETED.value
-                        if result.status == SubmissionStatus.SUCCEEDED
-                        else RunStatus.RUNNING.value
-                    )
-                ),
-            }
-        )
-        return output
+        return _BrowserSubmitStage(browser, service).run(state)
 
     return node
