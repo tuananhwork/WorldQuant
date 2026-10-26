@@ -875,7 +875,7 @@ def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | N
                 msg = (
                     f"HETEROGENEOUS_QUANTILE_ALIGNMENT: Arithmetic '{val}' combines bounded quantile rank space "
                     f"with unranked continuous variable (left={left_space}, right={right_space}). "
-                    f"Align both terms into homogeneous quantile space using group_rank/rank before combining."
+                    "Both terms must be in the same metric space (both ranked or both unranked)."
                 )
                 errors.append(msg)
 
@@ -919,8 +919,7 @@ def check_days_from_last_change_composition(
             )
             if c_val == "ts_backfill":
                 return True, (
-                    "INVALID_OPERATOR_COMPOSITION: days_from_last_change must not wrap ts_backfill; "
-                    "use ts_delta on backfilled series or apply days_from_last_change directly to raw discrete series."
+                    "INVALID_OPERATOR_COMPOSITION: days_from_last_change must not wrap ts_backfill."
                 )
         for c in children:
             has_err, err = _walk(c)

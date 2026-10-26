@@ -31,7 +31,8 @@ def test_diagnostic_near_miss_fitness_detection():
     )
 
     assert fault_culprit == "NEAR_MISS_FITNESS_TURNOVER_CHURN"
-    assert "ts_decay_linear" in actionable_rx
+    assert "below" in actionable_rx
+    assert "ts_decay_linear" not in actionable_rx
 
 
 def test_alpha_agent_refinement_prompt_injects_near_miss_fitness_directive():

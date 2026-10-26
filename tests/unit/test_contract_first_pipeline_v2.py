@@ -322,7 +322,8 @@ def test_controller_denominator_branches_and_low_metric_pivot() -> None:
         metrics={"sharpe": 0.1, "fitness": 0.1},
     )
     assert low.decision == "EXPLORATION_JUMP"
-    assert "ts_zscore" in " ".join(low.recommended_next_actions)
+    assert "field family" in " ".join(low.recommended_next_actions)
+    assert "ts_zscore" not in " ".join(low.recommended_next_actions)
     assert low.simulate is False
 
 

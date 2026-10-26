@@ -975,7 +975,7 @@ class AlphaGenerator:
                 self.compiler.catalog,
                 sorted(self.compiler.catalog.operator_map),
             ),
-            f"Allowed Grouping Fields for group operators (group_neutralize, group_rank, group_scale): {', '.join(curated_groups)}",
+            f"Allowed Grouping Fields for group operators: {', '.join(curated_groups)}",
             dynamic_exploration_section,
             horizon_guidance,
         ]

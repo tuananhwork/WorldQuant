@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import Field, model_validator
 
+from brain_research.domain.expression_limits import SPARSE_COVERAGE_THRESHOLD
 from brain_research.llm_contracts.base import StrictContractModel
 
 
@@ -48,7 +49,8 @@ class FieldSpecification(StrictContractModel):
         default=1.0, description="Cross-sectional coverage ratio in active universe"
     )
     is_sparse: bool = Field(
-        default=False, description="True if cross-sectional coverage is sparse (< 0.70)"
+        default=False,
+        description=f"True if cross-sectional coverage is below {SPARSE_COVERAGE_THRESHOLD:.2f}",
     )
 
 

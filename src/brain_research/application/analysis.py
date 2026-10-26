@@ -607,11 +607,11 @@ class AlphaDiagnosticEngine:
             fitness_val = metrics.get("fitness", 0.0)
             margin_val = metrics.get("margin", 0.0)
 
-            root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {resolve_policy_thresholds(None, settings).min_sharpe:.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
+            policy_limits = resolve_policy_thresholds(None, settings)
+            root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {policy_limits.min_sharpe:.2f}) but misses Fitness ({fitness_val:.2f} < {policy_limits.min_fitness:.2f}) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             actionable_prescription = (
-                f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
-                "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and evaluate ts_decay_linear temporal persistence; "
-                "for medium-frequency momentum (TO 8-25%), ensure margin >= 6-8 bps; for high-frequency price-volume (TO 25-35%, max 40%), sharpen conviction to achieve margin >= 4.5 bps."
+                f"Observed Sharpe ({sharpe:.2f}) meets the policy minimum, but Fitness ({fitness_val:.2f}) is below {policy_limits.min_fitness:.2f} "
+                f"at turnover {turnover:.2%} with trade margin {margin_val * 10000:.1f} bps."
             )
             culprit_attr.actionable_prescription = actionable_prescription
 

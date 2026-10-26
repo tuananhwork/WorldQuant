@@ -1134,7 +1134,7 @@ class ExperimentPlanner:
                 "decision": ExperimentDecision.EXPLORATION_JUMP.value,
                 "stagnation_escaped": True,
             },
-            rationale="Alpha Sharpe stagnated over 3 consecutive mutations (< 0.05 gain). The LLM is directed to introduce an orthogonal factor.",
+            rationale="Alpha Sharpe stagnated over consecutive mutations. The LLM is directed to introduce an orthogonal factor.",
             expected_information_gain=0.90,
             expected_cost=1.0,
             priority=1,

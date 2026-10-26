@@ -263,9 +263,7 @@ class ExperimentController:
                     stop=False,
                     history_count=history_count,
                     recommended_next_actions=actions
-                    or [
-                        "Switch field family and signal topology; adding only ts_zscore is prohibited."
-                    ],
+                    or ["Switch field family and signal topology."],
                 )
             return ExperimentDirective(
                 decision=ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -274,9 +272,7 @@ class ExperimentController:
                 simulate=False,
                 history_count=history_count,
                 recommended_next_actions=actions
-                or [
-                    "Use a different authoritative field family and topology; do not only wrap the expression in ts_zscore."
-                ],
+                or ["Use a different authoritative field family and topology."],
             )
 
         return ExperimentDirective(

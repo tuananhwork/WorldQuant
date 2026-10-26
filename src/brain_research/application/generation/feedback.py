@@ -802,6 +802,9 @@ class FieldClusterAnalysis:
     saturated_clusters: list[FieldClusterItem] = dc_field(default_factory=list)
     elite_anchors: list[FieldClusterItem] = dc_field(default_factory=list)
     unexplored_fields: list[str] = dc_field(default_factory=list)
+    min_saturation_attempts: int = 3
+    saturation_sharpe_ceiling: float = 0.40
+    elite_sharpe_threshold: float = 1.00
 
 
 def analyze_field_cluster_exhaustion(
@@ -903,6 +906,9 @@ def analyze_field_cluster_exhaustion(
         saturated_clusters=saturated_list,
         elite_anchors=elite_list,
         unexplored_fields=sorted(set(unexplored)),
+        min_saturation_attempts=min_saturation_attempts,
+        saturation_sharpe_ceiling=saturation_sharpe_ceiling,
+        elite_sharpe_threshold=elite_sharpe_threshold,
     )
 
 
@@ -919,7 +925,8 @@ def build_field_exhaustion_feedback(analysis: FieldClusterAnalysis) -> str:
 
     if analysis.saturated_clusters:
         lines.append(
-            "- Saturated Field Combinations (Tested >= 3 iterations with persistent sub-threshold Sharpe < 0.40):"
+            f"- Saturated Field Combinations (Tested >= {analysis.min_saturation_attempts} iterations "
+            f"with persistent sub-threshold Sharpe < {analysis.saturation_sharpe_ceiling:.2f}):"
         )
         for sat in analysis.saturated_clusters[:3]:
             fields_str = ", ".join(sat.fields)
@@ -929,7 +936,7 @@ def build_field_exhaustion_feedback(analysis: FieldClusterAnalysis) -> str:
 
     if analysis.elite_anchors:
         lines.append(
-            "- High-Performance Anchor Combinations (Observed Sharpe >= 1.00):"
+            f"- High-Performance Anchor Combinations (Observed Sharpe >= {analysis.elite_sharpe_threshold:.2f}):"
         )
         for elite in analysis.elite_anchors[:2]:
             fields_str = ", ".join(elite.fields)
