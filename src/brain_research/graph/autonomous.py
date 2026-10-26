@@ -683,6 +683,7 @@ def build_autonomous_workflow(
         ("reconcile", "span", _reconcile),
         ("persist_memory", "span", _persist_memory(persist)),
     ]
+    assert tuple(n for n, _, _ in node_specs) == AUTONOMOUS_NODE_NAMES
     for name, kind, node in node_specs:
         builder.add_node(name, cast(Any, traced_graph_node(name, kind)(node)))
 
@@ -813,23 +814,62 @@ _ROUTED_EDGES: list[tuple[str, Callable[[GraphState], str], list[str]]] = [
 ]
 
 
+AUTONOMOUS_NODE_NAMES: tuple[str, ...] = (
+    "load_policy",
+    "load_catalog",
+    "research_agent",
+    "research_manager",
+    "hypothesis_agent",
+    "data_cartographer_agent",
+    "planner_agent",
+    "expression_agent",
+    "static_validate",
+    "dedupe",
+    "screening_simulate",
+    "screening_evaluate",
+    "browser_simulate",
+    "evaluate",
+    "analyze",
+    "research_decision",
+    "optimize_agent",
+    "robustness_agent",
+    "promotion_agent",
+    "submit_preflight",
+    "browser_submit",
+    "reconcile",
+    "persist_memory",
+)
+
+_FIXED_EDGES: tuple[tuple[str, str], ...] = (
+    (START, "load_policy"),
+    ("load_catalog", "research_agent"),
+    ("hypothesis_agent", "data_cartographer_agent"),
+    ("screening_simulate", "screening_evaluate"),
+    ("browser_submit", "reconcile"),
+    ("reconcile", "persist_memory"),
+)
+
+_DEDUPE_TARGETS = ("screening_simulate", "browser_simulate", "persist_memory")
+
+
+def autonomous_topology() -> tuple[tuple[str, ...], list[tuple[str, str, bool]]]:
+    """Node names and ``(source, target, conditional)`` edges of the autonomous graph."""
+    edges: list[tuple[str, str, bool]] = [(a, b, False) for a, b in _FIXED_EDGES]
+    edges.extend(("dedupe", target, True) for target in _DEDUPE_TARGETS)
+    for source, _router, targets in _ROUTED_EDGES:
+        edges.extend((source, target, True) for target in targets)
+    return AUTONOMOUS_NODE_NAMES, edges
+
+
 def _wire_edges(builder: StateGraph[GraphState], *, enable_screening: bool) -> None:
     """Connect the autonomous graph: fixed edges first, then routed edges."""
-    builder.add_edge(START, "load_policy")
-    builder.add_edge("load_catalog", "research_agent")
-    builder.add_edge("hypothesis_agent", "data_cartographer_agent")
-    builder.add_edge("screening_simulate", "screening_evaluate")
-    builder.add_edge("browser_submit", "reconcile")
-    builder.add_edge("reconcile", "persist_memory")
+    for source, target in _FIXED_EDGES:
+        builder.add_edge(source, target)
 
     builder.add_conditional_edges(
         "dedupe",
         lambda state: _route_after_dedupe(state, force_screening=enable_screening),
-        {
-            "screening_simulate": "screening_simulate",
-            "browser_simulate": "browser_simulate",
-            "persist_memory": "persist_memory",
-        },
+        {target: target for target in _DEDUPE_TARGETS},
     )
     for source, router, targets in _ROUTED_EDGES:
         builder.add_conditional_edges(

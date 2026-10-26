@@ -8,11 +8,13 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
+from langgraph.graph import END, START
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from brain_research.api_routes.deps import DASHBOARD_HTML_PATH, get_settings
 from brain_research.config import Settings
+from brain_research.graph.autonomous import autonomous_topology
 from brain_research.persistence.models import (
     CandidateRecord,
     EvaluationRecord,
@@ -32,256 +34,175 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# (node type, label, description, category) per graph node, keyed by node id.
+_NODE_PRESENTATION: dict[str, tuple[str, str, str, str]] = {
+    "load_policy": (
+        "policyNode",
+        "Load Policy",
+        "Load policy & safety configuration",
+        "system",
+    ),
+    "load_catalog": (
+        "catalogNode",
+        "Load Catalog",
+        "Retrieve field and operator catalogs",
+        "system",
+    ),
+    "research_agent": (
+        "agentNode",
+        "Research Agent",
+        "Collect and parse allowlisted alpha research sources",
+        "agent",
+    ),
+    "research_manager": (
+        "managerNode",
+        "Research Manager",
+        "Allocate research budget and actions",
+        "agent",
+    ),
+    "hypothesis_agent": (
+        "agentNode",
+        "Hypothesis Agent",
+        "Generate grounded economic alpha hypotheses",
+        "agent",
+    ),
+    "data_cartographer_agent": (
+        "agentNode",
+        "Data Cartographer",
+        "Map hypothesis concepts to catalog datafields",
+        "agent",
+    ),
+    "planner_agent": (
+        "plannerNode",
+        "Planner Agent",
+        "Plan the next experiment",
+        "agent",
+    ),
+    "expression_agent": (
+        "agentNode",
+        "Expression Generator",
+        "Synthesize FASTEXPR alpha formulas",
+        "agent",
+    ),
+    "static_validate": (
+        "validationNode",
+        "AST Validation",
+        "Validate syntax, arity, and data catalog allowlists",
+        "validation",
+    ),
+    "dedupe": (
+        "validationNode",
+        "Deduplication",
+        "Check duplicate semantic fingerprints",
+        "validation",
+    ),
+    "screening_simulate": (
+        "simulationNode",
+        "Screening Simulation",
+        "Fast screening simulation on a reduced window",
+        "simulation",
+    ),
+    "screening_evaluate": (
+        "evaluationNode",
+        "Screening Evaluation",
+        "Relaxed-threshold screening gate",
+        "evaluation",
+    ),
+    "browser_simulate": (
+        "simulationNode",
+        "BRAIN Simulation",
+        "Run simulation via Direct API / Browser adapter",
+        "simulation",
+    ),
+    "evaluate": (
+        "evaluationNode",
+        "Quant Evaluation",
+        "Score simulation against policy thresholds",
+        "evaluation",
+    ),
+    "analyze": (
+        "analysisNode",
+        "Experiment Analysis",
+        "Analyze trial failure modes and extract lessons",
+        "analysis",
+    ),
+    "research_decision": (
+        "decisionNode",
+        "Research Decision",
+        "Route the candidate: continue, pivot, optimize or promote",
+        "decision",
+    ),
+    "optimize_agent": (
+        "agentNode",
+        "Optimizer",
+        "Post-evaluation settings and variant optimization",
+        "agent",
+    ),
+    "robustness_agent": (
+        "robustnessNode",
+        "Robustness Agent",
+        "Run multi-universe, parameter perturbation tests",
+        "agent",
+    ),
+    "promotion_agent": (
+        "promotionNode",
+        "Promotion Agent",
+        "Evaluate portfolio fit, novelty and capacity",
+        "agent",
+    ),
+    "submit_preflight": (
+        "safetyNode",
+        "Submit Preflight",
+        "Verify safety gates and approval before submission",
+        "safety",
+    ),
+    "browser_submit": (
+        "submissionNode",
+        "Submit Alpha",
+        "Submit alpha to WorldQuant BRAIN platform",
+        "submission",
+    ),
+    "reconcile": (
+        "safetyNode",
+        "Reconciliation",
+        "Reconcile submission status and update audit ledger",
+        "safety",
+    ),
+    "persist_memory": (
+        "storageNode",
+        "Persist Memory",
+        "Persist cross-run lessons, findings and checkpoints",
+        "storage",
+    ),
+}
+
+
 def _build_workflow_graph() -> dict[str, Any]:
-    """Return static LangGraph DAG topology matching specs."""
+    """Topology of the autonomous LangGraph, derived from the compiled wiring."""
+    node_names, topology = autonomous_topology()
+    layer = {name: index for index, name in enumerate(node_names)}
     nodes = [
         {
-            "id": "load_policy",
-            "type": "policyNode",
-            "label": "Load Policy",
-            "layer": 0,
-            "description": "Load policy & safety configuration",
-            "category": "system",
-        },
-        {
-            "id": "load_catalog",
-            "type": "catalogNode",
-            "label": "Load Catalog",
-            "layer": 1,
-            "description": "Retrieve field and operator catalogs",
-            "category": "system",
-        },
-        {
-            "id": "research_agent",
-            "type": "agentNode",
-            "label": "Research Agent",
-            "layer": 2,
-            "description": "Collect and parse allowlisted alpha research sources",
-            "category": "agent",
-        },
-        {
-            "id": "research_manager",
-            "type": "managerNode",
-            "label": "Research Manager",
-            "layer": 3,
-            "description": "Synthesize research goals and manage budget",
-            "category": "agent",
-        },
-        {
-            "id": "hypothesis_agent",
-            "type": "agentNode",
-            "label": "Hypothesis Agent",
-            "layer": 4,
-            "description": "Generate grounded economic alpha hypotheses",
-            "category": "agent",
-        },
-        {
-            "id": "planner_agent",
-            "type": "plannerNode",
-            "label": "Planner Agent",
-            "layer": 5,
-            "description": "Plan candidate experiment variations",
-            "category": "agent",
-        },
-        {
-            "id": "expression_agent",
-            "type": "agentNode",
-            "label": "Expression Generator",
-            "layer": 6,
-            "description": "Synthesize FASTEXPR alpha formulas",
-            "category": "agent",
-        },
-        {
-            "id": "static_validate",
-            "type": "validationNode",
-            "label": "AST Validation",
-            "layer": 7,
-            "description": "Validate syntax, arity, and data catalog allowlists",
-            "category": "validation",
-        },
-        {
-            "id": "dedupe",
-            "type": "validationNode",
-            "label": "Deduplication",
-            "layer": 8,
-            "description": "Check duplicate semantic fingerprints",
-            "category": "validation",
-        },
-        {
-            "id": "browser_simulate",
-            "type": "simulationNode",
-            "label": "BRAIN Simulation",
-            "layer": 9,
-            "description": "Run simulation via Direct API / Browser adapter",
-            "category": "simulation",
-        },
-        {
-            "id": "evaluate",
-            "type": "evaluationNode",
-            "label": "Quant Evaluation",
-            "layer": 10,
-            "description": "Score simulation against Sharpe and Turnover thresholds",
-            "category": "evaluation",
-        },
-        {
-            "id": "analyze",
-            "type": "analysisNode",
-            "label": "Experiment Analysis",
-            "layer": 11,
-            "description": "Analyze trial failure modes and extract lessons",
-            "category": "analysis",
-        },
-        {
-            "id": "research_decision",
-            "type": "decisionNode",
-            "label": "Research Decision",
-            "layer": 12,
-            "description": "Route candidate: Mutate, Refine, Promote, or Terminate",
-            "category": "decision",
-        },
-        {
-            "id": "robustness_agent",
-            "type": "robustnessNode",
-            "label": "Robustness Agent",
-            "layer": 13,
-            "description": "Run multi-universe, parameter perturbation tests",
-            "category": "agent",
-        },
-        {
-            "id": "promotion_agent",
-            "type": "promotionNode",
-            "label": "Promotion Agent",
-            "layer": 14,
-            "description": "Evaluate portfolio fit, novelty and capacity",
-            "category": "agent",
-        },
-        {
-            "id": "submit_preflight",
-            "type": "safetyNode",
-            "label": "Submit Preflight",
-            "layer": 15,
-            "description": "Verify safety gates and approval before submission",
-            "category": "safety",
-        },
-        {
-            "id": "browser_submit",
-            "type": "submissionNode",
-            "label": "Submit Alpha",
-            "layer": 16,
-            "description": "Submit alpha to WorldQuant BRAIN platform",
-            "category": "submission",
-        },
-        {
-            "id": "reconcile",
-            "type": "safetyNode",
-            "label": "Reconciliation",
-            "layer": 17,
-            "description": "Reconcile submission status and update audit ledger",
-            "category": "safety",
-        },
-        {
-            "id": "persist_memory",
-            "type": "storageNode",
-            "label": "Persist Memory",
-            "layer": 18,
-            "description": "Persist cross-run lessons, findings and checkpoints",
-            "category": "storage",
-        },
+            "id": name,
+            "type": _NODE_PRESENTATION[name][0],
+            "label": _NODE_PRESENTATION[name][1],
+            "layer": layer[name],
+            "description": _NODE_PRESENTATION[name][2],
+            "category": _NODE_PRESENTATION[name][3],
+        }
+        for name in node_names
     ]
-    edges = [
-        {"id": "e_start_policy", "source": "__start__", "target": "load_policy"},
-        {
-            "id": "e_policy_catalog",
-            "source": "load_policy",
-            "target": "load_catalog",
-        },
-        {
-            "id": "e_catalog_research",
-            "source": "load_catalog",
-            "target": "research_agent",
-        },
-        {
-            "id": "e_research_manager",
-            "source": "research_agent",
-            "target": "research_manager",
-        },
-        {
-            "id": "e_manager_hypo",
-            "source": "research_manager",
-            "target": "hypothesis_agent",
-        },
-        {
-            "id": "e_hypo_planner",
-            "source": "hypothesis_agent",
-            "target": "planner_agent",
-        },
-        {
-            "id": "e_planner_expr",
-            "source": "planner_agent",
-            "target": "expression_agent",
-        },
-        {
-            "id": "e_expr_validate",
-            "source": "expression_agent",
-            "target": "static_validate",
-        },
-        {"id": "e_validate_dedupe", "source": "static_validate", "target": "dedupe"},
-        {"id": "e_dedupe_simulate", "source": "dedupe", "target": "browser_simulate"},
-        {
-            "id": "e_simulate_evaluate",
-            "source": "browser_simulate",
-            "target": "evaluate",
-        },
-        {"id": "e_evaluate_analyze", "source": "evaluate", "target": "analyze"},
-        {
-            "id": "e_analyze_decision",
-            "source": "analyze",
-            "target": "research_decision",
-        },
-        {
-            "id": "e_decision_robustness",
-            "source": "research_decision",
-            "target": "robustness_agent",
-        },
-        {
-            "id": "e_decision_mutate",
-            "source": "research_decision",
-            "target": "static_validate",
-            "style": "dashed",
-            "animated": True,
-            "label": "Mutate",
-        },
-        {
-            "id": "e_decision_hypo",
-            "source": "research_decision",
-            "target": "hypothesis_agent",
-            "style": "dashed",
-            "animated": True,
-            "label": "Refine Hypothesis",
-        },
-        {
-            "id": "e_robustness_promotion",
-            "source": "robustness_agent",
-            "target": "promotion_agent",
-        },
-        {
-            "id": "e_promotion_preflight",
-            "source": "promotion_agent",
-            "target": "submit_preflight",
-        },
-        {
-            "id": "e_preflight_submit",
-            "source": "submit_preflight",
-            "target": "browser_submit",
-        },
-        {"id": "e_submit_reconcile", "source": "browser_submit", "target": "reconcile"},
-        {
-            "id": "e_reconcile_persist",
-            "source": "reconcile",
-            "target": "persist_memory",
-        },
-        {"id": "e_persist_end", "source": "persist_memory", "target": "__end__"},
-    ]
+    edges: list[dict[str, Any]] = []
+    for source, target, conditional in topology:
+        edge: dict[str, Any] = {
+            "id": f"e_{source}_{target}",
+            "source": "__start__" if source == START else source,
+            "target": "__end__" if target == END else target,
+        }
+        is_feedback = layer.get(target, len(layer)) <= layer.get(source, -1)
+        if conditional and is_feedback:
+            edge.update({"style": "dashed", "animated": True, "label": "Feedback"})
+        edges.append(edge)
     return {"nodes": nodes, "edges": edges}
 
 
