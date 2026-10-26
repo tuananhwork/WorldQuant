@@ -250,14 +250,6 @@ class BrainCatalog(StrictModel):
         ]
         return curated[:8] or ["subindustry", "industry", "sector"]
 
-    def get_subset(self, topic: str | None = None, limit: int = 50) -> list[str]:
-        """Return subset of available field names matching topic cluster up to limit."""
-        from brain_research.domain.catalog_data import get_catalog_subset
-
-        subset = get_catalog_subset(topic=topic, limit=limit)
-        available = self.field_names
-        return [f for f in subset if f in available]
-
 
 # Fields that are event-type and cannot be used inside time-series operators
 EVENT_TYPE_FIELDS: frozenset[str] = frozenset(

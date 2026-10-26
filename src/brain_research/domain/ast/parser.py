@@ -119,18 +119,6 @@ def _detect_group_call(expr: str) -> tuple[str, int, int, list[str]] | None:
     return None
 
 
-def _detect_top_smoothing_call(expr: str) -> tuple[str, int, int, list[str]] | None:
-    """Detect top-level supported smoothing operator call in expr."""
-    trimmed = expr.strip()
-    for op in SUPPORTED_SMOOTHING_OPERATORS:
-        prefix = op + "("
-        if trimmed.startswith(prefix):
-            res = _find_call(expr, op)
-            if res is not None and len(res[2]) >= 2:
-                return op, res[0], res[1], res[2]
-    return None
-
-
 def _find_smoothing_call(expr: str) -> tuple[str, int, int, list[str]] | None:
     """Find the earliest occurrence of any supported smoothing operator in expr."""
     best: tuple[str, int, int, list[str]] | None = None
@@ -142,18 +130,6 @@ def _find_smoothing_call(expr: str) -> tuple[str, int, int, list[str]] | None:
                 best_pos = res[0]
                 best = (op, res[0], res[1], res[2])
     return best
-
-
-def _format_smoothing(core: str, smoothing_op: str, decay: int | str) -> str:
-    """Format smoothing operator expression."""
-    if smoothing_op == "ts_decay_exp_window":
-        return f"ts_decay_exp_window({core}, {decay}, 0.5)"
-    return f"{smoothing_op}({core}, {decay})"
-
-
-def _format_group_op(core: str, group_op: str, group: str) -> str:
-    """Format group operator expression."""
-    return f"{group_op}({core}, {group})"
 
 
 def parse_fast_expr(expression: str) -> ASTNode:

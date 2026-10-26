@@ -31,7 +31,6 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateExperiment,
     CandidateSimulation,
-    ExperimentPlan,
     ResearchHypothesis,
     ResearchPacket,
     SynthesisReflectionDecision,
@@ -433,30 +432,6 @@ class AlphaAgent:
             reflection_directives=reflection_directives,
             diagnostic_culprits=diagnostic_culprits,
             quarantined_fields=quarantined_fields,
-        )
-
-    def compile_plan(
-        self,
-        plan: ExperimentPlan,
-        *,
-        base_candidate: AlphaCandidate | None = None,
-    ) -> AlphaCandidate | None:
-        """Compile a planned experiment into a statically validated candidate."""
-        if self.compiler is None or not plan.proposed_expression:
-            return None
-        validation = self.compiler.validate(plan.proposed_expression)
-        if not validation.valid:
-            return None
-        parent_id = base_candidate.candidate_id if base_candidate else "plan"
-        lineage = (
-            [*base_candidate.lineage, parent_id, plan.experiment_type.value]
-            if base_candidate
-            else [plan.plan_id, plan.experiment_type.value]
-        )
-        return self.compiler.compile(
-            candidate_id=f"cand-{plan.plan_id}",
-            expression=validation.normalized_expression,
-            lineage=lineage,
         )
 
 

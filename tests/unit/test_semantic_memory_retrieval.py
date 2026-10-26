@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 import numpy as np
-from sqlalchemy import create_engine
 
 from brain_research.application.generation import _build_prior_feedback
 from brain_research.application.planner import ExperimentPlanner
@@ -25,10 +23,6 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     ResearchHypothesis,
     SimulationResult,
-)
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
-    initialize_database,
 )
 
 
@@ -470,69 +464,6 @@ def test_prompt_feedback_formatting() -> None:
     )
     assert "Turnover exceeded" in feedback_text
     assert "[PASSED (Sharpe: 1.65" in feedback_text
-
-
-def test_persistence_domain_state_repository_semantic_query(tmp_path: Path) -> None:
-    """Verify DomainStateRepository semantic retrieval across runs and themes."""
-    engine = create_engine(f"sqlite:///{tmp_path}/test_repo_semantic.db")
-    initialize_database(engine)
-    repo = DomainStateRepository(engine)
-
-    # Save 4 experiments across 2 themes
-    e1 = _make_experiment(
-        "rep-1",
-        "ts_rank(volume, 5)",
-        sharpe=0.8,
-        turnover=0.85,
-        rejection_reasons=["HIGH_TURNOVER"],
-    )
-    e2 = _make_experiment(
-        "rep-2",
-        "ts_decay_linear(ts_rank(volume, 10), 5)",
-        sharpe=1.65,
-        turnover=0.35,
-        passed=True,
-    )
-    e3 = _make_experiment(
-        "rep-3", "divide(pe, pb)", sharpe=1.35, turnover=0.15, passed=True
-    )
-    e4 = _make_experiment(
-        "rep-4",
-        "divide(book_value, assets)",
-        sharpe=0.9,
-        turnover=0.10,
-        rejection_reasons=["LOW_SHARPE"],
-    )
-
-    for exp in [e1, e2, e3, e4]:
-        repo.save_candidate(
-            run_id="run-1", iteration_id="iter-1", candidate=exp.candidate
-        )
-        repo.save_experiment(
-            run_id="run-1",
-            experiment_id=exp.experiment_id,
-            hypothesis_id=exp.hypothesis_id,
-            candidate_id=exp.candidate.candidate_id,
-            parent_experiment_id=None,
-            experiment_type=exp.experiment_type.value,
-            decision=None,
-            metrics=exp.metrics,
-            rejection_reasons=exp.rejection_reasons,
-            analysis="",
-        )
-
-    # Query persistence for Price-Volume
-    pv_results = repo.query_relevant_experiments(
-        current_hypothesis="Volume momentum alpha",
-        target_fields=["volume"],
-        category="Price-Volume",
-        top_k=2,
-    )
-
-    assert len(pv_results) == 2
-    retrieved_exprs = [r["candidate"]["expression"] for r in pv_results]
-    assert "ts_decay_linear(ts_rank(volume, 10), 5)" in retrieved_exprs
-    assert "ts_rank(volume, 5)" in retrieved_exprs
 
 
 def test_contextual_catalog_settings_and_regime_filters() -> None:

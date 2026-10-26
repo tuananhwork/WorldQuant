@@ -35,7 +35,6 @@ class MockLLMClient:
         response_model: type,
         temperature: float = 0.5,
         **_kwargs: object,
-
     ) -> Any:
         self.last_system_prompt = system
         self.last_user_prompt = user

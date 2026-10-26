@@ -38,7 +38,6 @@ class DummyLLMClient(OpenAICompatibleClient):
         response_model: type[GeneratedAlphaBatch],
         temperature: float = 0.2,
         **_kwargs: object,
-
     ) -> GeneratedAlphaBatch:
         self.last_system = system
         self.last_user = user
@@ -67,15 +66,6 @@ def test_get_catalog_subset_by_topic() -> None:
     all_subset = get_catalog_subset(None, limit=100)
     assert len(all_subset) > 0
     assert "close" in all_subset
-
-
-def test_brain_catalog_get_subset() -> None:
-    """Verify BrainCatalog method get_subset works with catalog instance."""
-    catalog = default_catalog()
-    subset = catalog.get_subset("price_volume")
-    assert "close" in subset
-    assert "volume" in subset
-    assert len(subset) <= 50
 
 
 def test_select_prompt_fields_with_topic() -> None:

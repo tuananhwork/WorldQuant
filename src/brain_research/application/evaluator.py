@@ -443,25 +443,6 @@ class LocalCorrelationProxy:
         proxy.load_os_pnl_from_submission_store(submission_store)
         return proxy
 
-    def verify_pnl_correlation(
-        self,
-        candidate_pnl: dict[str, float] | list[float],
-        os_pnl_matrix: dict[str, list[float]]
-        | dict[str, dict[str, float]]
-        | None = None,
-        max_correlation_threshold: float = 0.68,
-    ) -> tuple[bool, float, str | None]:
-        """Return (passed, max correlation, matching OS alpha id)."""
-        if os_pnl_matrix is None:
-            proxy = self
-        elif all(isinstance(v, dict) for v in os_pnl_matrix.values()):
-            proxy = LocalCorrelationProxy(os_alpha_daily_pnl_history=os_pnl_matrix)  # type: ignore[arg-type]
-        else:
-            proxy = LocalCorrelationProxy(os_alpha_pnl_history=os_pnl_matrix)  # type: ignore[arg-type]
-        return proxy.check_candidate_correlation(
-            candidate_pnl, threshold=max_correlation_threshold
-        )
-
     def compute_max_correlation(
         self, candidate_pnl: dict[str, float] | list[float]
     ) -> float:
@@ -540,24 +521,6 @@ class LocalCorrelationProxy:
             else (settings.evaluation_max_correlation if settings is not None else 0.68)
         )
         return self.compute_max_correlation(candidate_pnl) <= eff_threshold
-
-
-def evaluate_cross_correlation_guard(
-    candidate_pnl: list[float],
-    os_alpha_pnl_history: dict[str, list[float]] | list[Any] | Any = None,
-    threshold: float | None = None,
-    settings: Settings | None = None,
-) -> tuple[bool, float, str | None]:
-    """Helper / policy rule that flags any candidate with correlation > threshold against existing submitted alphas."""
-    proxy = LocalCorrelationProxy()
-    if isinstance(os_alpha_pnl_history, dict):
-        proxy.os_pnl = os_alpha_pnl_history
-    elif os_alpha_pnl_history is not None:
-        proxy.load_os_pnl_from_records(os_alpha_pnl_history)
-
-    return proxy.check_candidate_correlation(
-        candidate_pnl, threshold=threshold, settings=settings
-    )
 
 
 class Evaluator:

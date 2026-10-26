@@ -103,8 +103,16 @@ def test_alpha_generation_input_contract_and_prompt_builder():
     parsed = json.loads(raw_json)
 
     assert parsed["hypothesis"]["expected_direction"] == "NEGATIVE"
-    assert "borrow_pressure" in parsed["available_catalog_context"]["concept_to_field_mapping"]
-    assert parsed["available_catalog_context"]["field_specifications"]["fee_rate"]["is_sparse"] is True
+    assert (
+        "borrow_pressure"
+        in parsed["available_catalog_context"]["concept_to_field_mapping"]
+    )
+    assert (
+        parsed["available_catalog_context"]["field_specifications"]["fee_rate"][
+            "is_sparse"
+        ]
+        is True
+    )
 
 
 def test_generator_polarity_directive_negative_and_neutral():
@@ -188,7 +196,9 @@ def test_generator_concept_mappings_injection():
 
     call_args = mock_client.complete_json.call_args
     prompt_text = call_args.kwargs.get("user") or str(call_args)
-    assert "CONCEPT-TO-DATAFIELD INTERACTION MAP [GUARD:CONCEPT_MAPPINGS]:" in prompt_text
+    assert (
+        "CONCEPT-TO-DATAFIELD INTERACTION MAP [GUARD:CONCEPT_MAPPINGS]:" in prompt_text
+    )
     assert "Concept 'operating_overhead': sga_expense" in prompt_text
     assert "Concept 'profitability_scale': gross_profit, sales" in prompt_text
 

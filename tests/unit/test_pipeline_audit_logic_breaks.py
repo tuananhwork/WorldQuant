@@ -123,7 +123,9 @@ def test_finding1_persist_memory_recovers_or_completes_on_cartography_failed() -
     assert persisted_b["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
 
 
-def test_finding1_screening_evaluate_does_not_block_run_when_queue_has_candidates() -> None:
+def test_finding1_screening_evaluate_does_not_block_run_when_queue_has_candidates() -> (
+    None
+):
     """Finding 1b: Screening failure on one candidate must not set RunStatus.BLOCKED when candidate_queue is non-empty."""
     c1 = AlphaCandidate(candidate_id="c1", expression="rank(close)", fingerprint="fp1")
     c2 = AlphaCandidate(candidate_id="c2", expression="rank(volume)", fingerprint="fp2")
@@ -148,7 +150,9 @@ def test_finding1_screening_evaluate_does_not_block_run_when_queue_has_candidate
     assert out.get("status", RunStatus.RUNNING.value) == RunStatus.RUNNING.value
 
 
-def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartographer() -> None:
+def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartographer() -> (
+    None
+):
     """Finding 2: When analyze excludes an offending field, cartography_context_hash is updated if contract remains valid,
     or _route_after_research_decision routes to data_cartographer_agent when contract is stale.
     """
@@ -228,13 +232,18 @@ def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartog
         card,
         catalog,
         sim_settings,
-        [*merged.get("excluded_field_names", []), *merged.get("quarantined_fields", [])],
+        [
+            *merged.get("excluded_field_names", []),
+            *merged.get("quarantined_fields", []),
+        ],
     )
     assert merged["cartography_context_hash"] == expected_new_hash
     assert "debt" not in merged["data_cartography_contract"]["final_selected_fields"]
 
 
-def test_finding3_new_hypothesis_preserves_packet_when_hypothesis_queue_is_compatible() -> None:
+def test_finding3_new_hypothesis_preserves_packet_when_hypothesis_queue_is_compatible() -> (
+    None
+):
     """Finding 3: When NEW_HYPOTHESIS is chosen and hypothesis_queue has compatible items for current packet,
     research_packet is preserved so routing goes to hypothesis_agent instead of wiping the queue.
     """
@@ -310,7 +319,9 @@ def test_finding4_remap_fields_stays_running_and_routes_to_cartographer() -> Non
     assert _route_after_research_decision(merged) == "data_cartographer_agent"
 
 
-def test_finding5_queued_candidate_routes_to_persist_and_is_not_dropped_when_culprits_exist() -> None:
+def test_finding5_queued_candidate_routes_to_persist_and_is_not_dropped_when_culprits_exist() -> (
+    None
+):
     """Finding 5:
     1) When CONTINUE_HYPOTHESIS has next_candidate_queued=True, _route_after_research_decision routes to persist_memory (then static_validate).
     2) _expression_agent consumes candidate_queue even when diagnostic_culprits is non-empty.
@@ -354,12 +365,16 @@ def test_finding5_queued_candidate_routes_to_persist_and_is_not_dropped_when_cul
     state_for_expr["candidate"] = None
     state_for_expr["next_candidate_queued"] = False
     mock_alpha_agent = MagicMock()
-    out = _expression_agent(generator=None, alpha_agent=mock_alpha_agent)(state_for_expr)
+    out = _expression_agent(generator=None, alpha_agent=mock_alpha_agent)(
+        state_for_expr
+    )
     assert out["candidate"]["candidate_id"] == "c3"
     mock_alpha_agent.generate.assert_not_called()
 
 
-def test_finding7_route_after_persist_does_not_return_running_end_after_failed_optimization() -> None:
+def test_finding7_route_after_persist_does_not_return_running_end_after_failed_optimization() -> (
+    None
+):
     """Finding 7: When optimize_agent does not improve a MUTATE_CANDIDATE and candidate_queue is empty
     while hypothesis_queue is non-empty, _route_after_persist routes to hypothesis_agent instead of END.
     Also _optimize_agent removes simulated initial_variants from candidate_queue.
@@ -431,7 +446,10 @@ def test_finding7_route_after_persist_does_not_return_running_end_after_failed_o
     mock_opt_res.best_metrics = {"sharpe": 1.22}
     mock_opt_res.iterations_run = 1
     mock_opt_res.simulations_run = 1
-    mock_opt_res.model_dump.return_value = {"candidate_id": "cand-f7", "improved": False}
+    mock_opt_res.model_dump.return_value = {
+        "candidate_id": "cand-f7",
+        "improved": False,
+    }
     mock_engine.optimize.return_value = mock_opt_res
 
     opt_out = _optimize_agent(browser=mock_browser, optimizer_engine=mock_engine)(state)
@@ -444,7 +462,9 @@ def test_finding7_route_after_persist_does_not_return_running_end_after_failed_o
     assert _route_after_persist(after_persist) == "hypothesis_agent"
 
 
-def test_finding8_winning_candidate_from_experiments_restores_evaluation_for_routing() -> None:
+def test_finding8_winning_candidate_from_experiments_restores_evaluation_for_routing() -> (
+    None
+):
     """Finding 8: When research_decision promotes a winning candidate from prior experiments,
     its passing evaluation and simulation are restored so _route_after_research_decision routes to optimize_agent/submit_preflight.
     """
@@ -512,7 +532,10 @@ def test_finding8_winning_candidate_from_experiments_restores_evaluation_for_rou
     assert dec_out["research_decision"] == ExperimentDecision.PROMOTE.value
     assert dec_out["candidate_id"] == "cand-winner"
     merged = {**state.to_state(), **dec_out}
-    assert _route_after_research_decision(merged) in ("optimize_agent", "submit_preflight")
+    assert _route_after_research_decision(merged) in (
+        "optimize_agent",
+        "submit_preflight",
+    )
 
 
 def test_finding6_hypothesis_queue_fallback_populates_selected_prompt_fields() -> None:
@@ -610,7 +633,9 @@ def test_finding8b_harvester_mode_blocks_known_self_correlated_alpha() -> None:
     mock_store.create_pending.assert_not_called()
 
 
-def test_trace_finding1_cartographer_correction_includes_already_verified_fields() -> None:
+def test_trace_finding1_cartographer_correction_includes_already_verified_fields() -> (
+    None
+):
     """Trace Finding 1: When DataCartographerAgent runs its 1-turn correction for invalid fields
     on concepts 4 & 5, verified_fields in the correction prompt MUST include the already-verified
     fields from concepts 1, 2, 3, 6 so the LLM can satisfy verified_dependencies <= replacement_fields.
@@ -677,7 +702,9 @@ def test_trace_finding1_cartographer_correction_includes_already_verified_fields
     assert "implied_volatility_call_30" in correction_payload["verified_fields"]
 
 
-def test_trace_finding2_base_agentic_round_robins_discovered_fields_across_turns() -> None:
+def test_trace_finding2_base_agentic_round_robins_discovered_fields_across_turns() -> (
+    None
+):
     """Trace Finding 2: BaseAgenticTask must interleave discovered fields across all tool turns
     rather than truncating at the first 30 fields from turn 1.
     """
@@ -759,7 +786,9 @@ def test_trace_finding2_base_agentic_round_robins_discovered_fields_across_turns
     assert "fnd_cashflow_field" in finalize_user_prompt
 
 
-def test_trace_finding3_generation_reprompt_surfaces_compiler_and_additive_trap_errors() -> None:
+def test_trace_finding3_generation_reprompt_surfaces_compiler_and_additive_trap_errors() -> (
+    None
+):
     """Trace Finding 3: AlphaGenerationTask.execute_with_reprompt must surface specific compiler errors
     (like numeric literal bounds) and ADDITIVE_ACCUMULATION_TRAP in the reprompt instead of opaque INVALID_SYNTAX.
     """
@@ -804,7 +833,9 @@ def test_trace_finding3_generation_reprompt_surfaces_compiler_and_additive_trap_
     assert "ADDITIVE_ACCUMULATION_TRAP" in prompts_seen[1]
 
 
-def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_attempt() -> None:
+def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_attempt() -> (
+    None
+):
     """Trace Finding 4: When the initial batch of a hypothesis evaluates 2 candidates in parallel,
     research_decision must count that as 1 batch round (not 2 continuation attempts) and honor CONTINUE_HYPOTHESIS.
     """
@@ -895,7 +926,9 @@ def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_
     assert out["candidate_id"] == "cand-refined-1"
 
 
-def test_trace_finding5_low_fitness_cue_with_negative_sharpe_and_low_turnover_is_accurate() -> None:
+def test_trace_finding5_low_fitness_cue_with_negative_sharpe_and_low_turnover_is_accurate() -> (
+    None
+):
     """Trace Finding 5: When Sharpe < 0 and Turnover < 0.125 (below the 12.5% floor),
     the LOW_FITNESS diagnostic must not blame high position churn or recommend compressing turnover.
     """
@@ -917,7 +950,9 @@ def test_trace_finding5_low_fitness_cue_with_negative_sharpe_and_low_turnover_is
     assert "0.125" in diag or "12.5%" in diag
 
 
-def test_trace_finding6_semantic_deduplicator_checks_dict_memory_and_records_generated_ideas() -> None:
+def test_trace_finding6_semantic_deduplicator_checks_dict_memory_and_records_generated_ideas() -> (
+    None
+):
     """Trace Finding 6: SemanticResearchDeduplicator must inspect dict-typed memory['hypotheses']
     and record newly generated ideas in existing_items so back-to-back calls do not repeat the same thesis.
     """
@@ -955,7 +990,9 @@ def test_trace_finding6_semantic_deduplicator_checks_dict_memory_and_records_gen
     assert res.max_similarity > 0.78
 
 
-def test_trace2_finding_a_strategist_and_decision_service_scope_lineage_to_current_hypothesis() -> None:
+def test_trace2_finding_a_strategist_and_decision_service_scope_lineage_to_current_hypothesis() -> (
+    None
+):
     """Trace 2 Finding A:
     1) AlphaStrategist must not inject prior-hypothesis experiments into differential_lineage_contrast.
     2) StrategicDecisionService must not auto-select peak_exp from a prior hypothesis and trigger TARGET_HYPOTHESIS_MISMATCH.
@@ -1073,7 +1110,9 @@ def test_trace2_finding_a_strategist_and_decision_service_scope_lineage_to_curre
     assert out["status"] == RunStatus.RUNNING.value
 
 
-def test_trace2_finding_b_research_agent_clears_stale_hypothesis_when_new_packet_resolved() -> None:
+def test_trace2_finding_b_research_agent_clears_stale_hypothesis_when_new_packet_resolved() -> (
+    None
+):
     """Trace 2 Finding B: When _research_agent resolves a new ResearchPacket with a different packet_id
     than current_hypothesis.packet_id, it must clear current_hypothesis and excluded_field_names
     rather than grafting the new packet's keywords onto the old hypothesis.
@@ -1108,7 +1147,9 @@ def test_trace2_finding_b_research_agent_clears_stale_hypothesis_when_new_packet
     assert out.get("excluded_field_names") == []
 
 
-def test_trace2_finding_c_refinement_prompt_enforces_numeric_bounds_and_skips_futile_repair() -> None:
+def test_trace2_finding_c_refinement_prompt_enforces_numeric_bounds_and_skips_futile_repair() -> (
+    None
+):
     """Trace 2 Finding C: REFINEMENT_SYSTEM_PROMPT must specify [-100000, 100000] numeric literal bounds,
     and AlphaModeler must not invoke SyntaxRepairTask when validation fails due to out-of-bound numeric literal.
     """
@@ -1230,7 +1271,6 @@ def test_trace3_finding_denominator_guard_requires_absolute_value_or_max() -> No
     assert not has_unconstrained_divide("divide(close, max(abs(vwap), 0.0001))")
 
 
-
 def test_trace4_finding_group_nesting_hint_distinguished_from_ast_depth():
     """EXCESSIVE_GROUP_OPERATOR_NESTING must trigger group nesting hint, NOT AST depth hint."""
     from brain_research.agents.alpha.modeler import _build_syntax_repair_hints
@@ -1241,7 +1281,10 @@ def test_trace4_finding_group_nesting_hint_distinguished_from_ast_depth():
         ]
         error_details = []
 
-    hints = _build_syntax_repair_hints("group_neutralize(group_zscore(group_rank(close, subindustry), subindustry), subindustry)", MockVal())
+    hints = _build_syntax_repair_hints(
+        "group_neutralize(group_zscore(group_rank(close, subindustry), subindustry), subindustry)",
+        MockVal(),
+    )
     hint_text = " ".join(hints)
     assert "EXCESSIVE GROUP OPERATOR NESTING" in hint_text
     assert "AST DEPTH EXCEEDED" not in hint_text
@@ -1316,7 +1359,9 @@ def test_trace4_finding_budget_expired_skips_modeler_refinement():
         SynthesisReflectionDecision,
     )
 
-    cand = AlphaCandidate(candidate_id="c-t4", expression="rank(close)", fingerprint="fp-t4")
+    cand = AlphaCandidate(
+        candidate_id="c-t4", expression="rank(close)", fingerprint="fp-t4"
+    )
     sim = CandidateSimulation(
         candidate_id="c-t4",
         operation_key="op-t4",
@@ -1324,7 +1369,12 @@ def test_trace4_finding_budget_expired_skips_modeler_refinement():
         status="SUCCEEDED",
         metrics={"sharpe": 0.5},
     )
-    ev = CandidateEvaluation(candidate_id="c-t4", passed=False, rejection_reasons=["LOW_SHARPE"], policy_version="v1")
+    ev = CandidateEvaluation(
+        candidate_id="c-t4",
+        passed=False,
+        rejection_reasons=["LOW_SHARPE"],
+        policy_version="v1",
+    )
 
     # Started 3595 seconds ago, with max_duration=3600 (5 seconds left at start of decision)
     near_expiry_started = datetime.now(timezone.utc) - timedelta(seconds=3595)
@@ -1394,7 +1444,6 @@ def test_trace4_finding_budget_expired_blocks_expression_and_cartography_nodes()
 
     cart_out = _data_cartographer_agent()(dict(state))
     assert cart_out["status"] == RunStatus.BLOCKED.value
-
 
 
 def test_trace5_finding_ensure_horizon_change_reason_synthesizes_reason_when_horizon_differs():
@@ -1494,10 +1543,7 @@ def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_h
     assert out["current_hypothesis"]["statement"] == f1.statement
     # f2 MUST be enqueued and not dropped due to missing horizon_change_reason!
     assert len(out["hypothesis_queue"]) >= 1
-    assert any(
-        f2.statement in h.get("statement", "") for h in out["hypothesis_queue"]
-    )
-
+    assert any(f2.statement in h.get("statement", "") for h in out["hypothesis_queue"])
 
 
 def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_horizon_change():
@@ -1517,8 +1563,12 @@ def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_hori
         update={
             "horizon": Horizon(value=20, unit=HorizonUnit.DAYS),
             "falsification_criteria": [
-                FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="20d"),
-                FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="20d"),
+                FalsificationCriterion(
+                    metric="sharpe", operator="<", threshold=1.25, window="20d"
+                ),
+                FalsificationCriterion(
+                    metric="turnover", operator=">", threshold=0.70, window="20d"
+                ),
             ],
         }
     )
@@ -1531,7 +1581,10 @@ def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_hori
         expected_direction="positive",
         holding_horizon_days=35,
         horizon_change_reason="Adapted horizon to 35 days",
-        falsification_criteria=["Sharpe falls below policy hurdle", "Excessive turnover"],
+        falsification_criteria=[
+            "Sharpe falls below policy hurdle",
+            "Excessive turnover",
+        ],
     )
 
     from brain_research.domain.evaluation import EvaluationPolicy
@@ -1568,8 +1621,12 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
         update={
             "horizon": Horizon(value=20, unit=HorizonUnit.DAYS),
             "falsification_criteria": [
-                FalsificationCriterion(metric="sharpe", operator="<", threshold=1.25, window="20d"),
-                FalsificationCriterion(metric="turnover", operator=">", threshold=0.70, window="20d"),
+                FalsificationCriterion(
+                    metric="sharpe", operator="<", threshold=1.25, window="20d"
+                ),
+                FalsificationCriterion(
+                    metric="turnover", operator=">", threshold=0.70, window="20d"
+                ),
             ],
         }
     )
@@ -1597,19 +1654,21 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
     class MockBatchClient:
         def complete_json(self, *args, **kwargs):
             return batch
+
         def complete_task(self, *args, **kwargs):
             return batch
 
     st = initial_state(run_id="run-t6-batch-test")
     st["research_packet"] = packet.model_dump(mode="json")
     st["hypothesis_queue"] = []
-    st["evaluation_policy"] = EvaluationPolicy(version="v1", min_sharpe=1.25, max_turnover=0.70).model_dump(mode="json")
+    st["evaluation_policy"] = EvaluationPolicy(
+        version="v1", min_sharpe=1.25, max_turnover=0.70
+    ).model_dump(mode="json")
 
     out = _hypothesis_agent(st, llm_client=MockBatchClient())
     # f2 MUST be successfully enqueued in hypothesis_queue without window reconciliation failure!
     assert len(out["hypothesis_queue"]) >= 1
     assert any(f2.statement in h.get("statement", "") for h in out["hypothesis_queue"])
-
 
 
 def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_failed():
@@ -1641,7 +1700,10 @@ def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_faile
                 "run_id": "run-t7-queue",
                 "node": "expression_agent",
                 "event_type": "GENERATION_FAILED",
-                "payload": {"reason": "INFRASTRUCTURE_OR_NETWORK_ERROR", "error_message": "ReadTimeout"},
+                "payload": {
+                    "reason": "INFRASTRUCTURE_OR_NETWORK_ERROR",
+                    "error_message": "ReadTimeout",
+                },
                 "occurred_at": utc_now().isoformat(),
             }
         ],
@@ -1664,7 +1726,10 @@ def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_faile
                 "run_id": "run-t7-empty",
                 "node": "expression_agent",
                 "event_type": "GENERATION_FAILED",
-                "payload": {"reason": "INFRASTRUCTURE_OR_NETWORK_ERROR", "error_message": "ReadTimeout"},
+                "payload": {
+                    "reason": "INFRASTRUCTURE_OR_NETWORK_ERROR",
+                    "error_message": "ReadTimeout",
+                },
                 "occurred_at": utc_now().isoformat(),
             }
         ],
@@ -1672,7 +1737,6 @@ def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_faile
 
     persisted_b = _persist_memory(persist=None)(state_empty_queue)
     assert persisted_b["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-
 
 
 def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_exceeded():
@@ -1702,7 +1766,9 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
             limits=RunLimits(max_duration_seconds=60),
         ),
     )
-    base_cand = AlphaCandidate(candidate_id="cand-base", expression="rank(close)", fingerprint="fp-base")
+    base_cand = AlphaCandidate(
+        candidate_id="cand-base", expression="rank(close)", fingerprint="fp-base"
+    )
     base_sim = CandidateSimulation(
         candidate_id="cand-base",
         operation_key="op-base",
@@ -1715,17 +1781,30 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
         passed=False,
         rejection_reasons=["LOW_SHARPE"],
         policy_version="v1",
-        scorecard={"sharpe": 1.20, "fitness": 0.80, "pnl": 2_500_000.0, "turnover": 0.10},
+        scorecard={
+            "sharpe": 1.20,
+            "fitness": 0.80,
+            "pnl": 2_500_000.0,
+            "turnover": 0.10,
+        },
     )
-    state.update({
-        "candidate": base_cand.model_dump(mode="json"),
-        "candidate_id": base_cand.candidate_id,
-        "evaluation": base_eval.model_dump(mode="json"),
-        "simulation": base_sim.model_dump(mode="json"),
-        "evaluation_policy": EvaluationPolicy(version="v1", min_sharpe=1.25, max_turnover=0.70).model_dump(mode="json"),
-    })
+    state.update(
+        {
+            "candidate": base_cand.model_dump(mode="json"),
+            "candidate_id": base_cand.candidate_id,
+            "evaluation": base_eval.model_dump(mode="json"),
+            "simulation": base_sim.model_dump(mode="json"),
+            "evaluation_policy": EvaluationPolicy(
+                version="v1", min_sharpe=1.25, max_turnover=0.70
+            ).model_dump(mode="json"),
+        }
+    )
 
-    improved_cand = AlphaCandidate(candidate_id="cand-opt-improved", expression="rank(close * 2)", fingerprint="fp-opt")
+    improved_cand = AlphaCandidate(
+        candidate_id="cand-opt-improved",
+        expression="rank(close * 2)",
+        fingerprint="fp-opt",
+    )
     improved_sim = CandidateSimulation(
         candidate_id="cand-opt-improved",
         operation_key="op-opt",
@@ -1774,7 +1853,6 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
     assert output["status"] == RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
 
 
-
 def test_trace10_finding_expression_agent_clears_candidate_on_llm_failure():
     """expression_agent must set candidate=None, candidate_batch=[], candidate_queue=[] on LLM failure when queue is empty."""
     from unittest.mock import MagicMock
@@ -1799,7 +1877,9 @@ def test_trace10_finding_expression_agent_clears_candidate_on_llm_failure():
     st["hypothesis_queue"] = []
 
     mock_generator = MagicMock()
-    mock_generator.generate.side_effect = Exception("ReadTimeout: HTTP connection timed out")
+    mock_generator.generate.side_effect = Exception(
+        "ReadTimeout: HTTP connection timed out"
+    )
 
     node_fn = _expression_agent(generator=mock_generator)
     out = node_fn(st)
@@ -1865,7 +1945,6 @@ def test_trace10_finding_static_validate_sets_running_status_on_valid_candidate(
     assert res.get("errors") == []
 
 
-
 def test_trace14_finding_chat_turn_handles_none_tool_calls_gracefully():
     """chat_turn must handle responses where message['tool_calls'] is None without raising TypeError."""
     import httpx
@@ -1899,7 +1978,11 @@ def test_trace14_finding_chat_turn_handles_none_tool_calls_gracefully():
                             "finish_reason": "stop",
                         }
                     ],
-                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+                    "usage": {
+                        "prompt_tokens": 10,
+                        "completion_tokens": 5,
+                        "total_tokens": 15,
+                    },
                 },
             )
         ),
@@ -1915,7 +1998,6 @@ def test_trace14_finding_chat_turn_handles_none_tool_calls_gracefully():
         assert step_res.finish_reason == "stop"
     finally:
         client.close()
-
 
 
 def test_trace21_finding_modeler_emits_concentrated_weight_actionable_directive():
@@ -1977,14 +2059,15 @@ def test_trace21_finding_modeler_emits_concentrated_weight_actionable_directive(
         evaluation=evaluation,
         failed_checks=sim.checks,
         rejection_reasons=evaluation.rejection_reasons,
-        hypothesis=ResearchHypothesis(hypothesis_id="hyp-1", statement="Test statement", packet_id="pkt-1"),
+        hypothesis=ResearchHypothesis(
+            hypothesis_id="hyp-1", statement="Test statement", packet_id="pkt-1"
+        ),
     )
 
     assert len(captured_payloads) >= 1
     user_prompt = captured_payloads[0]
     assert "WEIGHT_CONCENTRATION_BOTTLENECK" in user_prompt
     assert "observed max weight" in user_prompt
-
 
 
 def test_trace24_finding_optimizer_falls_back_to_parameter_grid_on_modeler_timeout():
@@ -2031,9 +2114,13 @@ def test_trace24_finding_optimize_agent_handles_engine_exception_without_crashin
 
     state = initial_state(
         run_id="run-opt-exc-test",
-        policy=PolicySnapshot(version="v1", limits=RunLimits(max_duration_seconds=3600)),
+        policy=PolicySnapshot(
+            version="v1", limits=RunLimits(max_duration_seconds=3600)
+        ),
     )
-    cand = AlphaCandidate(candidate_id="c-exc", expression="rank(close)", fingerprint="fp-exc")
+    cand = AlphaCandidate(
+        candidate_id="c-exc", expression="rank(close)", fingerprint="fp-exc"
+    )
     sim = CandidateSimulation(
         candidate_id="c-exc",
         operation_key="op-exc",
@@ -2048,15 +2135,19 @@ def test_trace24_finding_optimize_agent_handles_engine_exception_without_crashin
         rejection_reasons=["LOW_SHARPE"],
         scorecard=sim.metrics,
     )
-    state.update({
-        "candidate": cand.model_dump(mode="json"),
-        "candidate_id": cand.candidate_id,
-        "evaluation": ev.model_dump(mode="json"),
-        "simulation": sim.model_dump(mode="json"),
-    })
+    state.update(
+        {
+            "candidate": cand.model_dump(mode="json"),
+            "candidate_id": cand.candidate_id,
+            "evaluation": ev.model_dump(mode="json"),
+            "simulation": sim.model_dump(mode="json"),
+        }
+    )
 
     failing_engine = MagicMock()
-    failing_engine.optimize.side_effect = RuntimeError("Uncaught LLM timeout during variant generation")
+    failing_engine.optimize.side_effect = RuntimeError(
+        "Uncaught LLM timeout during variant generation"
+    )
 
     browser = MagicMock()
     output = _optimize_agent(browser, optimizer_engine=failing_engine)(state)
@@ -2068,7 +2159,6 @@ def test_trace24_finding_optimize_agent_handles_engine_exception_without_crashin
         isinstance(e, dict) and e.get("event_type") == "OPTIMIZATION_ERROR_SKIPPED"
         for e in audit_events
     )
-
 
 
 def test_trace26_finding_post_simulations_retries_concurrent_slot_limit_and_uses_extended_post_timeout():
@@ -2133,8 +2223,9 @@ def test_trace26_finding_post_simulations_retries_concurrent_slot_limit_and_uses
     assert res.alpha_id == "alpha-slot-test"
 
 
-
-def test_trace27_finding_quota_guard_simulations_used_today_defaults_to_simulation_counter(tmp_path):
+def test_trace27_finding_quota_guard_simulations_used_today_defaults_to_simulation_counter(
+    tmp_path,
+):
     """QuotaGuard.simulations_used_today() must default to counter_key='simulation' to match _before_external."""
     from brain_research.config import Settings
     from brain_research.persistence.runtime import (
@@ -2143,7 +2234,9 @@ def test_trace27_finding_quota_guard_simulations_used_today_defaults_to_simulati
         initialize_database,
     )
 
-    engine = create_runtime_engine(Settings(database_url=f"sqlite:///{tmp_path}/qg_test.db"))
+    engine = create_runtime_engine(
+        Settings(database_url=f"sqlite:///{tmp_path}/qg_test.db")
+    )
     initialize_database(engine)
     guard = QuotaGuard(engine)
     # Reserve 5 simulations under canonical 'simulation' key
@@ -2153,7 +2246,6 @@ def test_trace27_finding_quota_guard_simulations_used_today_defaults_to_simulati
     assert guard.simulations_used_today() == 5
 
 
-
 def test_trace30_finding_refinement_system_prompt_mandates_anti_concentration():
     """REFINEMENT_SYSTEM_PROMPT must mandate anti-concentration rules against multiplying unranked z-scores."""
     from brain_research.llm_contracts.refinement.prompts import REFINEMENT_SYSTEM_PROMPT
@@ -2161,7 +2253,6 @@ def test_trace30_finding_refinement_system_prompt_mandates_anti_concentration():
     prompt_lower = REFINEMENT_SYSTEM_PROMPT.lower()
     assert "concentrated_weight" in prompt_lower
     assert "rank" in prompt_lower
-
 
 
 def test_trace31_finding_fitness_diagnostic_identifies_near_pass_sharpe_tuning_when_fitness_met():
@@ -2190,8 +2281,9 @@ def test_trace31_finding_fitness_diagnostic_identifies_near_pass_sharpe_tuning_w
     assert "do NOT restructure" in diag.mathematical_directive
 
 
-
-def test_trace32_finding_hypothesis_queue_fallback_synchronizes_experiment_plan_contract() -> None:
+def test_trace32_finding_hypothesis_queue_fallback_synchronizes_experiment_plan_contract() -> (
+    None
+):
     """When _handle_hypothesis_queue_fallback pops a new hypothesis, experiment_plan and allocation contract must be synchronized so _allocation_contract_mismatches passes."""
     from datetime import datetime, timezone
 
@@ -2328,13 +2420,14 @@ def test_trace32_finding_hypothesis_queue_fallback_synchronizes_experiment_plan_
 
     # 2. Experiment plan must be synced to hyp2
     assert result_model.experiment_plan is not None
-    assert result_model.experiment_plan.hypothesis_id == result_model.current_hypothesis.hypothesis_id
+    assert (
+        result_model.experiment_plan.hypothesis_id
+        == result_model.current_hypothesis.hypothesis_id
+    )
     plan_contract = result_model.experiment_plan.parameters.get(
         "allocation_contract", {}
     )
-    assert "operating_income" in plan_contract.get(
-        "target_keywords", []
-    )
+    assert "operating_income" in plan_contract.get("target_keywords", [])
 
     # 3. CRITICAL: _allocation_contract_mismatches must NOT fail!
     mismatches = _allocation_contract_mismatches(result_model)

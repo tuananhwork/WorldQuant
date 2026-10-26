@@ -173,15 +173,6 @@ class ResearchAgent:
                                 if uri and isinstance(uri, str) and uri.strip():
                                     self._seen_uris.add(uri.strip().lower())
 
-    def get_diverse_hypotheses(
-        self,
-        hypotheses: Mapping[str, str] | None = None,
-    ) -> dict[str, str]:
-        """Return explicit caller hypotheses or an empty mapping without fixed priors."""
-        if hypotheses is not None:
-            return dict(hypotheses)
-        return dict(self._hypotheses)
-
     def build_packet(
         self,
         source_uris: Sequence[str],

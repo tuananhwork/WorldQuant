@@ -27,5 +27,3 @@ def test_sub_universe_stabilizer_no_hardcoded_templates() -> None:
     )
     assert len(valid_variants) == 1
     assert "group_neutralize(rank(close)" in valid_variants[0]
-
-

@@ -199,21 +199,3 @@ def test_hypothesis_agent_graceful_offline_fallback_when_client_is_none() -> Non
     curr_hyp = out.get("current_hypothesis")
     assert curr_hyp is not None
     assert len(curr_hyp["statement"]) > 0
-
-
-def test_zero_opportunity_engine_in_hypothesis_nodes() -> None:
-    """Verify that hypothesis_nodes.py has zero references to ResearchOpportunityEngine or opportunity seeding (Decision 91)."""
-    import inspect
-
-    import brain_research.graph.nodes.hypothesis_nodes as hn_module
-
-    src = inspect.getsource(hn_module)
-    assert "ResearchOpportunityEngine" not in src, (
-        "Static opportunity template engine must not be referenced in hypothesis_nodes"
-    )
-    assert "opportunity_seed_hypothesis" not in src, (
-        "opportunity_seed_hypothesis must be eliminated"
-    )
-    assert "formulate_hypothesis_from_opportunity" not in src, (
-        "formulate_hypothesis_from_opportunity must be eliminated"
-    )

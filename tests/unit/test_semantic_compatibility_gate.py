@@ -49,10 +49,6 @@ def _build_mock_catalog(fields_data: list[dict[str, str]]) -> BrainCatalog:
     )
 
 
-
-
-
-
 def test_semantic_compatibility_unsupported_proxy_short_interest_vs_debt() -> None:
     """Verify low compatibility and unsupported proxy when short interest keywords face debt fields."""
     debt_fields = [

@@ -28,7 +28,6 @@ from brain_research.domain.models import (
     PipelineV2Mode,
     ResearchPacket,
 )
-from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
     is_noop_simulation_request,
 )
@@ -685,61 +684,6 @@ def _extract_metric_number(
             except TypeError, ValueError:
                 pass
     return default
-
-
-def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
-    """Predicate checking if automated alpha inversion is warranted.
-
-    Criteria:
-    1. evaluation is present and passed is False.
-    2. simulation is present and status is SUCCEEDED.
-    3. candidate is present and lineage does not already contain 'automated_inversion' or 'inverted_variant'.
-    4. Deep negative Sharpe (sharpe <= the configured inversion ceiling).
-    5. Broad coverage: longCount >= 300 and shortCount >= 300.
-    6. Safe turnover: 0.0 < turnover <= policy max_turnover.
-    """
-    evaluation = current.evaluation
-    simulation = current.simulation
-    candidate = current.candidate
-    if evaluation is None or evaluation.passed:
-        return False
-    if simulation is None or candidate is None:
-        return False
-    sim_status = simulation.status
-    if sim_status is not ExternalOperationStatus.SUCCEEDED and str(
-        getattr(sim_status, "value", sim_status)
-    ).upper() not in ("SUCCEEDED", "SUCCESS"):
-        return False
-
-    lineage = getattr(candidate, "lineage", []) or []
-    if any(tag in lineage for tag in ("automated_inversion", "inverted_variant")):
-        return False
-
-    metrics = simulation.metrics or {}
-    sharpe_val = _extract_metric_number(
-        metrics, "sharpe", "test_sharpe", "train_sharpe"
-    )
-    if sharpe_val is None and evaluation.scorecard:
-        sharpe_val = _extract_metric_number(
-            evaluation.scorecard, "sharpe", "test_sharpe", "train_sharpe"
-        )
-
-    limits = resolve_policy_thresholds(current.evaluation_policy)
-    if sharpe_val is None or sharpe_val > limits.inversion_max_sharpe:
-        return False
-
-    long_val = _extract_metric_number(metrics, "longCount", "long_count")
-    short_val = _extract_metric_number(metrics, "shortCount", "short_count")
-
-    if long_val is None or short_val is None or long_val < 300 or short_val < 300:
-        return False
-
-    turnover_val = _extract_metric_number(metrics, "turnover")
-
-    if turnover_val is None or not (0.0 < turnover_val <= limits.max_turnover):
-        return False
-
-    return True
 
 
 _KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset(

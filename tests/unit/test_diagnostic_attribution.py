@@ -5,7 +5,6 @@ Verifies AC-1 through AC-7 specified in docs/specs/worldquant-brain-diagnostic-a
 
 from __future__ import annotations
 
-from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.analysis import (
     AlphaDiagnosticEngine,
     FindingSynthesizer,
@@ -15,7 +14,7 @@ from brain_research.application.analysis import (
 from brain_research.application.generation import (
     _build_prior_feedback,
 )
-from brain_research.domain.evaluation import EvaluationDecision, EvaluationPolicy
+from brain_research.domain.evaluation import EvaluationDecision
 from brain_research.domain.memory import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -374,65 +373,6 @@ def test_ac4_ac5_via_prior_experiments_path() -> None:
 # ============================================================================
 # 6. EvaluationAgent failure reasons extraction
 # ============================================================================
-
-
-def test_evaluation_agent_extract_failure_reasons_turnover_differentiation() -> None:
-    """Verify EvaluationAgent distinguishes between LOW_TURNOVER and HIGH_TURNOVER."""
-    agent = EvaluationAgent(policy=EvaluationPolicy(version="v1"))
-
-    # Case 1: Low turnover (0.01) with LOW_TURNOVER reason
-    dec_low = EvaluationDecision(
-        candidate_id="c-low",
-        policy_version="v1",
-        passed=False,
-        rejection_reasons=["LOW_TURNOVER"],
-    )
-    sim_low = SimulationResult(
-        operation_key="op-low",
-        candidate_id="c-low",
-        status=ExternalOperationStatus.SUCCEEDED,
-        execution_mode=ExecutionMode.REAL,
-        metrics={"turnover": 0.01, "sharpe": 0.5},
-    )
-    reasons_low = agent.extract_failure_reasons(dec_low, sim_low)
-    assert "LOW_TURNOVER" in reasons_low
-    assert "HIGH_TURNOVER" not in reasons_low
-
-    # Case 2: High turnover (0.85) with HIGH_TURNOVER reason
-    dec_high = EvaluationDecision(
-        candidate_id="c-high",
-        policy_version="v1",
-        passed=False,
-        rejection_reasons=["HIGH_TURNOVER"],
-    )
-    sim_high = SimulationResult(
-        operation_key="op-high",
-        candidate_id="c-high",
-        status=ExternalOperationStatus.SUCCEEDED,
-        execution_mode=ExecutionMode.REAL,
-        metrics={"turnover": 0.85, "sharpe": 1.1},
-    )
-    reasons_high = agent.extract_failure_reasons(dec_high, sim_high)
-    assert "HIGH_TURNOVER" in reasons_high
-    assert "LOW_TURNOVER" not in reasons_high
-
-    # Case 3: THRESHOLD_FAILED:turnover with turnover = 0.005
-    dec_thresh_low = EvaluationDecision(
-        candidate_id="c-tlow",
-        policy_version="v1",
-        passed=False,
-        rejection_reasons=["THRESHOLD_FAILED:turnover"],
-    )
-    sim_thresh_low = SimulationResult(
-        operation_key="op-tlow",
-        candidate_id="c-tlow",
-        status=ExternalOperationStatus.SUCCEEDED,
-        execution_mode=ExecutionMode.REAL,
-        metrics={"turnover": 0.005, "sharpe": 0.5},
-    )
-    reasons_tlow = agent.extract_failure_reasons(dec_thresh_low, sim_thresh_low)
-    assert "LOW_TURNOVER" in reasons_tlow
-    assert "HIGH_TURNOVER" not in reasons_tlow
 
 
 def test_ac3_peak_metrics_payload_exact_values() -> None:

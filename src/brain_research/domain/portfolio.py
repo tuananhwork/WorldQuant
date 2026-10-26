@@ -296,10 +296,6 @@ class SignalCorrelationMemory:
         """Return all stored SignalReturnVectors."""
         return list(self._vectors.values())
 
-    def get_vector(self, alpha_id: str) -> SignalReturnVector | None:
-        """Retrieve a vector by alpha_id."""
-        return self._vectors.get(alpha_id)
-
     def clear(self) -> None:
         """Clear all stored return vectors."""
         self._vectors.clear()

@@ -3565,22 +3565,6 @@ def retrieve_semantic_fields(
 compile_alpha_generation_context = retrieve_semantic_fields
 
 
-def is_derivative_composite_field(name: str) -> bool:
-    """Identify if a field is a pre-calculated derivative, composite score, or model flag."""
-    name_low = str(name).lower()
-    derivative_tokens = (
-        "derivative",
-        "composite",
-        "score",
-        "index",
-        "model_score",
-        "acceleration_score",
-        "rank_derivative",
-        "rating_score",
-    )
-    return any(dt in name_low for dt in derivative_tokens)
-
-
 PRIMITIVE_OPERATORS: set[str] = {
     "ts_decay_linear",
     "ts_mean",

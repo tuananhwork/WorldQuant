@@ -162,8 +162,6 @@ def test_semantic_field_retrieval_bounded_and_excludes_unknown() -> None:
     assert "irrelevant_unknown_2" not in selected_ext
 
 
-
-
 def test_correlation_compression_structural_fingerprints_and_no_dangling() -> None:
     """Requirements 4 & 5: Compress correlation into structural fingerprints without dangling sections."""
     # 1. With correlated expressions
@@ -213,8 +211,6 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
     assert compress_correlation_feedback(None) == ""
     assert compress_correlation_feedback([]) == ""
     assert compress_correlation_feedback({}) == ""
-
-
 
 
 def test_dynamic_exploration_guidance_strict_to_catalog() -> None:
@@ -479,8 +475,6 @@ def test_clean_evidence_no_midword_truncation() -> None:
             assert not claim_body.endswith(" equit")
 
 
-
-
 def test_bound_excluded_expressions() -> None:
     """Verifies bounding excluded expressions in prompt context with hypothesis matching."""
     assert bound_excluded_expressions([]) == []
@@ -505,7 +499,3 @@ def test_bound_excluded_expressions() -> None:
     )
     assert len(bounded_hyp) == 5
     assert "expr_5" in bounded_hyp
-
-
-
-

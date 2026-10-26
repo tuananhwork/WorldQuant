@@ -88,8 +88,6 @@ def test_pairing_engine_has_no_cap_denominator() -> None:
         assert ", add(cap," not in expr.lower()
 
 
-
-
 def test_normalize_settings_respects_matrix_profile() -> None:
     """_normalize_settings respects neutralization and truncation specified in matrix_profile."""
     app_settings = Settings()

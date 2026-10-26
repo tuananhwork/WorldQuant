@@ -202,32 +202,6 @@ def test_local_correlation_proxy_auto_load() -> None:
     )
 
 
-def test_cross_correlation_guard_flags_over_0_70_correlation() -> None:
-    """Requirement 3: Verify helper / policy rule flags candidates with correlation > 0.70 against existing submitted alphas."""
-    from brain_research.application.evaluator import evaluate_cross_correlation_guard
-
-    submitted_history = {
-        "SUBMITTED_OS_1": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-    }
-    # Candidate with ~0.99 correlation (>0.70 threshold)
-    candidate_pnl_high_corr = [1.1, 2.1, 3.1, 4.1, 5.1, 6.1, 7.1, 8.1, 9.1, 10.1]
-    is_pass, max_corr, corr_id = evaluate_cross_correlation_guard(
-        candidate_pnl_high_corr, submitted_history, threshold=0.70
-    )
-    assert not is_pass
-    assert max_corr > 0.70
-    assert corr_id == "SUBMITTED_OS_1"
-
-    # Candidate with low / orthogonal correlation (<0.70 threshold)
-    candidate_pnl_low_corr = [10.0, 1.0, 9.0, 2.0, 8.0, 3.0, 7.0, 4.0, 6.0, 5.0]
-    is_pass_low, max_corr_low, corr_id_low = evaluate_cross_correlation_guard(
-        candidate_pnl_low_corr, submitted_history, threshold=0.70
-    )
-    assert is_pass_low
-    assert max_corr_low <= 0.70
-    assert corr_id_low is None
-
-
 def test_robustness_analyzer_decorrelation_check() -> None:
     """Requirement 2 & 3: Test robustness analyzer cross-correlation decorrelation guard against submitted alphas."""
     from brain_research.domain.robustness import (

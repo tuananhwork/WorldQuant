@@ -3,7 +3,6 @@
 from brain_research.application.orchestration_guards import (
     ActivityPreflight,
     ExplorationClass,
-    FailureController,
     classify_exploration,
     duplicate_disposition,
     validate_hypothesis_lineage,
@@ -43,17 +42,6 @@ def test_semantic_duplicate_and_exact_duplicate_are_distinct() -> None:
     result = duplicate_disposition("rank(close)", "ts_rank(close, 5)")
     assert result.code == "SEMANTIC_DUPLICATE"
     assert result.similarity >= 0.8
-
-
-def test_failure_controller_fails_fast_by_class() -> None:
-    controller = FailureController(
-        max_consecutive_failures=2, max_semantic_duplicates=2
-    )
-    assert controller.observe("METRIC_REJECT").fail_fast is False
-    assert controller.observe("METRIC_REJECT").fail_fast is True
-    controller.reset_on_novelty(improved=True)
-    assert controller.observe("SEMANTIC_DUPLICATE").fail_fast is False
-    assert controller.observe("SEMANTIC_DUPLICATE").fail_fast is True
 
 
 def test_activity_preflight_fails_closed_and_reports_next_action() -> None:

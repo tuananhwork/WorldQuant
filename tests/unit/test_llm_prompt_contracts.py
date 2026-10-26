@@ -102,9 +102,7 @@ def test_validators_default_to_the_prompt_limits() -> None:
 
 def test_policy_thresholds_are_rendered_dynamically_and_never_invented() -> None:
     policy = PolicyRequirements(min_sharpe=1.9, max_turnover=0.45)
-    prompt = build_strategist_system_prompt(
-        _strategist_input(policy)
-    )
+    prompt = build_strategist_system_prompt(_strategist_input(policy))
     assert "Sharpe >= 1.9" in prompt
     assert "Turnover <= 0.45" in prompt
     empty = render_policy_requirements(None)
@@ -150,7 +148,13 @@ def test_reflection_context_reaches_the_prompt_without_formula_leakage() -> None
         hypothesis_id="hyp-1",
         hypothesis_statement="Delayed reaction",
         hypothesis_rationale="Slow information diffusion",
-        experiments=[{"experiment_id": "e1", "expression": "rank(close)", "metrics": {"sharpe": 0.5, "turnover": 0.8}}],
+        experiments=[
+            {
+                "experiment_id": "e1",
+                "expression": "rank(close)",
+                "metrics": {"sharpe": 0.5, "turnover": 0.8},
+            }
+        ],
         policy=PolicyRequirements(min_sharpe=1.4),
         stability_flag="DECAYING",
         prior_findings=[
@@ -162,7 +166,9 @@ def test_reflection_context_reaches_the_prompt_without_formula_leakage() -> None
         ],
     )
     data = json.loads(
-        build_finding_reflection_user_prompt(payload).split("for:\n", 1)[1].rsplit("\n\nProvide", 1)[0]
+        build_finding_reflection_user_prompt(payload)
+        .split("for:\n", 1)[1]
+        .rsplit("\n\nProvide", 1)[0]
     )
     assert data["hypothesis_rationale"] == "Slow information diffusion"
     assert data["evaluation_policy"] == {"min_sharpe": 1.4}
@@ -178,7 +184,9 @@ class _Echo(BaseModel):
     answer: str
 
 
-def _client_with_transport(captured: list[dict[str, Any]], *, reject_schema: bool) -> Any:
+def _client_with_transport(
+    captured: list[dict[str, Any]], *, reject_schema: bool
+) -> Any:
     from brain_research.application.llm import OpenAICompatibleClient
 
     def handler(request: httpx.Request) -> httpx.Response:

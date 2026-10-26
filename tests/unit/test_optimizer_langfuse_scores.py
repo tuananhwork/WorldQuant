@@ -84,7 +84,6 @@ def test_optimizer_records_evaluation_scores_to_langfuse():
         assert "sharpe_ratio" in recorded_score_names
 
 
-
 def test_optimizer_uses_simulate_batch_for_single_item_batch():
     """Verify optimizer uses browser.simulate_batch even when batch size is 1."""
     catalog = default_catalog()
@@ -131,7 +130,14 @@ def test_optimizer_uses_simulate_batch_for_single_item_batch():
         execution_mode="REAL",
         alpha_id="alpha-var",
         expression=cand.expression,
-        metrics={"sharpe": 1.45, "fitness": 1.05, "turnover": 0.18, "returns": 0.08, "margin": 0.0012, "pnl": 3000000.0},
+        metrics={
+            "sharpe": 1.45,
+            "fitness": 1.05,
+            "turnover": 0.18,
+            "returns": 0.08,
+            "margin": 0.0012,
+            "pnl": 3000000.0,
+        },
     )
     mock_browser.simulate_batch.return_value = [mock_sim_result]
 
@@ -198,7 +204,14 @@ def test_optimizer_variant_span_records_returns_turnover_margin():
         execution_mode="REAL",
         alpha_id="alpha-var",
         expression=cand.expression,
-        metrics={"sharpe": 1.45, "fitness": 1.05, "turnover": 0.18, "returns": 0.085, "margin": 0.0015, "pnl": 3000000.0},
+        metrics={
+            "sharpe": 1.45,
+            "fitness": 1.05,
+            "turnover": 0.18,
+            "returns": 0.085,
+            "margin": 0.0015,
+            "pnl": 3000000.0,
+        },
     )
     mock_browser.simulate_batch.return_value = [mock_sim_result]
 
@@ -207,13 +220,18 @@ def test_optimizer_variant_span_records_returns_turnover_margin():
     class MockSpan:
         def __enter__(self):
             return self
+
         def __exit__(self, *args):
             pass
+
         def update(self, output=None, metadata=None):
             if output:
                 captured_updates.append(output)
 
-    with patch("brain_research.application.tracing.LangfuseTracer.trace_span", return_value=MockSpan()):
+    with patch(
+        "brain_research.application.tracing.LangfuseTracer.trace_span",
+        return_value=MockSpan(),
+    ):
         engine.optimize(
             candidate=cand,
             initial_evaluation=init_eval,
@@ -226,7 +244,9 @@ def test_optimizer_variant_span_records_returns_turnover_margin():
             max_simulations=1,
         )
 
-    variant_updates = [u for u in captured_updates if u.get("candidate_id") == "cand-opt-test-opt-s1v0"]
+    variant_updates = [
+        u for u in captured_updates if u.get("candidate_id") == "cand-opt-test-opt-s1v0"
+    ]
     assert len(variant_updates) >= 1
     v_out = variant_updates[0]
     assert v_out.get("returns") == 0.085

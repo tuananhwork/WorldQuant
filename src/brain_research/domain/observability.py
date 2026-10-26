@@ -99,22 +99,6 @@ class CalibrationMetrics:
     correct: int = 0
     absolute_error_sum: float = 0.0
 
-    def observe_prediction(self) -> None:
-        self.predictions += 1
-
-    def observe_outcome(self) -> None:
-        self.outcomes += 1
-
-    def observe_pair(
-        self, predicted: float, outcome: float, *, correct: bool | None = None
-    ) -> None:
-        self.predictions += 1
-        self.outcomes += 1
-        self.paired += 1
-        self.absolute_error_sum += abs(float(predicted) - float(outcome))
-        if correct is not None and correct:
-            self.correct += 1
-
     @property
     def mean_absolute_error(self) -> float | None:
         return self.absolute_error_sum / self.paired if self.paired else None

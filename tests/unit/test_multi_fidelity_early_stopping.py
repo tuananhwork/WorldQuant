@@ -143,8 +143,6 @@ def test_screening_simulation_settings_profile():
     assert SCREENING_SIMULATION_SETTINGS["lookback_years"] == 2
 
 
-
-
 def test_screening_evaluation_policy_defaults():
     """Verify ScreeningEvaluationPolicy defaults filter junk without strict standard limits."""
     policy = ScreeningEvaluationPolicy()

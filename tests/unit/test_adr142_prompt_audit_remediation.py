@@ -140,8 +140,6 @@ def test_no_phantom_operators_in_refinement_prompt_and_primitive_operators() -> 
     assert "ts_decay_exp_window" not in user_prompt
 
 
-
-
 def test_llm_prompt_rules_no_add_abs_denom_or_prescriptive_templates() -> None:
     """HIGH-02 & HIGH-03: System prompts and grammar guidelines must not contain banned formula samples or hardcoded 0.70."""
     gen = AlphaGenerator(catalog=default_catalog(), client=MagicMock())

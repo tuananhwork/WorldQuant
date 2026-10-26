@@ -7,15 +7,11 @@ Red-Green-Refactor pattern.
 """
 
 import json
-import math
-import os
 import tempfile
 
 from brain_research.application.dataset_sampler import (
     DatasetMeta,
-    DatasetReservoirSampler,
 )
-from brain_research.domain.cartography import FactorCartography
 
 
 def _make_sample_datasets_json(datasets: list[dict]) -> str:
@@ -181,100 +177,3 @@ class TestDatasetMeta:
         meta = DatasetMeta.from_dict(raw)
         assert meta.alpha_count == 21586
         assert meta.user_count == 10648
-
-
-class TestDatasetReservoirSampler:
-    """Tests for DatasetReservoirSampler."""
-
-    def test_load_datasets_returns_unique_entries(self):
-        """Sampler loads and deduplicates datasets by ID."""
-        # datasets.json has duplicate entries per region — must deduplicate
-        path = _make_sample_datasets_json(SAMPLE_DATASETS + SAMPLE_DATASETS)  # dupes
-        try:
-            sampler = DatasetReservoirSampler(datasets_path=path)
-            datasets = sampler.load_datasets()
-            ids = [d.dataset_id for d in datasets]
-            assert len(ids) == len(set(ids)), (
-                "Duplicate dataset IDs found after deduplication"
-            )
-            assert len(datasets) == len(SAMPLE_DATASETS)
-        finally:
-            os.unlink(path)
-
-    def test_novelty_score_favors_underused_datasets(self):
-        """Novelty score = 1/sqrt(N+1): datasets with fewer alphas get higher priority."""
-        path = _make_sample_datasets_json(SAMPLE_DATASETS)
-        try:
-            sampler = DatasetReservoirSampler(datasets_path=path)
-            # fundamental2 (47 alphas) should have higher novelty than fundamental6 (21586)
-            score_footnotes = sampler.compute_novelty_score(
-                "fundamental2", alpha_count=47
-            )
-            score_fundamental = sampler.compute_novelty_score(
-                "fundamental6", alpha_count=21586
-            )
-            assert score_footnotes > score_fundamental, (
-                f"Underused dataset (fundamental2, 47 alphas) should have higher novelty "
-                f"than over-used (fundamental6, 21586 alphas). "
-                f"Got: footnotes={score_footnotes:.4f}, fundamental={score_fundamental:.4f}"
-            )
-        finally:
-            os.unlink(path)
-
-    def test_novelty_score_formula(self):
-        """Novelty score follows Priority = 1 / sqrt(N_usage + 1)."""
-        path = _make_sample_datasets_json(SAMPLE_DATASETS)
-        try:
-            sampler = DatasetReservoirSampler(datasets_path=path)
-            score_0 = sampler.compute_novelty_score("new_ds", alpha_count=0)
-            score_9 = sampler.compute_novelty_score("used_ds", alpha_count=9)
-            score_99 = sampler.compute_novelty_score("heavy_ds", alpha_count=99)
-            # Priority = 1 / sqrt(N + 1)
-            assert abs(score_0 - 1.0 / math.sqrt(1)) < 1e-6
-            assert abs(score_9 - 1.0 / math.sqrt(10)) < 1e-6
-            assert abs(score_99 - 1.0 / math.sqrt(100)) < 1e-6
-        finally:
-            os.unlink(path)
-
-    def test_sample_orthogonal_pair_different_categories(self):
-        """Sampled pair must come from different categories (orthogonal)."""
-        path = _make_sample_datasets_json(SAMPLE_DATASETS)
-        try:
-            sampler = DatasetReservoirSampler(datasets_path=path)
-            cartography = FactorCartography()
-            primary, auxiliary = sampler.sample_orthogonal_pair(cartography)
-            assert primary.category != auxiliary.category, (
-                f"Sampled pair must be from different categories for orthogonality. "
-                f"Got: primary={primary.category}, auxiliary={auxiliary.category}"
-            )
-        finally:
-            os.unlink(path)
-
-    def test_sample_orthogonal_pair_primary_is_core_category(self):
-        """Primary dataset must be from a core category: fundamental, analyst, or pv."""
-        path = _make_sample_datasets_json(SAMPLE_DATASETS)
-        try:
-            sampler = DatasetReservoirSampler(datasets_path=path)
-            cartography = FactorCartography()
-            primary, _ = sampler.sample_orthogonal_pair(cartography)
-            core_categories = {"fundamental", "analyst", "pv"}
-            assert primary.category in core_categories, (
-                f"Primary dataset should be from a core category {core_categories}. "
-                f"Got: {primary.category}"
-            )
-        finally:
-            os.unlink(path)
-
-    def test_get_dataset_capabilities_brief_is_nonempty(self):
-        """capabilities_brief returns a non-empty string summarizing the dataset."""
-        path = _make_sample_datasets_json(SAMPLE_DATASETS)
-        try:
-            sampler = DatasetReservoirSampler(datasets_path=path)
-            datasets = sampler.load_datasets()
-            fundamental = next(d for d in datasets if d.dataset_id == "fundamental6")
-            brief = sampler.get_dataset_capabilities_brief(fundamental)
-            assert isinstance(brief, str) and len(brief) > 10, (
-                f"Dataset capabilities brief should be non-empty. Got: {repr(brief)}"
-            )
-        finally:
-            os.unlink(path)

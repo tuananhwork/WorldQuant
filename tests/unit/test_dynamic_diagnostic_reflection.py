@@ -214,6 +214,3 @@ class TestDynamicDiagnosticEngine:
 
 class TestDiagnosticCuesPromptFormatting:
     """Tests for format_diagnostic_cues_for_prompt."""
-
-
-

@@ -120,7 +120,9 @@ def test_research_agent_passes_derived_goal_to_resolve_packet() -> None:
     )
     state["research_topic"] = "value"
 
-    node_fn = _research_agent(provider=None, seed_packet=None, research_agent=mock_research_agent)
+    node_fn = _research_agent(
+        provider=None, seed_packet=None, research_agent=mock_research_agent
+    )
     _ = node_fn(state)
 
     assert mock_research_agent.resolve_packet.called
@@ -129,7 +131,6 @@ def test_research_agent_passes_derived_goal_to_resolve_packet() -> None:
     assert passed_goal is not None
     assert getattr(passed_goal, "target_universe", None) == "TOP200"
     assert getattr(passed_goal, "target_region", None) == "USA"
-
 
 
 def test_expression_agent_uses_experiment_plan_universe() -> None:

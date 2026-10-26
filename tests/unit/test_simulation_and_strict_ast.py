@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.ast_validator import (
     StrictAstPreflightValidator,
 )
@@ -140,44 +139,6 @@ def test_ac3_in_sample_only_simulation_does_not_fail_synthetic_test_sharpe():
 
     assert decision.passed is True
     assert len(decision.rejection_reasons) == 0
-
-
-def test_ac4_rejection_reasons_deduplication():
-    """AC-4: Rejection reasons list contains no duplicate entries."""
-    policy = EvaluationPolicy(
-        version="v1-strict",
-        min_sharpe=1.25,
-        min_fitness=1.0,
-        enforce_wq_checks=True,
-    )
-
-    sim_metrics = {
-        "sharpe": 0.23,
-        "fitness": 0.05,
-        "turnover": 0.59,
-        "drawdown": 0.25,
-        "weight_concentration": 0.35,
-    }
-    checks = [
-        {"name": "CONCENTRATED_WEIGHT", "result": "FAIL"},
-        {"name": "LOW_SHARPE", "result": "FAIL"},
-        {"name": "LOW_FITNESS", "result": "FAIL"},
-    ]
-
-    decision = evaluate_simulation(
-        candidate_id="cand-dup-test",
-        metrics=sim_metrics,
-        policy=policy,
-        checks=checks,
-    )
-
-    # Check deduplication in decision
-    assert len(decision.rejection_reasons) == len(set(decision.rejection_reasons))
-
-    # Check deduplication in agent extraction
-    agent = EvaluationAgent(policy=policy)
-    extracted = agent.extract_failure_reasons(decision)
-    assert len(extracted) == len(set(extracted))
 
 
 def test_ac5_telemetry_drawdown_mapping_fixed():

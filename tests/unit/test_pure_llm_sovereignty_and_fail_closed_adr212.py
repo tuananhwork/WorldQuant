@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from brain_research.agents.alpha.modeler import RefinementService
 from brain_research.domain.ast.stabilizers import ExpressionStabilizer
-from brain_research.domain.models import AlphaRefinementResponse, RefinedAlphaCandidate
 from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PROMPT
 from brain_research.llm_contracts.generation.schemas import (
     AlphaGenerationInput,
@@ -14,7 +12,6 @@ from brain_research.llm_contracts.generation.schemas import (
 )
 from brain_research.llm_contracts.generation.task import AlphaGenerationTask
 from brain_research.llm_contracts.refinement.prompts import REFINEMENT_SYSTEM_PROMPT
-from brain_research.llm_contracts.refinement.schemas import RefinementInput
 
 
 def test_validate_and_diagnose_preserves_expression_without_mutation() -> None:
@@ -87,40 +84,6 @@ def test_generation_task_reprompts_on_unconstrained_divide_for_llm_self_correcti
     assert len(calls) == 2
     assert "UNCONSTRAINED_DIVIDE" in calls[1]
     assert batch.expressions == ["divide(ts_delta(close, 5), rank(vwap))"]
-
-
-def test_refinement_service_never_mechanically_mutates_llm_expression() -> None:
-    """Verify RefinementService preserves LLM formula sovereignty and does not inject mechanical wrappers."""
-
-    class FakeRefinementClient:
-        def complete_json(self, **kwargs: Any) -> AlphaRefinementResponse:
-            return AlphaRefinementResponse(
-                refined_candidates=[
-                    RefinedAlphaCandidate(
-                        expression="group_neutralize(divide(ts_delta(close, 10), max(rank(volume), 0.01)), subindustry)",
-                        rationale="Rank denominator has an explicit positive floor",
-                    )
-                ],
-            )
-
-    service = RefinementService(client=FakeRefinementClient())
-    payload = RefinementInput(
-        directive="DEEP_REFINE",
-        candidate_id="cand-01",
-        expression="ts_delta(close, 10)",
-        hypothesis_id="hyp-01",
-    )
-
-    candidates = service.refine(payload)
-
-    assert len(candidates) == 1
-    # Must NOT wrap outer rank(...) around divide(...) or inject add(abs(...), 0.001)
-    assert (
-        candidates[0].expression
-        == "group_neutralize(divide(ts_delta(close,10),max(rank(volume),0.01)),subindustry)"
-    )
-    assert "rank(divide(" not in candidates[0].expression
-    assert "0.001" not in candidates[0].expression
 
 
 def test_prompts_adhere_to_pure_english_zero_sample_alpha_rules() -> None:

@@ -5,11 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from brain_research.application.context_compiler import retrieve_semantic_fields
-from brain_research.application.planner import (
-    ResearchGoal,
-    ResearchOpportunity,
-    ResearchPlanner,
-)
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     HypothesisFormulation,
@@ -103,23 +98,3 @@ def test_context_compiler_uses_target_data_descriptions(monkeypatch):
     assert len(captured_queries) > 0
     query_text = captured_queries[0]
     assert "Analyst 30-day EPS consensus estimate revision" in query_text
-
-
-def test_planner_formulate_opportunity_target_data_descriptions():
-    """Test planner populates target_data_descriptions when formulating from opportunity."""
-    planner = ResearchPlanner()
-    goal = ResearchGoal(
-        goal_id="g1",
-        description="test goal",
-        target_universe="TOP3000",
-        target_region="USA",
-    )
-    opp = ResearchOpportunity(
-        opportunity_id="opp1",
-        category="ANALYST_SENTIMENT",
-        title="Analyst Drift Opportunity",
-        economic_rationale="Broker revision momentum drives post-earnings drift",
-    )
-    hyp = planner.formulate_hypothesis_from_opportunity(goal=goal, opportunity=opp)
-    assert len(hyp.target_data_descriptions) > 0
-    assert "Broker revision momentum" in hyp.target_data_descriptions[0]

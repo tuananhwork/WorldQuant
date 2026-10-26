@@ -35,19 +35,6 @@ KNOWN_GROUP_FIELDS: set[str] = {
 }
 
 
-def _is_rank_wrapped(node: ASTNode) -> bool:
-    """Check if node or its outer function wrapper is group_rank or rank."""
-    curr = node
-    while curr.kind == "function":
-        if curr.value in ("group_rank", "rank"):
-            return True
-        if curr.children and len(curr.children) > 0:
-            curr = curr.children[0]
-        else:
-            break
-    return False
-
-
 def _has_division_node(node: ASTNode) -> bool:
     """Recursively search AST for division function or binary operator '/'."""
     if node.kind == "function" and node.value == "divide":

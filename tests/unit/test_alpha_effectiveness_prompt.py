@@ -31,5 +31,3 @@ def test_reflection_feedback_is_forwarded_for_all_rejections() -> None:
     assert "THRESHOLD_FAILED:sharpe" in feedback
     assert "THRESHOLD_FAILED:fitness" in feedback
     assert feedback
-
-

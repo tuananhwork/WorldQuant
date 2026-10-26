@@ -220,8 +220,6 @@ def test_sub_universe_stabilizer_zero_hardcoded_templates() -> None:
     assert "group_neutralize(rank(close)" in valid_variants[0]
 
 
-
-
 # ==============================================================================
 # SECTION 4: Pipeline Node Static Validation Formula Sovereignty
 # ==============================================================================

@@ -137,7 +137,12 @@ def test_optimizer_engine_preserves_parent_simulation_decay():
         candidate_id="cand-parent",
         execution_mode=ExecutionMode.REAL,
         status=ExternalOperationStatus.SUCCEEDED,
-        settings={"region": "USA", "universe": "TOP3000", "decay": "10", "truncation": "0.08"},
+        settings={
+            "region": "USA",
+            "universe": "TOP3000",
+            "decay": "10",
+            "truncation": "0.08",
+        },
         metrics={"sharpe": 1.30, "fitness": 1.10, "turnover": 0.20, "pnl": 5000000.0},
     )
 
@@ -152,7 +157,12 @@ def test_optimizer_engine_preserves_parent_simulation_decay():
             execution_mode=ExecutionMode.REAL,
             status=ExternalOperationStatus.SUCCEEDED,
             settings=req.settings,
-            metrics={"sharpe": 1.35, "fitness": 1.15, "turnover": 0.18, "pnl": 5500000.0},
+            metrics={
+                "sharpe": 1.35,
+                "fitness": 1.15,
+                "turnover": 0.18,
+                "pnl": 5500000.0,
+            },
         )
 
     mock_browser.simulate.side_effect = mock_simulate
@@ -163,7 +173,12 @@ def test_optimizer_engine_preserves_parent_simulation_decay():
         initial_simulation=base_sim,
         browser=mock_browser,
         evaluation_policy=EvaluationPolicy(version="1.0", min_sharpe=1.25),
-        base_settings={"region": "USA", "universe": "TOP3000", "decay": "10", "truncation": "0.05"},
+        base_settings={
+            "region": "USA",
+            "universe": "TOP3000",
+            "decay": "10",
+            "truncation": "0.05",
+        },
     )
 
     assert len(simulated_requests) > 0
@@ -172,4 +187,3 @@ def test_optimizer_engine_preserves_parent_simulation_decay():
         assert req.settings.get("decay") == "10", (
             f"Expected decay='10' to be preserved, got {req.settings.get('decay')} in {req.settings}"
         )
-

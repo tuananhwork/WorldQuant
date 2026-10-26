@@ -67,18 +67,3 @@ EXTENDED_DATASET_FIELDS: frozenset[str] = _get_dynamic_dataset_fields()
 _MUTATION_FEEDBACK_MAX_CHARS = 2048
 _MUTATION_FEEDBACK_MAX_ITEMS = 8
 _MUTATION_FEEDBACK_ITEM_MAX_CHARS = 256
-
-
-def _bound_feedback_items(values: list[str] | None) -> list[str]:
-    """Normalize analysis feedback before it reaches mutation heuristics."""
-
-    if not values:
-        return []
-    bounded: list[str] = []
-    for value in values:
-        item = str(value).strip()[:_MUTATION_FEEDBACK_ITEM_MAX_CHARS]
-        if item and item not in bounded:
-            bounded.append(item)
-        if len(bounded) >= _MUTATION_FEEDBACK_MAX_ITEMS:
-            break
-    return bounded

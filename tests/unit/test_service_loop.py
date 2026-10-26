@@ -657,7 +657,6 @@ def test_run_loop_stops_when_duration_budget_exhausted(tmp_path, monkeypatch):
     assert len(results) == 1
 
 
-
 def test_run_loop_stops_when_daily_simulation_quota_exhausted(tmp_path, monkeypatch):
     """run_loop must check QuotaGuard and stop cleanly before cycle when daily simulations quota is exhausted."""
     from brain_research.persistence.runtime import QuotaGuard, initialize_database

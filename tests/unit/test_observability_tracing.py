@@ -785,7 +785,9 @@ def test_opentelemetry_cross_context_safety_suppression() -> None:
 
         def attach_in_thread():
             # Attach a context token in worker thread
-            token = opentelemetry.context.attach(opentelemetry.context.Context({"test": 123}))
+            token = opentelemetry.context.attach(
+                opentelemetry.context.Context({"test": 123})
+            )
             token_holder.append(token)
 
         t = threading.Thread(target=attach_in_thread)

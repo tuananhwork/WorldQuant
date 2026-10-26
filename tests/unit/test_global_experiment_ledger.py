@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
-
-from brain_research.config import Settings
 from brain_research.domain.ledger import (
     GlobalExperimentLedger,
     LedgerEntry,
@@ -22,11 +18,6 @@ from brain_research.domain.robustness import (
     DeflatedSharpeCalculator,
     RobustnessAnalyzer,
     RobustnessTestType,
-)
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
-    create_runtime_engine,
-    initialize_database,
 )
 
 
@@ -225,46 +216,6 @@ def test_dsr_consuming_global_ledger_evidence() -> None:
     assert report.trial_accounting.effective_trials > 1
     assert 0.0 <= report.deflated_sharpe_ratio <= 1.0
     assert len(report.statistical_limitations) >= 3
-
-
-def test_durability_across_persistence_runs() -> None:
-    """Verify ledger persistence across database restart / reconnect."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        db_path = Path(tmpdir) / "test_ledger.db"
-        settings = Settings(database_url=f"sqlite:///{db_path}")
-
-        engine1 = create_runtime_engine(settings)
-        initialize_database(engine1)
-        repo1 = DomainStateRepository(engine1)
-
-        # Record events in repo1
-        e1 = LedgerEntry(
-            entry_id="dur-1",
-            run_id="run-a",
-            event_type=LedgerEventType.HYPOTHESIS_GENERATED,
-            hypothesis_id="h-dur",
-        )
-        e2 = LedgerEntry(
-            entry_id="dur-2",
-            run_id="run-a",
-            event_type=LedgerEventType.CANDIDATE_COMPILED,
-            candidate_id="c-dur",
-            expression="rank(close)",
-            fingerprint="fp-dur",
-            factor_family="MOMENTUM",
-        )
-        repo1.save_ledger_entry(e1)
-        repo1.save_ledger_entry(e2)
-
-        # Connect new engine/repository (simulating process restart)
-        engine2 = create_runtime_engine(settings)
-        repo2 = DomainStateRepository(engine2)
-
-        reloaded_ledger = repo2.load_global_ledger()
-        assert len(reloaded_ledger.entries) == 2
-        entry_ids = {e.entry_id for e in reloaded_ledger.entries}
-        assert "dur-1" in entry_ids
-        assert "dur-2" in entry_ids
 
 
 def test_robustness_analyzer_with_ledger_integration() -> None:

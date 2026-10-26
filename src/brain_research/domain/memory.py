@@ -1673,11 +1673,6 @@ class ResearchMemory(StrictModel):
 
         return applicable
 
-    def record_promising_alpha(self, expression: str) -> None:
-        if expression not in self.promising_alphas:
-            self.promising_alphas.append(expression)
-            self.updated_at = utc_now()
-
     def retrieve(
         self,
         query: str,
@@ -1775,37 +1770,6 @@ class ResearchMemory(StrictModel):
         scored_items.sort(key=lambda x: x[0], reverse=True)
         return [item for _, item in scored_items[:limit]]
 
-    def format_for_planner(self, query: str, limit: int = 5) -> str:
-        """Format retrieved memory into actionable context for planner and agents."""
-        items = self.retrieve(query, limit=limit)
-        if not items:
-            return ""
-
-        findings = [i for i in items if i.item_type == "finding"]
-        patterns = [i for i in items if i.item_type == "rejected_pattern"]
-        promising = [i for i in items if i.item_type == "promising_alpha"]
-        experiments = [i for i in items if i.item_type == "experiment"]
-
-        sections: list[str] = ["Cross-Run Research Memory Context:"]
-        if findings:
-            sections.append("  [Key Findings]:")
-            for f in findings:
-                sections.append(f"    - {f.summary}")
-        if patterns:
-            sections.append("  [Avoided Failure Patterns]:")
-            for p in patterns:
-                sections.append(f"    - {p.summary}")
-        if promising:
-            sections.append("  [Promising Structural Directions]:")
-            for a in promising:
-                sections.append(f"    - {a.summary}")
-        if experiments and not findings:
-            sections.append("  [Recent Experiments]:")
-            for e in experiments[:3]:
-                sections.append(f"    - {e.summary}")
-
-        return "\n".join(sections)
-
     # =========================================================================
     # Strategic Manager Query Extensions
     # =========================================================================
@@ -1822,95 +1786,6 @@ def _finite_metric(metrics: dict[str, object], *names: str) -> float | None:
         ):
             return float(value)
     return None
-
-
-def compute_multi_objective_fitness(
-    metrics: dict[str, object], expression: str = ""
-) -> tuple[float, dict[str, float], bool, list[str]]:
-    """Compute exploration score and promotion readiness from observable metrics.
-
-    Holdout/test evidence intentionally dominates training evidence.  Exploration may
-    rank incomplete candidates, but promotion is fail-closed: authoritative holdout
-    Sharpe and fitness (plus the supporting risk metrics) must be present.
-    """
-    # Positive objectives.  Test aliases include the names emitted by WQB and local tests.
-    test_sharpe = _finite_metric(
-        metrics, "test_sharpe", "holdout_sharpe", "is_test_sharpe"
-    )
-    train_sharpe = _finite_metric(metrics, "train_sharpe", "sharpe", "is_sharpe")
-    test_fitness = _finite_metric(
-        metrics, "test_fitness", "holdout_fitness", "is_test_fitness"
-    )
-    train_fitness = _finite_metric(metrics, "train_fitness", "fitness", "is_fitness")
-    stability = _finite_metric(
-        metrics, "stability", "robustness", "robustness_score", "confidence"
-    )
-    margin = _finite_metric(metrics, "margin", "profit_margin", "fitness_margin")
-    turnover = _finite_metric(metrics, "turnover")
-    drawdown = _finite_metric(metrics, "drawdown", "max_drawdown", "max_drawdown_pct")
-    gap = _finite_metric(
-        metrics, "train_test_gap", "sharpe_gap", "train_test_sharpe_gap"
-    )
-    self_corr = _finite_metric(
-        metrics, "self_correlation", "self_corr", "correlation", "max_correlation"
-    )
-    complexity = _finite_metric(
-        metrics, "complexity", "complexity_score", "expression_complexity"
-    )
-    if complexity is None and expression:
-        complexity = min(1.0, len(expression) / 500.0)
-
-    # Prefer holdout, while retaining a smaller exploratory contribution from train.
-    test_sh = test_sharpe if test_sharpe is not None else train_sharpe
-    test_fit = test_fitness if test_fitness is not None else train_fitness
-    components = {
-        "test_sharpe": test_sh if test_sh is not None else 0.0,
-        "test_fitness": test_fit if test_fit is not None else 0.0,
-        "train_sharpe": train_sharpe if train_sharpe is not None else 0.0,
-        "train_fitness": train_fitness if train_fitness is not None else 0.0,
-        "stability": stability if stability is not None else 0.0,
-        "margin": margin if margin is not None else 0.0,
-        "turnover_penalty": min(
-            max(turnover if turnover is not None else 1.0, 0.0), 2.0
-        ),
-        "drawdown_penalty": min(
-            max(drawdown if drawdown is not None else 1.0, 0.0), 2.0
-        ),
-        "gap_penalty": min(max(abs(gap) if gap is not None else 1.0, 0.0), 2.0),
-        "self_correlation_penalty": min(
-            max(abs(self_corr) if self_corr is not None else 1.0, 0.0), 1.0
-        ),
-        "complexity_penalty": min(
-            max(complexity if complexity is not None else 1.0, 0.0), 2.0
-        ),
-    }
-    # Scale unbounded WQB metrics to comparable ranges; preserving ordering is key.
-    score = (
-        0.26 * components["test_sharpe"]
-        + 0.26 * components["test_fitness"]
-        + 0.08 * components["train_sharpe"]
-        + 0.08 * components["train_fitness"]
-        + 0.10 * components["stability"]
-        + 0.06 * components["margin"]
-        - 0.045 * components["turnover_penalty"]
-        - 0.045 * components["drawdown_penalty"]
-        - 0.04 * components["gap_penalty"]
-        - 0.025 * components["self_correlation_penalty"]
-        - 0.015 * components["complexity_penalty"]
-    )
-    required = {
-        "test.sharpe": test_sharpe,
-        "test.fitness": test_fitness,
-        "stability": stability,
-        "margin": margin,
-        "turnover": turnover,
-        "drawdown": drawdown,
-        "self_correlation": self_corr,
-    }
-    missing = [name for name, value in required.items() if value is None]
-    # Missing evidence is a penalty for exploration and a hard block for promotion.
-    score -= 0.05 * len(missing)
-    return round(score, 10), components, not missing, missing
 
 
 def constraint_dominates(left: dict[str, object], right: dict[str, object]) -> bool:
@@ -1965,27 +1840,3 @@ def constraint_dominates(left: dict[str, object], right: dict[str, object]) -> b
         a > b if maximize else a < b for a, b, maximize in comparisons
     )
     return no_worse and strictly_better
-
-
-def pareto_front(items: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Return deterministic non-dominated items in input-stable order."""
-    return [
-        item
-        for i, item in enumerate(items)
-        if not any(
-            constraint_dominates(other, item) for j, other in enumerate(items) if i != j
-        )
-    ]
-
-
-class AlphaIndividual(StrictModel):
-    """An individual candidate in an evolving Alpha population."""
-
-    candidate_id: str
-    expression: str
-    metrics: dict[str, object] = Field(default_factory=dict)
-    generation_id: int = 0
-    fitness_score: float = 0.0
-    exploration_score: float = 0.0
-    promotion_eligible: bool = False
-    missing_metrics: list[str] = Field(default_factory=list)

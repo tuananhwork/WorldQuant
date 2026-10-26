@@ -50,11 +50,13 @@ def test_generation_span_manager_transitions_and_nests():
     assert ctx1_again["parent_span_id"] == "gen-span-1"
 
     # 3. Next iteration transition to iteration-2
-    mgr.record_node_completion({
-        "iteration_id": "iteration-1",
-        "simulation": {"metrics": {"sharpe": 0.35}},
-        "status": "RUNNING",
-    })
+    mgr.record_node_completion(
+        {
+            "iteration_id": "iteration-1",
+            "simulation": {"metrics": {"sharpe": 0.35}},
+            "status": "RUNNING",
+        }
+    )
     ctx2 = mgr.get_effective_trace_context({"iteration_id": "iteration-2"}, None)
     assert mgr.generations_started == 2
     assert mgr.active_gen_id == "iteration-2"
@@ -177,7 +179,12 @@ def test_print_summary_reports_cycles_and_generations():
         {"id": "o1", "name": "worldquant:iteration-1", "type": "CHAIN"},
         {"id": "g1", "name": "generation-1", "type": "CHAIN"},
         {"id": "g2", "name": "generation-2", "type": "CHAIN"},
-        {"id": "s1", "name": "simulate_alpha:cand-1", "type": "SPAN", "output": {"status": "SUCCEEDED"}},
+        {
+            "id": "s1",
+            "name": "simulate_alpha:cand-1",
+            "type": "SPAN",
+            "output": {"status": "SUCCEEDED"},
+        },
     ]
 
     f = io.StringIO()

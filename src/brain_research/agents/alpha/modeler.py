@@ -38,8 +38,6 @@ from brain_research.domain.transformations import (
 )
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.refinement import (
-    AlphaRefinementTask,
-    RefinementInput,
     SyntaxRepairInput,
     SyntaxRepairTask,
 )
@@ -222,66 +220,6 @@ def _compute_differential_lineage_contrast(
         "delta_returns": round(c_ret - p_ret, 4),
         "delta_turnover": round(c_to - p_to, 4),
     }
-
-
-class RefinementService:
-    """Deep module for executing alpha refinement through strict contract and AST stabilization (ADR-210, codebase-design)."""
-
-    def __init__(
-        self,
-        *,
-        client: Any | None = None,
-        catalog: BrainCatalog | None = None,
-        stabilizer: Any | None = None,
-    ) -> None:
-        from brain_research.domain.ast.stabilizers import ExpressionStabilizer
-
-        self.client = client
-        self.catalog = catalog or default_catalog()
-        self.compiler = ExpressionCompiler(self.catalog)
-        self.stabilizer = stabilizer or ExpressionStabilizer(self.catalog)
-        self.task = AlphaRefinementTask()
-
-    def refine(
-        self,
-        payload: RefinementInput,
-        *,
-        temperature: float = 0.5,
-    ) -> list[AlphaCandidate]:
-        """Execute refinement task, apply stabilization, and return validated AlphaCandidates."""
-        if self.client is None:
-            return []
-
-        response: AlphaRefinementResponse = self.task.execute(
-            self.client,
-            payload,
-            temperature=temperature,
-        )
-
-        output_candidates: list[AlphaCandidate] = []
-        for idx, refined in enumerate(response.refined_candidates):
-            raw_expr = refined.expression.strip()
-            # [GUARD:PURE_LLM] Inspect expression invariants without mechanical AST mutation (ADR-176, ADR-212)
-            diag_res = self.stabilizer.validate_and_diagnose(raw_expr)
-            if not diag_res.is_valid:
-                continue
-            final_expr = diag_res.expression
-
-            # Validate with compiler
-            val = self.compiler.validate(final_expr)
-            if not val.valid:
-                continue
-
-            cand_id = f"{payload.candidate_id}-ref-{idx + 1}"
-            candidate = self.compiler.compile(
-                candidate_id=cand_id,
-                expression=final_expr,
-                hypothesis_id=payload.hypothesis_id,
-                lineage=[payload.candidate_id, "refinement"],
-            )
-            output_candidates.append(candidate)
-
-        return output_candidates
 
 
 _TASK_MODE_STATEMENTS: dict[str, str] = {

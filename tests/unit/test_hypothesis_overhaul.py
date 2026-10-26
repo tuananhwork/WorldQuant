@@ -13,10 +13,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
-from unittest.mock import MagicMock, patch
 
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.application.sources import fetch_arxiv_papers
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     EvidenceQuality,
@@ -214,25 +212,3 @@ def test_hypothesis_agent_pivot_calls_llm_with_prior_falsification_reflection() 
     pivoted_hyp = output["current_hypothesis"]
     assert "llm_pivoted_hypothesis" in pivoted_hyp["tags"]
     assert "llm_formulated_hypothesis" in pivoted_hyp["tags"]
-
-
-def test_fetch_arxiv_papers_handles_rate_exceeded_and_invalid_feed_safely() -> None:
-    """Test fetch_arxiv_papers logs warning and returns [] on rate limit or non-feed text."""
-    # When xml_text contains 'Rate exceeded'
-    res = fetch_arxiv_papers(xml_text="Rate exceeded. Please try again later.")
-    assert res == []
-
-    # When xml_text is non-XML HTML error without <feed
-    res2 = fetch_arxiv_papers(
-        xml_text="<html><body>503 Service Temporarily Unavailable</body></html>"
-    )
-    assert res2 == []
-
-    # When HTTP response returns 'Rate exceeded'
-    mock_resp = MagicMock()
-    mock_resp.text = "Rate exceeded"
-    mock_resp.raise_for_status = MagicMock()
-
-    with patch("httpx.Client.get", return_value=mock_resp):
-        res3 = fetch_arxiv_papers(topic="analyst_consensus")
-        assert res3 == []

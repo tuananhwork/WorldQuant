@@ -153,28 +153,6 @@ def test_immutability_of_settings() -> None:
     assert orig_settings["decay"] == 4
 
 
-def test_compile_plan_preserves_root_wrappers() -> None:
-    """Compilation validates without silently rewriting a planned signal."""
-    from brain_research.agents.alpha_agent import AlphaAgent
-    from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import ExperimentPlan, ExperimentType
-
-    catalog = default_catalog()
-    agent = AlphaAgent(generator=None, catalog=catalog)  # type: ignore[arg-type]
-
-    plan = ExperimentPlan(
-        plan_id="plan-test-1",
-        hypothesis_id="hyp-1",
-        objective="Test unwrapping",
-        experiment_type=ExperimentType.INITIAL_ALPHA,
-        proposed_expression="group_neutralize(rank(close), subindustry)",
-        settings={"neutralization": "SUBINDUSTRY"},
-    )
-    candidate = agent.compile_plan(plan)
-    assert candidate is not None
-    assert candidate.expression == "group_neutralize(rank(close),subindustry)"
-
-
 def test_generate_neutralization_variants_skips_redundant_setting() -> None:
     """Test generate_neutralization_variants skips group_neutralize matching the baseline neutralization setting."""
     from brain_research.domain.alpha import default_catalog

@@ -14,31 +14,22 @@ from pydantic import Field
 
 from brain_research.application.exploration import select_cost_aware_candidates
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
-from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import (
     ResearchMemory,
     extract_expression_fields,
 )
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
-    CandidateGenerationRequest,
     CanonicalHypothesisCard,
-    ExpectedDirection,
     Experiment,
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
     FailureContext,
-    FalsificationCriterion,
     FieldIntentMap,
-    Horizon,
-    HorizonUnit,
-    HypothesisStatus,
     ResearchFinding,
-    ResearchGoal,
     ResearchHypothesis,
     StrictModel,
-    utc_now,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
@@ -218,78 +209,6 @@ class ResearchPlanner:
 
     def __init__(self, memory: ResearchMemory | None = None) -> None:
         self.memory = memory or ResearchMemory()
-
-    def formulate_hypothesis_from_opportunity(
-        self,
-        *,
-        goal: ResearchGoal,
-        opportunity: ResearchOpportunity,
-        supporting_claim_ids: list[str] | None = None,
-    ) -> ResearchHypothesis:
-        """Formulate a structured ResearchHypothesis directly from an Opportunity."""
-        statement = f"{opportunity.title}: {opportunity.economic_rationale}"
-        opp_tag = str(getattr(opportunity, "category", "") or "general")
-        hyp_id = f"hyp-{opp_tag.lower()[:8]}-{uuid.uuid4().hex[:6]}"
-        falsif = [
-            FalsificationCriterion(
-                metric="sharpe",
-                operator="<",
-                threshold=1.25,
-                window="in-sample",
-            ),
-            FalsificationCriterion(
-                metric="turnover",
-                operator=">",
-                threshold=0.70,
-                window="in-sample",
-            ),
-        ]
-        # ADR-201: Derive opportunity categories directly from opportunity or candidate fields
-        opp_cats = list(getattr(opportunity, "target_categories", None) or [])
-        if not opp_cats and getattr(opportunity, "candidate_fields", None):
-            # Extract categories from catalog metadata for the candidate fields
-            cat_obj = getattr(self, "catalog", None)
-            field_cats = {
-                getattr(f, "category", "")
-                for f in getattr(cat_obj, "fields", [])
-                if getattr(f, "name", "") in opportunity.candidate_fields
-                and getattr(f, "category", None)
-            }
-            opp_cats = [c for c in field_cats if c]
-        if not opp_cats:
-            opp_cats = ["Fundamental", "Analyst", "Price Volume"]
-        opp_kws = getattr(opportunity, "target_keywords", None) or list(
-            opportunity.candidate_fields[:10]
-        )
-        opp_descs = getattr(opportunity, "target_data_descriptions", None) or (
-            [opportunity.economic_rationale[:256]]
-            if opportunity.economic_rationale
-            else [opportunity.title[:256]]
-        )
-
-        hyp = ResearchHypothesis(
-            hypothesis_id=hyp_id,
-            goal_id=goal.goal_id,
-            title=opportunity.title[:60],
-            statement=statement,
-            status=HypothesisStatus.ACTIVE,
-            rationale=opportunity.economic_rationale,
-            mechanism=opportunity.economic_rationale[:8192],
-            expected_direction=ExpectedDirection.POSITIVE,
-            horizon=Horizon(value=20, unit=HorizonUnit.DAYS),
-            conditioning=list(opportunity.candidate_fields[:64]),
-            falsification_criteria=falsif,
-            provenance_refs=[opportunity.opportunity_id],
-            tags=[opp_tag, "autonomous_opportunity"],
-            target_categories=opp_cats,
-            target_field_keywords=opp_kws,
-            target_data_descriptions=opp_descs,
-            supporting_claim_ids=list(supporting_claim_ids or []),
-            created_at=utc_now(),
-            updated_at=utc_now(),
-        )
-        self.memory.add_hypothesis(hyp)
-        return hyp
 
 
 class ExperimentPlanner:
@@ -1047,143 +966,3 @@ class ExperimentPlanner:
             priority=1,
             parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
         )
-
-
-def create_research_plan(
-    hypothesis: ResearchHypothesis,
-    planner_config: PlannerConfig | None = None,
-    matrix_profile: dict[str, Any] | None = None,
-    step_index: int | None = None,
-    target_region: str | None = None,
-    target_universe: str | None = None,
-    prior_experiments: list[Experiment] | None = None,
-    decision: ExperimentDecision = ExperimentDecision.CONTINUE_HYPOTHESIS,
-    base_expression: str | None = None,
-    experiment_planner: ExperimentPlanner | None = None,
-    catalog: BrainCatalog | None = None,
-) -> ExperimentPlan:
-    """Create a research plan with dynamically selected target_region and target_universe."""
-    config = planner_config or PlannerConfig()
-
-    if target_region is None or target_universe is None:
-        dyn_region, dyn_universe = config.select_region_universe(
-            hypothesis=hypothesis,
-            matrix_profile=matrix_profile,
-            step_index=step_index,
-        )
-        resolved_region = target_region or dyn_region
-        resolved_universe = target_universe or dyn_universe
-    else:
-        resolved_region = target_region
-        resolved_universe = target_universe
-
-    exp_planner = experiment_planner
-    if exp_planner is None and catalog is not None:
-        exp_planner = ExperimentPlanner(catalog=catalog, config=config)
-
-    if exp_planner is not None:
-        plan = exp_planner.plan_next_experiment(
-            hypothesis=hypothesis,
-            prior_experiments=prior_experiments or [],
-            decision=decision,
-            base_expression=base_expression,
-            target_region=resolved_region,
-            target_universe=resolved_universe,
-            planner_config=config,
-            matrix_profile=matrix_profile,
-            step_index=step_index,
-        )
-    else:
-        plan_id = f"plan-{uuid.uuid4().hex[:8]}"
-        sim_settings = {
-            **DEFAULT_SIMULATION_SETTINGS,
-            **(matrix_profile or {}),
-            "region": resolved_region,
-            "universe": resolved_universe,
-        }
-        plan = ExperimentPlan(
-            plan_id=plan_id,
-            hypothesis_id=hypothesis.hypothesis_id,
-            objective=f"Test initial baseline expression for hypothesis: '{hypothesis.statement}'",
-            experiment_type=ExperimentType.INITIAL_ALPHA,
-            proposed_expression=base_expression,
-            target_region=resolved_region,
-            target_universe=resolved_universe,
-            settings=sim_settings,
-            parameters={
-                "target_region": resolved_region,
-                "target_universe": resolved_universe,
-                "settings": sim_settings,
-            },
-            rationale="Establish quantitative baseline signal strength for selected region/universe.",
-        )
-
-    object.__setattr__(plan, "target_region", resolved_region)
-    object.__setattr__(plan, "target_universe", resolved_universe)
-    sim_settings = {
-        **DEFAULT_SIMULATION_SETTINGS,
-        **(matrix_profile or {}),
-        **getattr(plan, "settings", {}),
-        "region": resolved_region,
-        "universe": resolved_universe,
-    }
-    object.__setattr__(plan, "settings", sim_settings)
-
-    if hasattr(plan, "parameters") and isinstance(plan.parameters, dict):
-        plan.parameters["target_region"] = resolved_region
-        plan.parameters["target_universe"] = resolved_universe
-        plan.parameters["settings"] = sim_settings
-
-    return plan
-
-
-def create_candidate_generation_request(
-    plan: ExperimentPlan,
-    hypothesis: ResearchHypothesis | None = None,
-    planner_config: PlannerConfig | None = None,
-    matrix_profile: dict[str, Any] | None = None,
-    step_index: int | None = None,
-    target_region: str | None = None,
-    target_universe: str | None = None,
-) -> CandidateGenerationRequest:
-    """Create a candidate generation request passing target_region and target_universe into settings."""
-    config = planner_config or PlannerConfig()
-
-    reg = target_region or getattr(plan, "target_region", None)
-    univ = target_universe or getattr(plan, "target_universe", None)
-
-    if reg is None or univ is None:
-        dyn_reg, dyn_univ = config.select_region_universe(
-            hypothesis=hypothesis,
-            matrix_profile=matrix_profile,
-            step_index=step_index,
-        )
-        reg = reg or dyn_reg
-        univ = univ or dyn_univ
-
-    settings = {
-        **DEFAULT_SIMULATION_SETTINGS,
-        "region": reg,
-        "universe": univ,
-    }
-    if hasattr(plan, "settings") and plan.settings:
-        settings.update(plan.settings)
-    settings["region"] = reg
-    settings["universe"] = univ
-
-    exp_type = (
-        plan.experiment_type.value
-        if hasattr(plan.experiment_type, "value")
-        else str(plan.experiment_type)
-    )
-
-    return CandidateGenerationRequest(
-        request_id=f"req-{uuid.uuid4().hex[:8]}",
-        hypothesis_id=plan.hypothesis_id,
-        plan_id=plan.plan_id,
-        target_region=reg,
-        target_universe=univ,
-        settings=settings,
-        base_expression=plan.proposed_expression,
-        experiment_type=exp_type,
-    )

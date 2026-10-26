@@ -10,7 +10,7 @@ import time
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -30,7 +30,6 @@ from sqlalchemy.orm import Session
 
 from brain_research.config import Settings
 from brain_research.domain.ledger import (
-    GlobalExperimentLedger,
     LedgerEntry,
     LedgerEventType,
 )
@@ -1577,27 +1576,6 @@ class DomainStateRepository:
             "contextual_patterns": contextual_patterns,
         }
 
-    def query_relevant_experiments(
-        self,
-        *,
-        current_hypothesis: str = "",
-        target_fields: list[str] | None = None,
-        category: str | None = None,
-        top_k: int = 5,
-        limit: int = 100,
-    ) -> list[dict[str, Any]]:
-        """Query historical experiments from persistence and rank by semantic similarity."""
-        mem = self.load_research_memory(
-            limit=limit,
-            query=current_hypothesis,
-            category=category,
-            target_fields=target_fields,
-        )
-        experiments: list[dict[str, Any]] = cast(
-            list[dict[str, Any]], mem.get("experiments", [])
-        )
-        return experiments[:top_k]
-
     def run_report(self, run_id: str) -> dict[str, object] | None:
         """Build a secret-free durable report for one run."""
 
@@ -1837,10 +1815,6 @@ class DomainStateRepository:
                 )
             return result
 
-    def save_ledger_entry(self, entry: LedgerEntry) -> None:
-        """Persist a single LedgerEntry into experiment_ledger table."""
-        self.save_ledger_entries([entry])
-
     def save_ledger_entries(self, entries: Iterable[LedgerEntry]) -> None:
         """Persist multiple LedgerEntry items into experiment_ledger table."""
         with Session(self.engine) as session, session.begin():
@@ -1933,11 +1907,6 @@ class DomainStateRepository:
             session.commit()
             rowcount = getattr(result, "rowcount", 0)
             return int(rowcount or 0)
-
-    def load_global_ledger(self) -> GlobalExperimentLedger:
-        """Load full GlobalExperimentLedger across all runs."""
-        entries = self.load_ledger_entries()
-        return GlobalExperimentLedger(entries=entries)
 
 
 def _hash_payload(payload: dict[str, object]) -> str:

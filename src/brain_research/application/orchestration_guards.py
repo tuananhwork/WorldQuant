@@ -154,10 +154,6 @@ class FailureController:
         )
         return FailureObservation(failure_class, count, count >= limit)
 
-    def reset_on_novelty(self, *, improved: bool) -> None:
-        if improved:
-            self.counts.clear()
-
 
 @dataclass(frozen=True)
 class ActivityPreflightResult:

@@ -9,8 +9,6 @@ Verifies:
 
 from __future__ import annotations
 
-import math
-
 import pytest
 
 from brain_research.adapters.browser import InMemorySubmissionStore
@@ -20,14 +18,12 @@ from brain_research.application.submission import (
 )
 from brain_research.domain.models import (
     AlphaCandidate,
-    CorrelationCheckResult,
     SubmissionRequest,
 )
 from brain_research.domain.portfolio import (
     PortfolioManager,
     SignalCorrelationMemory,
     check_signal_correlation,
-    compute_pnl_correlation,
 )
 
 
@@ -150,31 +146,6 @@ def test_low_correlation_passed() -> None:
     assert not decorr_res.fast_pass_rejected
     assert decorr_res.max_correlation is None or decorr_res.max_correlation < 0.65
     assert decorr_res.reason == "DECORRELATED"
-
-
-def test_nan_and_unequal_length_handling() -> None:
-    """Test 3: Ensure return vectors with NaN, None, or unequal lengths do not crash."""
-    returns_a = [0.01, float("nan"), 0.02, None, 0.04, -0.01, 0.03, 0.02]
-    returns_b = [0.02, 0.01, 0.04, 0.05, 0.08, -0.02]  # shorter length
-
-    # Compute correlation should not raise exception
-    corr_spearman = compute_pnl_correlation(returns_a, returns_b, method="spearman")
-    corr_pearson = compute_pnl_correlation(returns_a, returns_b, method="pearson")
-
-    assert isinstance(corr_spearman, float)
-    assert isinstance(corr_pearson, float)
-    assert not math.isnan(corr_spearman)
-    assert not math.isnan(corr_pearson)
-
-    # Test SignalCorrelationMemory clean insertion
-    memory = SignalCorrelationMemory()
-    memory.add_return_vector("alpha_nan", "expr_nan", returns_a)
-    vec = memory.get_vector("alpha_nan")
-    assert vec is not None
-    assert len(vec.returns_series) == len(returns_a)
-
-    corr_res = check_signal_correlation(returns_b, memory, threshold=0.65)
-    assert isinstance(corr_res, CorrelationCheckResult)
 
 
 def test_submission_service_offline_self_correlation_blocking() -> None:

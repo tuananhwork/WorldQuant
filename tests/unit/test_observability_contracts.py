@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-import pytest
-
 from brain_research.domain.observability import (
-    CalibrationMetrics,
     compact_records,
     make_decision_audit,
 )
@@ -26,19 +23,6 @@ def test_compaction_retains_source_and_lineage():
     assert summary.lineage_ids == ("c0", "e1")
     assert summary.evidence_ids == ("sim-1",)
     assert summary.outcome_counts == {"passed": 1, "unobserved": 1}
-
-
-def test_calibration_counters_do_not_claim_without_outcomes():
-    metrics = CalibrationMetrics()
-    metrics.observe_prediction()
-    assert metrics.predictions == 1
-    assert metrics.outcomes == 0
-    assert metrics.mean_absolute_error is None
-    assert metrics.accuracy is None
-    assert metrics.as_dict()["calibrated"] is False
-    metrics.observe_pair(0.8, 1.0, correct=True)
-    assert metrics.paired == 1
-    assert metrics.mean_absolute_error == pytest.approx(0.2)
 
 
 def test_decision_audit_requires_source_and_ids_and_is_complete():

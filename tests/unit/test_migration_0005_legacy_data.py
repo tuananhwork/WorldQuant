@@ -80,9 +80,17 @@ def _upgrade_with_seed(cfg: Config, db_path: Path) -> sqlite3.Connection:
 
 def test_theme_keys_become_category(legacy_db: tuple[Config, Path]) -> None:
     conn = _upgrade_with_seed(*legacy_db)
-    packet = json.loads(conn.execute("select packet_json from research_packets").fetchone()[0])
-    finding = json.loads(conn.execute("select finding_json from research_findings").fetchone()[0])
-    pattern = json.loads(conn.execute("select patterns_json from research_memory_snapshots").fetchone()[0])
+    packet = json.loads(
+        conn.execute("select packet_json from research_packets").fetchone()[0]
+    )
+    finding = json.loads(
+        conn.execute("select finding_json from research_findings").fetchone()[0]
+    )
+    pattern = json.loads(
+        conn.execute("select patterns_json from research_memory_snapshots").fetchone()[
+            0
+        ]
+    )
     assert "theme" not in packet and packet["category"] == "analyst_consensus"
     assert "theme" not in finding and finding["category"] == "QUALITY_PROFITABILITY"
     assert "theme" not in pattern[0] and pattern[0]["category"] == "VOLUME_LIQUIDITY"
@@ -92,15 +100,21 @@ def test_experiment_decision_dict_repr_becomes_accept_reject(
     legacy_db: tuple[Config, Path],
 ) -> None:
     conn = _upgrade_with_seed(*legacy_db)
-    got = dict(conn.execute("select experiment_id, decision from experiments").fetchall())
+    got = dict(
+        conn.execute("select experiment_id, decision from experiments").fetchall()
+    )
     assert got == {"e1": "REJECT", "e2": "ACCEPT", "e3": "PROMOTE", "e4": None}
 
 
-def test_non_submitted_rows_lose_submission_date(legacy_db: tuple[Config, Path]) -> None:
+def test_non_submitted_rows_lose_submission_date(
+    legacy_db: tuple[Config, Path],
+) -> None:
     conn = _upgrade_with_seed(*legacy_db)
     got = {
         k: d
-        for k, d in conn.execute("select operation_key, date_submitted from submission_operations")
+        for k, d in conn.execute(
+            "select operation_key, date_submitted from submission_operations"
+        )
     }
     assert got["bogus"] is None and got["plain"] is None
     assert got["ok"] == "2026-09-17 17:59:00.000000"
@@ -110,11 +124,15 @@ def test_submission_schema_matches_model_and_pnl_table_exists(
     legacy_db: tuple[Config, Path],
 ) -> None:
     conn = _upgrade_with_seed(*legacy_db)
-    cols = {r[1]: r[3] for r in conn.execute("pragma table_info(submission_operations)")}
+    cols = {
+        r[1]: r[3] for r in conn.execute("pragma table_info(submission_operations)")
+    }
     assert cols["candidate_id"] == 0
     assert cols["checks_json"] == cols["settings_json"] == cols["raw_payload"] == 1
     assert conn.execute("select count(*) from submission_operations").fetchone()[0] == 3
-    names = {r[0] for r in conn.execute("select name from sqlite_master where type='table'")}
+    names = {
+        r[0] for r in conn.execute("select name from sqlite_master where type='table'")
+    }
     assert "known_os_daily_pnl" in names
 
 
@@ -125,5 +143,9 @@ def test_upgrade_is_idempotent_on_clean_data(legacy_db: tuple[Config, Path]) -> 
     conn.close()
     command.downgrade(cfg, PRE_REVISION)
     command.upgrade(cfg, "head")
-    after = sqlite3.connect(db_path).execute("select decision from experiments order by 1").fetchall()
+    after = (
+        sqlite3.connect(db_path)
+        .execute("select decision from experiments order by 1")
+        .fetchall()
+    )
     assert before == after
