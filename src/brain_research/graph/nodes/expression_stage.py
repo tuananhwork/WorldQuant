@@ -439,114 +439,14 @@ class ExpressionGenerationStage:
                 mode=self.effective_mode.value,
             )
             self.passed_idx: int | None = None
-            self.passed_coverage_result = None
-            self.last_coverage_result = None
+            self.passed_coverage_result: Any = None
+            self.last_coverage_result: Any = None
 
-            for self.idx, self.candidate_item in enumerate(self.candidates):
-                self.cov_result = self.gate.check(
-                    self.current.hypothesis_card,
-                    self.candidate_item.expression,
-                    field_intent_map=self.active_intent_map,
-                    structured_hypothesis=self.current.current_hypothesis,
-                    packet=self.current.research_packet,
-                    prior_experiments=self.current.experiments,
-                    prior_fingerprints=[
-                        experiment.candidate.fingerprint
-                        for experiment in self.current.experiments
-                    ],
-                )
-                self.last_coverage_result = self.cov_result
-                # ADR-162 / ADR-182: Parity with generator.py semantic gate.
-                # Allow simulation if simulation_allowed is True OR if the only blocking reason
-                # is partial intent coverage (at least one required intent is covered).
-                # Do NOT block mathematically valid, high-quality expressions just because the LLM
-                # chose to focus on a subset of the hypothesis intents to keep formula depth clean.
-                self.can_simulate = self.cov_result.simulation_allowed or (
-                    self.cov_result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
-                    and bool(getattr(self.cov_result, "coverage", None))
-                    and bool(getattr(self.cov_result.coverage, "covered_intents", []))
-                )
-                if self.can_simulate:
-                    self.passed_idx = self.idx
-                    self.passed_coverage_result = self.cov_result
-                    break
+            self._scan_candidates_for_coverage()
 
-            if self.passed_idx is not None and self.passed_coverage_result is not None:
-                if self.passed_idx > 0:
-                    self.valid_cand = self.candidates.pop(self.passed_idx)
-                    self.candidates.insert(0, self.valid_cand)
-
-                self.candidates[0] = self.candidates[0].model_copy(
-                    update={
-                        "card_hash": self.current.hypothesis_card.card_hash,
-                        "semantic_signature": self.passed_coverage_result.semantic_signature,
-                        "field_intents": self.passed_coverage_result.coverage.covered_intents,
-                    }
-                )
-                self.output["expression_coverage"] = (
-                    self.passed_coverage_result.coverage.model_dump(mode="json")
-                )
-            else:
-                self.pop_res = _handle_hypothesis_queue_fallback(
-                    self.current,
-                    self.effective_mode,
-                    blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
-                    event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                    gate=self.last_coverage_result.blocking_gate
-                    if self.last_coverage_result
-                    else "FEASIBILITY",
-                    reasons=self.last_coverage_result.reasons
-                    if self.last_coverage_result
-                    else [],
-                )
-                if self.pop_res is not None:
-                    return cast(GraphState, self.pop_res)
-
-                self.blocked = _with_event(
-                    self.current,
-                    "expression_agent",
-                    "EXPRESSION_GATE_BLOCKED",
-                    gate=self.last_coverage_result.blocking_gate
-                    if self.last_coverage_result
-                    else "FEASIBILITY",
-                    reasons=self.last_coverage_result.reasons
-                    if self.last_coverage_result
-                    else [],
-                    card_hash=self.current.hypothesis_card.card_hash,
-                )
-                self.blocked.update(
-                    {
-                        "expression_coverage": self.last_coverage_result.coverage.model_dump(
-                            mode="json"
-                        )
-                        if self.last_coverage_result
-                        else {},
-                        "status": RunStatus.RUNNING.value,
-                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                        "research_decision_reason": "EXPRESSION_GATE_NO_VALID_CANDIDATE",
-                        "candidate": self.candidates[0]
-                        .model_copy(update={"status": CandidateStatus.BLOCKED})
-                        .model_dump(mode="json")
-                        if self.candidates
-                        else None,
-                        "candidate_batch": [],
-                        "errors": bound_errors(
-                            [
-                                *self.current.errors,
-                                *(
-                                    self.last_coverage_result.reasons
-                                    if self.last_coverage_result
-                                    else ["EXPRESSION_GATE_BLOCKED"]
-                                ),
-                            ]
-                        ),
-                    }
-                )
-                if self.active_intent_map is not None:
-                    self.blocked["field_intent_map"] = (
-                        self.active_intent_map.model_dump(mode="json")
-                    )
-                return self.blocked
+            early = self._select_or_block_on_gate()
+            if early is not None:
+                return early
         return None
 
     def _rebind_candidates(self) -> GraphState | None:
@@ -1166,105 +1066,10 @@ class ExpressionGenerationStage:
     def _generate_with_full_signature(self) -> None:
         """Generate via the alpha agent or generator using the full keyword signature."""
         if self.alpha_agent is not None:
-            self.generated = self.alpha_agent.generate(
-                self.packet_to_use,
-                mode=self.mode,
-                parent_candidate=self.parent_candidate,
-                prior_experiments=self.current.experiments,
-                cartography=self.cartography_obj,
-                memory=self.memory_obj,
-                excluded_expressions=self.bounded_excluded,
-                temperature=self.dynamic_temp,
-                force_subspace=self.force_subspace,
-                region=self.target_reg,
-                delay=self.target_del,
-                universe=self.target_univ,
-                target_keywords=self.target_kws,
-                target_categories=self.target_cats,
-                allocation_contract=self.current.allocation_contract,
-                reflection_directives=self.refl_directives,
-                diagnostic_culprits=self.diag_culprits,
-                policy=self.active_evaluation_policy,
-                simulation_settings=self.current.simulation_settings,
-                canonical_hypothesis_card=self.current.hypothesis_card,
-                field_intent_map=self.active_intent_map,
-                pipeline_v2_mode=self.effective_mode.value,
-                excluded_field_names=list(self.current.excluded_field_names or []),
-                quarantined_fields=list(self.current.quarantined_fields or []),
-                negative_constraints=self.generation_constraints,
-                failure_context=self.current.failure_context
-                or self.state.get("failure_context"),
-                selected_prompt_fields=self.selected_prompt_fields,
-                expected_direction=self.norm_direction,
-                concept_mappings=self.extracted_concept_mappings,
-            )
+            self._generate_via_alpha_agent()
         else:
             assert self.generator is not None
-            if isinstance(self.generator, AlphaGenerator):
-                self.gen_req = GenerationRequest(
-                    packet=self.packet_to_use,
-                    mode=self.mode,
-                    parent_candidate=self.parent_candidate,
-                    prior_experiments=self.current.experiments,
-                    cartography=self.cartography_obj,
-                    memory=self.memory_obj,
-                    excluded_expressions=self.bounded_excluded,
-                    temperature=self.dynamic_temp,
-                    region=self.target_reg,
-                    delay=self.target_del,
-                    universe=self.target_univ,
-                    target_keywords=self.target_kws,
-                    target_categories=self.target_cats,
-                    allocation_contract=self.current.allocation_contract,
-                    reflection_directives=self.refl_directives,
-                    diagnostic_culprits=self.diag_culprits,
-                    policy=self.active_evaluation_policy,
-                    simulation_settings=self.current.simulation_settings,
-                    canonical_hypothesis_card=self.current.hypothesis_card,
-                    field_intent_map=self.active_intent_map,
-                    pipeline_v2_mode=self.effective_mode.value,
-                    excluded_field_names=list(self.current.excluded_field_names or []),
-                    quarantined_fields=list(self.current.quarantined_fields or []),
-                    negative_constraints=self.generation_constraints,
-                    failure_context=self.current.failure_context
-                    or self.state.get("failure_context"),
-                    selected_prompt_fields=self.selected_prompt_fields,
-                    expected_direction=self.norm_direction,
-                    concept_mappings=self.extracted_concept_mappings,
-                )
-                self.generated = self.generator.generate(self.gen_req)
-            else:
-                self.generated = self.generator.generate(
-                    self.packet_to_use,
-                    mode=self.mode,
-                    parent_candidate=self.parent_candidate,
-                    prior_experiments=self.current.experiments,
-                    cartography=self.cartography_obj,
-                    memory=self.memory_obj,
-                    excluded_expressions=self.bounded_excluded,
-                    temperature=self.dynamic_temp,
-                    region=self.target_reg,
-                    delay=self.target_del,
-                    universe=self.target_univ,
-                    target_keywords=self.target_kws,
-                    target_categories=self.target_cats,
-                    allocation_contract=self.current.allocation_contract,
-                    reflection_directives=self.refl_directives,
-                    diagnostic_culprits=self.diag_culprits,
-                    policy=self.active_evaluation_policy,
-                    simulation_settings=self.current.simulation_settings,
-                    canonical_hypothesis_card=self.current.hypothesis_card,
-                    field_intent_map=self.active_intent_map,
-                    pipeline_v2_mode=self.effective_mode.value,
-                    excluded_field_names=list(self.current.excluded_field_names or []),
-                    quarantined_fields=list(self.current.quarantined_fields or []),
-                    negative_constraints=self.generation_constraints,
-                    failure_context=self.current.failure_context
-                    or self.state.get("failure_context"),
-                    selected_prompt_fields=self.selected_prompt_fields,
-                    expected_direction=self.norm_direction,
-                    concept_mappings=self.extracted_concept_mappings,
-                )
+            self._generate_via_generator()
 
     def _generate_with_legacy_signature(self) -> None:
         """Retry generation with progressively narrower keyword signatures."""
@@ -1401,123 +1206,9 @@ class ExpressionGenerationStage:
             and self.new_intent_map is not None
             and self.new_packet is not None
         ):
-            self.output = _with_event(
-                self.current,
-                "expression_agent",
-                "EXPRESSION_GATE_UNSUPPORTED_HYPOTHESIS_POPPED_NEXT",
-                unsupported_hypothesis_id=self.curr_hyp_id,
-                next_hypothesis_id=self.popped_hyp.hypothesis_id,
-                remaining_in_queue=len(self.unsupp_remaining_queue),
-            )
-            self.current.current_hypothesis = self.popped_hyp
-            self.current.hypothesis_card = self.new_card
-            self.current.field_intent_map = self.new_intent_map
-            self.current.research_packet = self.new_packet
-            self.current.hypotheses = self.updated_hyps_list
-            self.updated_contract = _sync_allocation_contract_with_hypothesis(
-                self.current.allocation_contract,
-                self.popped_hyp,
-                self.new_packet,
-                catalog=self.current.catalog,
-            )
-            self.popped_prompt_fields = list(
-                dict.fromkeys(
-                    f
-                    for b in (self.new_intent_map.bindings or [])
-                    for f in (getattr(b, "selected_fields", []) or [])
-                    if f
-                )
-            )
-            self.current.allocation_contract = self.updated_contract
-            self.current.hypothesis_queue = self.unsupp_remaining_queue
-            self.current.selected_prompt_fields = self.popped_prompt_fields
-            self.current.data_cartography_contract = None
-            self.current.cartography_context_hash = None
-            self.active_intent_map = self.new_intent_map
-            self.selected_prompt_fields = list(self.popped_prompt_fields)
-            self.packet_to_use = self.new_packet
-            if self.current.experiment_plan is not None:
-                self.current.experiment_plan = self.current.experiment_plan.model_copy(
-                    update={
-                        "plan_id": f"plan-{self.popped_hyp.hypothesis_id}",
-                        "hypothesis_id": self.popped_hyp.hypothesis_id,
-                    }
-                )
-            self.output.update(
-                {
-                    "current_hypothesis": self.popped_hyp.model_dump(mode="json"),
-                    "hypothesis_card": self.new_card.model_dump(mode="json"),
-                    "field_intent_map": self.new_intent_map.model_dump(mode="json"),
-                    "allocation_contract": self.updated_contract,
-                    "selected_prompt_fields": self.popped_prompt_fields,
-                    "data_cartography_contract": None,
-                    "cartography_context_hash": None,
-                    "research_packet": self.new_packet.model_dump(mode="json"),
-                    "hypotheses": [
-                        h.model_dump(mode="json") for h in self.updated_hyps_list
-                    ],
-                    "hypothesis_queue": self.unsupp_remaining_queue,
-                    "experiment_plan": self.current.experiment_plan.model_dump(
-                        mode="json"
-                    )
-                    if self.current.experiment_plan
-                    else None,
-                }
-            )
+            self._adopt_popped_hypothesis()
         else:
-            self.map_status = (
-                self.active_intent_map.status.value
-                if self.active_intent_map
-                else "UNSUPPORTED"
-            )
-            self.map_reasons = (
-                list(self.active_intent_map.reasons)
-                if self.active_intent_map
-                else ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
-            ) or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
-            self.unsupp_output = _with_event(
-                self.current,
-                "expression_agent",
-                "EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED",
-                gate="REQUIRED_INTENT_COVERAGE",
-                field_gate_status=self.map_status,
-                reasons=self.map_reasons,
-            )
-            self.unsupp_output.update(
-                {
-                    "current_hypothesis": (
-                        self.current.current_hypothesis.model_copy(
-                            update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
-                        ).model_dump(mode="json")
-                        if self.current.current_hypothesis
-                        else None
-                    ),
-                    "hypotheses": [
-                        h.model_dump(mode="json") for h in self.updated_hyps_list
-                    ],
-                    "candidate": (
-                        self.current.candidate.model_copy(
-                            update={"status": CandidateStatus.BLOCKED}
-                        ).model_dump(mode="json")
-                        if self.current.candidate
-                        else None
-                    ),
-                    "candidate_batch": [],
-                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "field_intent_map": (
-                        self.active_intent_map.model_dump(mode="json")
-                        if self.active_intent_map
-                        else None
-                    ),
-                    "hypothesis_queue": [],
-                    "excluded_field_names": [],
-                    "quarantined_fields": [],
-                    "reflection_directives": [],
-                    "diagnostic_culprits": [],
-                    "failure_context": None,
-                }
-            )
-            return self.unsupp_output
+            return self._block_unsupported_hypothesis()
         return None
 
     def _build_candidate_card_state(self) -> None:
@@ -1620,105 +1311,8 @@ class ExpressionGenerationStage:
 
     def _copy_generation_fields(self) -> None:
         """Copy generator output fields into stage state."""
-        self.candidates = list(self.generated.candidates)
-        self.prompt_model = (
-            f"{self.generated.prompt_version}:{self.generated.model_name}"
-        )
-        self.prompt_hash = self.generated.prompt_hash
-        self.rejected = self.generated.rejected_expressions
-        self.raw_rejection_reasons = (
-            getattr(self.generated, "rejection_reasons", {}) or {}
-        )
-        self.rejection_reasons = (
-            {str(key): int(value) for key, value in self.raw_rejection_reasons.items()}
-            if isinstance(self.raw_rejection_reasons, dict)
-            else {}
-        )
-        self.rejection_diagnostics = [
-            item
-            for item in (getattr(self.generated, "rejection_diagnostics", []) or [])[:8]
-            if isinstance(item, dict)
-        ]
-        self.historical_exclusion_count = int(
-            getattr(self.generated, "historical_exclusion_count", 0) or 0
-        )
-        self.selected_prompt_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "selected_prompt_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.allocation_candidate_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "allocation_candidate_fields", [])
-                    or _allocation_candidate_fields(self.current.allocation_contract)
-                )
-                if str(value).strip()
-            )
-        )
-        self.required_intent_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "required_intent_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.unresolved_allocation_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "unresolved_allocation_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.allocation_diagnostics = [
-            item
-            for item in (getattr(self.generated, "allocation_diagnostics", []) or [])[
-                :8
-            ]
-            if isinstance(item, dict)
-        ]
-        self.regular_inputs_only = bool(
-            getattr(self.generated, "regular_inputs_only", True)
-        )
-        self.excluded_field_names = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "excluded_field_names", [])
-                    or self.current.excluded_field_names
-                    or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.incompatible_required_intent_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "incompatible_required_intent_fields", [])
-                    or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.authoritative_scope_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "authoritative_scope_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
+        self._copy_batch_metadata()
+        self._copy_scope_fields()
 
     def _enforce_llm_budgets(self) -> GraphState | None:
         """Block when LLM token or cost budgets are exceeded."""
@@ -1856,4 +1450,451 @@ class ExpressionGenerationStage:
                 [*self.current.errors, self.error_message[:200]]
             )
             return self.output
+        return None
+
+    def _copy_batch_metadata(self) -> None:
+        """Copy candidates, prompt identity and rejection data from the generated batch."""
+        self.candidates = list(self.generated.candidates)
+        self.prompt_model = (
+            f"{self.generated.prompt_version}:{self.generated.model_name}"
+        )
+        self.prompt_hash = self.generated.prompt_hash
+        self.rejected = self.generated.rejected_expressions
+        self.raw_rejection_reasons = (
+            getattr(self.generated, "rejection_reasons", {}) or {}
+        )
+        self.rejection_reasons = (
+            {str(key): int(value) for key, value in self.raw_rejection_reasons.items()}
+            if isinstance(self.raw_rejection_reasons, dict)
+            else {}
+        )
+        self.rejection_diagnostics = [
+            item
+            for item in (getattr(self.generated, "rejection_diagnostics", []) or [])[:8]
+            if isinstance(item, dict)
+        ]
+        self.historical_exclusion_count = int(
+            getattr(self.generated, "historical_exclusion_count", 0) or 0
+        )
+        self.selected_prompt_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "selected_prompt_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+
+    def _copy_scope_fields(self) -> None:
+        """Copy allocation/intent/scope field lists from the generated batch."""
+        self.allocation_candidate_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "allocation_candidate_fields", [])
+                    or _allocation_candidate_fields(self.current.allocation_contract)
+                )
+                if str(value).strip()
+            )
+        )
+        self.required_intent_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "required_intent_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.unresolved_allocation_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "unresolved_allocation_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.allocation_diagnostics = [
+            item
+            for item in (getattr(self.generated, "allocation_diagnostics", []) or [])[
+                :8
+            ]
+            if isinstance(item, dict)
+        ]
+        self.regular_inputs_only = bool(
+            getattr(self.generated, "regular_inputs_only", True)
+        )
+        self.excluded_field_names = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "excluded_field_names", [])
+                    or self.current.excluded_field_names
+                    or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.incompatible_required_intent_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "incompatible_required_intent_fields", [])
+                    or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.authoritative_scope_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "authoritative_scope_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+
+    def _adopt_popped_hypothesis(self) -> None:
+        """Swap the stage onto the popped hypothesis and emit the pop event."""
+        assert self.popped_hyp is not None
+        assert self.new_card is not None
+        assert self.new_intent_map is not None
+        assert self.new_packet is not None
+        self.output = _with_event(
+            self.current,
+            "expression_agent",
+            "EXPRESSION_GATE_UNSUPPORTED_HYPOTHESIS_POPPED_NEXT",
+            unsupported_hypothesis_id=self.curr_hyp_id,
+            next_hypothesis_id=self.popped_hyp.hypothesis_id,
+            remaining_in_queue=len(self.unsupp_remaining_queue),
+        )
+        self.current.current_hypothesis = self.popped_hyp
+        self.current.hypothesis_card = self.new_card
+        self.current.field_intent_map = self.new_intent_map
+        self.current.research_packet = self.new_packet
+        self.current.hypotheses = self.updated_hyps_list
+        self.updated_contract = _sync_allocation_contract_with_hypothesis(
+            self.current.allocation_contract,
+            self.popped_hyp,
+            self.new_packet,
+            catalog=self.current.catalog,
+        )
+        self.popped_prompt_fields = list(
+            dict.fromkeys(
+                f
+                for b in (self.new_intent_map.bindings or [])
+                for f in (getattr(b, "selected_fields", []) or [])
+                if f
+            )
+        )
+        self.current.allocation_contract = self.updated_contract
+        self.current.hypothesis_queue = self.unsupp_remaining_queue
+        self.current.selected_prompt_fields = self.popped_prompt_fields
+        self.current.data_cartography_contract = None
+        self.current.cartography_context_hash = None
+        self.active_intent_map = self.new_intent_map
+        self.selected_prompt_fields = list(self.popped_prompt_fields)
+        self.packet_to_use = self.new_packet
+        if self.current.experiment_plan is not None:
+            self.current.experiment_plan = self.current.experiment_plan.model_copy(
+                update={
+                    "plan_id": f"plan-{self.popped_hyp.hypothesis_id}",
+                    "hypothesis_id": self.popped_hyp.hypothesis_id,
+                }
+            )
+        self.output.update(
+            {
+                "current_hypothesis": self.popped_hyp.model_dump(mode="json"),
+                "hypothesis_card": self.new_card.model_dump(mode="json"),
+                "field_intent_map": self.new_intent_map.model_dump(mode="json"),
+                "allocation_contract": self.updated_contract,
+                "selected_prompt_fields": self.popped_prompt_fields,
+                "data_cartography_contract": None,
+                "cartography_context_hash": None,
+                "research_packet": self.new_packet.model_dump(mode="json"),
+                "hypotheses": [
+                    h.model_dump(mode="json") for h in self.updated_hyps_list
+                ],
+                "hypothesis_queue": self.unsupp_remaining_queue,
+                "experiment_plan": self.current.experiment_plan.model_dump(mode="json")
+                if self.current.experiment_plan
+                else None,
+            }
+        )
+
+    def _block_unsupported_hypothesis(self) -> GraphState | None:
+        """Block the run when no queued hypothesis is supported."""
+        self.map_status = (
+            self.active_intent_map.status.value
+            if self.active_intent_map
+            else "UNSUPPORTED"
+        )
+        self.map_reasons = (
+            list(self.active_intent_map.reasons)
+            if self.active_intent_map
+            else ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
+        ) or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
+        self.unsupp_output = _with_event(
+            self.current,
+            "expression_agent",
+            "EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED",
+            gate="REQUIRED_INTENT_COVERAGE",
+            field_gate_status=self.map_status,
+            reasons=self.map_reasons,
+        )
+        self.unsupp_output.update(
+            {
+                "current_hypothesis": (
+                    self.current.current_hypothesis.model_copy(
+                        update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+                    ).model_dump(mode="json")
+                    if self.current.current_hypothesis
+                    else None
+                ),
+                "hypotheses": [
+                    h.model_dump(mode="json") for h in self.updated_hyps_list
+                ],
+                "candidate": (
+                    self.current.candidate.model_copy(
+                        update={"status": CandidateStatus.BLOCKED}
+                    ).model_dump(mode="json")
+                    if self.current.candidate
+                    else None
+                ),
+                "candidate_batch": [],
+                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "field_intent_map": (
+                    self.active_intent_map.model_dump(mode="json")
+                    if self.active_intent_map
+                    else None
+                ),
+                "hypothesis_queue": [],
+                "excluded_field_names": [],
+                "quarantined_fields": [],
+                "reflection_directives": [],
+                "diagnostic_culprits": [],
+                "failure_context": None,
+            }
+        )
+        return self.unsupp_output
+
+    def _generate_via_alpha_agent(self) -> None:
+        """Generate through the alpha agent."""
+        assert self.alpha_agent is not None
+        self.generated = self.alpha_agent.generate(
+            self.packet_to_use,
+            mode=self.mode,
+            parent_candidate=self.parent_candidate,
+            prior_experiments=self.current.experiments,
+            cartography=self.cartography_obj,
+            memory=self.memory_obj,
+            excluded_expressions=self.bounded_excluded,
+            temperature=self.dynamic_temp,
+            force_subspace=self.force_subspace,
+            region=self.target_reg,
+            delay=self.target_del,
+            universe=self.target_univ,
+            target_keywords=self.target_kws,
+            target_categories=self.target_cats,
+            allocation_contract=self.current.allocation_contract,
+            reflection_directives=self.refl_directives,
+            diagnostic_culprits=self.diag_culprits,
+            policy=self.active_evaluation_policy,
+            simulation_settings=self.current.simulation_settings,
+            canonical_hypothesis_card=self.current.hypothesis_card,
+            field_intent_map=self.active_intent_map,
+            pipeline_v2_mode=self.effective_mode.value,
+            excluded_field_names=list(self.current.excluded_field_names or []),
+            quarantined_fields=list(self.current.quarantined_fields or []),
+            negative_constraints=self.generation_constraints,
+            failure_context=self.current.failure_context
+            or self.state.get("failure_context"),
+            selected_prompt_fields=self.selected_prompt_fields,
+            expected_direction=self.norm_direction,
+            concept_mappings=self.extracted_concept_mappings,
+        )
+
+    def _generate_via_generator(self) -> None:
+        """Generate through the AlphaGenerator or a legacy generator."""
+        assert self.generator is not None
+        if isinstance(self.generator, AlphaGenerator):
+            self.gen_req = GenerationRequest(
+                packet=self.packet_to_use,
+                mode=self.mode,
+                parent_candidate=self.parent_candidate,
+                prior_experiments=self.current.experiments,
+                cartography=self.cartography_obj,
+                memory=self.memory_obj,
+                excluded_expressions=self.bounded_excluded,
+                temperature=self.dynamic_temp,
+                region=self.target_reg,
+                delay=self.target_del,
+                universe=self.target_univ,
+                target_keywords=self.target_kws,
+                target_categories=self.target_cats,
+                allocation_contract=self.current.allocation_contract,
+                reflection_directives=self.refl_directives,
+                diagnostic_culprits=self.diag_culprits,
+                policy=self.active_evaluation_policy,
+                simulation_settings=self.current.simulation_settings,
+                canonical_hypothesis_card=self.current.hypothesis_card,
+                field_intent_map=self.active_intent_map,
+                pipeline_v2_mode=self.effective_mode.value,
+                excluded_field_names=list(self.current.excluded_field_names or []),
+                quarantined_fields=list(self.current.quarantined_fields or []),
+                negative_constraints=self.generation_constraints,
+                failure_context=self.current.failure_context
+                or self.state.get("failure_context"),
+                selected_prompt_fields=self.selected_prompt_fields,
+                expected_direction=self.norm_direction,
+                concept_mappings=self.extracted_concept_mappings,
+            )
+            self.generated = self.generator.generate(self.gen_req)
+        else:
+            self.generated = self.generator.generate(
+                self.packet_to_use,
+                mode=self.mode,
+                parent_candidate=self.parent_candidate,
+                prior_experiments=self.current.experiments,
+                cartography=self.cartography_obj,
+                memory=self.memory_obj,
+                excluded_expressions=self.bounded_excluded,
+                temperature=self.dynamic_temp,
+                region=self.target_reg,
+                delay=self.target_del,
+                universe=self.target_univ,
+                target_keywords=self.target_kws,
+                target_categories=self.target_cats,
+                allocation_contract=self.current.allocation_contract,
+                reflection_directives=self.refl_directives,
+                diagnostic_culprits=self.diag_culprits,
+                policy=self.active_evaluation_policy,
+                simulation_settings=self.current.simulation_settings,
+                canonical_hypothesis_card=self.current.hypothesis_card,
+                field_intent_map=self.active_intent_map,
+                pipeline_v2_mode=self.effective_mode.value,
+                excluded_field_names=list(self.current.excluded_field_names or []),
+                quarantined_fields=list(self.current.quarantined_fields or []),
+                negative_constraints=self.generation_constraints,
+                failure_context=self.current.failure_context
+                or self.state.get("failure_context"),
+                selected_prompt_fields=self.selected_prompt_fields,
+                expected_direction=self.norm_direction,
+                concept_mappings=self.extracted_concept_mappings,
+            )
+
+    def _scan_candidates_for_coverage(self) -> None:
+        """Find the first candidate that passes the feasibility gate."""
+        assert self.current.hypothesis_card is not None
+        for self.idx, self.candidate_item in enumerate(self.candidates):
+            self.cov_result = self.gate.check(
+                self.current.hypothesis_card,
+                self.candidate_item.expression,
+                field_intent_map=self.active_intent_map,
+                structured_hypothesis=self.current.current_hypothesis,
+                packet=self.current.research_packet,
+                prior_experiments=self.current.experiments,
+                prior_fingerprints=[
+                    experiment.candidate.fingerprint
+                    for experiment in self.current.experiments
+                ],
+            )
+            self.last_coverage_result = self.cov_result
+            # ADR-162 / ADR-182: Parity with generator.py semantic gate.
+            # Allow simulation if simulation_allowed is True OR if the only blocking reason
+            # is partial intent coverage (at least one required intent is covered).
+            # Do NOT block mathematically valid, high-quality expressions just because the LLM
+            # chose to focus on a subset of the hypothesis intents to keep formula depth clean.
+            self.can_simulate = self.cov_result.simulation_allowed or (
+                self.cov_result.blocking_gate == "REQUIRED_INTENT_COVERAGE"
+                and bool(getattr(self.cov_result, "coverage", None))
+                and bool(getattr(self.cov_result.coverage, "covered_intents", []))
+            )
+            if self.can_simulate:
+                self.passed_idx = self.idx
+                self.passed_coverage_result = self.cov_result
+                break
+
+    def _select_or_block_on_gate(self) -> GraphState | None:
+        """Promote the passing candidate or pop/block on gate failure."""
+        assert self.current.hypothesis_card is not None
+        if self.passed_idx is not None and self.passed_coverage_result is not None:
+            if self.passed_idx > 0:
+                self.valid_cand = self.candidates.pop(self.passed_idx)
+                self.candidates.insert(0, self.valid_cand)
+
+            self.candidates[0] = self.candidates[0].model_copy(
+                update={
+                    "card_hash": self.current.hypothesis_card.card_hash,
+                    "semantic_signature": self.passed_coverage_result.semantic_signature,
+                    "field_intents": self.passed_coverage_result.coverage.covered_intents,
+                }
+            )
+            self.output["expression_coverage"] = (
+                self.passed_coverage_result.coverage.model_dump(mode="json")
+            )
+        else:
+            self.pop_res = _handle_hypothesis_queue_fallback(
+                self.current,
+                self.effective_mode,
+                blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                event_type="EXPRESSION_GATE_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+                gate=self.last_coverage_result.blocking_gate
+                if self.last_coverage_result
+                else "FEASIBILITY",
+                reasons=self.last_coverage_result.reasons
+                if self.last_coverage_result
+                else [],
+            )
+            if self.pop_res is not None:
+                return cast(GraphState, self.pop_res)
+
+            self.blocked = _with_event(
+                self.current,
+                "expression_agent",
+                "EXPRESSION_GATE_BLOCKED",
+                gate=self.last_coverage_result.blocking_gate
+                if self.last_coverage_result
+                else "FEASIBILITY",
+                reasons=self.last_coverage_result.reasons
+                if self.last_coverage_result
+                else [],
+                card_hash=self.current.hypothesis_card.card_hash,
+            )
+            self.blocked.update(
+                {
+                    "expression_coverage": self.last_coverage_result.coverage.model_dump(
+                        mode="json"
+                    )
+                    if self.last_coverage_result
+                    else {},
+                    "status": RunStatus.RUNNING.value,
+                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                    "research_decision_reason": "EXPRESSION_GATE_NO_VALID_CANDIDATE",
+                    "candidate": self.candidates[0]
+                    .model_copy(update={"status": CandidateStatus.BLOCKED})
+                    .model_dump(mode="json")
+                    if self.candidates
+                    else None,
+                    "candidate_batch": [],
+                    "errors": bound_errors(
+                        [
+                            *self.current.errors,
+                            *(
+                                self.last_coverage_result.reasons
+                                if self.last_coverage_result
+                                else ["EXPRESSION_GATE_BLOCKED"]
+                            ),
+                        ]
+                    ),
+                }
+            )
+            if self.active_intent_map is not None:
+                self.blocked["field_intent_map"] = self.active_intent_map.model_dump(
+                    mode="json"
+                )
+            return self.blocked
         return None
