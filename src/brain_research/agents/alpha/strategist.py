@@ -14,6 +14,7 @@ from brain_research.application.hypothesis_planning import (
     compact_historical_experiments,
 )
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -490,10 +491,7 @@ class AlphaStrategist:
                     # Momentum Preservation Guard for Near-Pass / High-Performance candidates:
                     # Dynamically read thresholds from policy/settings to prevent magic numbers
                     settings = load_settings()
-                    min_sh = float(
-                        getattr(policy, "min_sharpe", None)
-                        or settings.evaluation_min_sharpe
-                    )
+                    min_sh = resolve_policy_thresholds(policy, settings).min_sharpe
                     near_pass_sharpe = min_sh * 0.95
                     if (is_sharpe >= near_pass_sharpe) or (
                         is_pnl >= settings.elite_alpha_pnl_threshold

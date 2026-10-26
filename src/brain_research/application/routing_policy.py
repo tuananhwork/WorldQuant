@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.graph.state import GraphStateModel
 
 OptimizerRoute = Literal["PASSED", "NEAR_PASS"]
@@ -117,9 +118,9 @@ def optimizer_route(current: GraphStateModel, settings: Any) -> OptimizerRoute |
         return None
     if current.evaluation.passed:
         return "PASSED"
-    policy = current.evaluation_policy
-    min_sharpe = float(getattr(policy, "min_sharpe", None) or 1.25)
-    min_fitness = float(getattr(policy, "min_fitness", None) or 1.0)
+    thresholds = resolve_policy_thresholds(current.evaluation_policy, settings)
+    min_sharpe = thresholds.min_sharpe
+    min_fitness = thresholds.min_fitness
     if is_near_pass(
         sharpe=_metric(current, "sharpe"),
         fitness=_metric(current, "fitness"),

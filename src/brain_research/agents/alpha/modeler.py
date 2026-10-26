@@ -13,6 +13,7 @@ from brain_research.agents.alpha.fields import (
 from brain_research.agents.alpha.utils import _is_timeout_error, _safe_candidate_id
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -89,8 +90,7 @@ def _build_syntax_repair_hints(raw_expr: str, val: Any) -> list[str]:
             "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
         )
     if any(
-        "EXCESSIVE_GROUP_OPERATOR_NESTING" in s
-        or "group operator nesting" in s.lower()
+        "EXCESSIVE_GROUP_OPERATOR_NESTING" in s or "group operator nesting" in s.lower()
         for s in errors_str
     ):
         hints.append(
@@ -370,18 +370,9 @@ class AlphaModeler:
             if isinstance(candidate, AlphaCandidate)
             else str(candidate.get("expression", ""))
         )
-        raw_min_fit = (
-            getattr(policy, "min_fitness", None)
-            or getattr(settings, "evaluation_min_fitness", 1.0)
-            or 1.0
-        )
-        target_min_fit = float(raw_min_fit)
-        raw_min_sh = (
-            getattr(policy, "min_sharpe", None)
-            or getattr(settings, "evaluation_min_sharpe", 1.25)
-            or 1.25
-        )
-        target_min_sh = float(raw_min_sh)
+        target_thresholds = resolve_policy_thresholds(policy, settings)
+        target_min_fit = target_thresholds.min_fitness
+        target_min_sh = target_thresholds.min_sharpe
         cand_hyp_id = (
             candidate.hypothesis_id
             if isinstance(candidate, AlphaCandidate)
@@ -593,12 +584,9 @@ class AlphaModeler:
 
         settings = load_settings()
 
-        min_sh_thresh = float(
-            getattr(policy, "min_sharpe", settings.evaluation_min_sharpe) or 1.25
-        )
-        min_fit_thresh = float(
-            getattr(policy, "min_fitness", settings.evaluation_min_fitness) or 0.70
-        )
+        policy_thresholds = resolve_policy_thresholds(policy, settings)
+        min_sh_thresh = policy_thresholds.min_sharpe
+        min_fit_thresh = policy_thresholds.min_fitness
 
         is_elite_alpha = (
             (
@@ -639,9 +627,7 @@ class AlphaModeler:
         policy_requirements = PolicyRequirements(
             min_sharpe=min_sh_thresh,
             min_fitness=min_fit_thresh,
-            max_turnover=float(
-                getattr(policy, "max_turnover", None) or settings.evaluation_max_turnover
-            ),
+            max_turnover=policy_thresholds.max_turnover,
         )
         sys_prompt = self._build_system_prompt(policy_requirements, "restructure")
 
@@ -684,7 +670,9 @@ class AlphaModeler:
             specific_bottleneck_directive = math_diag.mathematical_directive
         elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
-            sys_prompt = self._build_system_prompt(policy_requirements, "exploration_jump")
+            sys_prompt = self._build_system_prompt(
+                policy_requirements, "exploration_jump"
+            )
         elif generation_depth >= 2 and is_elite_or_promising and has_conc_failure:
             directive_str = "MULTI_TURN_ELITE_REFINEMENT"
             max_gens = 6 if is_elite_alpha else 4

@@ -19,6 +19,7 @@ from brain_research.application.orchestration_guards import (
 from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
 )
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import (
     default_catalog,
     resolve_active_catalog,
@@ -733,13 +734,18 @@ def _browser_simulate(
                     key=lambda r: float(r.metrics.get("sharpe", 0.0) or 0.0),
                 )
             else:
+                inversion_max_turnover = resolve_policy_thresholds(
+                    current.evaluation_policy
+                ).max_turnover
                 invertible_sims = [
                     r
                     for r in succeeded_sims
                     if float(r.metrics.get("sharpe", 0.0) or 0.0) <= -0.75
                     and float(r.metrics.get("longCount", 0.0) or 0.0) >= 300
                     and float(r.metrics.get("shortCount", 0.0) or 0.0) >= 300
-                    and 0.0 < float(r.metrics.get("turnover", 1.0) or 1.0) <= 0.70
+                    and 0.0
+                    < float(r.metrics.get("turnover", 1.0) or 1.0)
+                    <= inversion_max_turnover
                 ]
                 if invertible_sims:
                     primary_sim = min(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.models import (
     DiagnosticCategory,
     DiagnosticCue,
@@ -139,33 +140,11 @@ def build_simulation_diagnostics(
 
     settings = load_settings()
 
-    raw_max_to = getattr(policy, "max_turnover", None)
-    max_to = (
-        float(raw_max_to)
-        if raw_max_to is not None
-        else float(settings.evaluation_max_turnover or 0.70)
-    )
-
-    raw_min_to = getattr(policy, "min_turnover", None)
-    min_to = (
-        float(raw_min_to)
-        if raw_min_to is not None
-        else float(settings.evaluation_min_turnover or 0.01)
-    )
-
-    raw_min_sh = getattr(policy, "min_sharpe", None)
-    min_sh = (
-        float(raw_min_sh)
-        if raw_min_sh is not None
-        else float(settings.evaluation_min_sharpe or 1.25)
-    )
-
-    raw_min_fit = getattr(policy, "min_fitness", None)
-    min_fit = (
-        float(raw_min_fit)
-        if raw_min_fit is not None
-        else float(settings.evaluation_min_fitness or 1.00)
-    )
+    thresholds = resolve_policy_thresholds(policy, settings)
+    max_to = thresholds.max_turnover
+    min_to = thresholds.min_turnover
+    min_sh = thresholds.min_sharpe
+    min_fit = thresholds.min_fitness
 
     raw_max_conc = getattr(policy, "max_concentration", None)
     max_conc = (

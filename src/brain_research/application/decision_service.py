@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.base import LLMClientProtocol
 
 if TYPE_CHECKING:
@@ -1839,10 +1840,7 @@ def _inner_research_decision_impl(
     )
     cand_pnl = float(sim_m.get("pnl", 0.0) or 0.0)
     cand_to = float(sim_m.get("turnover", 1.0) or 1.0)
-    target_sh = float(
-        (current.evaluation_policy.min_sharpe if current.evaluation_policy else 1.25)
-        or 1.25
-    )
+    target_sh = resolve_policy_thresholds(current.evaluation_policy).min_sharpe
     near_pass_threshold = target_sh * 0.95
 
     curr_cid = (

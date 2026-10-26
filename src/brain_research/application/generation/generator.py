@@ -71,6 +71,7 @@ from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     normalize_pipeline_mode,
 )
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -157,9 +158,7 @@ class AlphaGenerator:
 
         targets = list(mutation_targets) if mutation_targets else []
         if not targets:
-            max_to_thresh = (
-                float(getattr(policy, "max_turnover", None) or 0.70) if policy else 0.70
-            )
+            max_to_thresh = resolve_policy_thresholds(policy).max_turnover
             if parent_turnover > max_to_thresh:
                 targets.append("REDUCE_TURNOVER")
             targets.extend(

@@ -20,6 +20,7 @@ from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
     calculate_composite_fitness_score,
 )
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
@@ -195,7 +196,7 @@ def _optimize_agent(
         # Do not override candidate's universe (e.g. TOP200, TOP1000) with settings.optimized_universe (TOP3000),
         # as cross-universe transfer dilutes factor effectiveness and breaks targeted anomalies.
         if (
-            eval_sharpe >= float(settings.evaluation_min_sharpe or 1.25)
+            eval_sharpe >= resolve_policy_thresholds(None, settings).min_sharpe
             or cand_pnl > settings.elite_alpha_pnl_threshold
             or cand_pnl > settings.viable_alpha_pnl_threshold
             or (

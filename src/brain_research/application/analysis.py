@@ -16,6 +16,7 @@ from pydantic import Field
 
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.planner import detect_stagnation as detect_stagnation
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.evaluation import (
     ComponentAttribution,
     DiagnosticReport,
@@ -39,6 +40,7 @@ from brain_research.domain.transformations import (
 from brain_research.llm_contracts.base import LLMClientProtocol
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.synthesis import (
+    CompactExperimentSignal,
     FindingReflectionInput,
     FindingReflectionTask,
     PriorFindingSummary,
@@ -318,8 +320,9 @@ class AlphaDiagnosticEngine:
         sharpe = metrics.get("sharpe", 0.0)
         drawdown = metrics.get("drawdown", 0.0)
 
-        max_to_threshold = float(settings.evaluation_max_turnover or 0.70)
-        min_to_threshold = float(settings.evaluation_min_turnover or 0.01)
+        thresholds = resolve_policy_thresholds(None, settings)
+        max_to_threshold = thresholds.max_turnover
+        min_to_threshold = thresholds.min_turnover
         max_dd_threshold = float(settings.evaluation_max_drawdown or 0.25)
 
         is_high_turnover = (
@@ -569,7 +572,7 @@ class AlphaDiagnosticEngine:
 
         # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
         elif (
-            sharpe >= float(settings.evaluation_min_sharpe or 1.25)
+            sharpe >= resolve_policy_thresholds(None, settings).min_sharpe
             and settings.near_miss_fitness_min
             <= metrics.get("fitness", 0.0)
             <= settings.near_miss_fitness_max
@@ -604,7 +607,7 @@ class AlphaDiagnosticEngine:
             fitness_val = metrics.get("fitness", 0.0)
             margin_val = metrics.get("margin", 0.0)
 
-            root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {float(settings.evaluation_min_sharpe or 1.25):.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
+            root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {resolve_policy_thresholds(None, settings).min_sharpe:.2f}) but misses Fitness ({fitness_val:.2f} < 1.00) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
             actionable_prescription = (
                 f"Observed Sharpe ({sharpe:.2f}) is excellent, but Fitness ({fitness_val:.2f}) is dragged down by turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps). "
                 "Multi-tier guidance: for low-frequency signals (TO 1-8%), target margin >= 10 bps and evaluate ts_decay_linear temporal persistence; "
@@ -781,9 +784,10 @@ class ExperimentAnalyzer:
                 else None
             )
         )
-        min_sh = float(getattr(target_policy, "min_sharpe", None) or 1.25)
-        min_fit = float(getattr(target_policy, "min_fitness", None) or 1.0)
-        max_to = float(getattr(target_policy, "max_turnover", None) or 0.70)
+        policy_thresholds = resolve_policy_thresholds(target_policy)
+        min_sh = policy_thresholds.min_sharpe
+        min_fit = policy_thresholds.min_fitness
+        max_to = policy_thresholds.max_turnover
         hurdle_sh = float(getattr(target_policy, "screening_min_sharpe", None) or 0.80)
 
         if sharpe >= min_sh:
@@ -908,7 +912,9 @@ def _build_reflection_input(
         hypothesis_id=hypothesis.hypothesis_id,
         hypothesis_statement=str(hypothesis.statement or ""),
         hypothesis_rationale=str(hypothesis.rationale or ""),
-        experiments=list(experiments or []),
+        experiments=[
+            CompactExperimentSignal.from_experiment(exp) for exp in experiments or []
+        ],
         peak_metrics=peak_metrics or {},
         failure_reasons=list(failure_reasons or []),
         policy=PolicyRequirements.from_policy(policy),
@@ -1491,7 +1497,11 @@ class FindingSynthesizer:
                     isinstance(res, SynthesisReflection)
                     or (isinstance(res, dict) and "conclusion" in res)
                     or (isinstance(res, str) and res.strip())
-                    or (hasattr(res, "conclusion") and isinstance(getattr(res, "conclusion", None), str) and getattr(res, "conclusion", "").strip())
+                    or (
+                        hasattr(res, "conclusion")
+                        and isinstance(getattr(res, "conclusion", None), str)
+                        and getattr(res, "conclusion", "").strip()
+                    )
                 ):
                     raw_response = res
                     break
