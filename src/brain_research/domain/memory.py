@@ -559,13 +559,10 @@ class _IndexedItem:
 class SemanticMemoryIndex:
     """Zero-heavy-dependency hybrid vector and token similarity index for ResearchMemory."""
 
-    def __init__(
-        self, dim: int = 128, catalog_operators: list[str] | None = None
-    ) -> None:
+    def __init__(self, dim: int = 128) -> None:
         self.dim = dim
         self.items: list[_IndexedItem] = []
         self._vectors_matrix: np.ndarray | None = None
-        self.catalog_operators = list(catalog_operators) if catalog_operators else None
 
     def add_experiment(
         self,
@@ -573,7 +570,6 @@ class SemanticMemoryIndex:
         statement: str = "",
         category: str | None = None,
         passed_override: bool | None = None,
-        catalog_operators: list[str] | None = None,
     ) -> None:
         expr = exp.expression
         norm_expr = normalize_expression_ast(expr)
@@ -851,28 +847,23 @@ class MemoryRetriever:
         *,
         experiments: list[Experiment] | None = None,
         findings: list[ResearchFinding] | None = None,
-        catalog_operators: list[str] | None = None,
     ) -> None:
         self.memory = memory
-        self.catalog_operators = list(catalog_operators) if catalog_operators else None
-        self.index = SemanticMemoryIndex(catalog_operators=self.catalog_operators)
+        self.index = SemanticMemoryIndex()
         if memory is not None:
             self._hydrate_from_memory(memory)
         if experiments:
             for exp in experiments:
-                self.index.add_experiment(exp, catalog_operators=self.catalog_operators)
+                self.index.add_experiment(exp)
         if findings:
             for f in findings:
                 self.index.add_finding(f)
 
     def _hydrate_from_memory(self, memory: ResearchMemory) -> None:
         hyp_map = {h.hypothesis_id: h.statement for h in memory.hypotheses}
-        active_ops = (
-            getattr(memory, "catalog_operators", None) or self.catalog_operators
-        )
         for exp in memory.experiments:
             stmt = hyp_map.get(exp.hypothesis_id, exp.analysis or "")
-            self.index.add_experiment(exp, statement=stmt, catalog_operators=active_ops)
+            self.index.add_experiment(exp, statement=stmt)
         for f in memory.findings:
             self.index.add_finding(f)
 
@@ -885,7 +876,6 @@ class MemoryRetriever:
         catalog_version: str | None = None,
         settings: dict[str, str] | None = None,
         regime: str | None = None,
-        catalog_operators: list[str] | None = None,
     ) -> list[RelevantMemoryItem]:
         """Query top-k relevant experiments balanced across positive few-shots and negative constraints."""
         scored = self.index.search(
@@ -1097,6 +1087,7 @@ class ResearchMemory(StrictModel):
     cartography: FactorCartography = Field(default_factory=FactorCartography)
     opportunities: list[ResearchOpportunity] = Field(default_factory=list)
     known_correlations: list[dict[str, Any]] = Field(default_factory=list)
+    # Persisted schema field (StrictModel forbids extras); no longer read by memory logic.
     catalog_operators: list[str] = Field(default_factory=list)
     category_bandit_state: dict[str, Any] = Field(default_factory=dict)
     hypothesis_queue: list[dict[str, Any]] = Field(default_factory=list)
@@ -1122,9 +1113,7 @@ class ResearchMemory(StrictModel):
     def retriever(self) -> MemoryRetriever:
         """Get or initialize lazy-synced semantic memory retriever."""
         if self._semantic_retriever is None:
-            self._semantic_retriever = MemoryRetriever(
-                self, catalog_operators=self.catalog_operators
-            )
+            self._semantic_retriever = MemoryRetriever(self)
         return self._semantic_retriever
 
     def query_relevant_feedback(
@@ -1136,7 +1125,6 @@ class ResearchMemory(StrictModel):
         catalog_version: str | None = None,
         settings: dict[str, str] | None = None,
         regime: str | None = None,
-        catalog_operators: list[str] | None = None,
     ) -> list[RelevantMemoryItem]:
         """Query relevant historical experiments balanced across positive and negative feedback."""
         category_str = str(category or "")
@@ -1148,7 +1136,6 @@ class ResearchMemory(StrictModel):
             catalog_version=catalog_version,
             settings=settings,
             regime=regime,
-            catalog_operators=catalog_operators or self.catalog_operators,
         )
 
     def retrieve_relevant_experiments(
