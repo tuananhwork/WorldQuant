@@ -549,6 +549,39 @@ class _IndexedItem:
     error_code: str | None = None
 
 
+_CATEGORY_AFFINITY_GROUPS: tuple[frozenset[str], ...] = (
+    frozenset({"PRICE_MOMENTUM_REVERSAL", "VOLUME_LIQUIDITY", "MICROSTRUCTURE_SHORT"}),
+    frozenset(
+        {
+            "FINANCIAL_RATIOS",
+            "FUNDAMENTAL_VALUATION",
+            "ANALYST_ESTIMATES",
+            "EARNINGS_QUALITY",
+            "FUNDAMENTAL_BASIC",
+        }
+    ),
+    frozenset({"ESG_SUSTAINABILITY", "NEWS_SENTIMENT", "ALTERNATIVE_DATA"}),
+)
+
+
+def _category_affinity(
+    query_category: str | None, item_category: str
+) -> tuple[float, float]:
+    """(category score, score discount) between a query category and a memory item's."""
+    if not query_category:
+        return 0.5, 1.0
+    if query_category == item_category:
+        return 1.0, 1.0
+    if item_category in {"GENERAL", "GLOBAL", ""}:
+        return 0.8, 1.0
+    if any(
+        query_category in group and item_category in group
+        for group in _CATEGORY_AFFINITY_GROUPS
+    ):
+        return 0.6, 0.9
+    return 0.2, 0.5
+
+
 class SemanticMemoryIndex:
     """Zero-heavy-dependency hybrid vector and token similarity index for ResearchMemory."""
 
@@ -777,41 +810,9 @@ class SemanticMemoryIndex:
             u = len(q_tokens | item.tokens)
             jaccard = (len(q_tokens & item.tokens) / u) if u > 0 else 0.0
 
-            if norm_q_category:
-                tech_group = {
-                    "PRICE_MOMENTUM_REVERSAL",
-                    "VOLUME_LIQUIDITY",
-                    "MICROSTRUCTURE_SHORT",
-                }
-                fund_group = {
-                    "FINANCIAL_RATIOS",
-                    "FUNDAMENTAL_VALUATION",
-                    "ANALYST_ESTIMATES",
-                    "EARNINGS_QUALITY",
-                    "FUNDAMENTAL_BASIC",
-                }
-                alt_group = {"ESG_SUSTAINABILITY", "NEWS_SENTIMENT", "ALTERNATIVE_DATA"}
-
-                item_category = item.norm_category or ""
-                if norm_q_category == item_category:
-                    category_score = 1.0
-                    discount = 1.0
-                elif item_category in {"GENERAL", "GLOBAL", ""}:
-                    category_score = 0.8
-                    discount = 1.0
-                elif (
-                    (norm_q_category in tech_group and item_category in tech_group)
-                    or (norm_q_category in fund_group and item_category in fund_group)
-                    or (norm_q_category in alt_group and item_category in alt_group)
-                ):
-                    category_score = 0.6
-                    discount = 0.9
-                else:
-                    category_score = 0.2
-                    discount = 0.5
-            else:
-                category_score = 0.5
-                discount = 1.0
+            category_score, discount = _category_affinity(
+                norm_q_category, item.norm_category or ""
+            )
 
             if q_fields:
                 field_overlap = len(q_fields & item.fields_set) / len(q_fields)
