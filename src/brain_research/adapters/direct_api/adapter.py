@@ -418,7 +418,10 @@ class BrainDirectApiAdapter(BrowserAdapter):
     ) -> httpx.Response:
         url = self.settings.wqb_api_base_url.rstrip("/") + path
         max_retries = 5
-        for attempt in range(max_retries):
+        slot_retries = 0
+        max_slot_retries = 6
+        attempt = 0
+        while attempt < max_retries:
             self._rate_pacer.acquire()
             request_timeout = self._request_timeout(
                 deadline=deadline, operation_key=operation_key
@@ -450,6 +453,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     deadline=deadline,
                     operation_key=operation_key,
                 )
+                attempt += 1
                 continue
 
             if resp.status_code in {500, 502, 503, 504} and attempt < max_retries - 1:
@@ -465,6 +469,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     deadline=deadline,
                     operation_key=operation_key,
                 )
+                attempt += 1
                 continue
 
             if resp.status_code in {401, 403}:
@@ -505,28 +510,35 @@ class BrainDirectApiAdapter(BrowserAdapter):
                     resp, default=15.0 if is_slot_limit else 30.0
                 )
                 self._rate_pacer.trigger_pause(retry_after)
-                if attempt < max_retries - 1:
-                    if is_slot_limit:
-                        logger.warning(
-                            "WorldQuant Brain concurrent simulation slot limit reached (CONCURRENT_SIMULATION_LIMIT_EXCEEDED) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
-                            path,
-                            retry_after,
-                            attempt + 1,
-                            max_retries,
-                        )
-                    else:
-                        logger.warning(
-                            "Rate limited (429) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
-                            path,
-                            retry_after,
-                            attempt + 1,
-                            max_retries,
-                        )
+                if is_slot_limit and slot_retries < max_slot_retries:
+                    slot_retries += 1
+                    logger.warning(
+                        "WorldQuant Brain concurrent simulation slot limit reached (CONCURRENT_SIMULATION_LIMIT_EXCEEDED) on POST %s; sleeping %.1fs before retry (slot attempt %d/%d)...",
+                        path,
+                        retry_after,
+                        slot_retries,
+                        max_slot_retries,
+                    )
                     self._sleep_with_deadline(
                         retry_after,
                         deadline=deadline,
                         operation_key=operation_key,
                     )
+                    continue
+                if attempt < max_retries - 1:
+                    logger.warning(
+                        "Rate limited (429) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
+                        path,
+                        retry_after,
+                        attempt + 1,
+                        max_retries,
+                    )
+                    self._sleep_with_deadline(
+                        retry_after,
+                        deadline=deadline,
+                        operation_key=operation_key,
+                    )
+                    attempt += 1
                     continue
                 raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
             if resp.status_code not in {200, 201, 202}:
@@ -1121,7 +1133,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
             getattr(self.settings, "wqb_simulation_poll_timeout_seconds", 300.0)
             or 300.0
         )
-        post_timeout = min(60.0, timeout)
+        post_timeout = min(180.0, timeout)
         post_deadline = time.monotonic() + post_timeout
         try:
             normalized_settings = _normalize_settings(
