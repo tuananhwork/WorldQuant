@@ -162,9 +162,6 @@ def sanitize_ast_root_wrappers(
     return clean_expr, clean_settings
 
 
-sanitize_ast_wrappers = sanitize_ast_root_wrappers
-
-
 def _canonical_expression_structure(expression: str) -> str:
     """Serialize an expression AST deterministically for request identity."""
     try:

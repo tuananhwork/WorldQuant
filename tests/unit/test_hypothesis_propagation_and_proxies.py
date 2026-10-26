@@ -4,9 +4,9 @@ Validates:
 1. _hypothesis_agent outputs 'research_packet' in state dict update.
 2. Pivot branch updates and outputs synchronized 'research_packet' in state dict.
 3. _expression_agent (generation agent) passes synchronized research packet matching current_hypothesis.
-4. compile_alpha_generation_context / retrieve_semantic_fields includes target proxies from conditioning.
-5. compile_alpha_generation_context filters common English stopwords from query tokens.
-6. compile_alpha_generation_context deduplicates candidate fields by base stem family to prevent metric crowding.
+4. retrieve_semantic_fields / retrieve_semantic_fields includes target proxies from conditioning.
+5. retrieve_semantic_fields filters common English stopwords from query tokens.
+6. retrieve_semantic_fields deduplicates candidate fields by base stem family to prevent metric crowding.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from unittest.mock import MagicMock
 from brain_research.application.context_compiler import (
     COMMON_STOPWORDS,
     _metric_stem,
-    compile_alpha_generation_context,
     retrieve_semantic_fields,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, default_catalog
@@ -293,7 +292,7 @@ def test_generation_agent_uses_hypothesis_synchronized_research_packet():
     assert list(called_packet.conditioning) == ["cashflow_op", "assets"]
 
 
-def test_compile_alpha_generation_context_includes_target_proxies_from_conditioning():
+def test_retrieve_semantic_fields_includes_target_proxies_from_conditioning():
     """Requirement 2a: Conditioning target proxies must be queried and prioritized."""
     fields = [
         CatalogField(
@@ -338,15 +337,13 @@ def test_compile_alpha_generation_context_includes_target_proxies_from_condition
         conditioning=["analyst_target_spread", "valuation_multiple_pe"],
     )
 
-    selected = compile_alpha_generation_context(
-        catalog, packet, min_fields=3, max_fields=4
-    )
+    selected = retrieve_semantic_fields(catalog, packet, min_fields=3, max_fields=4)
 
     assert "analyst_target_spread" in selected
     assert "valuation_multiple_pe" in selected
 
 
-def test_compile_alpha_generation_context_filters_stopwords():
+def test_retrieve_semantic_fields_filters_stopwords():
     """Requirement 2b: Common English stopwords must be filtered from query tokens."""
     # Verify stopwords definition
     assert "the" in COMMON_STOPWORDS
@@ -386,7 +383,7 @@ def test_compile_alpha_generation_context_filters_stopwords():
     assert "sales" in selected
 
 
-def test_compile_alpha_generation_context_limits_metric_stem_family_duplicates():
+def test_retrieve_semantic_fields_limits_metric_stem_family_duplicates():
     """Requirement 2c: Variants of the exact same metric stem must not crowd out the shortlist."""
     # Create multiple stem variants of accrued_liabilities_total plus diverse alternative metrics
     fields = [
@@ -459,9 +456,7 @@ def test_compile_alpha_generation_context_limits_metric_stem_family_duplicates()
     )
 
     # Request 8 fields
-    selected = compile_alpha_generation_context(
-        catalog, packet, min_fields=5, max_fields=8
-    )
+    selected = retrieve_semantic_fields(catalog, packet, min_fields=5, max_fields=8)
 
     # Stem check: accrued_liabilities_total variants should NOT take 4 slots
     accrued_variants = [

@@ -108,37 +108,6 @@ def truncate_at_sentence_boundary(
     return sub
 
 
-KNOWN_OPERATORS_MOTIF = {
-    "ts_zscore",
-    "ts_delta",
-    "ts_delay",
-    "ts_std_dev",
-    "ts_rank",
-    "ts_mean",
-    "ts_decay_linear",
-    "ts_decay_exp_window",
-    "ts_product",
-    "ts_sum",
-    "rank",
-    "group_rank",
-    "group_neutralize",
-    "zscore",
-    "ts_scale",
-    "divide",
-    "multiply",
-    "add",
-    "subtract",
-    "trade_when",
-    "ts_regression",
-    "ts_corr",
-    "ts_covariance",
-    "ts_skewness",
-    "ts_kurtosis",
-    "ts_min",
-    "ts_max",
-}
-
-
 def extract_signal_structural_fingerprint(expr: str) -> str:
     """Extract structural fingerprint of expression, prioritizing signal payload for conditional triggers.
 
@@ -210,14 +179,6 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
     elif root_op:
         return f"{root_op}(...)"
     return root_op or "custom-signal"
-
-
-SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
-    "SAFE DENOMINATOR & UNITS CONSISTENCY REQUIREMENT:\n"
-    "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Accepted guard forms: max(abs(denom), c) or add(abs(denom), c) with c >= 1e-4; a bare add(denom, c) is rejected.\n"
-    "- STRICT UNITS CONSISTENCY: Comparing dimensional volume or price fields directly with scalar constants in max() comparisons causes WorldQuant Brain UNITS mismatch warnings; ratio denominators must be dimensionally homogeneous with the numerator.\n"
-    "- Never generate raw unconstrained divide(num, denom) without denominator protection."
-)
 
 
 LONG_TENOR_SUFFIXES: tuple[str, ...] = (
@@ -3560,9 +3521,6 @@ def retrieve_semantic_fields(
         expected_context_snapshot_hash=expected_context_snapshot_hash,
         regular_inputs_only=regular_inputs_only,
     ).run()
-
-
-compile_alpha_generation_context = retrieve_semantic_fields
 
 
 PRIMITIVE_OPERATORS: set[str] = {

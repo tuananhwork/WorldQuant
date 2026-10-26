@@ -452,11 +452,6 @@ def normalize_hypothesis_formulation(
     )
 
 
-# Public names kept close to the existing evidence/hypothesis seam for callers
-# migrating from the legacy packet -> hypothesis flow.
-build_canonical_hypothesis_card = card_from_inputs
-
-
 def compact_historical_experiments(
     experiments: Sequence[CandidateExperiment | dict[str, Any]] | None,
     *,

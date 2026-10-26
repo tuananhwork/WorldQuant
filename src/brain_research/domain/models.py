@@ -1420,9 +1420,6 @@ class ExperimentPlan(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
-ResearchPlan = ExperimentPlan
-
-
 class ResearchFinding(StrictModel):
     """Structured knowledge synthesized from completed experiments."""
 

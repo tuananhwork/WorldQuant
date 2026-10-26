@@ -295,9 +295,6 @@ class ResearchSourceGate:
     check = evaluate
 
 
-SourceTransferabilityEvaluator = ResearchSourceGate
-
-
 def set_card_transferability(
     card: CanonicalHypothesisCard,
     result: ClaimResolutionResult,

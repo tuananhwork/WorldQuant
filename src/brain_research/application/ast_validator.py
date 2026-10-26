@@ -1067,19 +1067,3 @@ def check_rank_hygiene(
             f"EXCESSIVE_PARALLEL_RANK: excessive parallel rank count ({count} > {max_parallel} distinct rank transforms)",
         )
     return False, None
-
-
-SAFE_LARGE_CAP_DENOMINATORS: frozenset[str] = frozenset(
-    {
-        "cap",
-        "market_capitalization",
-        "assets",
-        "total_assets",
-        "equity",
-        "total_equity",
-        "debt",
-        "total_debt",
-        "sales",
-        "revenue",
-    }
-)

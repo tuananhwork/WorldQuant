@@ -27,7 +27,7 @@ from brain_research.application.generation import (
 from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     FieldIntentMapper,
-    SourceTransferabilityEvaluator,
+    ResearchSourceGate,
 )
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -372,7 +372,7 @@ def test_source_transferability_catalog_grounded_justification(
     intent_map = FieldIntentMapper(test_catalog, mode="enforced").map(card)
     assert intent_map.status is IntentMapStatus.SUPPORTED
 
-    evaluator = SourceTransferabilityEvaluator()
+    evaluator = ResearchSourceGate()
     claim_res = evaluator.evaluate(card, packet, field_intent_map=intent_map)
 
     assert claim_res.status is TransferabilityStatus.TRANSFERABLE_WITH_JUSTIFICATION
