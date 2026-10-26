@@ -1761,6 +1761,106 @@ def infer_field_frequency(name: str) -> str:
     return "daily_matrix"
 
 
+_INFER_FIELD_NATURE_FLOW_KEYWORDS = frozenset(
+    {
+        "cogs",
+        "sales",
+        "revenue",
+        "income",
+        "profit",
+        "ebit",
+        "ebitda",
+        "cashflow",
+        "operating_cash",
+        "capex",
+        "expenditure",
+        "earnings",
+        "eps",
+        "cptmfmq",
+        "quarterly",
+        "saleq",
+        "fnd6",
+        "net_income",
+        "gross_profit",
+        "interest_expense",
+        "dividend_paid",
+        "free_cash_flow",
+    }
+)
+
+
+_INFER_FIELD_NATURE_STOCK_KEYWORDS = frozenset(
+    {
+        "assets",
+        "asset",
+        "equity",
+        "debt",
+        "liabilities",
+        "liability",
+        "working_capital",
+        "capital",
+        "inventory",
+        "cash",
+        "shares",
+        "shares_out",
+        "retained_earnings",
+        "book_value",
+        "invested_capital",
+    }
+)
+
+
+_ANALYST_WORDS = (
+    "estimate",
+    "recommendation",
+    "target",
+    "analyst",
+    "revisions",
+    "consensus",
+    "target_price",
+)
+
+
+_RECEIVABLE_PAYABLE_WORDS = frozenset(
+    {
+        "receivable",
+        "receivables",
+        "payable",
+        "payables",
+        "apq",
+        "arq",
+        "inventory",
+        "invtq",
+    }
+)
+
+
+_CASHFLOW_MARKERS = (
+    "sales",
+    "revenue",
+    "operating_cash",
+    "net_income",
+    "capex",
+    "earnings",
+    "eps_value",
+)
+
+
+_MARKET_DAILY_WORDS = (
+    "price",
+    "volume",
+    "high",
+    "low",
+    "open",
+    "close",
+    "vwap",
+    "adv",
+    "returns",
+    "turnover",
+    "trades",
+)
+
+
 def infer_field_nature(name: str, category: str = "", data_type: str = "") -> str:
     """Heuristically infer economic data nature (flow vs stock, market daily, options, etc.)."""
     low = name.lower().strip()
@@ -1799,18 +1899,7 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
         return "DAILY_HIGH_NOISE"
 
     # 4. Analyst Estimates
-    if cat_upper == "ANALYST_ESTIMATES" or any(
-        k in words
-        for k in (
-            "estimate",
-            "recommendation",
-            "target",
-            "analyst",
-            "revisions",
-            "consensus",
-            "target_price",
-        )
-    ):
+    if cat_upper == "ANALYST_ESTIMATES" or any(k in words for k in _ANALYST_WORDS):
         return "POINT_IN_TIME_ESTIMATE"
 
     # 5. Financial Ratios
@@ -1821,103 +1910,27 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
         return "FINANCIAL_RATIO"
 
     # Balance-sheet identity takes precedence over dataset/cadence tokens such as fnd6.
-    if words & {
-        "receivable",
-        "receivables",
-        "payable",
-        "payables",
-        "apq",
-        "arq",
-        "inventory",
-        "invtq",
-    }:
+    if words & _RECEIVABLE_PAYABLE_WORDS:
         return "POINT_IN_TIME_STOCK"
 
     # 6. Fundamental Flows (Income Statement / Cash Flow Statement)
-    flow_keywords = {
-        "cogs",
-        "sales",
-        "revenue",
-        "income",
-        "profit",
-        "ebit",
-        "ebitda",
-        "cashflow",
-        "operating_cash",
-        "capex",
-        "expenditure",
-        "earnings",
-        "eps",
-        "cptmfmq",
-        "quarterly",
-        "saleq",
-        "fnd6",
-        "net_income",
-        "gross_profit",
-        "interest_expense",
-        "dividend_paid",
-        "free_cash_flow",
-    }
     if (
         "operating_cash" in low
         or "cashflow" in low
         or "free_cash" in low
-        or flow_keywords.intersection(words)
-        or any(
-            k in low
-            for k in (
-                "sales",
-                "revenue",
-                "operating_cash",
-                "net_income",
-                "capex",
-                "earnings",
-                "eps_value",
-            )
-        )
+        or _INFER_FIELD_NATURE_FLOW_KEYWORDS.intersection(words)
+        or any(k in low for k in _CASHFLOW_MARKERS)
     ):
         return "FLOW_QUARTERLY"
 
     # Fundamental Stocks (Balance Sheet Point-in-Time)
-    stock_keywords = {
-        "assets",
-        "asset",
-        "equity",
-        "debt",
-        "liabilities",
-        "liability",
-        "working_capital",
-        "capital",
-        "inventory",
-        "cash",
-        "shares",
-        "shares_out",
-        "retained_earnings",
-        "book_value",
-        "invested_capital",
-    }
-    if stock_keywords.intersection(words) or any(
+    if _INFER_FIELD_NATURE_STOCK_KEYWORDS.intersection(words) or any(
         k in low for k in ("working_capital", "assets", "equity", "debt", "inventory")
     ):
         return "POINT_IN_TIME_STOCK"
 
     # 7. Price & Volume
-    if cat_upper == "PRICE_VOLUME" or any(
-        k in words
-        for k in (
-            "price",
-            "volume",
-            "high",
-            "low",
-            "open",
-            "close",
-            "vwap",
-            "adv",
-            "returns",
-            "turnover",
-            "trades",
-        )
-    ):
+    if cat_upper == "PRICE_VOLUME" or any(k in words for k in _MARKET_DAILY_WORDS):
         return "MARKET_DAILY"
 
     if cat_upper == "FUNDAMENTAL_BASIC":
@@ -1951,6 +1964,80 @@ def infer_field_characteristics(
     )
 
 
+_GROUP_NAME_WORDS = (
+    "country",
+    "exchange",
+    "sector",
+    "industry",
+    "subindustry",
+    "market",
+    "currency",
+)
+
+
+_ANALYST_NAME_WORDS = (
+    "estimate",
+    "recommendation",
+    "target",
+    "analyst",
+    "revisions",
+    "consensus",
+)
+
+
+_FINANCIAL_RATIO_WORDS = (
+    "fscore",
+    "ratio",
+    "margin",
+    "roe",
+    "roa",
+    "roic",
+    "derivative",
+    "spread",
+    "yield",
+)
+
+
+_PRICE_VOLUME_NAME_WORDS = (
+    "price",
+    "volume",
+    "high",
+    "low",
+    "open",
+    "close",
+    "vwap",
+    "adv",
+    "returns",
+    "turnover",
+    "split",
+    "dividend",
+)
+
+
+_FUNDAMENTAL_LEVEL_WORDS = (
+    "capex",
+    "capital",
+    "expenditure",
+    "working",
+    "debt",
+    "equity",
+    "assets",
+    "liabilities",
+    "cash",
+    "cashflow",
+    "earnings",
+    "ebitda",
+    "ebit",
+    "sales",
+    "revenue",
+    "income",
+    "profit",
+    "inventory",
+    "retained",
+    "interest",
+)
+
+
 def infer_field_metadata(name: str) -> tuple[str, str, str]:
     """Heuristically infer (category, data_type, description) from bare field name tokens.
 
@@ -1960,18 +2047,7 @@ def infer_field_metadata(name: str) -> tuple[str, str, str]:
     words = [w for w in re.split(r"[^a-zA-Z0-9]+", low) if w]
 
     # 1. Classifications & Groups
-    if any(
-        k in words or low == k
-        for k in (
-            "country",
-            "exchange",
-            "sector",
-            "industry",
-            "subindustry",
-            "market",
-            "currency",
-        )
-    ):
+    if any(k in words or low == k for k in _GROUP_NAME_WORDS):
         readable = " ".join(words).capitalize()
         return "CLASSIFICATION", "group", f"{readable} grouping code"
 
@@ -1984,85 +2060,22 @@ def infer_field_metadata(name: str) -> tuple[str, str, str]:
         return "OPTIONS", "matrix", readable
 
     # 3. Analyst Estimates & Recommendations
-    if any(
-        k in words
-        for k in (
-            "estimate",
-            "recommendation",
-            "target",
-            "analyst",
-            "revisions",
-            "consensus",
-        )
-    ):
+    if any(k in words for k in _ANALYST_NAME_WORDS):
         readable = " ".join(words).capitalize()
         return "ANALYST_ESTIMATES", "matrix", readable
 
     # 4. Financial Ratios & Derived Performance
-    if any(
-        k in words
-        for k in (
-            "fscore",
-            "ratio",
-            "margin",
-            "roe",
-            "roa",
-            "roic",
-            "derivative",
-            "spread",
-            "yield",
-        )
-    ):
+    if any(k in words for k in _FINANCIAL_RATIO_WORDS):
         readable = " ".join(words).capitalize()
         return "FINANCIAL_RATIOS", "matrix", readable
 
     # 5. Price & Volume
-    if any(
-        k in words
-        for k in (
-            "price",
-            "volume",
-            "high",
-            "low",
-            "open",
-            "close",
-            "vwap",
-            "adv",
-            "returns",
-            "turnover",
-            "split",
-            "dividend",
-        )
-    ):
+    if any(k in words for k in _PRICE_VOLUME_NAME_WORDS):
         readable = " ".join(words).capitalize()
         return "PRICE_VOLUME", "matrix", readable
 
     # 6. Fundamental Basic
-    if any(
-        k in words
-        for k in (
-            "capex",
-            "capital",
-            "expenditure",
-            "working",
-            "debt",
-            "equity",
-            "assets",
-            "liabilities",
-            "cash",
-            "cashflow",
-            "earnings",
-            "ebitda",
-            "ebit",
-            "sales",
-            "revenue",
-            "income",
-            "profit",
-            "inventory",
-            "retained",
-            "interest",
-        )
-    ):
+    if any(k in words for k in _FUNDAMENTAL_LEVEL_WORDS):
         readable = " ".join(words).capitalize()
         return "FUNDAMENTAL_BASIC", "matrix", readable
 
