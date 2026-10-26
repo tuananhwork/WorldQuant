@@ -9,9 +9,6 @@ from brain_research.application.generation import (
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.catalog_data import (
-    get_catalog_subset,
-)
 from brain_research.domain.models import ResearchClaim, ResearchPacket
 
 
@@ -49,23 +46,6 @@ class DummyLLMClient(OpenAICompatibleClient):
             ],
             rationale=["Combines profitability with price volume signal."],
         )
-
-
-def test_get_catalog_subset_by_topic() -> None:
-    """Verify get_catalog_subset dynamically filters catalog fields by topic and respects limit (ADR-201)."""
-    pv = get_catalog_subset("price")
-    assert any("close" in f or "open" in f or "price" in f for f in pv)
-
-    fundamental = get_catalog_subset("fundamental")
-    assert len(fundamental) > 0
-
-    limited = get_catalog_subset("fundamental", limit=3)
-    assert len(limited) <= 3
-
-    # Test fallback with topic=None
-    all_subset = get_catalog_subset(None, limit=100)
-    assert len(all_subset) > 0
-    assert "close" in all_subset
 
 
 def test_select_prompt_fields_with_topic() -> None:

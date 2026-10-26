@@ -16,13 +16,11 @@ import brain_research.application.generation as generation_module
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.analysis import FindingSynthesizer
 from brain_research.application.generation import (
-    CORE_PROMPT_FIELDS,
     AlphaGenerator,
     CompatibleFieldList,
     GeneratedAlphaBatch,
     GenerationScopeUnsupportedError,
     _format_compact_experiment_feedback,
-    _legacy_select_prompt_fields,
 )
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -725,21 +723,6 @@ def test_band2_mutation_directives_neutralized() -> None:
     assert "Directed Mutation Directives" not in user_prompt
     assert "outlier demotion" not in user_prompt
     assert "optimize ts_decay_linear lookback" not in user_prompt
-
-
-def test_core_prompt_fields_deprecated_and_legacy_select_fields() -> None:
-    """CORE_PROMPT_FIELDS is deprecated for backward compat, and _legacy_select_prompt_fields works dynamically."""
-    assert isinstance(CORE_PROMPT_FIELDS, tuple)
-    assert len(CORE_PROMPT_FIELDS) > 0
-
-    catalog = default_catalog()
-    packet = _make_packet()
-    selected = _legacy_select_prompt_fields(catalog=catalog, packet=packet)
-    assert isinstance(selected, list)
-    assert len(selected) > 0
-    # Must be valid catalog fields
-    available = {f.name for f in catalog.fields}
-    assert all(f in available for f in selected)
 
 
 def test_build_evaluation_reflection_feedback_neutralized() -> None:

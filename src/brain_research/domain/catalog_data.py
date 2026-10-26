@@ -1679,50 +1679,6 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
 ]
 
 
-def get_catalog_subset(topic: str | None = None, limit: int = 50) -> list[str]:
-    """ADR-201, ADR-213: Return dynamic subset of catalog fields matching topic query from full 4,367 active catalog."""
-    from brain_research.domain.alpha import resolve_active_catalog
-
-    active_catalog = resolve_active_catalog()
-    core_ordered = [
-        f["name"]
-        for f in BRAIN_FIELDS_CATALOG
-        if "name" in f and f["name"] in active_catalog.field_names
-    ]
-    other_fields = [f for f in active_catalog.field_names if f not in set(core_ordered)]
-    all_fields = core_ordered + other_fields
-
-    if topic:
-        topic_lower = topic.lower().strip()
-        topic_space = topic_lower.replace("_", " ")
-        field_by_name = {f.name: f for f in active_catalog.fields}
-
-        def _matches(f: Any) -> bool:
-            return bool(
-                topic_lower in str(getattr(f, "category", "")).lower()
-                or topic_space in str(getattr(f, "category", "")).lower()
-                or topic_lower in str(getattr(f, "name", "")).lower()
-                or topic_space in str(getattr(f, "name", "")).lower()
-                or topic_lower in str(getattr(f, "description", "")).lower()
-                or topic_space in str(getattr(f, "description", "")).lower()
-            )
-
-        core_matched = [
-            name
-            for name in core_ordered
-            if name in field_by_name and _matches(field_by_name[name])
-        ]
-        other_matched = [
-            f.name
-            for f in active_catalog.fields
-            if f.name not in set(core_ordered) and _matches(f)
-        ]
-        matched = core_matched + other_matched
-        if matched:
-            return matched[:limit]
-    return all_fields[:limit]
-
-
 def infer_field_frequency(name: str) -> str:
     """Heuristically infer data update frequency and noise profile from bare field name tokens."""
     low = name.lower().strip()

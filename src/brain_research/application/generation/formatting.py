@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
-import random
 import re
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 from brain_research.application.context_compiler import (
     check_options_coverage_sparsity,
-    is_field_incompatible_with_short_horizon,
-    is_short_horizon_context,
     retrieve_semantic_fields,
 )
 from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,
     CompatibleFieldList,
 )
-from brain_research.application.generation.taxonomy import FIELD_MAPPINGS
 from brain_research.application.pipeline_contracts import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.models import ResearchPacket
@@ -48,213 +43,6 @@ def _get_dynamic_prompt_fields() -> tuple[str, ...]:
 
 
 CORE_PROMPT_FIELDS: tuple[str, ...] = _get_dynamic_prompt_fields()
-
-
-def _legacy_select_prompt_fields(
-    catalog: BrainCatalog | Any,
-    packet: ResearchPacket,
-    topic: str | None = None,
-) -> list[str]:
-    """Select a rich, diverse subset of catalog fields combining multi-category sampling
-    (analyst estimates, fundamental statements/ratios, short interest, news/ESG, price/volume)
-    with topic clustering and packet-specific signals.
-    """
-    raw_field_names: Any = getattr(catalog, "field_names", set())
-    if callable(raw_field_names):
-        available = set(raw_field_names())
-    elif isinstance(raw_field_names, (set, list, tuple, frozenset)):
-        available = set(raw_field_names)
-    else:
-        available = set()
-
-    if not available:
-        return []
-
-    # Map catalog fields by category if catalog.fields is populated
-    catalog_fields = getattr(catalog, "fields", [])
-    fields_by_category: dict[str, list[str]] = {}
-    if catalog_fields:
-        for field in catalog_fields:
-            fname = getattr(field, "name", str(field))
-            raw_cat = str(getattr(field, "category", "unknown")).upper().strip()
-            # Normalize category string: replace spaces/dashes with underscores
-            norm_cat = re.sub(r"[^A-Z0-9]+", "_", raw_cat).strip("_")
-            if fname in available:
-                fields_by_category.setdefault(norm_cat, []).append(fname)
-                # Map to standard synonyms for uniform retrieval
-                if "FUNDAMENTAL" in norm_cat:
-                    fields_by_category.setdefault("FUNDAMENTAL", []).append(fname)
-                if "ANALYST" in norm_cat:
-                    fields_by_category.setdefault("ANALYST", []).append(fname)
-                if "NEWS" in norm_cat or "SENTIMENT" in norm_cat:
-                    fields_by_category.setdefault("NEWS", []).append(fname)
-                if "PRICE" in norm_cat or "VOLUME" in norm_cat:
-                    fields_by_category.setdefault("PRICE_VOLUME", []).append(fname)
-                if "OPTION" in norm_cat:
-                    fields_by_category.setdefault("OPTION", []).append(fname)
-                if "SOCIAL" in norm_cat:
-                    fields_by_category.setdefault("SOCIAL_MEDIA", []).append(fname)
-                if "MODEL" in norm_cat:
-                    fields_by_category.setdefault("MODEL", []).append(fname)
-
-    candidate_topic = topic or getattr(packet, "topic", None)
-    if not candidate_topic:
-        text = f"{packet.hypothesis} {' '.join(c.text for c in packet.claims)}".lower()
-        if any(k in text for k in ["price", "volume", "vwap", "returns"]):
-            candidate_topic = "price_volume"
-        elif any(
-            k in text
-            for k in [
-                "fundamental",
-                "ratio",
-                "asset",
-                "liability",
-                "equity",
-                "cash",
-                "ebitda",
-                "sales",
-                "capex",
-                "earning",
-                "profit",
-                "balance",
-            ]
-        ):
-            candidate_topic = "fundamental_ratios"
-        elif any(
-            k in text
-            for k in [
-                "sentiment",
-                "analyst",
-                "target",
-                "estimate",
-                "recommendation",
-                "revision",
-                "consensus",
-                "surprise",
-            ]
-        ):
-            candidate_topic = "analyst_estimates"
-        elif any(
-            k in text
-            for k in ["esg", "sustainability", "governance", "social", "environmental"]
-        ):
-            candidate_topic = "esg_sustainability"
-        elif any(
-            k in text for k in ["short", "borrow", "turnover", "illiquidity", "flow"]
-        ):
-            candidate_topic = "microstructure_short"
-        elif any(k in text for k in ["news", "buzz"]):
-            candidate_topic = "news_sentiment"
-        elif any(k in text for k in ["macro", "market", "sector", "industry", "beta"]):
-            candidate_topic = "macro_market"
-
-    from brain_research.domain.catalog_data import get_catalog_subset
-
-    selected_set: set[str] = set()
-
-    short_horizon = is_short_horizon_context(topic=candidate_topic, packet=packet)
-    catalog_meta_dict = {
-        getattr(f, "name", str(f)): f for f in getattr(catalog, "fields", []) or []
-    }
-
-    def add_catalog_field(field_name: str) -> None:
-        if short_horizon and is_field_incompatible_with_short_horizon(
-            field_name, catalog_meta_dict.get(field_name)
-        ):
-            return
-        mapped = FIELD_MAPPINGS.get(field_name)
-        if mapped is not None and mapped in available:
-            if not (
-                short_horizon
-                and is_field_incompatible_with_short_horizon(
-                    mapped, catalog_meta_dict.get(mapped)
-                )
-            ):
-                selected_set.add(mapped)
-                return
-        if field_name in available:
-            selected_set.add(field_name)
-
-    # 1. Packet claims/hypothesis tokens (explicitly requested/hypothesized)
-    claims_text = " ".join(c.text for c in packet.claims)
-    packet_text = f"{packet.hypothesis} {claims_text}"
-    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", packet_text)
-    for token in tokens:
-        token_lower = token.lower()
-        mapped = FIELD_MAPPINGS.get(token_lower)
-        if mapped is not None and mapped in available:
-            selected_set.add(mapped)
-        elif token_lower in available:
-            selected_set.add(token_lower)
-        elif token in available:
-            selected_set.add(token)
-
-    # 2. Group / Classification fields (essential for group neutralization and ranking)
-    for grp in ("subindustry", "sector", "industry"):
-        add_catalog_field(grp)
-
-    # 3. Topic-specific cluster fields
-    for field_name in get_catalog_subset(topic=candidate_topic, limit=20):
-        if len(selected_set) >= 60:
-            break
-        add_catalog_field(field_name)
-
-    # 4. Stratified category sampling from active catalog (guarantees diverse representation)
-    if fields_by_category:
-        category_sample_order = [
-            "PRICE_VOLUME",
-            "ANALYST",
-            "FUNDAMENTAL",
-            "NEWS",
-            "OPTION",
-            "SOCIAL_MEDIA",
-            "MODEL",
-        ]
-        # Seed pseudo-random sampling with packet identifier for deterministic yet broad space exploration
-        seed_str = f"{getattr(packet, 'packet_id', '')}:{packet.hypothesis}"
-        rng = random.Random(int(hashlib.md5(seed_str.encode()).hexdigest(), 16))
-
-        # First pass: Sample 6 distinct fields per category
-        for cat in category_sample_order:
-            c_list = list(dict.fromkeys(fields_by_category.get(cat, [])))
-            if c_list:
-                sampled = (
-                    rng.sample(c_list, min(6, len(c_list)))
-                    if len(c_list) > 6
-                    else c_list
-                )
-                for fname in sampled:
-                    if len(selected_set) >= 60:
-                        break
-                    add_catalog_field(fname)
-
-        # Second pass: Fill remaining capacity up to 64
-        for cat in category_sample_order:
-            c_list = list(dict.fromkeys(fields_by_category.get(cat, [])))
-            if c_list:
-                for fname in rng.sample(c_list, min(10, len(c_list))):
-                    if len(selected_set) >= 64:
-                        break
-                    add_catalog_field(fname)
-
-    # 5. Dynamic multi-category sampling from catalog fields directly
-    for cat_f in getattr(catalog, "fields", []) or []:
-        if len(selected_set) >= 64:
-            break
-        c_name = getattr(cat_f, "name", str(cat_f))
-        add_catalog_field(c_name)
-
-    # 6. Dynamic catalog fallback (no dependence on static field lists)
-    if len(selected_set) < 64:
-        for f in sorted(available):
-            if len(selected_set) >= 64:
-                break
-            add_catalog_field(f)
-
-    if not selected_set:
-        return sorted(available)[:64]
-
-    return sorted(selected_set)[:64]
 
 
 def _resolve_catalog_fields(
