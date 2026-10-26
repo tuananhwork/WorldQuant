@@ -6,8 +6,8 @@ from typing import Any, cast
 
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.domain.alpha import ExpressionCompiler, resolve_active_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExternalOperationStatus,
     RunStatus,

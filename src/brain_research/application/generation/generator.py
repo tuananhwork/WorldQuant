@@ -53,11 +53,8 @@ from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    ResearchPacket,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.generation import (

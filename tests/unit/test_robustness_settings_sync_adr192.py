@@ -5,14 +5,13 @@ Synchronize Robustness Simulation Settings with Optimizer.
 from unittest.mock import MagicMock
 
 from brain_research.domain.manager import ResearchBudget
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.robustness import (
     RobustnessReport,
     RobustnessStatus,

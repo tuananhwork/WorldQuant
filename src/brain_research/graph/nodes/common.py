@@ -17,10 +17,10 @@ from brain_research.domain.alpha import (
     resolve_active_catalog,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    ExternalOperationStatus,
     FieldIntentMap,
     IntentMapStatus,
     PipelineV2Mode,

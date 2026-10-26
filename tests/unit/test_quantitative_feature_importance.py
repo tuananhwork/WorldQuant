@@ -11,12 +11,11 @@ from brain_research.domain.evaluation import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    ExecutionMode,
     ExperimentType,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
 )
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.transformations import (
     classify_component_role,
     decompose_signal_components,

@@ -32,8 +32,8 @@ from brain_research.domain.alpha import (
     CatalogField,
     default_catalog,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpectedDirection,
     IntentMapStatus,

@@ -11,12 +11,9 @@ from brain_research.application.analysis_diagnostics import (
 )
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.planner import detect_stagnation as detect_stagnation
-from brain_research.domain.models import (
-    Experiment,
-    ResearchFinding,
-    ResearchHypothesis,
-    utc_now,
-)
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchFinding, ResearchHypothesis
 from brain_research.llm_contracts.synthesis import (
     SynthesisReflection as SynthesisReflection,
 )

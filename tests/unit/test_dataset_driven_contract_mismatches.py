@@ -3,9 +3,9 @@
 from datetime import datetime, timezone
 
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
+from brain_research.domain.models import ExperimentPlan
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    ExperimentPlan,
     PipelineV2Mode,
     ResearchClaim,
     ResearchHypothesis,

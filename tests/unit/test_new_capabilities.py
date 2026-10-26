@@ -4,14 +4,13 @@ from brain_research.application.generation import _build_cartography_feedback
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    EvaluationDecision,
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     PolicySnapshot,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.autonomous import _submit_preflight_full
 from brain_research.graph.state import GraphStateModel, initial_state
 
@@ -119,7 +118,7 @@ def test_core_prompt_fields_and_field_mapping():
         FIELD_MAPPINGS,
         _select_prompt_fields,
     )
-    from brain_research.domain.models import ResearchClaim, ResearchPacket
+    from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
     assert len(CORE_PROMPT_FIELDS) > 0
     assert "fcf" in CORE_PROMPT_FIELDS or "free_cash_flow" in CORE_PROMPT_FIELDS

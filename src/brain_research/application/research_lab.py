@@ -46,8 +46,9 @@ from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.research import ResearchPacketBuilder, SourceCollector
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import StrictModel, utc_now
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpectedDirection,
     ExpressionCoverage,
@@ -55,8 +56,6 @@ from brain_research.domain.models import (
     HorizonUnit,
     ResearchGoal,
     ResearchHypothesis,
-    StrictModel,
-    utc_now,
 )
 from brain_research.domain.research import SourceArtifact, SourceSpec
 from brain_research.llm_contracts.base import StrictContractModel

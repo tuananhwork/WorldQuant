@@ -10,13 +10,12 @@ from brain_research.application.manager import ResearchManager
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.manager import ResearchAction, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    ExperimentDecision,
+from brain_research.domain.models import ExperimentDecision
+from brain_research.domain.models_core import RunStatus, SubmissionStatus
+from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    SubmissionStatus,
 )
 from brain_research.graph.nodes.common import (
     ResearchProvider,

@@ -19,7 +19,7 @@ from brain_research.application.research import (
     SourcePolicyError,
 )
 from brain_research.config import Settings
-from brain_research.domain.models import EvidenceQuality
+from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact, SourceSpec
 
 

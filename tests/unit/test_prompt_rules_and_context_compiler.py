@@ -13,11 +13,8 @@ from brain_research.application.context_compiler_compression import (
 )
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ResearchClaim,
-    ResearchPacket,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.autonomous import _supply_reflection_next_actions
 
 # ============================================================================
@@ -226,7 +223,7 @@ def test_synthesis_reflection_fallback_next_actions_on_empty() -> None:
 
 
 def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
     from brain_research.graph.autonomous import _expression_agent
     from brain_research.graph.state import initial_state
 
@@ -256,7 +253,7 @@ def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
         hypothesis_id="hyp-orig",
         statement="Adapted hypothesis matching actual fields and expressions",
     ).model_dump(mode="json")
-    from brain_research.domain.models import CanonicalHypothesisCard
+    from brain_research.domain.models_research import CanonicalHypothesisCard
 
     state["hypothesis_card"] = CanonicalHypothesisCard(
         hypothesis_id="hyp-orig",

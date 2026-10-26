@@ -23,18 +23,18 @@ from brain_research.domain.alpha import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     EvidenceQuality,
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    utc_now,
 )
 from brain_research.graph.state import GraphStateModel
 

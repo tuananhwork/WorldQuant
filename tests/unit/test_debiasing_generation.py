@@ -13,7 +13,7 @@ from brain_research.application.generation import (
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _sample_packet(packet_id: str, hypothesis: str) -> ResearchPacket:
@@ -322,12 +322,10 @@ def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
 def test_prior_feedback_guidance_and_failure_lessons() -> None:
     """Verify _build_prior_feedback guidance encourages orthogonal exploration and diverse operators."""
     from brain_research.application.generation import _build_prior_feedback
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateExperiment,
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import (
         EvaluationDecision,
-        ExecutionMode,
-        ExternalOperationStatus,
         SimulationResult,
     )
 
@@ -696,12 +694,10 @@ def test_system_prompt_complete_debiasing_no_named_operators() -> None:
 def test_prior_feedback_masks_passed_expression() -> None:
     """Verify _build_prior_feedback masks raw expression of passed alpha to prevent LLM imitation."""
     from brain_research.application.generation import _build_prior_feedback
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateExperiment,
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import (
         EvaluationDecision,
-        ExecutionMode,
-        ExternalOperationStatus,
         SimulationResult,
     )
 
@@ -784,12 +780,10 @@ def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:
 def test_query_relevant_feedback_debiased_advice() -> None:
     """Verify query_relevant_feedback returns open quantitative advice without operator priming arrays."""
     from brain_research.domain.memory import ResearchMemory
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateExperiment,
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import (
         EvaluationDecision,
-        ExecutionMode,
-        ExternalOperationStatus,
         SimulationResult,
     )
 

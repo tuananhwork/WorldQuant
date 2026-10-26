@@ -9,7 +9,8 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.models import AlphaCandidate, CandidateStatus
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.autonomous import GraphStateModel
 
 

@@ -11,7 +11,7 @@ from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.generation.models import GenerationRequest
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 from brain_research.graph.state import GraphStateModel
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
@@ -178,7 +178,7 @@ def test_agentic_turn_preserves_task_metadata() -> None:
 
 def test_simulation_sends_validated_expression_without_hidden_rewrite() -> None:
     from brain_research.domain.alpha import ExpressionCompiler
-    from brain_research.domain.models import SimulationResult
+    from brain_research.domain.models_execution import SimulationResult
     from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 
     catalog = default_catalog()
@@ -246,7 +246,10 @@ def test_cartographer_does_not_invent_field_cadence_from_prefix() -> None:
 
 
 def test_planner_does_not_rewrite_unsupported_economic_thesis() -> None:
-    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis
+    from brain_research.domain.models_research import (
+        CanonicalHypothesisCard,
+        ResearchHypothesis,
+    )
     from brain_research.graph.nodes.planning_nodes import _planner_agent
 
     hypothesis = ResearchHypothesis(
@@ -267,7 +270,7 @@ def test_planner_does_not_rewrite_unsupported_economic_thesis() -> None:
 
 
 def test_expression_does_not_upgrade_missing_intents_based_on_field_count() -> None:
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         FieldIntentMap,
         ResearchHypothesis,
@@ -360,7 +363,10 @@ def test_current_cartography_covers_every_required_intent_without_status_patch()
     None
 ):
     from brain_research.application.cartography_context import cartography_intent_map
-    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis
+    from brain_research.domain.models_research import (
+        CanonicalHypothesisCard,
+        ResearchHypothesis,
+    )
 
     hypothesis = ResearchHypothesis(
         hypothesis_id="h", statement="Activity predicts returns"
@@ -384,7 +390,7 @@ def test_cartography_identity_changes_with_thesis_scope_and_exclusions() -> None
     from brain_research.application.cartography_context import (
         cartography_context_identity,
     )
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
 
     hypothesis = ResearchHypothesis(
         hypothesis_id="h", statement="Activity predicts returns"
@@ -409,7 +415,7 @@ def test_cartography_identity_changes_with_thesis_scope_and_exclusions() -> None
 
 
 def test_stale_mapping_blocks_generation_before_provider_call() -> None:
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
     from brain_research.graph.nodes.expression_nodes import _expression_agent
 
     generator = MagicMock()

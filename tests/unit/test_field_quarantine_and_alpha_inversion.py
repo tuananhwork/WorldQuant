@@ -26,15 +26,14 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import DiagnosticReport
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchPacket,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.graph.nodes.common import (
     extract_quarantine_culprits,
 )
@@ -191,7 +190,7 @@ def test_select_prompt_fields_excludes_quarantined_fields() -> None:
     """_select_prompt_fields strictly excludes all fields in quarantined_fields."""
     from datetime import datetime, timezone
 
-    from brain_research.domain.models import ResearchClaim
+    from brain_research.domain.models_research import ResearchClaim
 
     base_cat = default_catalog()
     catalog = BrainCatalog(

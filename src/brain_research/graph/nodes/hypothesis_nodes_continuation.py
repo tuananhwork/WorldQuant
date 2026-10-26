@@ -13,12 +13,8 @@ from brain_research.application.hypothesis_planning import (
     sanitize_english_context,
 )
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-from brain_research.domain.models import (
-    HypothesisFormulation,
-    HypothesisStatus,
-    ResearchHypothesis,
-    ResearchHypothesisBatch,
-)
+from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
+from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
 from brain_research.graph.nodes.common import (
     _research_memory_from_payload,
     logger,

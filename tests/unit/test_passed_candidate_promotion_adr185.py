@@ -13,11 +13,10 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateExperiment,
-    ExecutionMode,
     ExperimentDecision,
-    ExternalOperationStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.decision_promotion import _robustness_agent
 from brain_research.graph.state import GraphStateModel, initial_state

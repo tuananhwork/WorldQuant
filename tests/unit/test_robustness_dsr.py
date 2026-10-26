@@ -6,13 +6,9 @@ from __future__ import annotations
 
 from brain_research.application.robustness import RobustnessService
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    EvidenceProvenance,
-    FitnessMode,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import EvidenceProvenance, FitnessMode
+from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import (
     AlphaPromotionPolicy,

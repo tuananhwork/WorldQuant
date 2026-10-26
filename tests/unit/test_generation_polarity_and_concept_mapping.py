@@ -24,10 +24,10 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_universe,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
-    HypothesisFormulation,
     ResearchClaim,
     ResearchPacket,
 )

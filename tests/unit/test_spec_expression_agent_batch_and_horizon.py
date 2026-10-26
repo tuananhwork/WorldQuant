@@ -12,10 +12,8 @@ from brain_research.application.generation import (
     build_remediation_feedback,
 )
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExperimentPlan,
-    ExperimentType,
+from brain_research.domain.models import AlphaCandidate, ExperimentPlan, ExperimentType
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,

@@ -9,7 +9,7 @@ from __future__ import annotations
 from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_execution import (
     DiagnosticCategory,
     DiagnosticSeverity,
 )

@@ -5,17 +5,16 @@ from unittest.mock import MagicMock
 
 from brain_research.application.manager import ResearchManager
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
+from brain_research.domain.models_core import PolicySnapshot
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
-    PolicySnapshot,
     ResearchClaim,
     ResearchGoal,
-    ResearchHypothesisBatch,
     ResearchPacket,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent

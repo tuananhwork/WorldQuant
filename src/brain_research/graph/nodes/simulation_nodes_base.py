@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from brain_research.domain.manager import ResearchBudget
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_execution import (
     ExternalOperation,
     SimulationRequest,
     SimulationResult,

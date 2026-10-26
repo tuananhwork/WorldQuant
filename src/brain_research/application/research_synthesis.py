@@ -21,7 +21,8 @@ from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.memory_semantic import compute_dense_embedding
-from brain_research.domain.models import (
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     FalsificationCriterion,
@@ -29,7 +30,6 @@ from brain_research.domain.models import (
     HorizonUnit,
     ResearchClaim,
     ResearchPacket,
-    StrictModel,
 )
 from brain_research.llm_contracts.synthesis import (
     LLMResearchIdea as LLMResearchIdea,

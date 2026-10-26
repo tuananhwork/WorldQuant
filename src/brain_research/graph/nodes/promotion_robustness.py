@@ -19,14 +19,9 @@ from brain_research.domain.alpha import (
 from brain_research.domain.evaluation import (
     evaluate_simulation,
 )
-from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    RunStatus,
-    SimulationRequest,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationRequest
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.robustness import RobustnessTestType
 from brain_research.domain.unit_validation import expression_validation_errors

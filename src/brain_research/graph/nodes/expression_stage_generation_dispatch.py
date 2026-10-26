@@ -13,15 +13,14 @@ from brain_research.application.generation import (
 from brain_research.application.llm import LLMContractError
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import resolve_active_catalog
-from brain_research.domain.models import (
-    CandidateStatus,
+from brain_research.domain.models import ExperimentDecision
+from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    ExperimentDecision,
     HypothesisStatus,
     IntentMapStatus,
     ResearchGoal,
     ResearchHypothesis,
-    RunStatus,
 )
 from brain_research.graph.nodes.common import (
     _target_scope,

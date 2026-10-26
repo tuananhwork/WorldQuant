@@ -25,12 +25,11 @@ from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
-    AuditEvent,
-    CandidateStatus,
     ExperimentDecision,
     ExperimentType,
-    PipelineV2Mode,
 )
+from brain_research.domain.models_core import AuditEvent, CandidateStatus
+from brain_research.domain.models_research import PipelineV2Mode
 from brain_research.graph.nodes.common import (
     DuplicateCheck,
     PersistCallback,

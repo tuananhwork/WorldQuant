@@ -12,15 +12,10 @@ from brain_research.application.planner import ExperimentPlanner
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 
 
 def _make_experiment(

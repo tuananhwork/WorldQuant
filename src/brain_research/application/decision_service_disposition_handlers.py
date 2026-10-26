@@ -35,9 +35,9 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
     ExperimentDecision,
-    RunStatus,
     StrategicDecisionType,
 )
+from brain_research.domain.models_core import RunStatus
 from brain_research.graph.nodes.common import (
     _with_event,
 )

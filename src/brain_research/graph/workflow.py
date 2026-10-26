@@ -27,22 +27,26 @@ from brain_research.domain.evaluation import (
     evaluate_submission_qualification,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
     AuditEvent,
     CandidateStatus,
-    CanonicalHypothesisCard,
     ExecutionMode,
-    ExternalOperation,
     ExternalOperationStatus,
-    FieldIntentMap,
     RunStatus,
+    SubmissionStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import (
+    ExternalOperation,
     SimulationRequest,
     SimulationResult,
     SubmissionRequest,
-    SubmissionStatus,
-    utc_now,
+)
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
+    FieldIntentMap,
 )
 from brain_research.domain.observability import make_decision_audit
 from brain_research.domain.unit_validation import candidate_validation_errors

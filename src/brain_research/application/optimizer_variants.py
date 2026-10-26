@@ -13,14 +13,13 @@ from brain_research.application.optimizer_support import (
 )
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
     ExternalOperationStatus,
-    SimulationRequest,
-    SimulationResult,
     utc_now,
 )
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
 from brain_research.domain.transformations import (
     _find_smoothing_call,
 )

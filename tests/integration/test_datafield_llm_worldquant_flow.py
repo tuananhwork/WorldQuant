@@ -24,16 +24,14 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    CandidateExperiment,
+from brain_research.domain.models import CandidateExperiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import (
     EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    ResearchClaim,
-    ResearchPacket,
     SimulationRequest,
     SimulationResult,
 )
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 RAW_PANEL_BAIT = "RAW_PANEL_BAIT_918273645"
 

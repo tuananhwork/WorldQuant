@@ -8,13 +8,11 @@ from brain_research.application.analysis import SynthesisReflection
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentType,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
 )
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.autonomous import (
     _analyze,
     _analyze_node,

@@ -28,7 +28,7 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.manager import FactorCartography
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     FieldIntentBinding,
     FieldIntentMap,
     IntentMapStatus,

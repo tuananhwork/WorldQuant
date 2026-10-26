@@ -13,9 +13,9 @@ from brain_research.application.hypothesis_planning import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    EvaluationDecision,
     HypothesisFormulation,
 )
+from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.graph.nodes.evaluation_nodes_support import (
     build_evaluation_reflection_feedback,
 )
@@ -33,7 +33,7 @@ def test_subuniverse_feedback_does_not_claim_concentration() -> None:
 
 
 def test_failed_fitness_is_not_qualification_or_hypothesis_validation() -> None:
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
 
     generator = MagicMock()
     generator.reflect.return_value = SynthesisReflection(
@@ -66,7 +66,7 @@ def test_failed_fitness_is_not_qualification_or_hypothesis_validation() -> None:
 
 
 def test_packet_horizon_without_payload_requires_change_justification() -> None:
-    from brain_research.domain.models import Horizon, ResearchPacket
+    from brain_research.domain.models_research import Horizon, ResearchPacket
 
     packet = ResearchPacket(
         packet_id="source",
@@ -96,7 +96,7 @@ def test_packet_horizon_without_payload_requires_change_justification() -> None:
 
 
 def test_horizon_change_cannot_reuse_stale_falsification_window() -> None:
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         FalsificationCriterion,
         Horizon,
         ResearchPacket,
@@ -150,7 +150,7 @@ def test_horizon_change_cannot_reuse_stale_falsification_window() -> None:
 def test_unverified_causal_or_quantitative_model_claims_are_not_admitted_to_memory(
     conclusion: str,
 ) -> None:
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
 
     generator = MagicMock()
     generator.reflect.return_value = SynthesisReflection(

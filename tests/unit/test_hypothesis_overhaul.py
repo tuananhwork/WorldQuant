@@ -17,11 +17,13 @@ from typing import Any
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
-    EvidenceQuality,
     ExperimentDecision,
-    FalsificationCriterion,
     FalsificationMetricThreshold,
     HypothesisFormulation,
+)
+from brain_research.domain.models_research import (
+    EvidenceQuality,
+    FalsificationCriterion,
     HypothesisStatus,
     ResearchHypothesis,
     ResearchPacket,

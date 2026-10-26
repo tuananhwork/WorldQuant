@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,

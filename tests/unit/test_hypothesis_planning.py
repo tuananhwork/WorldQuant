@@ -9,7 +9,8 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_formulation,
 )
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.domain.models import EvidenceQuality, HypothesisFormulation
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
 
 
@@ -130,7 +131,7 @@ def test_redact_balanced_formula_calls_preserves_english_parentheticals():
 
 
 def test_source_horizon_drift_requires_explicit_justification():
-    from brain_research.domain.models import ResearchHypothesisPayload
+    from brain_research.domain.models_research import ResearchHypothesisPayload
 
     packet = _packet().model_copy(
         update={

@@ -13,17 +13,10 @@ from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    ExecutionMode,
-    Experiment,
-    ExperimentType,
-    ExternalOperationStatus,
-    HypothesisStatus,
-    ResearchHypothesis,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, Experiment, ExperimentType
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
 from brain_research.llm_contracts.base import LLMClientProtocol
 
 

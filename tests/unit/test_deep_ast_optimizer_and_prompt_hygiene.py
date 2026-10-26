@@ -16,15 +16,10 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    ResearchClaim,
-    ResearchPacket,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:

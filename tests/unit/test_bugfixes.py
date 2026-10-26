@@ -8,11 +8,8 @@ from brain_research.application.evaluation import (
     evaluate_simulation,
 )
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 
 
 class DummyLLMClient:
@@ -181,7 +178,8 @@ def test_submit_verification_two_step_and_failed_status():
     from unittest.mock import MagicMock
 
     from brain_research.adapters.direct_api import BrainDirectApiAdapter
-    from brain_research.domain.models import SubmissionRequest, SubmissionStatus
+    from brain_research.domain.models_core import SubmissionStatus
+    from brain_research.domain.models_execution import SubmissionRequest
 
     settings = Settings(
         wqb_browser_automation_enabled=True, wqb_check_submission_before_submit=False

@@ -24,8 +24,8 @@ from brain_research.domain.manager import (
     ResearchOpportunity,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    Experiment,
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_research import (
     HypothesisStatus,
     ResearchFinding,
     ResearchGoal,

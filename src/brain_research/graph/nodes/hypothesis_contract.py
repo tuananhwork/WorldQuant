@@ -14,10 +14,7 @@ from brain_research.domain.catalog_data import (
     normalize_category_alias,
     normalize_category_list,
 )
-from brain_research.domain.models import (
-    PipelineV2Mode,
-    ResearchHypothesis,
-)
+from brain_research.domain.models_research import PipelineV2Mode, ResearchHypothesis
 from brain_research.graph.state import (
     GraphStateModel,
     pipeline_mode_for_run,

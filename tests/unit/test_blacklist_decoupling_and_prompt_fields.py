@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_sample_packet(

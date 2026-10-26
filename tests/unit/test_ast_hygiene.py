@@ -177,11 +177,8 @@ def test_autonomous_simulation_preserves_validated_root_wrappers() -> None:
     from unittest.mock import MagicMock
 
     from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-    from brain_research.domain.models import (
-        ExecutionMode,
-        ExternalOperationStatus,
-        SimulationResult,
-    )
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import SimulationResult
     from brain_research.graph.autonomous import _browser_simulate, _screening_simulate
     from brain_research.graph.state import GraphStateModel
 
@@ -236,12 +233,12 @@ def test_robustness_service_preserves_signal_before_simulation() -> None:
 
     from brain_research.application.robustness import RobustnessService
     from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import (
         DEFAULT_SIMULATION_SETTINGS,
         ExecutionMode,
         ExternalOperationStatus,
-        SimulationResult,
     )
+    from brain_research.domain.models_execution import SimulationResult
 
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
@@ -295,12 +292,12 @@ def test_robustness_service_keeps_signal_and_portfolio_decay_distinct() -> None:
 
     from brain_research.application.robustness import RobustnessService
     from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import (
         DEFAULT_SIMULATION_SETTINGS,
         ExecutionMode,
         ExternalOperationStatus,
-        SimulationResult,
     )
+    from brain_research.domain.models_execution import SimulationResult
 
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
@@ -314,7 +311,7 @@ def test_robustness_service_keeps_signal_and_portfolio_decay_distinct() -> None:
     seen_decay_windows: list[int] = []
 
     def capture_and_return(req: object) -> SimulationResult:
-        from brain_research.domain.models import SimulationResult
+        from brain_research.domain.models_execution import SimulationResult
 
         settings = getattr(req, "settings", {})
         decay_val = settings.get("decay")

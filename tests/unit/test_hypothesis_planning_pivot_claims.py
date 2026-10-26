@@ -10,7 +10,8 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_formulation,
 )
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.domain.models import EvidenceQuality, HypothesisFormulation
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
 
 

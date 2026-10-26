@@ -24,14 +24,16 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
-    EvaluationDecision,
     ExternalOperationStatus,
+    StrictModel,
+)
+from brain_research.domain.models_execution import (
+    EvaluationDecision,
     SimulationRequest,
     SimulationResult,
-    StrictModel,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
@@ -575,6 +577,8 @@ class _VariantGeneration:
         from brain_research.domain.models import (
             CandidateEvaluation,
             CandidateSimulation,
+        )
+        from brain_research.domain.models_core import (
             ExecutionMode,
             ExternalOperationStatus,
         )

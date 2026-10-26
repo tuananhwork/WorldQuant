@@ -9,9 +9,9 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    CandidateStatus,
     StrategicDecisionType,
 )
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.nodes.decision_nodes import _inner_research_decision_impl
 from brain_research.llm_contracts.strategist.schemas import (
     StrategicDirective,

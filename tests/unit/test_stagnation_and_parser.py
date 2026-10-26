@@ -14,8 +14,8 @@ from brain_research.domain.models import (
     CandidateExperiment,
     ExperimentDecision,
     ExperimentType,
-    ResearchHypothesis,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.transformations import (
     ASTNode,
     parse_fast_expr,

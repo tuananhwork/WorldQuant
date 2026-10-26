@@ -17,13 +17,16 @@ import pytest
 
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import (
     CandidateStatus,
-    CanonicalHypothesisCard,
-    EvaluationDecision,
     ExecutionMode,
+    RunStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
     FieldIntentBinding,
     FieldIntentMap,
     IntentMapStatus,
@@ -31,9 +34,6 @@ from brain_research.domain.models import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    SimulationResult,
-    utc_now,
 )
 from brain_research.graph.nodes.expression_nodes import (
     _expression_agent,

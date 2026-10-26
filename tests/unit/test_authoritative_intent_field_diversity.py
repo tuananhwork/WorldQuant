@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import CanonicalHypothesisCard, ExpectedDirection
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
+    ExpectedDirection,
+)
 
 
 def _field(

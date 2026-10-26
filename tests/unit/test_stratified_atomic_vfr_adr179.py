@@ -13,7 +13,8 @@ from brain_research.application.context_compiler import (
     retrieve_fields_by_vector_descriptions,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import ResearchClaim, ResearchPacket, utc_now
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _build_test_multi_domain_catalog() -> BrainCatalog:

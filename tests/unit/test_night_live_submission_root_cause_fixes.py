@@ -9,15 +9,13 @@ from brain_research.config import Settings
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
 )
+from brain_research.domain.models_core import CandidateStatus, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.autonomous import (
     _align_hypothesis_to_allocation,
     _allocation_contract_mismatches,

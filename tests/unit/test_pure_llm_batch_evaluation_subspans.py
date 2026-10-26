@@ -4,11 +4,8 @@ from unittest.mock import patch
 
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateSimulation,
-    ExternalOperationStatus,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateSimulation
+from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.state import initial_state
 

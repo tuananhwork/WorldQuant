@@ -14,14 +14,13 @@ from brain_research.domain.alpha import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import RunStatus, utc_now
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     EvidenceQuality,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    utc_now,
 )
 from brain_research.graph.nodes.planning_nodes import _planner_agent
 from brain_research.graph.state import GraphStateModel

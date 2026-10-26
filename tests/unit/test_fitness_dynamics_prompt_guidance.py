@@ -12,12 +12,11 @@ from brain_research.domain.models import (
     AlphaCandidate,
     AlphaRefinementResponse,
     RefinedAlphaCandidate,
-    ResearchClaim,
-    ResearchPacket,
     StrategicDecisionType,
     StrategicDirective,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_test_packet() -> ResearchPacket:

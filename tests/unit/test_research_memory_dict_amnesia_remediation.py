@@ -11,7 +11,7 @@ from brain_research.application.research_synthesis import (
 )
 from brain_research.config import Settings
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import ResearchFinding, ResearchHypothesis
+from brain_research.domain.models_research import ResearchFinding, ResearchHypothesis
 
 
 def test_compact_research_memory_summary_supports_dict_payload() -> None:

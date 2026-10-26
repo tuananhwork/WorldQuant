@@ -9,12 +9,12 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
 
-from brain_research.domain.models import (
+from brain_research.domain.models_core import SubmissionStatus
+from brain_research.domain.models_execution import (
     SimulationRequest,
     SimulationResult,
     SubmissionRecord,
     SubmissionRequest,
-    SubmissionStatus,
 )
 
 LeaseRenewer = Callable[[], None]

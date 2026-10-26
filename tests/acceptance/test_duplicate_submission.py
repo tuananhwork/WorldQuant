@@ -7,7 +7,7 @@ from brain_research.adapters.browser import (
     InMemorySubmissionStore,
 )
 from brain_research.application.submission import SubmissionService
-from brain_research.domain.models import SubmissionRequest
+from brain_research.domain.models_execution import SubmissionRequest
 
 
 def test_duplicate_submission_is_deduplicated(successful_submission):

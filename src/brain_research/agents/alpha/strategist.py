@@ -28,9 +28,8 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateExperiment,
     CandidateSimulation,
-    ResearchHypothesis,
-    ResearchPacket,
 )
+from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.strategist import (

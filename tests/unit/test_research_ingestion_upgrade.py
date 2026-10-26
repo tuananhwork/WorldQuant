@@ -22,7 +22,7 @@ from brain_research.application.sources import (
     parse_sec_facts,
 )
 from brain_research.config import Settings
-from brain_research.domain.models import EvidenceQuality
+from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact, SourceSpec
 
 

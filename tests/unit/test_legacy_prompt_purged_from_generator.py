@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 
 

@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
 from typing import Any
 
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     ExpectedDirection,
     Horizon,
     HorizonUnit,

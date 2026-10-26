@@ -7,13 +7,12 @@ from unittest.mock import MagicMock
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    utc_now,
 )
 from brain_research.graph.autonomous import (
     _analyze,

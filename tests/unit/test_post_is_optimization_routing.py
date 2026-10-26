@@ -9,8 +9,10 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    ExecutionMode,
     ExperimentDecision,
+)
+from brain_research.domain.models_core import (
+    ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
 )

@@ -144,8 +144,8 @@ def test_optimize_agent_registers_evaluated_candidate_and_experiment():
     """Verify that _optimize_agent marks improved candidate EVALUATED and adds to experiments."""
     from unittest.mock import MagicMock
 
-    from brain_research.domain.models import (
-        CandidateExperiment,
+    from brain_research.domain.models import CandidateExperiment
+    from brain_research.domain.models_execution import (
         EvaluationDecision,
         SimulationResult,
     )
@@ -241,7 +241,7 @@ def test_optimize_agent_registers_evaluated_candidate_and_experiment():
 
 def test_hypothesis_agent_deduplicates_existing_statements():
     """Verify that _hypothesis_agent avoids reusing an identical statement from current.hypotheses."""
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         HypothesisStatus,
         ResearchHypothesis,
         ResearchPacket,
@@ -256,7 +256,7 @@ def test_hypothesis_agent_deduplicates_existing_statements():
     )
     from datetime import datetime, timezone
 
-    from brain_research.domain.models import ResearchClaim
+    from brain_research.domain.models_research import ResearchClaim
 
     packet = ResearchPacket(
         packet_id="pkt-1",

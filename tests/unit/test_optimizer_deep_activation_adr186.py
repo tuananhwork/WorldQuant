@@ -10,13 +10,9 @@ from unittest.mock import MagicMock
 
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateEvaluation,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateEvaluation
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 
 
 def test_optimizer_does_not_early_stop_when_initial_variants_unimproved():

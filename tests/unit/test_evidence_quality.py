@@ -10,18 +10,16 @@ from pydantic import ValidationError
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.promotion import PromotionService
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     EvidenceProvenance,
-    EvidenceQuality,
     ExecutionMode,
     ExternalOperationStatus,
     FitnessMode,
-    ResearchPacket,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import EvidenceQuality, ResearchPacket
 from brain_research.domain.promotion import AlphaPromotionPolicy, PromotionStage
 from brain_research.domain.research import SourceArtifact
 from brain_research.graph.autonomous import _research_agent, _submit_preflight_full

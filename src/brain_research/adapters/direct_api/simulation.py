@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from brain_research.config import Settings
-from brain_research.domain.models import normalize_metric_sets
+from brain_research.domain.models_execution import normalize_metric_sets
 
 logger = logging.getLogger(__name__)
 

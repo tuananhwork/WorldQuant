@@ -7,7 +7,9 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.models import AlphaCandidate, ExpressionCoverage, StrictModel
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import ExpressionCoverage
 from brain_research.llm_contracts.base import StrictContractModel
 from brain_research.llm_contracts.generation import (
     GeneratedAlphaBatch as GeneratedAlphaBatch,

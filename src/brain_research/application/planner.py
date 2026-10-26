@@ -17,17 +17,21 @@ from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.memory_semantic import extract_expression_fields
 from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS,
-    CanonicalHypothesisCard,
     Experiment,
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
+)
+from brain_research.domain.models_core import (
+    DEFAULT_SIMULATION_SETTINGS,
     FailureContext,
+    StrictModel,
+)
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
     FieldIntentMap,
     ResearchFinding,
     ResearchHypothesis,
-    StrictModel,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 

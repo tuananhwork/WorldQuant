@@ -22,16 +22,18 @@ from brain_research.application.context_compiler_support import (
 from brain_research.domain.alpha import BrainCatalog, CatalogField, default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    CandidateStatus,
+    FalsificationMetricThreshold,
+    HypothesisFormulation,
+    ResearchDecision,
+)
+from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
-    FalsificationMetricThreshold,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     HypothesisStatus,
     ResearchClaim,
-    ResearchDecision,
     ResearchHypothesis,
     ResearchPacket,
 )

@@ -4,10 +4,8 @@ import time
 
 from brain_research.adapters.direct_api.adapter import BrainDirectApiAdapter
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    ExternalOperationStatus,
-    SimulationRequest,
-)
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationRequest
 from brain_research.persistence.runtime import QuotaExceededError
 
 

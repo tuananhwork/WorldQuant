@@ -10,16 +10,15 @@ import brain_research.application.optimizer_variants as optimizer_module
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     PolicySnapshot,
     RunLimits,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.autonomous import _optimize_agent, _route_after_optimize
 from brain_research.graph.state import GraphState, initial_state
 

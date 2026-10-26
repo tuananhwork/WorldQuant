@@ -15,10 +15,8 @@ from brain_research.domain.field_roles import (
     PROTECTED_STRUCTURAL_FIELDS,
     UNNORMALIZED_ACCOUNTING_FIELDS,
 )
-from brain_research.domain.models import (
-    ResearchFinding,
-    RunStatus,
-)
+from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_research import ResearchFinding
 from brain_research.domain.transformations import (
     has_division_operator,
 )

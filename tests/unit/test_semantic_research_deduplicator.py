@@ -7,7 +7,7 @@ from brain_research.application.research_synthesis import (
     SemanticResearchDeduplicator,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     ExpectedDirection,
     HypothesisStatus,
     ResearchHypothesis,

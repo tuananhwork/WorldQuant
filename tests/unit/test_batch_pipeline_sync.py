@@ -3,15 +3,13 @@ from brain_research.application.tracing import (
     _extract_node_output_summary,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.nodes.common import extract_quarantine_culprits
 from brain_research.graph.nodes.evaluation_nodes import _analyze
 from brain_research.graph.state import GraphStateModel, initial_state
@@ -689,7 +687,10 @@ def test_browser_simulate_clears_simulated_candidates_from_queue():
 def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> None:
     """Test that when planning_nodes pivots an FX/sovereign card to equity domain, it synchronizes current_hypothesis statement."""
     from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import CanonicalHypothesisCard, ResearchHypothesis
+    from brain_research.domain.models_research import (
+        CanonicalHypothesisCard,
+        ResearchHypothesis,
+    )
     from brain_research.graph.nodes.planning_nodes import _planner_agent
     from brain_research.graph.state import GraphStateModel, initial_state
 

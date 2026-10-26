@@ -13,7 +13,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from brain_research.config import Settings
-from brain_research.domain.models import ExternalOperationStatus, SimulationResult
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.persistence.models import SimulationRecord
 
 logger = logging.getLogger(__name__)

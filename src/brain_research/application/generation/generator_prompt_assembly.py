@@ -39,8 +39,8 @@ from brain_research.application.generation.models import (
     GenerationResult,
 )
 from brain_research.domain.field_roles import GROUP_FIELDS
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpressionCoverage,
 )

@@ -17,14 +17,14 @@ from brain_research.domain.ast_evaluator import (
 from brain_research.domain.decorrelation import (
     check_in_memory_decorrelation,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     CandidateStatus,
-    ExternalOperation,
     ExternalOperationStatus,
     RunStatus,
     SubmissionStatus,
     utc_now,
 )
+from brain_research.domain.models_execution import ExternalOperation
 from brain_research.graph.nodes.common import (
     _with_event,
     logger,

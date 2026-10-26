@@ -3,7 +3,8 @@ from sqlalchemy.orm import Session
 
 from brain_research.application.sources import build_research_sources
 from brain_research.config import Settings
-from brain_research.domain.models import AlphaCandidate, CandidateStatus
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
 from brain_research.persistence.models import ResearchHypothesisRecord
 from brain_research.persistence.runtime import DomainStateRepository
@@ -18,7 +19,7 @@ def test_hypothesis_record_stores_packet_id(tmp_path):
     repo = DomainStateRepository(engine)
 
     # Save a run record first to satisfy FK if enabled
-    from brain_research.domain.models import RunStatus
+    from brain_research.domain.models_core import RunStatus
 
     repo.save_state(
         run_id="run-test-1",

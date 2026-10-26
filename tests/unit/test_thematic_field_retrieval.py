@@ -19,7 +19,7 @@ from brain_research.domain.alpha import (
     CatalogOperator,
     default_catalog,
 )
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_packet(

@@ -12,10 +12,8 @@ from brain_research.domain.memory_items import (
 from brain_research.domain.memory_semantic import (
     SemanticMemoryIndex,
 )
-from brain_research.domain.models import (
-    Experiment,
-    ResearchFinding,
-)
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_research import ResearchFinding
 
 if TYPE_CHECKING:
     from brain_research.domain.memory import ResearchMemory

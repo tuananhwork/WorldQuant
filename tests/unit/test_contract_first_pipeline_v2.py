@@ -8,16 +8,15 @@ from brain_research.application.pipeline_contracts import ResearchSourceGate
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate, HypothesisFormulation
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpectedDirection,
-    HypothesisFormulation,
     PipelineV2Mode,
     ResearchClaim,
     ResearchPacket,
     TransferabilityStatus,
-    utc_now,
 )
 from brain_research.graph.state import (
     GraphStateModel,

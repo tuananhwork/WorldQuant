@@ -13,15 +13,14 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
-    EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.autonomous import (
     _rank_candidate_variant,
     _rank_stabilization_is_warranted,

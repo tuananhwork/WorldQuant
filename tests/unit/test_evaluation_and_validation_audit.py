@@ -5,12 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateStatus,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import CandidateStatus, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.nodes.expression_nodes import _static_validate

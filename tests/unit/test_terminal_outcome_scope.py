@@ -1,11 +1,8 @@
 """Terminal outcomes describe the active attempt, not unrelated history."""
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    ResearchHypothesis,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import GraphStateModel, make_terminal_summary
 
 

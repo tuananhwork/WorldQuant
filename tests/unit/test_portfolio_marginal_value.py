@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    EvidenceProvenance,
-    FitnessMode,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import EvidenceProvenance, FitnessMode
+from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.domain.portfolio_correlation import CapabilityStatus
 from brain_research.domain.portfolio_fit import (
     LocalPortfolioNoveltyHook,

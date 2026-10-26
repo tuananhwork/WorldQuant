@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from brain_research.domain.alpha import (
     CatalogField,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentBinding,
     FieldIntentMap,

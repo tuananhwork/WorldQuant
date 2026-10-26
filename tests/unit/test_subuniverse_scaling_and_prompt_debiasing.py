@@ -10,9 +10,9 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    DiagnosticCategory,
-    ResearchHypothesis,
 )
+from brain_research.domain.models_execution import DiagnosticCategory
+from brain_research.domain.models_research import ResearchHypothesis
 
 
 def test_abstract_math_primitives_contains_subuniverse_scaling():

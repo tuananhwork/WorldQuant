@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.simulation_nodes import (
     _browser_simulate,
     _screening_simulate,

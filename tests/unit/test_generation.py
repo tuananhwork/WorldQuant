@@ -29,13 +29,11 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
     FieldIntentBinding,
     FieldIntentMap,
     HypothesisStatus,
@@ -44,7 +42,6 @@ from brain_research.domain.models import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
     TransferabilityStatus,
 )
 from brain_research.graph.autonomous import build_evaluation_reflection_feedback

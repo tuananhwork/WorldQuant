@@ -13,7 +13,8 @@ from brain_research.domain.alpha import (
     _extract_failed_checks_and_cues,
     default_catalog,
 )
-from brain_research.domain.models import ResearchClaim, ResearchPacket, utc_now
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def test_low_fitness_economic_cue_includes_turnover_tradeoff_dynamically():

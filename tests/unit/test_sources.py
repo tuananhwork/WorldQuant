@@ -14,7 +14,7 @@ from brain_research.application.sources import (
     parse_fred_csv,
     parse_sec_facts,
 )
-from brain_research.domain.models import ExpectedDirection, HorizonUnit
+from brain_research.domain.models_research import ExpectedDirection, HorizonUnit
 from brain_research.domain.research import EvidenceQuality, SourceArtifact
 
 SAMPLE_ARXIV_XML = """<?xml version="1.0" encoding="UTF-8"?>

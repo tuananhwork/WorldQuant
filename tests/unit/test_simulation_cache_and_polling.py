@@ -15,12 +15,8 @@ from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.agents.browser_agent import BrowserAgent
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationRequest,
-    SimulationResult,
-)
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
 from brain_research.persistence.runtime import QuotaGuard
 from brain_research.persistence.runtime_support import (
     create_runtime_engine,

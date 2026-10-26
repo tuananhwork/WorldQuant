@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import cast
 from unittest.mock import MagicMock
 
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
@@ -277,7 +277,7 @@ def test_expression_intent_guidance_strictly_subsets_allowed_fields() -> None:
         GeneratedAlphaBatch,
     )
     from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         FieldIntentBinding,
         FieldIntentMap,
         IntentMapStatus,

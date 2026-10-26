@@ -32,8 +32,9 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.models import (
-    CandidateExperiment,
+from brain_research.domain.models import CandidateExperiment
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpressionCoverage,
     ExpressionCoverageStatus,
@@ -42,7 +43,6 @@ from brain_research.domain.models import (
     MappingKind,
     ResearchHypothesis,
     ResearchPacket,
-    StrictModel,
     TransferabilityStatus,
 )
 from brain_research.domain.transformations import has_unconstrained_divide

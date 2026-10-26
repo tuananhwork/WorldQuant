@@ -6,8 +6,8 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    ExternalOperationStatus,
 )
+from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.state import GraphStateModel
 

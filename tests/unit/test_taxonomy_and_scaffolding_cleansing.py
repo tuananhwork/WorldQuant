@@ -8,7 +8,7 @@ from brain_research.application.context_compiler_support import (
 )
 from brain_research.application.generation import _format_prompt_fields
 from brain_research.domain.alpha import CatalogField, default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_scaffolding_packet() -> ResearchPacket:

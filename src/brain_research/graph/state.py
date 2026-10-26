@@ -16,35 +16,41 @@ from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS,
     AlphaCandidate,
-    AuditEvent,
     CandidateExperiment,
-    CanonicalHypothesisCard,
-    EvaluationDecision,
     ExperimentDecision,
     ExperimentDirective,
     ExperimentPlan,
-    ExpressionCoverage,
-    ExternalOperation,
+    ResearchDecision,
+)
+from brain_research.domain.models import TerminalSummary as DomainTerminalSummary
+from brain_research.domain.models_core import (
+    DEFAULT_SIMULATION_SETTINGS,
+    AuditEvent,
     ExternalOperationStatus,
     FailureContext,
+    PolicySnapshot,
+    RunStatus,
+    StrictModel,
+    utc_now,
+)
+from brain_research.domain.models_execution import (
+    EvaluationDecision,
+    ExternalOperation,
+    SimulationResult,
+    SubmissionRecord,
+    SubmissionRequest,
+)
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
+    ExpressionCoverage,
     FieldIntentMap,
     PipelineV2Mode,
-    PolicySnapshot,
-    ResearchDecision,
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    SimulationResult,
-    StrictModel,
-    SubmissionRecord,
-    SubmissionRequest,
-    utc_now,
 )
-from brain_research.domain.models import TerminalSummary as DomainTerminalSummary
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision

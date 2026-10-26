@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from brain_research.application.contracts import BrowserAdapter
-from brain_research.domain.models import (
+from brain_research.domain.models_execution import (
     SimulationRequest,
     SimulationResult,
     SubmissionRecord,

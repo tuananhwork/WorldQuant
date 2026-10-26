@@ -18,13 +18,9 @@ from brain_research.application.optimizer_support import (
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 
 
 def test_calculate_composite_fitness_score_v2_rewards_passed_and_margin() -> None:

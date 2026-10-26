@@ -14,13 +14,15 @@ from brain_research.application.contracts import (
 from brain_research.application.orchestration_guards import (
     FailureController,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     SCREENING_SIMULATION_SETTINGS,
     CandidateStatus,
     ExecutionMode,
-    ExternalOperation,
     ExternalOperationStatus,
     RunStatus,
+)
+from brain_research.domain.models_execution import (
+    ExternalOperation,
     SimulationRequest,
     SimulationResult,
 )

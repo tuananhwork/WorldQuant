@@ -13,13 +13,9 @@ from pydantic import SecretStr
 from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationRequest,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
 from brain_research.graph.autonomous import (
     _browser_simulate,
     _dedupe,

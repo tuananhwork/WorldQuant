@@ -16,16 +16,16 @@ from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentDecision,
-    ExternalOperationStatus,
-    ResearchClaim,
-    ResearchPacket,
-    RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_core import (
+    CandidateStatus,
+    ExecutionMode,
+    ExternalOperationStatus,
+    RunStatus,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.autonomous import (
     _dedupe,
     _evaluate,

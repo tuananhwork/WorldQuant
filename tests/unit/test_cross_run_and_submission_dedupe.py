@@ -4,11 +4,8 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateStatus,
-    utc_now,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import CandidateStatus, utc_now
 from brain_research.graph.autonomous import _dedupe
 from brain_research.graph.state import initial_state
 from brain_research.persistence.models import Base, RunRecord

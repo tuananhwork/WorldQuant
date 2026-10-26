@@ -23,17 +23,15 @@ from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
     evaluate_simulation,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     SCREENING_SIMULATION_SETTINGS,
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
     PolicySnapshot,
-    ResearchClaim,
-    ResearchPacket,
-    SimulationRequest,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.robustness import RobustnessStatus
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import initial_state

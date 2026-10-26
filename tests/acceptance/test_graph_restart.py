@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
-from brain_research.domain.models import ExternalOperationStatus
+from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.graph.state import initial_state
 from brain_research.graph.workflow import build_workflow
 

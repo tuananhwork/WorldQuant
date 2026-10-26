@@ -13,8 +13,8 @@ from unittest.mock import MagicMock
 
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
-from brain_research.domain.models import (
-    DataCartographyContract,
+from brain_research.domain.models import DataCartographyContract
+from brain_research.domain.models_research import (
     ExpectedDirection,
     Horizon,
     HorizonUnit,
@@ -198,7 +198,7 @@ def test_cartography_nodes_updates_both_candidate_and_allocation_candidate_field
 def test_generator_consumes_selected_prompt_fields_directly():
     """AlphaGenerator must consume selected_prompt_fields directly when provided, without re-running passive selection."""
     from brain_research.application.generation.generator import AlphaGenerator
-    from brain_research.domain.models import ResearchPacket
+    from brain_research.domain.models_research import ResearchPacket
 
     catalog = _build_test_catalog()
     mock_client = MagicMock()

@@ -6,12 +6,9 @@ from unittest.mock import MagicMock
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ResearchClaim,
-    ResearchPacket,
-    RunStatus,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.state import GraphState
 
@@ -41,7 +38,7 @@ def test_expression_agent_does_not_inject_rank_variant() -> None:
 
     from datetime import datetime, timezone
 
-    from brain_research.domain.models import ResearchClaim
+    from brain_research.domain.models_research import ResearchClaim
 
     packet = ResearchPacket(
         packet_id="pkt-1",

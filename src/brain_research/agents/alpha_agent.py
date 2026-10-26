@@ -31,10 +31,9 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateExperiment,
     CandidateSimulation,
-    ResearchHypothesis,
-    ResearchPacket,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
 
 logger = logging.getLogger(__name__)
 

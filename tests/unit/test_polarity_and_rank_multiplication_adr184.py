@@ -9,7 +9,8 @@ Verifies:
 from brain_research.application.generation.feedback import lint_prompt_compliance
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket, utc_now
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _build_test_packet() -> ResearchPacket:

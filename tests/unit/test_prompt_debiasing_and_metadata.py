@@ -36,17 +36,17 @@ from brain_research.domain.catalog_inference import (
     infer_field_nature,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
 )
 
 

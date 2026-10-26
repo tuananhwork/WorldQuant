@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from brain_research.domain.field_roles import GROUP_FIELDS_WITH_CURRENCY
-from brain_research.domain.models import StrictModel, utc_now
+from brain_research.domain.models_core import StrictModel, utc_now
 
 
 def compute_effective_independent_count(

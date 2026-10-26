@@ -15,11 +15,8 @@ from brain_research.domain.evaluation import (
     DiagnosticReport,
 )
 from brain_research.domain.memory_semantic import extract_expression_fields
-from brain_research.domain.models import (
-    Experiment,
-    ResearchFinding,
-    ResearchHypothesis,
-)
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_research import ResearchFinding, ResearchHypothesis
 from brain_research.llm_contracts.base import LLMClientProtocol
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.synthesis import (

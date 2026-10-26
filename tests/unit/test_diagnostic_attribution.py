@@ -19,12 +19,11 @@ from brain_research.domain.memory_items import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    ExecutionMode,
     ExperimentType,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
 )
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 
 # ============================================================================
 # 1. AST Division & Denominator Extraction

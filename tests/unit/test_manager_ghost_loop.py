@@ -12,13 +12,10 @@ These tests follow TDD Red-Green-Refactor pattern.
 
 from brain_research.application.manager import ResearchManager
 from brain_research.domain.manager import ResearchAction
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
-    ResearchGoal,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.models_execution import EvaluationDecision
+from brain_research.domain.models_research import ResearchGoal
 from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
 
 

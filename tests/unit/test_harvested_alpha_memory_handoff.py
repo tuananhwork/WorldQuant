@@ -9,13 +9,15 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
+)
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
     PolicySnapshot,
-    ResearchHypothesis,
     RunStatus,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,

@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from brain_research.domain.models import AlphaCandidate, CandidateStatus
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.nodes.expression_nodes import _static_validate
 from brain_research.graph.nodes.persistence_nodes import _route_after_expression
 from brain_research.llm_contracts.cartography.schemas import (

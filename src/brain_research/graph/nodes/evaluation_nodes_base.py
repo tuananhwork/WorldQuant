@@ -8,10 +8,9 @@ from typing import TYPE_CHECKING, Any
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    EvaluationDecision,
     ExperimentType,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
@@ -19,7 +18,8 @@ from brain_research.graph.state import (
 
 if TYPE_CHECKING:
     from brain_research.domain.evaluation import EvaluationPolicy
-    from brain_research.domain.models import DiagnosticFeedback, FailureContext
+    from brain_research.domain.models_core import FailureContext
+    from brain_research.domain.models_execution import DiagnosticFeedback
 logger = logging.getLogger(__name__)
 
 

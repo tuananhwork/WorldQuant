@@ -12,20 +12,23 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    CanonicalHypothesisCard,
     DataCartographyConceptMapping,
     DataCartographyContract,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentDecision,
+)
+from brain_research.domain.models_core import (
+    CandidateStatus,
+    ExecutionMode,
     ExternalOperationStatus,
+    RunStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    SimulationResult,
-    utc_now,
 )
 from brain_research.graph.nodes.decision_promotion import (
     _optimize_agent,
@@ -542,7 +545,7 @@ def test_finding6_hypothesis_queue_fallback_populates_selected_prompt_fields() -
     """Finding 6: When _handle_hypothesis_queue_fallback pops the next supported hypothesis from hypothesis_queue,
     selected_prompt_fields is populated from new_intent_map.bindings rather than left empty.
     """
-    from brain_research.domain.models import PipelineV2Mode
+    from brain_research.domain.models_research import PipelineV2Mode
     from brain_research.graph.nodes.hypothesis_nodes import (
         _handle_hypothesis_queue_fallback,
     )
@@ -583,7 +586,7 @@ def test_finding8b_harvester_mode_blocks_known_self_correlated_alpha() -> None:
     must be blocked before being persisted to submission_store as HARVESTED.
     """
     from brain_research.domain.memory import ResearchMemory
-    from brain_research.domain.models import PolicySnapshot
+    from brain_research.domain.models_core import PolicySnapshot
 
     expr = "group_neutralize(rank(close), subindustry)"
     memory = ResearchMemory()
@@ -1199,7 +1202,7 @@ def test_trace2_finding_c_refinement_prompt_enforces_numeric_bounds_and_skips_fu
 
 def test_trace3_finding_queue_pop_clears_quarantined_fields() -> None:
     """Quarantine is scoped to one hypothesis: popping the next queued hypothesis resets it."""
-    from brain_research.domain.models import PipelineV2Mode
+    from brain_research.domain.models_research import PipelineV2Mode
     from brain_research.graph.nodes.hypothesis_nodes import (
         _handle_hypothesis_queue_fallback,
     )
@@ -1318,7 +1321,7 @@ def test_trace4_finding_budget_expired_routes_to_persist_memory_after_decision()
     """_route_after_research_decision must immediately route to persist_memory when budget expired."""
     from datetime import datetime, timedelta, timezone
 
-    from brain_research.domain.models import PolicySnapshot, RunLimits
+    from brain_research.domain.models_core import PolicySnapshot, RunLimits
     from brain_research.graph.nodes.persistence_routes import (
         _route_after_research_decision,
     )
@@ -1351,9 +1354,8 @@ def test_trace4_finding_budget_expired_skips_modeler_refinement():
         AlphaCandidate,
         CandidateEvaluation,
         CandidateSimulation,
-        PolicySnapshot,
-        RunLimits,
     )
+    from brain_research.domain.models_core import PolicySnapshot, RunLimits
     from brain_research.llm_contracts.strategist.schemas import (
         StrategicDecisionType,
         SynthesisReflectionDecision,
@@ -1420,7 +1422,7 @@ def test_trace4_finding_budget_expired_blocks_expression_and_cartography_nodes()
     from datetime import datetime, timedelta, timezone
     from unittest.mock import MagicMock
 
-    from brain_research.domain.models import PolicySnapshot, RunLimits
+    from brain_research.domain.models_core import PolicySnapshot, RunLimits
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
     from brain_research.graph.nodes.expression_nodes import _expression_agent
 
@@ -1449,11 +1451,8 @@ def test_trace4_finding_budget_expired_blocks_expression_and_cartography_nodes()
 
 def test_trace5_finding_ensure_horizon_change_reason_synthesizes_reason_when_horizon_differs():
     """_ensure_horizon_change_reason must synthesize a reason when horizon differs and reason is empty."""
-    from brain_research.domain.models import (
-        Horizon,
-        HorizonUnit,
-        HypothesisFormulation,
-    )
+    from brain_research.domain.models import HypothesisFormulation
+    from brain_research.domain.models_research import Horizon, HorizonUnit
     from brain_research.graph.nodes.hypothesis_nodes_support import (
         _ensure_horizon_change_reason,
     )
@@ -1490,11 +1489,10 @@ def test_trace5_finding_hypothesis_system_prompt_instructs_horizon_change_reason
 def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_horizon_change_reason():
     """_hypothesis_agent must not drop extra batch formulation when horizon_change_reason is empty."""
     from brain_research.domain.models import (
-        Horizon,
-        HorizonUnit,
         HypothesisFormulation,
         ResearchHypothesisBatch,
     )
+    from brain_research.domain.models_research import Horizon, HorizonUnit
     from brain_research.graph.autonomous import _hypothesis_agent
     from brain_research.graph.state import initial_state
 
@@ -1549,11 +1547,11 @@ def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_h
 
 def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_horizon_change():
     """_build_hypothesis_from_formulation must reconcile falsification windows on horizon changes rather than raise."""
-    from brain_research.domain.models import (
+    from brain_research.domain.models import HypothesisFormulation
+    from brain_research.domain.models_research import (
         FalsificationCriterion,
         Horizon,
         HorizonUnit,
-        HypothesisFormulation,
     )
     from brain_research.graph.nodes.hypothesis_formulation import (
         _build_hypothesis_from_formulation,
@@ -1608,11 +1606,13 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
     """hypothesis_nodes must pass evaluation_policy to _build_hypothesis_from_formulation for policy thresholds."""
     from brain_research.domain.evaluation import EvaluationPolicy
     from brain_research.domain.models import (
+        HypothesisFormulation,
+        ResearchHypothesisBatch,
+    )
+    from brain_research.domain.models_research import (
         FalsificationCriterion,
         Horizon,
         HorizonUnit,
-        HypothesisFormulation,
-        ResearchHypothesisBatch,
     )
     from brain_research.graph.autonomous import _hypothesis_agent
     from brain_research.graph.state import initial_state
@@ -1674,7 +1674,8 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
 
 def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_failed():
     """_persist_memory must recover to RUNNING if queue has items, or transition to COMPLETED_WITHOUT_SUBMISSION on GENERATION_FAILED."""
-    from brain_research.domain.models import ResearchHypothesis, RunStatus
+    from brain_research.domain.models_core import RunStatus
+    from brain_research.domain.models_research import ResearchHypothesis
     from brain_research.graph.nodes.persistence_nodes import _persist_memory
     from brain_research.graph.nodes.persistence_routes import _route_after_persist
     from brain_research.graph.state import GraphStateModel
@@ -1749,10 +1750,8 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
         AlphaCandidate,
         CandidateEvaluation,
         CandidateSimulation,
-        PolicySnapshot,
-        RunLimits,
-        RunStatus,
     )
+    from brain_research.domain.models_core import PolicySnapshot, RunLimits, RunStatus
     from brain_research.graph.nodes.decision_promotion import _optimize_agent
     from brain_research.graph.state import initial_state
 
@@ -1856,7 +1855,8 @@ def test_trace10_finding_expression_agent_clears_candidate_on_llm_failure():
     """expression_agent must set candidate=None, candidate_batch=[], candidate_queue=[] on LLM failure when queue is empty."""
     from unittest.mock import MagicMock
 
-    from brain_research.domain.models import AlphaCandidate, CandidateStatus, RunStatus
+    from brain_research.domain.models import AlphaCandidate
+    from brain_research.domain.models_core import CandidateStatus, RunStatus
     from brain_research.graph.nodes.expression_nodes import _expression_agent
     from brain_research.graph.state import initial_state
 
@@ -1892,7 +1892,8 @@ def test_trace10_finding_expression_agent_clears_candidate_on_llm_failure():
 
 def test_trace10_finding_route_after_expression_routes_failed_status_and_duplicate_to_persist():
     """_route_after_expression must route to persist_memory when status is FAILED or candidate status is DUPLICATE."""
-    from brain_research.domain.models import AlphaCandidate, CandidateStatus, RunStatus
+    from brain_research.domain.models import AlphaCandidate
+    from brain_research.domain.models_core import CandidateStatus, RunStatus
     from brain_research.graph.nodes.persistence_nodes import _route_after_expression
 
     dup_cand = AlphaCandidate(
@@ -1920,7 +1921,8 @@ def test_trace10_finding_route_after_expression_routes_failed_status_and_duplica
 
 def test_trace10_finding_static_validate_sets_running_status_on_valid_candidate():
     """_static_validate must ensure status=RUNNING and clear transient errors when validation passes."""
-    from brain_research.domain.models import AlphaCandidate, CandidateStatus, RunStatus
+    from brain_research.domain.models import AlphaCandidate
+    from brain_research.domain.models_core import CandidateStatus, RunStatus
     from brain_research.graph.nodes.expression_nodes import _static_validate
     from brain_research.graph.state import initial_state
 
@@ -2009,10 +2011,9 @@ def test_trace21_finding_modeler_emits_concentrated_weight_actionable_directive(
         AlphaCandidate,
         CandidateEvaluation,
         CandidateSimulation,
-        ExecutionMode,
-        ExternalOperationStatus,
-        ResearchHypothesis,
     )
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_research import ResearchHypothesis
 
     catalog = default_catalog()
     mock_client = MagicMock()
@@ -2102,6 +2103,8 @@ def test_trace24_finding_optimize_agent_handles_engine_exception_without_crashin
         AlphaCandidate,
         CandidateEvaluation,
         CandidateSimulation,
+    )
+    from brain_research.domain.models_core import (
         ExecutionMode,
         ExternalOperationStatus,
         PolicySnapshot,
@@ -2167,7 +2170,7 @@ def test_trace26_finding_post_simulations_retries_concurrent_slot_limit_and_uses
 
     from brain_research.adapters.direct_api import BrainDirectApiAdapter
     from brain_research.config import Settings
-    from brain_research.domain.models import SimulationRequest
+    from brain_research.domain.models_execution import SimulationRequest
 
     attempts = 0
 
@@ -2287,9 +2290,9 @@ def test_trace32_finding_hypothesis_queue_fallback_synchronizes_experiment_plan_
     from datetime import datetime, timezone
 
     from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import (
+    from brain_research.domain.models import ExperimentPlan
+    from brain_research.domain.models_research import (
         ExpectedDirection,
-        ExperimentPlan,
         FalsificationCriterion,
         Horizon,
         HorizonUnit,

@@ -10,12 +10,12 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import _format_compact_experiment_feedback
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     ResearchClaim,
     ResearchGoal,
     ResearchPacket,

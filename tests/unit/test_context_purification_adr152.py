@@ -17,7 +17,8 @@ from brain_research.agents.alpha.modeler import AlphaModeler
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.generation.formatting import _select_prompt_fields
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import ResearchClaim, ResearchPacket, utc_now
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 @pytest.fixture

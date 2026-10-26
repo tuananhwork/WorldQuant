@@ -28,17 +28,18 @@ from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.memory_items import ContextualPattern
-from brain_research.domain.models import (
+from brain_research.domain.models import CandidateExperiment, ExperimentDecision
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    CandidateExperiment,
-    ExperimentDecision,
     PolicySnapshot,
-    ResearchFinding,
-    ResearchHypothesis,
-    ResearchPacket,
     RunLimits,
     RunStatus,
     SubmissionStatus,
+)
+from brain_research.domain.models_research import (
+    ResearchFinding,
+    ResearchHypothesis,
+    ResearchPacket,
 )
 from brain_research.graph.autonomous import build_autonomous_workflow
 from brain_research.graph.state import GraphStateModel, initial_state

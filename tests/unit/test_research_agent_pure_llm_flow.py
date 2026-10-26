@@ -12,7 +12,7 @@ from brain_research.application.research_synthesis import (
 from brain_research.config import load_settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     ResearchPacket,

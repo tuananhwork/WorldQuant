@@ -9,7 +9,7 @@ from brain_research.application.generation import (
     synthesize_remediation_directives,
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def test_ts_regression_lag_zero_passes() -> None:

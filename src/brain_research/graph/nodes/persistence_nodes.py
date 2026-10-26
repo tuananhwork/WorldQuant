@@ -9,7 +9,7 @@ from typing import Literal
 from brain_research.application.routing_policy import (
     evaluation_belongs_to_candidate,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExternalOperationStatus,
     RunStatus,

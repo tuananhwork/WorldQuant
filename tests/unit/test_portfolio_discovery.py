@@ -10,12 +10,9 @@ from brain_research.application.planner import ExperimentPlanner
 from brain_research.application.promotion import PromotionService
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.cartography import FactorCartography
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    Experiment,
-    ResearchHypothesis,
-)
+from brain_research.domain.models import AlphaCandidate, Experiment
+from brain_research.domain.models_execution import EvaluationDecision
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.portfolio_correlation import (
     CapabilityStatus,
     CorrelationEngine,

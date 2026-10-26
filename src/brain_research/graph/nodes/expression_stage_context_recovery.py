@@ -7,15 +7,13 @@ from typing import Any, cast
 from brain_research.application.llm import LLMContractError
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import ExpressionCompiler, resolve_active_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateStatus,
+from brain_research.domain.models import AlphaCandidate, ExperimentType
+from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    ExperimentType,
     HypothesisStatus,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
 )
 from brain_research.graph.nodes.common import (
     _allocation_candidate_fields,

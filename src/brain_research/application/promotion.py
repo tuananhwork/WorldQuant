@@ -7,12 +7,9 @@ meet all quality, robustness, and portfolio criteria before promotion.
 from __future__ import annotations
 
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    Experiment,
-    ResearchPacket,
-)
+from brain_research.domain.models import AlphaCandidate, Experiment
+from brain_research.domain.models_execution import EvaluationDecision
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import (
     AlphaPromotionPolicy,

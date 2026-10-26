@@ -24,15 +24,13 @@ from brain_research.domain.ledger import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
     ExperimentDecision,
     ExperimentType,
     ResearchDecision,
-    ResearchHypothesis,
-    SimulationResult,
-    StrictModel,
 )
+from brain_research.domain.models_core import CandidateStatus, StrictModel
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.robustness import (
     DeflatedSharpeCalculator,
     RobustnessAnalyzer,

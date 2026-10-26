@@ -5,7 +5,7 @@ from __future__ import annotations
 from brain_research.application.generation.feedback import lint_prompt_compliance
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentBinding,
     FieldIntentMap,

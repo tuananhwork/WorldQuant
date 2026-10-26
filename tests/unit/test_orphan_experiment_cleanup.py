@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from brain_research.domain.models import utc_now
+from brain_research.domain.models_core import utc_now
 from brain_research.persistence.models import (
     Base,
     CandidateRecord,

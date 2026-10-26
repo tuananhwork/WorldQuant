@@ -9,10 +9,7 @@ from brain_research.application import routing_policy
 from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
 )
-from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS,
-    RunStatus,
-)
+from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.graph.nodes.common import (
     _bind_candidate_to_current_contract,
@@ -164,10 +161,8 @@ class _OptimizeStage:
     def _apply_improved_candidate(self, out: Any) -> None:
         if not self.result.improved or self.result.best_candidate is None:
             return
-        from brain_research.domain.models import (
-            CandidateExperiment,
-            CandidateStatus,
-        )
+        from brain_research.domain.models import CandidateExperiment
+        from brain_research.domain.models_core import CandidateStatus
 
         self.eval_status = (
             CandidateStatus.EVALUATED

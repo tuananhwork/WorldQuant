@@ -18,12 +18,10 @@ from brain_research.application.planner import detect_stagnation as detect_stagn
 from brain_research.domain.evaluation import (
     DiagnosticReport,
 )
-from brain_research.domain.models import (
-    Experiment,
-    ResearchHypothesis,
-    StrictModel,
-    SubUniverseRiskSummary,
-)
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_execution import SubUniverseRiskSummary
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.synthesis import (
     SynthesisReflection as SynthesisReflection,

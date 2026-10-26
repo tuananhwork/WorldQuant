@@ -10,10 +10,10 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    CandidateStatus,
     RefinedAlphaCandidate,
     SyntaxRepairResponse,
 )
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.nodes.expression_nodes import _static_validate
 from brain_research.graph.state import GraphStateModel
 

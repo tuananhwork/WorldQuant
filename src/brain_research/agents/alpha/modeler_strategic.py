@@ -28,11 +28,10 @@ from brain_research.domain.models import (
     AlphaRefinementResponse,
     CandidateEvaluation,
     CandidateSimulation,
-    ResearchHypothesis,
-    ResearchPacket,
     SyntaxRepairResponse,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
 from brain_research.domain.transformations import (
     has_unconstrained_divide,
 )

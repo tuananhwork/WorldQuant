@@ -2,10 +2,8 @@
 
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateStatus,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.nodes.expression_nodes import _dedupe
 from brain_research.graph.state import GraphStateModel
 

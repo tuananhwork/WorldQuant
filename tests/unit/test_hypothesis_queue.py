@@ -13,14 +13,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
+from brain_research.domain.models_research import (
     EvidenceQuality,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     ResearchHypothesis,
-    ResearchHypothesisBatch,
     ResearchPacket,
 )
 from brain_research.domain.research import SourceArtifact
@@ -250,8 +249,8 @@ def test_hypothesis_queue_invalid_item_skips():
 
 
 def test_candidate_queue_resumes_on_simulation_failure() -> None:
-    from brain_research.domain.models import (
-        AlphaCandidate,
+    from brain_research.domain.models import AlphaCandidate
+    from brain_research.domain.models_core import (
         CandidateStatus,
         ExternalOperationStatus,
     )
@@ -325,7 +324,7 @@ def test_hypothesis_queue_pop_populates_supporting_claim_ids():
 
 def test_expression_agent_queue_recovery_on_generation_blocked():
     """Verify _expression_agent pops next queued hypothesis on candidate generation failure."""
-    from brain_research.domain.models import RunStatus
+    from brain_research.domain.models_core import RunStatus
     from brain_research.graph.autonomous import (
         _expression_agent,
         _route_after_expression,
@@ -393,7 +392,10 @@ def test_research_agent_cross_run_memory_deduplication():
     from brain_research.agents.research_agent import ResearchAgent
     from brain_research.config import load_settings
     from brain_research.domain.memory import ResearchMemory
-    from brain_research.domain.models import ResearchFinding, ResearchHypothesis
+    from brain_research.domain.models_research import (
+        ResearchFinding,
+        ResearchHypothesis,
+    )
 
     settings = load_settings()
     mem = ResearchMemory(

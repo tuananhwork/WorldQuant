@@ -21,12 +21,9 @@ from brain_research.application.service_run_once_flow import (
     _AutonomousRunServiceRunOnceFlow,
 )
 from brain_research.application.sources import build_research_sources
-from brain_research.domain.models import (
-    CandidateExperiment,
-    ResearchHypothesis,
-    ResearchPacket,
-    RunStatus,
-)
+from brain_research.domain.models import CandidateExperiment
+from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
 from brain_research.graph.state import GraphStateModel
 from brain_research.graph.workflow import _with_event
 from brain_research.persistence.checkpoint import sqlite_checkpointer

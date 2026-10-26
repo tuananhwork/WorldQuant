@@ -12,10 +12,8 @@ import numpy as np
 
 from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.field_roles import GROUP_FIELDS
-from brain_research.domain.models import (
-    Experiment,
-    ResearchFinding,
-)
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_research import ResearchFinding
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 logger = logging.getLogger(__name__)

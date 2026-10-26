@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from brain_research.application.analysis import SynthesisReflection
 from brain_research.application.analysis_synthesis import _build_reflection_prompt
-from brain_research.domain.models import ResearchHypothesis
+from brain_research.domain.models_research import ResearchHypothesis
 
 
 def test_synthesis_reflection_truncates_and_cleans_100_tags():

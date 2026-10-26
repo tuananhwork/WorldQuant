@@ -16,7 +16,7 @@ from brain_research.domain.manager import (
     ResearchOpportunity,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     HypothesisStatus,
     ResearchGoal,
     ResearchHypothesis,
@@ -114,7 +114,7 @@ def test_research_manager_allocates_opportunity_when_hypotheses_exhausted() -> N
 def test_fresh_packet_without_ranked_theme_gets_packet_derived_opportunity(
     monkeypatch,
 ) -> None:
-    from brain_research.domain.models import ResearchPacket
+    from brain_research.domain.models_research import ResearchPacket
 
     manager = ResearchManager(
         memory=ResearchMemory(), budget=ResearchBudget(max_total_experiments=10)

@@ -19,18 +19,20 @@ from brain_research.domain.manager import (
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
-    CanonicalHypothesisCard,
     ExperimentDecision,
     ExperimentPlan,
     HypothesisFormulation,
-    HypothesisStatus,
     ResearchDecision,
+    ResearchHypothesisBatch,
+)
+from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
+    HypothesisStatus,
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
-    ResearchHypothesisBatch,
     ResearchPacket,
-    RunStatus,
 )
 from brain_research.graph.nodes.common import (
     _research_memory_from_payload,

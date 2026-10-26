@@ -10,11 +10,11 @@ from brain_research.domain.models import (
     AlphaCandidate,
     AlphaRefinementResponse,
     RefinedAlphaCandidate,
-    ResearchHypothesis,
     StrategicDecisionType,
     StrategicDirective,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.common import safe_candidate_id
 
 

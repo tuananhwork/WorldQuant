@@ -8,11 +8,11 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.application.pipeline_intent_phases import _norm
-from brain_research.domain.models import (
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ResearchHypothesis,
     ResearchPacket,
-    StrictModel,
 )
 
 logger = logging.getLogger(__name__)

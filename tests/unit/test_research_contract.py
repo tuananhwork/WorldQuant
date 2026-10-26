@@ -9,7 +9,7 @@ from brain_research.application.research import (
     LeakagePolicyError,
     ResearchPacketBuilder,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     FalsificationCriterion,

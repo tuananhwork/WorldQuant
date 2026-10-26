@@ -8,15 +8,13 @@ import json
 from unittest.mock import MagicMock
 
 from brain_research.agents.alpha.modeler import AlphaModeler
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateEvaluation,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate, CandidateEvaluation
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.autonomous import (
     _research_decision,
     _route_after_research_decision,

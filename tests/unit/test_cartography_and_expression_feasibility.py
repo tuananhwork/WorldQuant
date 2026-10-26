@@ -23,9 +23,11 @@ from brain_research.domain.manager import ResearchAction
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    CanonicalHypothesisCard,
     ExperimentDecision,
+)
+from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
     FieldIntentMap,
     HypothesisStatus,
     IntentMapStatus,

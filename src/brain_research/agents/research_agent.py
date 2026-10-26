@@ -15,7 +15,7 @@ from brain_research.application.research import (
     SourceCollector,
 )
 from brain_research.config import Settings
-from brain_research.domain.models import EvidenceQuality, ResearchPacket
+from brain_research.domain.models_research import EvidenceQuality, ResearchPacket
 from brain_research.domain.research import (
     HypothesisContract,
     MultiFactorCategory,

@@ -4,16 +4,17 @@ from langgraph.graph import END
 
 from brain_research.domain.models import (
     AlphaCandidate,
-    CandidateStatus,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentDecision,
     ExperimentPlan,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_core import (
+    CandidateStatus,
+    ExecutionMode,
+    ExternalOperationStatus,
+    RunStatus,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.autonomous import _research_decision, _route_after_persist
 from brain_research.graph.state import GraphStateModel
 

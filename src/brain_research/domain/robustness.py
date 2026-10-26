@@ -31,13 +31,8 @@ from brain_research.domain.ledger import (
     TrialAccountingPolicy,
     TrialAccountingResult,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    Experiment,
-    StrictModel,
-    utc_now,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment, Experiment
+from brain_research.domain.models_core import StrictModel, utc_now
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio import PortfolioEvaluator
 from brain_research.domain.portfolio_correlation import CapabilityStatus

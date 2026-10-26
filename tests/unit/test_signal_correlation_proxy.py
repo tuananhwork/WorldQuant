@@ -16,10 +16,8 @@ from brain_research.application.submission import (
     SubmissionBlockedError,
     SubmissionService,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    SubmissionRequest,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_execution import SubmissionRequest
 from brain_research.domain.portfolio import PortfolioManager, SignalCorrelationMemory
 from brain_research.domain.portfolio_correlation import check_signal_correlation
 
@@ -31,7 +29,8 @@ class DummyBrowserAdapter:
         self.submitted_requests: list[SubmissionRequest] = []
 
     def submit(self, request: SubmissionRequest):
-        from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+        from brain_research.domain.models_core import SubmissionStatus
+        from brain_research.domain.models_execution import SubmissionRecord
 
         self.submitted_requests.append(request)
         return SubmissionRecord(

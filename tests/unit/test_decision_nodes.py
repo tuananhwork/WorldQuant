@@ -10,16 +10,17 @@ from brain_research.domain.models import (
     AlphaRefinementResponse,
     CandidateExperiment,
     CandidateSimulation,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentDecision,
-    ExternalOperationStatus,
     RefinedAlphaCandidate,
-    ResearchHypothesis,
-    RunStatus,
-    SimulationResult,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    RunStatus,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.decision_nodes import (
     _inner_research_decision_impl,
     _research_decision,
@@ -373,7 +374,7 @@ def test_circuit_breaker_flushes_queue_and_never_falls_back_to_valid_queue() -> 
 
 def test_new_hypothesis_clears_prompt_bloat_context() -> None:
     """When NEW_HYPOTHESIS is decided, reflection_directives, diagnostic_culprits, and failure_context are wiped."""
-    from brain_research.domain.models import FailureContext
+    from brain_research.domain.models_core import FailureContext
 
     class MockStrategistNewHyp:
         client = object()

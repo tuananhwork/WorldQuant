@@ -15,10 +15,10 @@ from brain_research.application.routing_policy import (
 from brain_research.domain.manager import (
     ResearchAction,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models import ExperimentDecision
+from brain_research.domain.models_core import (
     AuditEvent,
     CandidateStatus,
-    ExperimentDecision,
     ExternalOperationStatus,
     RunStatus,
 )

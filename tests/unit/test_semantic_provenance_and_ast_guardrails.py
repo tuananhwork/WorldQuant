@@ -11,15 +11,17 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    CandidateStatus,
-    ExecutionMode,
     Experiment,
-    ExternalOperationStatus,
-    ResearchHypothesis,
     StrategicDecisionType,
     StrategicDirective,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import (
+    CandidateStatus,
+    ExecutionMode,
+    ExternalOperationStatus,
+)
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import GraphState, GraphStateModel
 from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PROMPT
 from brain_research.llm_contracts.refinement.prompts import (

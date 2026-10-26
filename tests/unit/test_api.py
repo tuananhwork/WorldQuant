@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import brain_research.api as api_module
 from brain_research.api import create_app
 from brain_research.config import Settings
-from brain_research.domain.models import RunStatus
+from brain_research.domain.models_core import RunStatus
 from brain_research.graph.state import GraphStateModel
 
 

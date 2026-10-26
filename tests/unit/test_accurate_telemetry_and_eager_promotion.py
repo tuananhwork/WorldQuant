@@ -9,10 +9,10 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    ExternalOperationStatus,
     StrategicDecisionType,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.graph.nodes.decision_promotion import _robustness_agent
 from brain_research.graph.nodes.persistence_routes import (
     _route_after_manager,

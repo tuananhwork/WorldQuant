@@ -10,11 +10,9 @@ from pydantic import SecretStr
 
 from brain_research.adapters.direct_api.adapter import BrainDirectApiAdapter
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExternalOperationStatus,
-    SimulationRequest,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationRequest
 
 
 def _make_mock_client(handler) -> httpx.Client:

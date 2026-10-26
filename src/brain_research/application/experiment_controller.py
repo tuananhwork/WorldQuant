@@ -10,9 +10,9 @@ from brain_research.domain.models import (
     ExperimentBranch,
     ExperimentDecision,
     ExperimentDirective,
-    ResearchFinding,
-    StrictModel,
 )
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import ResearchFinding
 
 
 class ControllerInput(StrictModel):

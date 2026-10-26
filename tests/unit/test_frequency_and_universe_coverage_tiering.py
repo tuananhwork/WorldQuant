@@ -35,7 +35,7 @@ from brain_research.domain.alpha import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     Horizon,
     HorizonUnit,
     ResearchClaim,

@@ -9,12 +9,8 @@ from brain_research.application.generation.models import (
     GenerationRequest,
 )
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    ExpressionCoverage,
-    ResearchPacket,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_research import ExpressionCoverage, ResearchPacket
 from brain_research.llm_contracts.generation import (
     AlphaGenerationInput,
     AlphaGenerationTask,

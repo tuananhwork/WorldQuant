@@ -19,11 +19,8 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
 )
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    ExternalOperationStatus,
-    SimulationRequest,
-    SubmissionRequest,
-)
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationRequest, SubmissionRequest
 from brain_research.persistence.runtime import QuotaExceededError
 
 logger = logging.getLogger(__name__)

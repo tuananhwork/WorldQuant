@@ -1,16 +1,14 @@
 """Unit tests for Decision 92: eliminating candidate queue pollution on mutation and clean decision routing."""
 
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate, ExperimentDecision
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     ExecutionMode,
-    ExperimentDecision,
     ExternalOperationStatus,
-    ResearchHypothesis,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphStateModel, initial_state
@@ -140,6 +138,8 @@ def test_manager_prioritizes_fresh_packet_over_old_active_hypotheses():
         AlphaCandidate,
         CandidateExperiment,
         ExperimentType,
+    )
+    from brain_research.domain.models_research import (
         ResearchGoal,
         ResearchHypothesis,
         ResearchPacket,
@@ -175,7 +175,7 @@ def test_manager_prioritizes_fresh_packet_over_old_active_hypotheses():
 
     from datetime import datetime, timezone
 
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         ExpectedDirection,
         Horizon,
         HorizonUnit,

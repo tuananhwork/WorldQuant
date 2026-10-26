@@ -18,17 +18,18 @@ from brain_research.domain.alpha import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     FalsificationCriterion,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
-    utc_now,
 )
 from brain_research.graph.nodes.decision_nodes import _research_decision_impl
 from brain_research.graph.state import GraphStateModel

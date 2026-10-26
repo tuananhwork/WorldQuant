@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 
 from brain_research.application.context_compiler import retrieve_semantic_fields
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    HypothesisFormulation,
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,

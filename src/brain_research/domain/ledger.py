@@ -18,7 +18,7 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.models import StrictModel, utc_now
+from brain_research.domain.models_core import StrictModel, utc_now
 
 
 class LedgerEventType(StrEnum):

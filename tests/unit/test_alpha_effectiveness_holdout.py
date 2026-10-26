@@ -6,13 +6,13 @@ from brain_research.domain.evaluation import (
     evaluate_simulation,
     evaluate_submission_qualification,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     EvidenceProvenance,
     ExecutionMode,
     ExternalOperationStatus,
     FitnessMode,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 
 
 def _policy() -> EvaluationPolicy:

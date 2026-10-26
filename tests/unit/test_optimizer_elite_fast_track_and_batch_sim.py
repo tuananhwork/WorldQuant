@@ -8,9 +8,9 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    ExternalOperationStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 
 
 def test_optimizer_elite_fast_track_early_exit():

@@ -10,11 +10,10 @@ from brain_research.application.tracing import (
 )
 from brain_research.config import load_settings
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
+from brain_research.domain.models import CandidateExperiment, ExperimentDecision
+from brain_research.domain.models_core import (
     AuditEvent,
-    CandidateExperiment,
     CandidateStatus,
-    ExperimentDecision,
     ExternalOperationStatus,
     RunStatus,
     SubmissionStatus,

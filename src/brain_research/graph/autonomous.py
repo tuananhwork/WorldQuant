@@ -160,34 +160,10 @@ from brain_research.domain.manager import (
 )
 from brain_research.domain.memory import ResearchMemory as ResearchMemory
 from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS as DEFAULT_SIMULATION_SETTINGS,
-)
-from brain_research.domain.models import (
-    SCREENING_SIMULATION_SETTINGS as SCREENING_SIMULATION_SETTINGS,
-)
-from brain_research.domain.models import (
     AlphaCandidate as AlphaCandidate,
 )
 from brain_research.domain.models import (
-    AuditEvent as AuditEvent,
-)
-from brain_research.domain.models import (
     CandidateExperiment as CandidateExperiment,
-)
-from brain_research.domain.models import (
-    CandidateStatus as CandidateStatus,
-)
-from brain_research.domain.models import (
-    CanonicalHypothesisCard as CanonicalHypothesisCard,
-)
-from brain_research.domain.models import (
-    EvaluationDecision as EvaluationDecision,
-)
-from brain_research.domain.models import (
-    ExecutionMode as ExecutionMode,
-)
-from brain_research.domain.models import (
-    ExpectedDirection as ExpectedDirection,
 )
 from brain_research.domain.models import (
     ExperimentDecision as ExperimentDecision,
@@ -196,68 +172,60 @@ from brain_research.domain.models import (
     ExperimentType as ExperimentType,
 )
 from brain_research.domain.models import (
-    ExternalOperation as ExternalOperation,
-)
-from brain_research.domain.models import (
-    ExternalOperationStatus as ExternalOperationStatus,
-)
-from brain_research.domain.models import (
-    FalsificationCriterion as FalsificationCriterion,
-)
-from brain_research.domain.models import (
-    Horizon as Horizon,
-)
-from brain_research.domain.models import (
-    HorizonUnit as HorizonUnit,
-)
-from brain_research.domain.models import (
     HypothesisFormulation as HypothesisFormulation,
-)
-from brain_research.domain.models import (
-    HypothesisStatus as HypothesisStatus,
-)
-from brain_research.domain.models import (
-    IntentMapStatus as IntentMapStatus,
-)
-from brain_research.domain.models import (
-    MappingKind as MappingKind,
-)
-from brain_research.domain.models import (
-    PipelineV2Mode as PipelineV2Mode,
 )
 from brain_research.domain.models import (
     ResearchDecision as ResearchDecision,
 )
 from brain_research.domain.models import (
-    ResearchFinding as ResearchFinding,
-)
-from brain_research.domain.models import (
-    ResearchGoal as ResearchGoal,
-)
-from brain_research.domain.models import (
-    ResearchHypothesis as ResearchHypothesis,
-)
-from brain_research.domain.models import (
     ResearchHypothesisBatch as ResearchHypothesisBatch,
 )
-from brain_research.domain.models import (
-    ResearchPacket as ResearchPacket,
+from brain_research.domain.models_core import (
+    DEFAULT_SIMULATION_SETTINGS as DEFAULT_SIMULATION_SETTINGS,
 )
-from brain_research.domain.models import (
-    RunStatus as RunStatus,
+from brain_research.domain.models_core import (
+    SCREENING_SIMULATION_SETTINGS as SCREENING_SIMULATION_SETTINGS,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import AuditEvent as AuditEvent
+from brain_research.domain.models_core import CandidateStatus as CandidateStatus
+from brain_research.domain.models_core import ExecutionMode as ExecutionMode
+from brain_research.domain.models_core import (
+    ExternalOperationStatus as ExternalOperationStatus,
+)
+from brain_research.domain.models_core import RunStatus as RunStatus
+from brain_research.domain.models_core import SubmissionStatus as SubmissionStatus
+from brain_research.domain.models_execution import (
+    EvaluationDecision as EvaluationDecision,
+)
+from brain_research.domain.models_execution import (
+    ExternalOperation as ExternalOperation,
+)
+from brain_research.domain.models_execution import (
     SimulationRequest as SimulationRequest,
 )
-from brain_research.domain.models import (
-    SimulationResult as SimulationResult,
-)
-from brain_research.domain.models import (
+from brain_research.domain.models_execution import SimulationResult as SimulationResult
+from brain_research.domain.models_execution import (
     SubmissionRequest as SubmissionRequest,
 )
-from brain_research.domain.models import (
-    SubmissionStatus as SubmissionStatus,
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard as CanonicalHypothesisCard,
 )
+from brain_research.domain.models_research import ExpectedDirection as ExpectedDirection
+from brain_research.domain.models_research import (
+    FalsificationCriterion as FalsificationCriterion,
+)
+from brain_research.domain.models_research import Horizon as Horizon
+from brain_research.domain.models_research import HorizonUnit as HorizonUnit
+from brain_research.domain.models_research import HypothesisStatus as HypothesisStatus
+from brain_research.domain.models_research import IntentMapStatus as IntentMapStatus
+from brain_research.domain.models_research import MappingKind as MappingKind
+from brain_research.domain.models_research import PipelineV2Mode as PipelineV2Mode
+from brain_research.domain.models_research import ResearchFinding as ResearchFinding
+from brain_research.domain.models_research import ResearchGoal as ResearchGoal
+from brain_research.domain.models_research import (
+    ResearchHypothesis as ResearchHypothesis,
+)
+from brain_research.domain.models_research import ResearchPacket as ResearchPacket
 from brain_research.domain.portfolio_vectors import (
     ASTDistanceCalculator as ASTDistanceCalculator,
 )

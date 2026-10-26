@@ -20,11 +20,8 @@ from brain_research.agents.alpha_agent import (
 from brain_research.application.evaluator import CorrelationFeedbackParser
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    SubmissionRecord,
-    SubmissionRequest,
-    SubmissionStatus,
-)
+from brain_research.domain.models_core import SubmissionStatus
+from brain_research.domain.models_execution import SubmissionRecord, SubmissionRequest
 from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,

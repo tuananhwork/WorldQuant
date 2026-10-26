@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from brain_research.application.context_compiler import retrieve_semantic_fields
 from brain_research.domain.alpha import CatalogField, default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_packet_with_keywords(keywords) -> ResearchPacket:
@@ -87,7 +87,7 @@ def test_sparse_field_with_strong_keyword_affinity_is_excluded():
 
 def test_generation_default_min_coverage_is_065_for_top3000():
     """Verify that AlphaGenerator defaults min_coverage to 0.65 for TOP3000 universe."""
-    from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS
+    from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS
 
     sim_universe = DEFAULT_SIMULATION_SETTINGS.get("universe", "TOP3000")
     default_min_cov = (

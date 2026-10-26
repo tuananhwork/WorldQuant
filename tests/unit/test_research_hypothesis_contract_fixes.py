@@ -6,7 +6,7 @@ from brain_research.application.research import (
     ResearchPacketBuilder,
     topic_objective_alignment,
 )
-from brain_research.domain.models import EvidenceQuality
+from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
 
 

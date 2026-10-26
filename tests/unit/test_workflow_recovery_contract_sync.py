@@ -19,7 +19,7 @@ from brain_research.application.dynamic_diagnostic import (
 )
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,

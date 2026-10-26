@@ -28,14 +28,11 @@ from brain_research.domain.expression_limits import (
     NUMERIC_LITERAL_BOUND,
 )
 from brain_research.domain.field_roles import GROUP_FIELDS
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateStatus,
-    StrictModel,
-)
+from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
+from brain_research.domain.models_core import CandidateStatus, StrictModel
 
 logger = logging.getLogger(__name__)
 

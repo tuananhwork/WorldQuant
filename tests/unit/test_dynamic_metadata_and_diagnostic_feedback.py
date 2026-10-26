@@ -5,16 +5,14 @@ from brain_research.application.generation import _format_prompt_fields
 from brain_research.application.pipeline_contracts import CanonicalHypothesisCard
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.catalog_inference import infer_field_frequency
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 
 
 def test_infer_field_frequency_classifies_quarterly_and_sentiment():

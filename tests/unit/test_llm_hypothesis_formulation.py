@@ -8,10 +8,10 @@ from brain_research.application.hypothesis_planning import (
 )
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.domain.models import (
-    EvidenceQuality,
     FalsificationMetricThreshold,
     HypothesisFormulation,
 )
+from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
 from brain_research.graph.autonomous import _hypothesis_agent
 from brain_research.graph.state import initial_state

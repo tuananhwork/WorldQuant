@@ -8,14 +8,16 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.models import (
-    EvaluationDecision,
+from brain_research.domain.models_core import (
     EvidenceProvenance,
     FailureContext,
     FitnessMode,
     StrictModel,
-    normalize_metric_sets,
     utc_now,
+)
+from brain_research.domain.models_execution import (
+    EvaluationDecision,
+    normalize_metric_sets,
 )
 
 __all__ = [

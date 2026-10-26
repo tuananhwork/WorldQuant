@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from brain_research.domain.models import CanonicalHypothesisCard
+from brain_research.domain.models_research import CanonicalHypothesisCard
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.state import GraphStateModel
 
@@ -53,11 +53,11 @@ def test_expression_agent_timeout_marks_failed_not_paused():
     """Verify ReadTimeout or LLM error marks FAILED with GENERATION_FAILED, never PAUSED."""
     from datetime import datetime, timezone
 
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import RunStatus
+    from brain_research.domain.models_research import (
         ResearchClaim,
         ResearchHypothesis,
         ResearchPacket,
-        RunStatus,
     )
 
     hyp = ResearchHypothesis(hypothesis_id="hyp-1", statement="momentum", title="mom")

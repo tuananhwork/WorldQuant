@@ -46,7 +46,8 @@ def test_decorrelation_orthogonal_fields_passes() -> None:
 
 def test_decorrelation_extracts_from_expression_object() -> None:
     """Verify check_in_memory_decorrelation extracts fields from SubmissionRecord or object with expression."""
-    from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+    from brain_research.domain.models_core import SubmissionStatus
+    from brain_research.domain.models_execution import SubmissionRecord
 
     rec = SubmissionRecord(
         operation_key="op-1",

@@ -5,10 +5,10 @@ from unittest.mock import MagicMock
 from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_execution import (
     EvaluationDecision,
-    RunStatus,
     SimulationResult,
     SubmissionRequest,
 )
@@ -224,7 +224,8 @@ def test_robustness_agent_rescues_unpassed_candidate_when_variant_passes() -> No
 
 def test_browser_submit_reads_dynamic_jaccard_similarity() -> None:
     """_browser_submit node must pass dynamic policy/settings max_jaccard_similarity to check_in_memory_decorrelation."""
-    from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+    from brain_research.domain.models_core import SubmissionStatus
+    from brain_research.domain.models_execution import SubmissionRecord
 
     store = MagicMock()
     rec = SubmissionRecord(

@@ -11,15 +11,17 @@ from brain_research.domain.models import (
     AlphaRefinementResponse,
     CandidateExperiment,
     CandidateSimulation,
-    ExecutionMode,
     ExperimentDecision,
-    ExternalOperationStatus,
     RefinedAlphaCandidate,
-    ResearchHypothesis,
-    RunStatus,
-    SimulationResult,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    RunStatus,
+)
+from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.decision_nodes import (
     _inner_research_decision_impl,
     _research_decision,

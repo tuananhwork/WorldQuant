@@ -31,10 +31,8 @@ from brain_research.domain.alpha import (
 from brain_research.domain.alpha import (
     normalize_failure_check_key as normalize_failure_check_key,
 )
-from brain_research.domain.models import (
-    CandidateStatus,
-    ExperimentDecision,
-)
+from brain_research.domain.models import ExperimentDecision
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.nodes.common import (
     _with_event,
     extract_quarantine_culprits,

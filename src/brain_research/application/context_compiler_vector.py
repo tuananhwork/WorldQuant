@@ -12,7 +12,7 @@ from brain_research.application.context_compiler_support import (
     is_field_incompatible_with_short_horizon,
 )
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.models import ResearchPacket
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,
 )

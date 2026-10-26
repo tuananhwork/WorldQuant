@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 
 from brain_research.application.context_compiler import retrieve_semantic_fields
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     ResearchClaim,
     ResearchPacket,
 )

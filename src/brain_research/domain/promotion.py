@@ -14,15 +14,10 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    EvidenceProvenance,
-    Experiment,
-    ResearchPacket,
-    StrictModel,
-    utc_now,
-)
+from brain_research.domain.models import AlphaCandidate, Experiment
+from brain_research.domain.models_core import EvidenceProvenance, StrictModel, utc_now
+from brain_research.domain.models_execution import EvaluationDecision
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio_correlation import CapabilityStatus
 from brain_research.domain.portfolio_fit import PortfolioAssessment

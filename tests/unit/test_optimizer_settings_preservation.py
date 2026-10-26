@@ -2,14 +2,13 @@
 
 from unittest.mock import MagicMock
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateEvaluation,
+from brain_research.domain.models import AlphaCandidate, CandidateEvaluation
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.state import GraphStateModel
 
@@ -100,7 +99,7 @@ def test_optimizer_engine_preserves_parent_simulation_decay():
     from brain_research.application.optimizer import AlphaOptimizerEngine
     from brain_research.domain.alpha import default_catalog
     from brain_research.domain.evaluation import EvaluationPolicy
-    from brain_research.domain.models import SimulationRequest
+    from brain_research.domain.models_execution import SimulationRequest
 
     catalog = default_catalog()
     mock_modeler = MagicMock()

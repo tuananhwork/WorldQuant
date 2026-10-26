@@ -21,10 +21,8 @@ import pytest
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    utc_now,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import utc_now
 from brain_research.persistence.models import (
     ExperimentRecord,
     ResearchFindingRecord,

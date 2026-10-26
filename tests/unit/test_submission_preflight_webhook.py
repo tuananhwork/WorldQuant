@@ -11,7 +11,8 @@ import pytest
 from brain_research.application.submission import (
     SubmissionPreflightChecker,
 )
-from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+from brain_research.domain.models_core import SubmissionStatus
+from brain_research.domain.models_execution import SubmissionRecord
 from main import _approve_submit, build_parser
 
 

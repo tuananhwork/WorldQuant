@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
-from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS, SimulationRequest
+from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS
+from brain_research.domain.models_execution import SimulationRequest
 from brain_research.graph.state import initial_state
 from brain_research.graph.workflow import (
     _simulation_operation_key,

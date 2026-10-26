@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, inspect
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.application.submission import SubmissionService
-from brain_research.domain.models import SubmissionRequest
+from brain_research.domain.models_execution import SubmissionRequest
 from brain_research.persistence.models import Base
 from brain_research.persistence.submissions import SqlAlchemySubmissionStore
 
@@ -45,7 +45,7 @@ def test_data_model_creates_expected_tables_and_constraints():
 
 
 def test_default_simulation_settings_contains_decay():
-    from brain_research.domain.models import DEFAULT_SIMULATION_SETTINGS
+    from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS
 
     assert DEFAULT_SIMULATION_SETTINGS.get("decay") == "10"
 

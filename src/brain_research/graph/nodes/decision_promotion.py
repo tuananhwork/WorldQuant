@@ -20,14 +20,13 @@ from brain_research.domain.alpha import (
     BrainCatalog,
     default_catalog,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
     RunStatus,
-    SubmissionRecord,
-    SubmissionRequest,
     SubmissionStatus,
 )
+from brain_research.domain.models_execution import SubmissionRecord, SubmissionRequest
 from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,

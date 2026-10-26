@@ -13,10 +13,8 @@ from pydantic import SecretStr
 
 from brain_research.adapters.live_probe import LiveContractProbe
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    ExternalOperationStatus,
-    SubmissionRequest,
-)
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SubmissionRequest
 
 
 @pytest.mark.contract

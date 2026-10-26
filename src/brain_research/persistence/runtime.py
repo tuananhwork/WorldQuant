@@ -24,9 +24,7 @@ from sqlalchemy.orm import Session
 from brain_research.domain.ledger import (
     LedgerEntry,
 )
-from brain_research.domain.models import (
-    utc_now,
-)
+from brain_research.domain.models_core import utc_now
 from brain_research.persistence.models import (
     CandidateRecord,
     EvaluationRecord,

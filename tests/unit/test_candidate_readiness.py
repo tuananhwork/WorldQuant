@@ -1,13 +1,12 @@
 """Regression tests separating exploration heuristics from certification gates."""
 
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.models import (
-    EvaluationDecision,
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     PolicySnapshot,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.portfolio_correlation import CapabilityStatus
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision, PromotionStage

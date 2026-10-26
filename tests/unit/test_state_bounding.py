@@ -4,13 +4,9 @@ from __future__ import annotations
 
 import json
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    AuditEvent,
-    CandidateExperiment,
-    ResearchFinding,
-    ResearchHypothesis,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import AuditEvent
+from brain_research.domain.models_research import ResearchFinding, ResearchHypothesis
 from brain_research.graph.autonomous import _research_manager
 from brain_research.graph.state import (
     MAX_PAYLOAD_LIST_ITEMS,

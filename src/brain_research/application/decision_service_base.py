@@ -26,10 +26,10 @@ from brain_research.domain.alpha import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    ResearchHypothesis,
     StrategicDecisionType,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
@@ -39,7 +39,8 @@ if TYPE_CHECKING:
     from brain_research.agents.alpha_agent import AlphaAgent
     from brain_research.config import Settings
     from brain_research.domain.alpha import BrainCatalog, ExpressionValidation
-    from brain_research.domain.models import ExperimentPlan, FieldIntentMap
+    from brain_research.domain.models import ExperimentPlan
+    from brain_research.domain.models_research import FieldIntentMap
 logger = logging.getLogger(__name__)
 
 

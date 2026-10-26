@@ -5,7 +5,8 @@ import httpx
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.config import Settings
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import SubmissionRequest, SubmissionStatus
+from brain_research.domain.models_core import SubmissionStatus
+from brain_research.domain.models_execution import SubmissionRequest
 
 
 def test_config_resilience_defaults(monkeypatch):

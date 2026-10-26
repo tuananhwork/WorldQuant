@@ -14,7 +14,7 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.unit_validation import (
     expression_validation_errors,
 )

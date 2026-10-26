@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    ExecutionMode,
-    Experiment,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, Experiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 
 
 def _make_exp(

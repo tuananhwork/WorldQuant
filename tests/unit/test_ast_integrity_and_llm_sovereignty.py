@@ -26,10 +26,10 @@ from brain_research.application.ast_validator import (
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    CandidateStatus,
     RefinedAlphaCandidate,
     SyntaxRepairResponse,
 )
+from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.transformations import (
     SubUniverseStabilizer,
     find_unconstrained_denominators,

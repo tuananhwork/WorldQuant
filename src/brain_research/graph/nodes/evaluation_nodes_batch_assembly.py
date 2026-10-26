@@ -14,13 +14,9 @@ from brain_research.application.tracing import (
 from brain_research.domain.evaluation import (
     evaluate_simulation,
 )
-from brain_research.domain.models import (
-    CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
-    ExperimentType,
-    RunStatus,
-)
+from brain_research.domain.models import CandidateExperiment, ExperimentType
+from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.graph.nodes.common import (
     _with_event,
 )

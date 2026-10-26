@@ -16,17 +16,19 @@ from unittest.mock import MagicMock
 
 from brain_research.application.contracts import BrowserOperationTimeoutError
 from brain_research.domain.manager import ResearchBudget
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchHypothesis,
     RunStatus,
+)
+from brain_research.domain.models_execution import (
+    EvaluationDecision,
     SimulationRequest,
     SimulationResult,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.nodes.expression_nodes import _dedupe
 from brain_research.graph.nodes.persistence_routes import (

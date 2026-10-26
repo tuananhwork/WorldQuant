@@ -28,14 +28,9 @@ from brain_research.domain.catalog_inference import (
     infer_field_frequency,
     infer_field_nature,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    ResearchClaim,
-    ResearchPacket,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.llm_contracts.base import StepResult
 from brain_research.llm_contracts.cartography.prompts import CARTOGRAPHY_SYSTEM_PROMPT
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
@@ -261,11 +256,8 @@ def test_experiment_inherits_candidate_lineage_instead_of_default_hypothesis() -
 
 
 def test_reflection_uses_recorded_simulation_settings_for_model_experiments() -> None:
-    from brain_research.domain.models import (
-        ExecutionMode,
-        ExternalOperationStatus,
-        SimulationResult,
-    )
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import SimulationResult
 
     candidate = AlphaCandidate(
         candidate_id="optimized",
@@ -341,7 +333,7 @@ def test_large_reflection_drops_whole_records_not_json_fragments() -> None:
 
 
 def test_application_reflection_exposes_implemented_scope_and_lineage() -> None:
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
     from brain_research.llm_contracts.synthesis.schemas import SynthesisReflection
 
     candidate = AlphaCandidate(

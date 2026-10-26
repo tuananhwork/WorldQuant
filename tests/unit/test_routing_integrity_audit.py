@@ -12,15 +12,16 @@ from brain_research.domain.models import (
     CandidateBatchDisposition,
     CandidateDispositionType,
     CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    RunStatus,
-    SimulationResult,
     StrategicDecisionType,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import (
+    CandidateStatus,
+    ExecutionMode,
+    ExternalOperationStatus,
+    RunStatus,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.nodes.decision_nodes import _research_decision_impl
 from brain_research.graph.nodes.persistence_nodes import (
     _persist_memory,

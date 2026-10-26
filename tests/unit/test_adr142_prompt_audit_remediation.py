@@ -25,11 +25,8 @@ from brain_research.domain.catalog_inference import (
     infer_field_characteristics,
     infer_field_nature,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ResearchClaim,
-    ResearchPacket,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_packet() -> ResearchPacket:

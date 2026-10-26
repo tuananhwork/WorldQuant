@@ -5,14 +5,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    FailureContext,
-    ResearchClaim,
-    ResearchPacket,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import FailureContext
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.state import (
     GraphStateModel,
     initial_state,

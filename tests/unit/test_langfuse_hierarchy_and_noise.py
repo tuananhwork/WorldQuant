@@ -10,10 +10,8 @@ from brain_research.application.tracing import (
     traced_graph_route,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    RunStatus,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import RunStatus
 from brain_research.graph.nodes.expression_nodes import _dedupe, _static_validate
 from brain_research.graph.state import initial_state
 
@@ -266,7 +264,7 @@ def test_autonomous_workflow_routes_unwrapped():
 def test_service_run_loop_generates_fresh_iteration_trace_context(tmp_path):
     from brain_research.application.service import AutonomousRunService
     from brain_research.config import Settings
-    from brain_research.domain.models import RunStatus
+    from brain_research.domain.models_core import RunStatus
     from brain_research.graph.state import GraphStateModel
 
     service = AutonomousRunService(

@@ -14,17 +14,19 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
     ExecutionMode,
     ExternalOperationStatus,
+    SubmissionStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import (
     SimulationRequest,
     SimulationResult,
     SubmissionRecord,
     SubmissionRequest,
-    SubmissionStatus,
-    utc_now,
 )
 
 

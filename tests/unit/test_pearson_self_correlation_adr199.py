@@ -4,12 +4,9 @@ Pearson Linear Correlation Alignment & Gated Self-Correlation Check for IS-Passe
 
 from unittest.mock import MagicMock
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.portfolio_correlation import compute_pnl_correlation
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 

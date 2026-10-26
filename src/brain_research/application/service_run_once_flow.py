@@ -20,13 +20,12 @@ from brain_research.application.service_run_once import (
 )
 from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
 from brain_research.domain.ledger import LedgerEntry, LedgerEventType
-from brain_research.domain.models import (
+from brain_research.domain.models import CandidateExperiment
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    CandidateExperiment,
-    HypothesisStatus,
-    ResearchHypothesis,
     SubmissionStatus,
 )
+from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
 from brain_research.graph.state import GraphState, GraphStateModel
 from brain_research.persistence.runtime import (
     RunLeaseManager,

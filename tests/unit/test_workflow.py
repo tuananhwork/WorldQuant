@@ -6,14 +6,14 @@ from unittest.mock import MagicMock
 
 from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.simulation_nodes import _route_after_simulation
 from brain_research.graph.state import GraphStateModel
 from brain_research.persistence.runtime import PauseControl

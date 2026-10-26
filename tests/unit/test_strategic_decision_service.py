@@ -9,12 +9,12 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    CandidateStatus,
     ExperimentDecision,
-    ResearchHypothesis,
     StrategicDecisionType,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import GraphStateModel
 
 

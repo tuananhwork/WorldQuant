@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.models import ResearchPacket
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,
 )

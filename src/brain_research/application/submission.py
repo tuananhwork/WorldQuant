@@ -9,11 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from brain_research.application.contracts import BrowserAdapter, SubmissionStore
-from brain_research.domain.models import (
-    SubmissionRecord,
-    SubmissionRequest,
-    SubmissionStatus,
-)
+from brain_research.domain.models_core import SubmissionStatus
+from brain_research.domain.models_execution import SubmissionRecord, SubmissionRequest
 
 
 class SubmissionBlockedError(Exception):

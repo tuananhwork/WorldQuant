@@ -34,9 +34,8 @@ from brain_research.domain.alpha import (
     CatalogOperator,
     default_catalog,
 )
-from brain_research.domain.models import (
-    CorrelationFeedback,
-    CorrelationRecord,
+from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
+from brain_research.domain.models_research import (
     ExpectedDirection,
     Horizon,
     HorizonUnit,

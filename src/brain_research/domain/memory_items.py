@@ -9,10 +9,7 @@ from typing import Any
 
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
-from brain_research.domain.models import (
-    StrictModel,
-    utc_now,
-)
+from brain_research.domain.models_core import StrictModel, utc_now
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 logger = logging.getLogger(__name__)

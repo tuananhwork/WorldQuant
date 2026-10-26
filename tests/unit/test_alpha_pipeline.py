@@ -18,7 +18,7 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def test_expression_compiler_caches_validation_and_tokens():
@@ -307,7 +307,7 @@ def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
 def test_generation_context_includes_fields_bound_to_required_intents(monkeypatch):
     """The expression LLM must receive the authoritative fields selected by the card."""
     from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ExpectedDirection,
     )
@@ -414,7 +414,7 @@ def test_enforced_generation_admits_parsimonious_candidate_covering_partial_inte
     monkeypatch,
 ):
     from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ExpectedDirection,
         TransferabilityStatus,
@@ -519,7 +519,7 @@ def test_enforced_generation_fails_closed_on_zero_intent_batch(
     monkeypatch,
 ):
     from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ExpectedDirection,
         TransferabilityStatus,
@@ -649,12 +649,10 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
         created_at=datetime.now(timezone.utc),
     )
 
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateExperiment,
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import (
         EvaluationDecision,
-        ExecutionMode,
-        ExternalOperationStatus,
         SimulationResult,
     )
 
@@ -698,13 +696,9 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
 
 def test_alpha_generator_summarizes_failed_prior_experiments_concisely() -> None:
     from brain_research.application.generation import _build_prior_feedback
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateExperiment,
-        ExecutionMode,
-        ExternalOperationStatus,
-        SimulationResult,
-    )
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+    from brain_research.domain.models_execution import SimulationResult
 
     failed_cand = AlphaCandidate(
         candidate_id="cand-fail",
@@ -890,7 +884,7 @@ def test_negative_sharpe_inversion_round_trips_compiler_valid():
 
 def test_semantic_hypothesis_deduplication():
     from brain_research.domain.memory import ResearchMemory
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
 
     mem = ResearchMemory()
     h1 = ResearchHypothesis(

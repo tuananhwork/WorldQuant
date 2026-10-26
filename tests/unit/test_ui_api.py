@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from brain_research.api import create_app
 from brain_research.config import Settings
-from brain_research.domain.models import RunStatus
+from brain_research.domain.models_core import RunStatus
 from brain_research.graph.state import GraphStateModel
 from brain_research.persistence.models import (
     AuditEventRecord,

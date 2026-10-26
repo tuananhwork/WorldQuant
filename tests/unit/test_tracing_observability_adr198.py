@@ -5,12 +5,9 @@ Comprehensive Tracing & Observability Architecture Overhaul.
 from brain_research.application.tracing import (
     sanitize_root_trace_metadata,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.nodes.evaluation_nodes_support import (
     compute_candidate_composite_score,

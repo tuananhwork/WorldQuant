@@ -22,9 +22,7 @@ from brain_research.application.contracts import (
     BrowserContractError,
     BrowserOperationTimeoutError,
 )
-from brain_research.domain.models import (
-    SubmissionRequest,
-)
+from brain_research.domain.models_execution import SubmissionRequest
 from brain_research.persistence.runtime import (
     QuotaExceededError,
 )

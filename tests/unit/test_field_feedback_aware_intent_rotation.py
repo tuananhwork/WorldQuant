@@ -13,15 +13,15 @@ from brain_research.domain.alpha import (
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CanonicalHypothesisCard,
-    EvaluationDecision,
-    ExecutionMode,
-    ExpectedDirection,
     ExperimentPlan,
     ExperimentType,
-    ExternalOperationStatus,
+)
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
+    ExpectedDirection,
     ResearchHypothesis,
-    SimulationResult,
     TransferabilityStatus,
 )
 from brain_research.graph.autonomous import (

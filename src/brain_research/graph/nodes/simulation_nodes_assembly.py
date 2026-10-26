@@ -11,14 +11,16 @@ from brain_research.application.orchestration_guards import (
     ActivityPreflight,
 )
 from brain_research.domain.manager import ResearchBudget
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
     CandidateStatus,
     ExecutionMode,
-    ExternalOperation,
     ExternalOperationStatus,
     RunStatus,
+)
+from brain_research.domain.models_execution import (
+    ExternalOperation,
     SimulationRequest,
     SimulationResult,
 )

@@ -8,7 +8,8 @@ from typing import Any
 
 from pydantic import Field
 
-from brain_research.domain.models import (
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     FalsificationCriterion,
@@ -18,7 +19,6 @@ from brain_research.domain.models import (
     ResearchClaim,
     ResearchHypothesisPayload,
     ResearchPacket,
-    StrictModel,
 )
 
 

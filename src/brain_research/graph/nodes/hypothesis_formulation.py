@@ -16,12 +16,12 @@ from brain_research.domain.alpha import (
     BrainCatalog,
     default_catalog,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     HypothesisStatus,
     PipelineV2Mode,
     ResearchHypothesis,

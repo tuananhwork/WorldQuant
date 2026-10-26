@@ -9,8 +9,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_execution import (
     EvaluationDecision,
     SimulationRequest,
     SimulationResult,

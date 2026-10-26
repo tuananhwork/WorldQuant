@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from brain_research.application.evaluator import Evaluator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.transformations import SubUniverseStabilizer
 
 

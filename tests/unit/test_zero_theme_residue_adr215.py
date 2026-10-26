@@ -91,7 +91,7 @@ def test_opportunity_engine_discovers_categories_without_theme_enums() -> None:
 
 def test_align_hypothesis_to_allocation_handles_none_and_str_topic() -> None:
     """Verify _align_hypothesis_to_allocation handles topic=None and topic='str' without AttributeError."""
-    from brain_research.domain.models import ResearchHypothesis
+    from brain_research.domain.models_research import ResearchHypothesis
     from brain_research.graph.nodes.hypothesis_contract import (
         _align_hypothesis_to_allocation,
     )

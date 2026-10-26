@@ -16,16 +16,16 @@ from brain_research.application.planner import ExperimentPlanner
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    EvaluationDecision,
-    ExecutionMode,
     Experiment,
     ExperimentDecision,
     ExperimentType,
-    ExternalOperationStatus,
+)
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     HypothesisStatus,
     ResearchGoal,
     ResearchHypothesis,
-    SimulationResult,
 )
 from brain_research.domain.robustness import (
     LocalPortfolioNoveltyHook,

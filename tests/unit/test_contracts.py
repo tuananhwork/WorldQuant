@@ -5,12 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from brain_research.domain.models import (
-    PolicySnapshot,
-    RunLimits,
-    SimulationRequest,
-    SubmissionRequest,
-)
+from brain_research.domain.models_core import PolicySnapshot, RunLimits
+from brain_research.domain.models_execution import SimulationRequest, SubmissionRequest
 from brain_research.graph.workflow import (
     _simulation_request_hash,
     _submission_operation_key,

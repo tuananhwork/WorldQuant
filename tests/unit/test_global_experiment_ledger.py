@@ -9,11 +9,8 @@ from brain_research.domain.ledger import (
     TrialAccountingMethod,
     TrialAccountingPolicy,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.domain.robustness import (
     DeflatedSharpeCalculator,
     RobustnessAnalyzer,

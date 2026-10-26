@@ -10,18 +10,21 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentDecision,
     ExperimentPlan,
     ExperimentType,
+)
+from brain_research.domain.models_core import (
+    CandidateStatus,
+    ExecutionMode,
     ExternalOperationStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
-    utc_now,
 )
 from brain_research.graph.autonomous import (
     _analyze,

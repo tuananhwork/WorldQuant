@@ -15,15 +15,10 @@ from brain_research.domain.memory_semantic import (
     compute_dense_embedding,
     normalize_category_str,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    ResearchHypothesis,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 
 
 def _make_experiment(

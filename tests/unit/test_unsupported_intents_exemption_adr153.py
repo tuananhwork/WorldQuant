@@ -12,7 +12,8 @@ import pytest
 
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentBinding,
     FieldIntentMap,
@@ -21,7 +22,6 @@ from brain_research.domain.models import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    utc_now,
 )
 
 

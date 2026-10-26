@@ -12,8 +12,8 @@ from brain_research.application.generation import (
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import ExpressionCompiler
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     MappingKind,
     ResearchGoal,
@@ -42,9 +42,8 @@ if TYPE_CHECKING:
     from brain_research.domain.cartography import FactorCartography
     from brain_research.domain.evaluation import EvaluationPolicy
     from brain_research.domain.memory import ResearchMemory
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateExperiment,
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         FieldIntentMap,
         MappingKind,

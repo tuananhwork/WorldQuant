@@ -10,11 +10,11 @@ from brain_research.domain.models import (
     AlphaCandidate,
     AlphaRefinementResponse,
     RefinedAlphaCandidate,
-    ResearchHypothesis,
     StrategicDecisionType,
     StrategicDirective,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 
 
 def test_refinement_allows_grouping_field_switch():
@@ -137,7 +137,7 @@ def test_simulation_semantic_errors_admits_refined_candidates():
     import hashlib
 
     from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import (
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ExpectedDirection,
         TransferabilityStatus,

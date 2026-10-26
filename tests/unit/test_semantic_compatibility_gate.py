@@ -15,7 +15,7 @@ from brain_research.application.generation import (
     _select_prompt_fields,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     FieldIntentBinding,
     FieldIntentMap,
     IntentMapStatus,

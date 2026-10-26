@@ -31,13 +31,12 @@ from brain_research.domain.memory_semantic import (
 from brain_research.domain.memory_submitted import (
     _SubmittedAlphaHydration,
 )
-from brain_research.domain.models import (
-    Experiment,
+from brain_research.domain.models import Experiment
+from brain_research.domain.models_core import StrictModel, utc_now
+from brain_research.domain.models_research import (
     ResearchFinding,
     ResearchHypothesis,
     ResearchMemoryItem,
-    StrictModel,
-    utc_now,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.predictive import PredictiveEvidence, score_candidate

@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy import create_engine
 
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import SubmissionRecord, SubmissionStatus
+from brain_research.domain.models_core import SubmissionStatus
+from brain_research.domain.models_execution import SubmissionRecord
 from brain_research.persistence.models import Base
 
 
@@ -63,11 +64,13 @@ def test_browser_submit_blocks_when_decorrelation_fails():
 
     from brain_research.adapters.browser import InMemorySubmissionStore
     from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import (
         ExecutionMode,
         ExternalOperationStatus,
         PolicySnapshot,
         RunStatus,
+    )
+    from brain_research.domain.models_execution import (
         SimulationResult,
         SubmissionRequest,
     )

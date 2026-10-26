@@ -8,9 +8,9 @@ from brain_research.application.research_synthesis import (
     assemble_research_packet_from_llm_idea,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
+from brain_research.domain.models import ExperimentPlan
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    ExperimentPlan,
     PipelineV2Mode,
     ResearchClaim,
     ResearchHypothesis,

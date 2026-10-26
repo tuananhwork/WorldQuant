@@ -14,12 +14,12 @@ from brain_research.application.sources import (
     extract_economic_hypothesis,
 )
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.models import (
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
-    HypothesisFormulation,
     ResearchClaim,
     ResearchPacket,
 )

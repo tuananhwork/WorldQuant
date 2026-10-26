@@ -10,7 +10,7 @@ from brain_research.application.research_lab import (
     build_lab_source_uris,
 )
 from brain_research.config import Settings
-from brain_research.domain.models import utc_now
+from brain_research.domain.models_core import utc_now
 from brain_research.domain.research import SourceArtifact
 
 

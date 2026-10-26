@@ -19,11 +19,8 @@ from brain_research.application.context_compiler_compression import (
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ResearchClaim,
-    ResearchPacket,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _sample_packet_with_patterns() -> ResearchPacket:

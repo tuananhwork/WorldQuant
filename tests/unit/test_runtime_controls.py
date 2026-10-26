@@ -11,13 +11,13 @@ from brain_research.application.artifacts import ArtifactPolicyError, FileArtifa
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.config import Settings
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.persistence.models import Base
 from brain_research.persistence.runtime import (
     EmergencyStop,

@@ -9,10 +9,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from pydantic import Field
 
-from brain_research.domain.models import (
-    CorrelationCheckResult,
-    StrictModel,
-)
+from brain_research.domain.models import CorrelationCheckResult
+from brain_research.domain.models_core import StrictModel
 
 if TYPE_CHECKING:
     from brain_research.domain.portfolio import SignalCorrelationMemory

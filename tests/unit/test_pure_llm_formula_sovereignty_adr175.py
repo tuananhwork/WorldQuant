@@ -16,7 +16,8 @@ from brain_research.application.generation.feedback_prior import (
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.ast.stabilizers import stabilize_unstable_denominators
-from brain_research.domain.models import ResearchClaim, ResearchPacket, utc_now
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def test_stabilize_unstable_denominators_is_pure_passthrough():

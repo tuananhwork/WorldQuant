@@ -27,13 +27,13 @@ from brain_research.application.pipeline_intent_mapper import (
     normalize_pipeline_mode,
 )
 from brain_research.application.pipeline_intent_phases import _norm, _tokens
-from brain_research.domain.models import (
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentMap,
     IntentMapStatus,
     ResearchHypothesis,
     ResearchPacket,
-    StrictModel,
     TransferabilityStatus,
 )
 

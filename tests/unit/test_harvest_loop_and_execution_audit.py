@@ -12,14 +12,16 @@ from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings, load_settings
 from brain_research.domain.models import (
     AlphaCandidate,
-    AuditEvent,
     CandidateEvaluation,
     CandidateSimulation,
+)
+from brain_research.domain.models_core import (
+    AuditEvent,
     ExecutionMode,
     PolicySnapshot,
     RunStatus,
-    SubmissionRecord,
 )
+from brain_research.domain.models_execution import SubmissionRecord
 from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,

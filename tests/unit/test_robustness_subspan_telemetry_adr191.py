@@ -4,14 +4,13 @@ Compact sub-span telemetry inside robustness_agent.
 
 from unittest.mock import MagicMock, patch
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.robustness import (
     RobustnessReport,
     RobustnessStatus,

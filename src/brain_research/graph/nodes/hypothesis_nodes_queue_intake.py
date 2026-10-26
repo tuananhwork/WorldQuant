@@ -11,10 +11,9 @@ from brain_research.application.pipeline_contracts import (
     set_card_transferability,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate, HypothesisFormulation
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    HypothesisFormulation,
     HypothesisStatus,
     ResearchClaim,
     ResearchGoal,

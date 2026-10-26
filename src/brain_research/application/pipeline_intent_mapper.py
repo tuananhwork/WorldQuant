@@ -18,7 +18,7 @@ from brain_research.domain.alpha import (
     CatalogField,
     default_catalog,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentMap,
     MappingKind,

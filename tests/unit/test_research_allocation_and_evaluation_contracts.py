@@ -18,16 +18,17 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CanonicalHypothesisCard,
-    EvaluationDecision,
-    ExecutionMode,
-    ExpectedDirection,
     HypothesisFormulation,
+)
+from brain_research.domain.models_core import ExecutionMode
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
+    ExpectedDirection,
     ResearchClaim,
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
     TransferabilityStatus,
 )
 from brain_research.graph.nodes.decision_nodes import _research_decision

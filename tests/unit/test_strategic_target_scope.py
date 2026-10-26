@@ -3,13 +3,9 @@
 from unittest.mock import MagicMock
 
 from brain_research.application.decision_service import StrategicDecisionService
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    ResearchHypothesis,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import GraphStateModel
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 

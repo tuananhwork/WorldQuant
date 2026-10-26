@@ -8,11 +8,10 @@ from unittest.mock import MagicMock
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import (
     EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
     SimulationRequest,
     SimulationResult,
 )

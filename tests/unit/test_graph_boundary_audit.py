@@ -1,5 +1,5 @@
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import FailureContext
+from brain_research.domain.models_core import FailureContext
 
 
 def test_failure_context_carries_observed_threshold_delta_and_quality():

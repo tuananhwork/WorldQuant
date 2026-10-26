@@ -7,9 +7,8 @@ from unittest.mock import MagicMock
 
 from brain_research.application.planner import select_optimal_universe
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExperimentPlan,
+from brain_research.domain.models import AlphaCandidate, ExperimentPlan
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchGoal,
     ResearchPacket,

@@ -9,9 +9,7 @@ from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.notifications import LocalNotificationSink
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    SimulationResult,
-)
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.persistence.runtime import (
     DomainStateRepository,
     EmergencyStop,

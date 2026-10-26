@@ -15,14 +15,13 @@ from unittest.mock import MagicMock
 
 from brain_research.application.cartography_context import cartography_intent_map
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.domain.models_core import RunStatus, utc_now
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     IntentMapStatus,
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    utc_now,
 )
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 from brain_research.graph.nodes.hypothesis_contract import (

@@ -3,14 +3,9 @@ Differential Lineage Reflection & Inverse Turnover Sensitivity Target.
 """
 
 from brain_research.domain.alpha import _extract_failed_checks_and_cues
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 
 
 def test_extract_failed_checks_includes_inverse_turnover_sensitivity_target() -> None:

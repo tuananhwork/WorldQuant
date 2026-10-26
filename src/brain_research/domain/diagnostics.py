@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from brain_research.domain.models import StrictModel
+from brain_research.domain.models_core import StrictModel
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 

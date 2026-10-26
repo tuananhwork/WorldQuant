@@ -18,9 +18,7 @@ from sqlalchemy import (
 )
 
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    SimulationResult,
-)
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.persistence.models import (
     Base,
     SimulationRecord,

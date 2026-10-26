@@ -13,13 +13,9 @@ from typing import Any
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
-from brain_research.domain.models import (
-    DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
-    CandidateExperiment,
-    Experiment,
-    SimulationRequest,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment, Experiment
+from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS
+from brain_research.domain.models_execution import SimulationRequest
 from brain_research.domain.robustness import (
     RobustnessAnalyzer,
     RobustnessEvidence,

@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from brain_research.domain.memory import (
     ResearchMemory,
 )
-from brain_research.domain.models import SubmissionStatus
+from brain_research.domain.models_core import SubmissionStatus
 from brain_research.persistence.models import Base
 from brain_research.persistence.submissions import SqlAlchemySubmissionStore
 

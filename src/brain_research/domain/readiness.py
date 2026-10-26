@@ -11,13 +11,9 @@ from enum import StrEnum
 
 from pydantic import Field
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
-    PolicySnapshot,
-    SimulationResult,
-    StrictModel,
-)
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import PolicySnapshot, StrictModel
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision

@@ -4,10 +4,9 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateSimulation,
     ExperimentDecision,
-    ExternalOperationStatus,
-    RunStatus,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import ExternalOperationStatus, RunStatus
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphStateModel
@@ -76,10 +75,8 @@ def test_circuit_breaker_preserves_remaining_valid_queue():
         metrics={"sharpe": 1.25},
     )
 
-    from brain_research.domain.models import (
-        CandidateSimulation,
-        ExternalOperationStatus,
-    )
+    from brain_research.domain.models import CandidateSimulation
+    from brain_research.domain.models_core import ExternalOperationStatus
 
     curr_sim = CandidateSimulation(
         operation_key="op-curr",
@@ -163,10 +160,10 @@ def test_strategist_momentum_preservation_guard_near_pass():
     from brain_research.domain.models import (
         AlphaCandidate,
         CandidateSimulation,
-        ExternalOperationStatus,
         StrategicDirective,
         SynthesisReflectionDecision,
     )
+    from brain_research.domain.models_core import ExternalOperationStatus
 
     cand = AlphaCandidate(
         candidate_id="cand-near-pass",

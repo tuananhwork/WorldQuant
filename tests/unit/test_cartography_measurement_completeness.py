@@ -68,13 +68,13 @@ def test_cartography_intent_map_covers_atomic_concept_measurements_for_required_
     None
 ):
     from brain_research.application.cartography_context import cartography_intent_map
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import utc_now
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         IntentMapStatus,
         ResearchClaim,
         ResearchHypothesis,
         ResearchPacket,
-        utc_now,
     )
 
     hyp = ResearchHypothesis(
@@ -194,13 +194,13 @@ def test_cartography_intent_map_covers_atomic_concept_measurements_for_required_
 
 def test_cartography_intent_map_fails_closed_when_required_intent_unmapped() -> None:
     from brain_research.application.cartography_context import cartography_intent_map
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import utc_now
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         IntentMapStatus,
         ResearchClaim,
         ResearchHypothesis,
         ResearchPacket,
-        utc_now,
     )
 
     hyp = ResearchHypothesis(
@@ -249,13 +249,12 @@ def test_cartography_intent_map_fails_closed_when_required_intent_unmapped() -> 
 
 
 def test_cartography_node_unblocks_when_all_intents_covered() -> None:
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import RunStatus, utc_now
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ResearchClaim,
         ResearchHypothesis,
         ResearchPacket,
-        RunStatus,
-        utc_now,
     )
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
     from brain_research.graph.state import GraphStateModel
@@ -345,13 +344,12 @@ def test_restrict_cartography_contract_permits_partial_status_with_valid_fields(
 
 
 def test_cartography_node_permits_partial_intent_coverage_without_blocking() -> None:
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import RunStatus, utc_now
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ResearchClaim,
         ResearchHypothesis,
         ResearchPacket,
-        RunStatus,
-        utc_now,
     )
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
     from brain_research.graph.state import GraphStateModel
@@ -426,13 +424,12 @@ def test_cartography_node_permits_partial_intent_coverage_without_blocking() -> 
 
 
 def test_cartography_node_blocks_when_zero_intents_covered() -> None:
-    from brain_research.domain.models import (
+    from brain_research.domain.models_core import RunStatus, utc_now
+    from brain_research.domain.models_research import (
         CanonicalHypothesisCard,
         ResearchClaim,
         ResearchHypothesis,
         ResearchPacket,
-        RunStatus,
-        utc_now,
     )
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
     from brain_research.graph.state import GraphStateModel

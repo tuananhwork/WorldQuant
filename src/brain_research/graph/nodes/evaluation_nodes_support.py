@@ -5,10 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from brain_research.domain.models import (
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.graph.state import (
     GraphStateModel,

@@ -17,7 +17,7 @@ from brain_research.domain.cartography import (
     FactorCartography,
     compute_effective_independent_count,
 )
-from brain_research.domain.models import StrictModel, utc_now
+from brain_research.domain.models_core import StrictModel, utc_now
 
 __all__ = [
     "FactorCartography",

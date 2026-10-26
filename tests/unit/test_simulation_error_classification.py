@@ -18,17 +18,15 @@ from brain_research.application.generation import AlphaGenerator, GeneratedAlpha
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchClaim,
-    ResearchPacket,
     RunStatus,
-    SimulationRequest,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.autonomous import _browser_simulate, _route_after_simulation
 from brain_research.graph.state import GraphStateModel
 from brain_research.persistence.runtime import DomainStateRepository

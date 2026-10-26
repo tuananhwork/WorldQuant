@@ -29,17 +29,15 @@ from brain_research.application.planner import (
 from brain_research.domain.alpha import (
     resolve_active_catalog,
 )
-from brain_research.domain.models import (
-    CandidateStatus,
+from brain_research.domain.models import ExperimentDecision, ExperimentPlan
+from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
-    ExperimentDecision,
-    ExperimentPlan,
     HypothesisStatus,
     IntentMapStatus,
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
 )
 from brain_research.graph.nodes.common import (
     _target_scope,

@@ -24,8 +24,8 @@ from brain_research.domain.alpha import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import (
-    HypothesisFormulation,
+from brain_research.domain.models import HypothesisFormulation
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
@@ -466,7 +466,8 @@ def test_simulation_semantic_errors_admits_partial_intent_coverage() -> None:
     from brain_research.application.pipeline_contracts import CanonicalHypothesisCard
     from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
     from brain_research.domain.alpha import default_catalog
-    from brain_research.domain.models import AlphaCandidate, PipelineV2Mode
+    from brain_research.domain.models import AlphaCandidate
+    from brain_research.domain.models_research import PipelineV2Mode
     from brain_research.graph.nodes.simulation_nodes_support import (
         _simulation_semantic_errors,
     )

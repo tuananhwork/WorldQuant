@@ -14,8 +14,8 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    ExternalOperationStatus,
 )
+from brain_research.domain.models_core import ExternalOperationStatus
 
 
 def test_momentum_alpha_with_moderate_turnover_and_healthy_margin_not_flagged_as_churn():

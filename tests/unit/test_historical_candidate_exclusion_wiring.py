@@ -8,7 +8,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from brain_research.application.service import AutonomousRunService
-from brain_research.domain.models import RunStatus
+from brain_research.domain.models_core import RunStatus
 from brain_research.persistence.models import CandidateRecord
 from brain_research.persistence.runtime import DomainStateRepository
 from brain_research.persistence.runtime_support import initialize_database

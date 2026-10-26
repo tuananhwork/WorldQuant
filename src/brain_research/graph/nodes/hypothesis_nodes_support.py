@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     PipelineV2Mode,
     ResearchPacket,

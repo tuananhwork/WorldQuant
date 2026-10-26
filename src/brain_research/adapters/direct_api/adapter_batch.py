@@ -20,14 +20,13 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
 )
 from brain_research.application.tracing import LangfuseTracer, get_active_trace_context
-from brain_research.domain.models import (
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
-    AlphaCandidate,
     ExecutionMode,
     ExternalOperationStatus,
-    SimulationRequest,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
 from brain_research.persistence.runtime import (
     EmergencyStopError,
     QuotaExceededError,

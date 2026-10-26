@@ -16,17 +16,16 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     AuditEvent,
-    EvaluationDecision,
     ExecutionMode,
     ExternalOperationStatus,
-    ResearchPacket,
     RunStatus,
-    SimulationResult,
     utc_now,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import ResearchPacket
 from brain_research.persistence.models import (
     AuditEventRecord,
     CandidateRecord,

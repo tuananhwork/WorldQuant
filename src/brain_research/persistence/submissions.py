@@ -11,7 +11,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from brain_research.application.contracts import SubmissionStore
-from brain_research.domain.models import SubmissionRecord, SubmissionStatus, utc_now
+from brain_research.domain.models_core import SubmissionStatus, utc_now
+from brain_research.domain.models_execution import SubmissionRecord
 from brain_research.persistence.models import SubmissionOperationRecord
 
 logger = logging.getLogger(__name__)

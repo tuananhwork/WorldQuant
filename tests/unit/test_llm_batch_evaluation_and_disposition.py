@@ -11,10 +11,10 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateExperiment,
     CandidateSimulation,
-    ExternalOperationStatus,
     StrategicDecisionType,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.graph.nodes.decision_nodes import _research_decision_impl
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.state import initial_state

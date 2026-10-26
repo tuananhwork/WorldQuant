@@ -8,7 +8,7 @@ from brain_research.application.generation import AlphaGenerator, GeneratedAlpha
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.models import (
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpectedDirection,
     FieldIntentBinding,

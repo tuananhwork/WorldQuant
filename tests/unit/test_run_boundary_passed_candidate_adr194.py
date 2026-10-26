@@ -5,13 +5,14 @@ Reconcile Passed Candidate at Run Boundary to prevent FAILED status on success.
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
     ExperimentDecision,
+)
+from brain_research.domain.models_core import (
+    ExecutionMode,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.state import GraphStateModel
 
 

@@ -9,14 +9,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from brain_research.domain.models import (
-    CandidateExperiment,
+from brain_research.domain.models import CandidateExperiment, HypothesisFormulation
+from brain_research.domain.models_core import StrictModel
+from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
     Horizon,
-    HypothesisFormulation,
     ResearchPacket,
-    StrictModel,
 )
 
 _FASTEXPR_OPERATORS = {

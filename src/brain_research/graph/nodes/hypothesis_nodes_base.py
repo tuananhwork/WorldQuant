@@ -8,14 +8,16 @@ from brain_research.config import Settings
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
-    CanonicalHypothesisCard,
     HypothesisFormulation,
+    ResearchHypothesisBatch,
+)
+from brain_research.domain.models_research import (
+    CanonicalHypothesisCard,
     PipelineV2Mode,
     ResearchClaim,
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
-    ResearchHypothesisBatch,
     ResearchPacket,
 )
 from brain_research.graph.state import (

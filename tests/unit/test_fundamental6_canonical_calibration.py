@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from brain_research.application.context_compiler import retrieve_semantic_fields
 from brain_research.domain.alpha import CatalogField, default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_debt_packet() -> ResearchPacket:

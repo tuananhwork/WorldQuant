@@ -25,11 +25,11 @@ from brain_research.domain.alpha import (
 from brain_research.domain.models import (
     AlphaCandidate,
     ExperimentDecision,
-    ResearchHypothesis,
     StrategicDecisionType,
     StrategicDirective,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.common import (
     _with_event,
 )

@@ -22,11 +22,8 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
-from brain_research.domain.models import (
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationRequest,
-)
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import SimulationRequest
 from brain_research.persistence.runtime import (
     DomainStateRepository,
     EmergencyStop,

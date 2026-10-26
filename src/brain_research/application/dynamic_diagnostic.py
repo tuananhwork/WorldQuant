@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from brain_research.config import load_settings
-from brain_research.domain.models import (
+from brain_research.domain.models_execution import (
     DiagnosticCategory,
     DiagnosticCue,
     DiagnosticFeedback,

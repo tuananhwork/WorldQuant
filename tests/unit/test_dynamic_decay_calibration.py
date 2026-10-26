@@ -9,8 +9,8 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    ExternalOperationStatus,
 )
+from brain_research.domain.models_core import ExternalOperationStatus
 
 
 def test_diagnostic_near_miss_fitness_detection():

@@ -14,11 +14,8 @@ from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.models import (
-    CandidateExperiment,
-    ExperimentType,
-    ResearchHypothesis,
-)
+from brain_research.domain.models import CandidateExperiment, ExperimentType
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import GraphStateModel
 
 

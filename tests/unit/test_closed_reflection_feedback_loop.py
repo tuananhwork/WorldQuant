@@ -11,14 +11,13 @@ from brain_research.application.generation import (
 )
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchFinding,
     ResearchHypothesis,
     ResearchPacket,
-    utc_now,
 )
 from brain_research.graph.autonomous import _analyze, _expression_agent
 from brain_research.graph.state import GraphStateModel, initial_state

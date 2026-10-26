@@ -3,18 +3,18 @@
 from datetime import datetime, timezone
 
 from brain_research.application.pipeline_contracts import CanonicalHypothesisCard
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate, ExperimentPlan
+from brain_research.domain.models_core import (
     CandidateStatus,
-    EvaluationDecision,
     ExecutionMode,
-    ExperimentPlan,
     ExternalOperationStatus,
+    RunStatus,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    RunStatus,
-    SimulationResult,
 )
 from brain_research.domain.transformations import (
     find_unconstrained_denominators,

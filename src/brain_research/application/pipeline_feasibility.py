@@ -20,8 +20,8 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.models import (
-    CandidateExperiment,
+from brain_research.domain.models import CandidateExperiment
+from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentMap,
     ResearchHypothesis,

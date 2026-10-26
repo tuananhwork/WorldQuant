@@ -6,12 +6,8 @@ from unittest.mock import MagicMock
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import LLMContractError
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
-    CandidateStatus,
-    ResearchClaim,
-    ResearchPacket,
-    RunStatus,
-)
+from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.state import initial_state
 

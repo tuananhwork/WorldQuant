@@ -9,14 +9,9 @@ from brain_research.domain.ast.stabilizers import (
     auto_patch_safe_denominators,
     has_unconstrained_divide,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
-    ExternalOperationStatus,
-    SimulationResult,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.robustness import (
     RobustnessAnalyzer,
     RobustnessStatus,

@@ -11,14 +11,14 @@ from unittest.mock import MagicMock
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    CandidateStatus,
-    EvaluationDecision,
     ExperimentDecision,
+)
+from brain_research.domain.models_core import CandidateStatus, utc_now
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
-    utc_now,
 )
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.state import GraphStateModel

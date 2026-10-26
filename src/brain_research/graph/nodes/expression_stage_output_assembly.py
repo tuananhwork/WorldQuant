@@ -8,13 +8,14 @@ from brain_research.application.pipeline_feasibility import ExpressionFeasibilit
 from brain_research.domain.alpha import ExpressionCompiler, resolve_active_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    CandidateStatus,
     ExperimentDecision,
     ExperimentType,
+)
+from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_research import (
     HypothesisStatus,
     IntentMapStatus,
     MappingKind,
-    RunStatus,
 )
 from brain_research.graph.nodes.common import (
     _allocation_candidate_fields,

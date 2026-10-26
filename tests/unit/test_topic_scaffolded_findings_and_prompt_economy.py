@@ -19,18 +19,21 @@ from brain_research.domain.memory import (
 )
 from brain_research.domain.models import (
     AlphaCandidate,
-    EvaluationDecision,
-    ExecutionMode,
     Experiment,
     ExperimentType,
-    ExternalOperationStatus,
     HypothesisFormulation,
+    ResearchHypothesisBatch,
+)
+from brain_research.domain.models_core import (
+    ExecutionMode,
+    ExternalOperationStatus,
+    utc_now,
+)
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.models_research import (
     ResearchFinding,
     ResearchGoal,
     ResearchHypothesis,
-    ResearchHypothesisBatch,
-    SimulationResult,
-    utc_now,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.state import GraphStateModel

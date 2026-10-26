@@ -6,12 +6,9 @@ from brain_research.application.pipeline_contracts import CanonicalHypothesisCar
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import default_catalog, resolve_active_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExperimentDecision,
-    ResearchHypothesis,
-    RunStatus,
-)
+from brain_research.domain.models import AlphaCandidate, ExperimentDecision
+from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.state import GraphStateModel
 
 

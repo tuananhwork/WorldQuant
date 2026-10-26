@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from brain_research.domain.models import (
-    AlphaCandidate,
-    EvaluationDecision,
+from brain_research.domain.models import AlphaCandidate, ExperimentDecision
+from brain_research.domain.models_core import (
     ExecutionMode,
-    ExperimentDecision,
     ExternalOperationStatus,
     RunStatus,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.autonomous import (
     _research_decision,
     _route_after_research_decision,

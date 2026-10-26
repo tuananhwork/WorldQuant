@@ -20,14 +20,13 @@ from brain_research.application.contracts import (
     BrowserContractError,
     BrowserOperationTimeoutError,
 )
-from brain_research.domain.models import (
+from brain_research.domain.models_core import (
     EvidenceProvenance,
     ExecutionMode,
     ExternalOperationStatus,
     FitnessMode,
-    SimulationRequest,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationRequest, SimulationResult
 from brain_research.persistence.simulation_cache import (
     compute_ast_fingerprint,
     compute_settings_hash,

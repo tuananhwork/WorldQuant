@@ -9,7 +9,7 @@ from brain_research.application.generation import (
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import ResearchClaim, ResearchPacket
+from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 class DummyLLMClient(OpenAICompatibleClient):

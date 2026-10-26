@@ -6,10 +6,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from brain_research.domain.field_roles import GROUP_FIELDS
-from brain_research.domain.models import (
-    ResearchFinding,
-    utc_now,
-)
+from brain_research.domain.models_core import utc_now
+from brain_research.domain.models_research import ResearchFinding
 
 if TYPE_CHECKING:
     from brain_research.domain.memory import ResearchMemory

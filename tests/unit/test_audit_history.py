@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.models import (
-    AlphaCandidate,
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
     PolicySnapshot,
-    SimulationResult,
 )
+from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.autonomous import _evaluate
 from brain_research.graph.state import GraphStateModel
 from brain_research.graph.workflow import (

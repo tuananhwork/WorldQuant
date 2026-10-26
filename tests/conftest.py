@@ -12,7 +12,7 @@ import pytest
 
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.domain.alpha import BrainCatalog, default_catalog
-from brain_research.domain.models import SimulationResult, SubmissionRecord
+from brain_research.domain.models_execution import SimulationResult, SubmissionRecord
 from brain_research.persistence.checkpoint import sqlite_checkpointer
 
 

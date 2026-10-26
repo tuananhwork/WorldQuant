@@ -6,12 +6,14 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
+)
+from brain_research.domain.models_core import (
     ExecutionMode,
     PolicySnapshot,
     RunStatus,
-    SubmissionRecord,
     SubmissionStatus,
 )
+from brain_research.domain.models_execution import SubmissionRecord
 from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,
