@@ -49,6 +49,56 @@ def _extract_fields_from_expr(expr: str) -> list[str]:
         ]
 
 
+def _submitted_alpha_fields(submitted: Any) -> tuple[str, set[str]]:
+    """Alpha id and non-grouping field names of a dict-, string- or object-shaped alpha."""
+    if isinstance(submitted, dict):
+        alpha_id = str(
+            submitted.get("alpha_id")
+            or submitted.get("id")
+            or submitted.get("candidate_id")
+            or "unknown"
+        )
+        raw_fields = (
+            submitted.get("fields")
+            or submitted.get("candidate_fields")
+            or submitted.get("used_fields")
+            or submitted.get("data_fields")
+            or []
+        )
+        expr = submitted.get("expression")
+    elif isinstance(submitted, str):
+        alpha_id = "submitted_expr"
+        raw_fields = []
+        expr = submitted
+    else:
+        alpha_id = str(
+            getattr(submitted, "alpha_id", None)
+            or getattr(submitted, "external_id", None)
+            or getattr(submitted, "candidate_id", None)
+            or getattr(submitted, "id", None)
+            or getattr(submitted, "operation_key", None)
+            or "unknown"
+        )
+        raw_fields = (
+            getattr(submitted, "fields", None)
+            or getattr(submitted, "candidate_fields", None)
+            or getattr(submitted, "used_fields", None)
+            or getattr(submitted, "data_fields", None)
+            or []
+        )
+        expr = getattr(submitted, "expression", None)
+
+    if not raw_fields and expr and isinstance(expr, str):
+        raw_fields = _extract_fields_from_expr(expr)
+
+    submitted_set = {
+        f.strip().lower()
+        for f in raw_fields
+        if isinstance(f, str) and f.strip() and f.strip().lower() not in GROUPING_FIELDS
+    }
+    return alpha_id, submitted_set
+
+
 def check_in_memory_decorrelation(
     candidate_fields: list[str],
     submitted_alphas: Sequence[dict[str, Any] | Any],
@@ -89,53 +139,7 @@ def check_in_memory_decorrelation(
     worst_conflicts: list[str] = []
 
     for submitted in submitted_alphas:
-        if isinstance(submitted, dict):
-            alpha_id = str(
-                submitted.get("alpha_id")
-                or submitted.get("id")
-                or submitted.get("candidate_id")
-                or "unknown"
-            )
-            raw_fields = (
-                submitted.get("fields")
-                or submitted.get("candidate_fields")
-                or submitted.get("used_fields")
-                or submitted.get("data_fields")
-                or []
-            )
-            expr = submitted.get("expression")
-        elif isinstance(submitted, str):
-            alpha_id = "submitted_expr"
-            raw_fields = []
-            expr = submitted
-        else:
-            alpha_id = str(
-                getattr(submitted, "alpha_id", None)
-                or getattr(submitted, "external_id", None)
-                or getattr(submitted, "candidate_id", None)
-                or getattr(submitted, "id", None)
-                or getattr(submitted, "operation_key", None)
-                or "unknown"
-            )
-            raw_fields = (
-                getattr(submitted, "fields", None)
-                or getattr(submitted, "candidate_fields", None)
-                or getattr(submitted, "used_fields", None)
-                or getattr(submitted, "data_fields", None)
-                or []
-            )
-            expr = getattr(submitted, "expression", None)
-
-        if not raw_fields and expr and isinstance(expr, str):
-            raw_fields = _extract_fields_from_expr(expr)
-
-        submitted_set = {
-            f.strip().lower()
-            for f in raw_fields
-            if isinstance(f, str)
-            and f.strip()
-            and f.strip().lower() not in GROUPING_FIELDS
-        }
+        alpha_id, submitted_set = _submitted_alpha_fields(submitted)
 
         intersection = candidate_set & submitted_set
         union = candidate_set | submitted_set
