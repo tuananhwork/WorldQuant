@@ -45,7 +45,8 @@ class Settings(BaseSettings):
     llm_model_name: str = "gemini-3.8-flash-high"
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None
-    llm_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
+    llm_timeout_seconds: float = Field(default=300.0, gt=0, le=600)
+    llm_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     llm_max_retries: int = Field(default=5, ge=0, le=10)
     llm_retry_initial_backoff: float = Field(default=1.0, ge=0.01, le=60.0)
     llm_retry_max_backoff: float = Field(default=32.0, ge=0.1, le=300.0)

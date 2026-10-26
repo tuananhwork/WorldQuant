@@ -337,7 +337,10 @@ class OpenAICompatibleClient:
         self._total_usage: dict[str, float] = {}
         self._client = httpx.Client(
             base_url=settings.llm_base_url.rstrip("/"),
-            timeout=settings.llm_timeout_seconds,
+            timeout=httpx.Timeout(
+                settings.llm_timeout_seconds,
+                connect=settings.llm_connect_timeout_seconds,
+            ),
             headers=self._headers(),
         )
 
