@@ -35,6 +35,7 @@ from brain_research.domain.models import (
     CandidateStatus,
     CanonicalHypothesisCard,
     ExperimentDecision,
+    ExperimentPlan,
     HypothesisStatus,
     IntentMapStatus,
     ResearchGoal,
@@ -54,6 +55,261 @@ from brain_research.graph.state import (
     bound_errors,
     pipeline_mode_for_run,
 )
+
+
+def _mode_name(effective_mode: Any) -> str:
+    return (
+        effective_mode.value
+        if hasattr(effective_mode, "value")
+        else str(effective_mode)
+    )
+
+
+def _resolve_intent_map(current: GraphStateModel, effective_mode: Any) -> Any | None:
+    """Field intent map for the active hypothesis (reusing the state map once cartography ran)."""
+    catalog = resolve_active_catalog(current.catalog)
+    mapper = FieldIntentMapper(catalog, mode=_mode_name(effective_mode))
+    if current.hypothesis_card is not None:
+        if current.data_cartography_contract is None:
+            return mapper.map(
+                current.hypothesis_card,
+                excluded_field_names=current.excluded_field_names,
+            )
+        return current.field_intent_map
+    if current.current_hypothesis is None:
+        return current.field_intent_map
+    card = CanonicalHypothesisCard.from_hypothesis(
+        current.current_hypothesis,
+        packet=current.research_packet,
+        goal=current.research_goal,
+        target_region="USA",
+        target_universe="TOP3000",
+        target_delay="1",
+    )
+    return mapper.map(card, excluded_field_names=current.excluded_field_names)
+
+
+def _is_unsupported_binding(binding: Any) -> bool:
+    kind = getattr(binding, "mapping_kind", None)
+    return kind == "UNSUPPORTED" or str(kind).upper() in (
+        "UNSUPPORTED",
+        "MAPPINGKIND.UNSUPPORTED",
+    )
+
+
+def _intent_map_unsupported(current: GraphStateModel, intent_map: Any | None) -> bool:
+    """True when no required intent of the active hypothesis has a supported binding."""
+    if intent_map is None:
+        return False
+    bindings = list(getattr(intent_map, "bindings", []) or [])
+    unsupported_intents = {
+        str(getattr(b, "intent", "")) for b in bindings if _is_unsupported_binding(b)
+    }
+    unresolved = (
+        set(getattr(intent_map, "missing_intents", []) or [])
+        | set(getattr(intent_map, "unresolved_intents", []) or [])
+        | unsupported_intents
+    )
+    supported_count = sum(1 for b in bindings if not _is_unsupported_binding(b))
+    card = current.hypothesis_card
+    total = (
+        len(card.required_intents) if card and card.required_intents else len(bindings)
+    )
+    return total > 0 and supported_count == 0 and len(unresolved) >= total
+
+
+def _dump_all(items: list[Any]) -> list[Any]:
+    return [h.model_dump(mode="json") if hasattr(h, "model_dump") else h for h in items]
+
+
+def _advance_to_next_hypothesis(
+    current: GraphStateModel, effective_mode: Any
+) -> tuple[GraphStateModel, Any | None, dict[str, Any]]:
+    """Pop the next FieldIntentMapper-supported hypothesis from the queue, if any.
+
+    Returns (state, intent_map, state_update). When the queue holds no supported
+    hypothesis the inputs are returned unchanged and VFR validates downstream.
+    """
+    popped, card, intent_map, packet, queue, hyps = _pop_next_supported_hypothesis(
+        current, effective_mode, blocked_status=HypothesisStatus.UNSUPPORTED_DATA
+    )
+    if popped is None or card is None or intent_map is None:
+        logger.info(
+            "planner_agent: FieldIntentMapper UNSUPPORTED for hypothesis %s, queue empty; "
+            "passing through to VFR validation.",
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis
+            else None,
+        )
+        return current, None, {}
+    effective_packet = packet or current.research_packet
+    synced_contract = _sync_allocation_contract_with_hypothesis(
+        current.allocation_contract,
+        popped,
+        effective_packet,
+        catalog=current.catalog,
+    )
+    advanced = current.model_copy(
+        update={
+            "current_hypothesis": popped,
+            "hypothesis_card": card,
+            "field_intent_map": intent_map,
+            "research_packet": effective_packet,
+            "hypothesis_queue": queue,
+            "hypotheses": hyps,
+            "allocation_contract": synced_contract,
+            "selected_prompt_fields": [],
+            "data_cartography_contract": None,
+        }
+    )
+    update = {
+        "current_hypothesis": popped.model_dump(mode="json"),
+        "hypothesis_card": card.model_dump(mode="json"),
+        "field_intent_map": intent_map.model_dump(mode="json"),
+        "research_packet": (
+            effective_packet.model_dump(mode="json")
+            if effective_packet is not None
+            else None
+        ),
+        "hypothesis_queue": _dump_all(queue),
+        "hypotheses": _dump_all(hyps),
+        "allocation_contract": synced_contract,
+        "selected_prompt_fields": [],
+        "data_cartography_contract": None,
+    }
+    return advanced, intent_map, update
+
+
+def _usable_expression(expression: str | None) -> str | None:
+    if not expression or expression.startswith("PENDING_"):
+        return None
+    return expression
+
+
+def _planner_blocked_output(
+    current: GraphStateModel, exc: ValueError
+) -> dict[str, Any]:
+    output = dict(
+        _with_event(
+            current,
+            "planner_agent",
+            "PLANNER_BLOCKED",
+            reason="NO_CATALOG_VALID_INTERVENTION",
+            detail=str(exc),
+        )
+    )
+    candidate = current.candidate
+    output.update(
+        {
+            "status": RunStatus.BLOCKED.value,
+            "candidate": (
+                candidate.model_copy(
+                    update={"status": CandidateStatus.BLOCKED}
+                ).model_dump(mode="json")
+                if candidate is not None
+                else None
+            ),
+            "candidate_id": candidate.candidate_id if candidate is not None else None,
+            "errors": bound_errors(
+                [*current.errors, "no catalog-valid planner intervention available"]
+            ),
+        }
+    )
+    return output
+
+
+def _branch_directive(current: GraphStateModel) -> Any | None:
+    """Experiment-controller directive derived from the latest finding, if any."""
+    if not current.findings:
+        return None
+    raw_expr = _usable_expression(
+        current.current_experiment.expression
+        if current.current_experiment and current.current_experiment.expression
+        else (current.candidate.expression if current.candidate else None)
+    )
+    return ExperimentController().decide(
+        finding=current.findings[-1],
+        history=current.experiments,
+        prior_experiment_ids=[e.experiment_id for e in current.experiments],
+        current_expression=raw_expr,
+    )
+
+
+def _plan_experiment(
+    planner: ExperimentPlanner,
+    current: GraphStateModel,
+    hypothesis: ResearchHypothesis,
+    intent_map: Any | None,
+    directive: Any | None,
+) -> ExperimentPlan:
+    """Plan the next experiment; raises ValueError when no catalog-valid plan exists."""
+    has_hyp_experiments = any(
+        e.hypothesis_id == hypothesis.hypothesis_id for e in current.experiments
+    )
+    cand_expr = _usable_expression(
+        current.candidate.expression if current.candidate else None
+    )
+    plan = planner.plan_next_experiment(
+        hypothesis=hypothesis,
+        prior_experiments=current.experiments,
+        findings=current.findings,
+        allocation_contract=current.allocation_contract,
+        decision=(
+            current.research_decision
+            if isinstance(current.research_decision, ExperimentDecision)
+            else ExperimentDecision.CONTINUE_HYPOTHESIS
+        ),
+        base_expression=cand_expr if has_hyp_experiments else None,
+        matrix_profile=current.simulation_settings,
+        canonical_hypothesis_card=current.hypothesis_card,
+        field_intent_map=intent_map,
+        prior_experiment_ids=[e.experiment_id for e in current.experiments],
+        prior_fingerprints=[e.candidate.fingerprint for e in current.experiments],
+        prior_findings=current.findings,
+        active_failure_context=current.failure_context,
+        branch_directives=directive.recommended_next_actions if directive else [],
+    )
+    if current.allocation_contract:
+        # Authoritative allocation contract of the active hypothesis.
+        plan = plan.model_copy(
+            update={
+                "parameters": {
+                    **(plan.parameters or {}),
+                    "allocation_contract": dict(current.allocation_contract),
+                }
+            }
+        )
+    return plan
+
+
+def _planned_output(
+    current: GraphStateModel,
+    plan: ExperimentPlan,
+    intent_map: Any | None,
+    directive: Any | None,
+) -> dict[str, Any]:
+    output = dict(
+        _with_event(
+            current,
+            "planner_agent",
+            "EXPERIMENT_PLANNED",
+            plan_id=plan.plan_id,
+            experiment_type=plan.experiment_type.value,
+            objective=plan.objective,
+            card_hash=current.hypothesis_card.card_hash
+            if current.hypothesis_card
+            else None,
+            field_gate_status=intent_map.status.value if intent_map else None,
+        )
+    )
+    output["experiment_plan"] = plan.model_dump(mode="json")
+    if intent_map is not None:
+        output["field_intent_map"] = intent_map.model_dump(mode="json")
+    if directive is not None:
+        output["experiment_directive"] = directive.model_dump(mode="json")
+    if getattr(plan, "settings", None):
+        output["simulation_settings"] = plan.settings
+    return output
 
 
 def _planner_agent(
@@ -93,336 +349,46 @@ def _planner_agent(
             check_hypothesis_catalog_feasibility,
         )
 
-        pivoted_update: dict[str, Any] = {}
         if current.hypothesis_card is not None:
             feasible, reason = check_hypothesis_catalog_feasibility(
                 current.hypothesis_card, resolve_active_catalog(current.catalog)
             )
             if not feasible:
-                blocked_output: dict[str, Any] = dict(
+                blocked: dict[str, Any] = dict(
                     _with_event(
                         current, "planner_agent", "PLANNER_BLOCKED", reason=reason
                     )
                 )
-                blocked_output["status"] = RunStatus.BLOCKED.value
-                return blocked_output
+                blocked["status"] = RunStatus.BLOCKED.value
+                return blocked
 
-        intent_map = current.field_intent_map
-        if (
-            current.hypothesis_card is not None
-            and current.data_cartography_contract is None
-        ):
-            mode_str = (
-                effective_mode.value
-                if hasattr(effective_mode, "value")
-                else str(effective_mode)
+        intent_map = _resolve_intent_map(current, effective_mode)
+        # [GUARD:INTENT_MAP_UNSUPPORTED] Advance the queue instead of wasting expression
+        # budget; with an empty queue VFR validates downstream (no early pivot).
+        popped_update: dict[str, Any] = {}
+        if _intent_map_unsupported(current, intent_map):
+            current, advanced_map, popped_update = _advance_to_next_hypothesis(
+                current, effective_mode
             )
-            intent_map = FieldIntentMapper(
-                resolve_active_catalog(current.catalog), mode=mode_str
-            ).map(
-                current.hypothesis_card,
-                excluded_field_names=current.excluded_field_names,
-            )
-        elif current.hypothesis_card is None and current.current_hypothesis is not None:
-            cand_card = CanonicalHypothesisCard.from_hypothesis(
-                current.current_hypothesis,
-                packet=current.research_packet,
-                goal=current.research_goal,
-                target_region="USA",
-                target_universe="TOP3000",
-                target_delay="1",
-            )
-            mode_str = (
-                effective_mode.value
-                if hasattr(effective_mode, "value")
-                else str(effective_mode)
-            )
-            intent_map = FieldIntentMapper(
-                resolve_active_catalog(current.catalog), mode=mode_str
-            ).map(
-                cand_card,
-                excluded_field_names=current.excluded_field_names,
-            )
-
-        # Phase 3 Refactor: FieldIntentMapper gate behavior at planner level.
-        #
-        # PRESERVED: When a hypothesis has zero supported intents AND a next supported
-        # hypothesis is available in the queue, the planner may pop the queue to advance
-        # to the next viable hypothesis. This avoids wasting expression budget on a
-        # hypothesis that VFR is also likely to reject.
-        #
-        # REMOVED (EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS):
-        # When a hypothesis has zero supported intents AND the queue is EMPTY,
-        # the planner NO LONGER returns early with NEW_HYPOTHESIS. Instead, it
-        # produces an ExperimentPlan and allows VFR to validate downstream.
-        # This fixes the false-positive gate that blocked valid hypotheses using
-        # vocabulary outside FieldIntentMapper's static proxy dictionary.
-        _intent_map_unsupported = False
-        if intent_map is not None:
-            missing_intents = list(getattr(intent_map, "missing_intents", []) or [])
-            unresolved_intents = list(
-                getattr(intent_map, "unresolved_intents", []) or []
-            )
-            bindings = list(getattr(intent_map, "bindings", []) or [])
-
-            unsupported_bindings_intents = {
-                str(getattr(b, "intent", ""))
-                for b in bindings
-                if str(getattr(b, "mapping_kind", "")).upper()
-                in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
-                or getattr(b, "mapping_kind", None) == "UNSUPPORTED"
-            }
-            unresolved_intents_set = (
-                set(missing_intents)
-                | set(unresolved_intents)
-                | unsupported_bindings_intents
-            )
-            supported_bindings_count = sum(
-                1
-                for b in bindings
-                if str(getattr(b, "mapping_kind", "")).upper()
-                not in ("UNSUPPORTED", "MAPPINGKIND.UNSUPPORTED")
-                and getattr(b, "mapping_kind", None) != "UNSUPPORTED"
-            )
-            card_intents_total = (
-                len(current.hypothesis_card.required_intents)
-                if current.hypothesis_card and current.hypothesis_card.required_intents
-                else len(bindings)
-            )
-
-            if card_intents_total > 0:
-                if (
-                    supported_bindings_count == 0
-                    and len(unresolved_intents_set) >= card_intents_total
-                ):
-                    _intent_map_unsupported = True
-
-        popped_hypothesis_update = {}
-        if _intent_map_unsupported and current.current_hypothesis is not None:
-            curr_hyp_id = current.current_hypothesis.hypothesis_id
-            (
-                popped_hyp,
-                new_card,
-                new_intent_map,
-                new_packet,
-                remaining_queue,
-                updated_hyps_list,
-            ) = _pop_next_supported_hypothesis(
-                current,
-                effective_mode,
-                blocked_status=HypothesisStatus.UNSUPPORTED_DATA,
-            )
-            if (
-                popped_hyp is not None
-                and new_card is not None
-                and new_intent_map is not None
-            ):
-                # Pop succeeded: advance to next supported hypothesis from queue
-                synced_contract = _sync_allocation_contract_with_hypothesis(
-                    current.allocation_contract,
-                    popped_hyp,
-                    new_packet or current.research_packet,
-                    catalog=current.catalog,
-                )
-                current = current.model_copy(
-                    update={
-                        "current_hypothesis": popped_hyp,
-                        "hypothesis_card": new_card,
-                        "field_intent_map": new_intent_map,
-                        "research_packet": new_packet or current.research_packet,
-                        "hypothesis_queue": remaining_queue,
-                        "hypotheses": updated_hyps_list,
-                        "allocation_contract": synced_contract,
-                        "selected_prompt_fields": [],
-                        "data_cartography_contract": None,
-                    }
-                )
-                intent_map = new_intent_map
-                effective_packet = new_packet or current.research_packet
-                popped_hypothesis_update = {
-                    "current_hypothesis": popped_hyp.model_dump(mode="json"),
-                    "hypothesis_card": new_card.model_dump(mode="json"),
-                    "field_intent_map": new_intent_map.model_dump(mode="json"),
-                    "research_packet": (
-                        effective_packet.model_dump(mode="json")
-                        if effective_packet is not None
-                        else None
-                    ),
-                    "hypothesis_queue": [
-                        h.model_dump(mode="json") if hasattr(h, "model_dump") else h
-                        for h in remaining_queue
-                    ],
-                    "hypotheses": [
-                        h.model_dump(mode="json") if hasattr(h, "model_dump") else h
-                        for h in updated_hyps_list
-                    ],
-                    "allocation_contract": synced_contract,
-                    "selected_prompt_fields": [],
-                    "data_cartography_contract": None,
-                }
-            else:
-                # Phase 3: Queue is empty and hypothesis is unsupported by FieldIntentMapper.
-                # REMOVED: EARLY_UNSUPPORTED_DATA_GATE_PIVOT_NEW_HYPOTHESIS early return.
-                # Instead: pass-through to ExperimentPlan creation. VFR handles downstream
-                # field validation semantically (not with keyword regex).
-                logger.info(
-                    "planner_agent: FieldIntentMapper UNSUPPORTED for hypothesis %s, "
-                    "queue empty. Passing through to VFR validation (Phase 3 refactor). "
-                    "Not triggering early NEW_HYPOTHESIS pivot.",
-                    curr_hyp_id,
-                )
-
-        latest_finding = current.findings[-1] if current.findings else None
-        controller = ExperimentController()
-        raw_curr_expr = (
-            current.current_experiment.expression
-            if current.current_experiment and current.current_experiment.expression
-            else (
-                current.candidate.expression
-                if current.candidate and current.candidate.expression
-                else None
-            )
-        )
-        if raw_curr_expr in ("PENDING_GENERATION", "", None) or (
-            isinstance(raw_curr_expr, str) and raw_curr_expr.startswith("PENDING_")
-        ):
-            raw_curr_expr = None
-
-        directive = (
-            controller.decide(
-                finding=latest_finding,
-                history=current.experiments,
-                prior_experiment_ids=[
-                    experiment.experiment_id for experiment in current.experiments
-                ],
-                current_expression=raw_curr_expr,
-            )
-            if latest_finding is not None
-            else None
-        )
-        if current.current_hypothesis is None:
+            intent_map = advanced_map or intent_map
+        active_hyp = current.current_hypothesis
+        if active_hyp is None:
             return dict(
                 _with_event(
                     current, "planner_agent", "PLANNER_SKIPPED", reason="NO_HYPOTHESIS"
                 )
             )
-        active_hyp = current.current_hypothesis
-        hyp_exps = [
-            e
-            for e in current.experiments
-            if e.hypothesis_id == active_hyp.hypothesis_id
-        ]
-        cand_expr = current.candidate.expression if current.candidate else None
-        if cand_expr in ("PENDING_GENERATION", "", None) or (
-            isinstance(cand_expr, str) and cand_expr.startswith("PENDING_")
-        ):
-            cand_expr = None
-        base_expr = cand_expr if hyp_exps else None
+
+        directive = _branch_directive(current)
         try:
-            plan = active_planner.plan_next_experiment(
-                hypothesis=active_hyp,
-                prior_experiments=current.experiments,
-                findings=current.findings,
-                allocation_contract=current.allocation_contract,
-                decision=(
-                    current.research_decision
-                    if isinstance(current.research_decision, ExperimentDecision)
-                    else ExperimentDecision.CONTINUE_HYPOTHESIS
-                ),
-                base_expression=base_expr,
-                matrix_profile=current.simulation_settings,
-                canonical_hypothesis_card=current.hypothesis_card,
-                field_intent_map=intent_map,
-                prior_experiment_ids=[
-                    experiment.experiment_id for experiment in current.experiments
-                ],
-                prior_fingerprints=[
-                    experiment.candidate.fingerprint
-                    for experiment in current.experiments
-                ],
-                prior_findings=current.findings,
-                active_failure_context=current.failure_context,
-                branch_directives=(
-                    directive.recommended_next_actions if directive else []
-                ),
+            plan = _plan_experiment(
+                active_planner, current, active_hyp, intent_map, directive
             )
-            if current.allocation_contract:
-                params = dict(plan.parameters or {})
-                # Use current.allocation_contract as authoritative source of truth for the active hypothesis
-                params["allocation_contract"] = dict(current.allocation_contract)
-                plan = plan.model_copy(update={"parameters": params})
         except ValueError as exc:
-            output = _with_event(
-                current,
-                "planner_agent",
-                "PLANNER_BLOCKED",
-                reason="NO_CATALOG_VALID_INTERVENTION",
-                detail=str(exc),
-            )
-            output_dict = dict(output)
-            output_dict.update(
-                {
-                    "status": RunStatus.BLOCKED.value,
-                    "candidate": (
-                        current.candidate.model_copy(
-                            update={"status": CandidateStatus.BLOCKED}
-                        ).model_dump(mode="json")
-                        if current.candidate is not None
-                        else None
-                    ),
-                    "candidate_id": current.candidate.candidate_id
-                    if current.candidate is not None
-                    else None,
-                    "errors": bound_errors(
-                        [
-                            *current.errors,
-                            "no catalog-valid planner intervention available",
-                        ]
-                    ),
-                }
-            )
-            return output_dict
-        if current.allocation_contract:
-            plan = plan.model_copy(
-                update={
-                    "parameters": {
-                        **plan.parameters,
-                        "allocation_contract": current.allocation_contract,
-                    }
-                }
-            )
-        output = _with_event(
-            current,
-            "planner_agent",
-            "EXPERIMENT_PLANNED",
-            plan_id=plan.plan_id,
-            experiment_type=plan.experiment_type.value,
-            objective=plan.objective,
-            card_hash=current.hypothesis_card.card_hash
-            if current.hypothesis_card
-            else None,
-            field_gate_status=intent_map.status.value if intent_map else None,
-        )
-        if current.allocation_contract:
-            plan = plan.model_copy(
-                update={
-                    "parameters": {
-                        **(plan.parameters or {}),
-                        "allocation_contract": current.allocation_contract,
-                    }
-                }
-            )
-        out_dict = dict(output)
-        out_dict["experiment_plan"] = plan.model_dump(mode="json")
-        if intent_map is not None:
-            out_dict["field_intent_map"] = intent_map.model_dump(mode="json")
-        if directive is not None:
-            out_dict["experiment_directive"] = directive.model_dump(mode="json")
-        if getattr(plan, "settings", None):
-            out_dict["simulation_settings"] = plan.settings
-        out_dict.update(pivoted_update)
-        out_dict.update(popped_hypothesis_update)
-        return out_dict
+            return _planner_blocked_output(current, exc)
+        output = _planned_output(current, plan, intent_map, directive)
+        output.update(popped_update)
+        return output
 
     return node
 
