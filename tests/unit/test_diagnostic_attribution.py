@@ -275,7 +275,8 @@ def test_ac4_low_turnover_prompt_differentiation() -> None:
 
     # Must contain Low Turnover
     assert "[FAILED - Low Turnover (0.01)" in feedback
-    assert "shorten lookback" in feedback.lower() or "rút ngắn" in feedback.lower()
+    assert "below the active lower bound" in feedback.lower()
+    assert "shorten lookback" not in feedback.lower()
 
     # Must NOT contain High Turnover or reduce trading churn
     assert "[FAILED - High Turnover" not in feedback
@@ -303,11 +304,9 @@ def test_ac5_high_turnover_prompt_differentiation() -> None:
 
     # Must contain High Turnover
     assert "[FAILED - High Turnover (0.85" in feedback
-    assert (
-        "reduce churn" in feedback.lower()
-        or "trading churn" in feedback.lower()
-        or "ts_decay_linear" in feedback
-    )
+    assert "exceeded policy limit" in feedback.lower()
+    assert "ts_decay_linear" not in feedback
+    assert "reduce churn" not in feedback.lower()
 
     # Must NOT contain Low Turnover
     assert "[FAILED - Low Turnover" not in feedback

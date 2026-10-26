@@ -649,10 +649,8 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_sharpe=1.25,
         min_fitness=1.0,
     )
-    assert (
-        "Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
-        in to_feedback
-    )
+    assert "Turnover exceeded policy limit (0.70)" in to_feedback
+    assert "smoothing" not in to_feedback.lower()
     assert "Apply ts_decay_linear or group_rank to reduce churn" not in to_feedback
 
     # 2. Concentrated weight feedback
@@ -669,9 +667,7 @@ def test_remediation_directives_neutralized_in_compact_feedback() -> None:
         min_sharpe=1.25,
         min_fitness=1.0,
     )
-    assert (
-        "Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits." in cw_feedback
-    )
+    assert "Diagnostic: Signal failed CONCENTRATED_WEIGHT limits." in cw_feedback
     assert "Field sparsity is unverified" in cw_feedback
     assert (
         "Incorporate group neutralization to balance portfolio exposure"

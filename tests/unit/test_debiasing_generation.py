@@ -372,10 +372,8 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     )
     fb_pos = _build_prior_feedback([pos_exp])
     assert "Positive Pattern: Keep this structural pattern." not in fb_pos
-    assert (
-        "Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations"
-        in fb_pos
-    )
+    assert "Candidate met the active policy requirements" in fb_pos
+    assert "Fix:" not in fb_pos
 
     import re
 
@@ -395,7 +393,8 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     )
     fb_to = _build_prior_feedback([to_exp])
     assert "High Turnover" in fb_to
-    assert "temporal smoothing" in fb_to
+    assert "Turnover exceeded policy limit" in fb_to
+    assert "smoothing" not in fb_to.lower()
     assert "ts_decay_linear" not in fb_to
     assert not vie_pattern.search(fb_to), (
         "fb_to must not contain any Vietnamese characters"
@@ -412,7 +411,7 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
         reasons=["CONCENTRATED_WEIGHT"],
     )
     fb_cw = _build_prior_feedback([cw_exp])
-    assert "Diagnostic Analysis" in fb_cw
+    assert "Diagnostic:" in fb_cw
     assert "CONCENTRATED_WEIGHT limits" in fb_cw
     assert not vie_pattern.search(fb_cw), (
         "fb_cw must not contain any Vietnamese characters"
@@ -430,7 +429,7 @@ def test_prior_feedback_guidance_and_failure_lessons() -> None:
     )
     fb_ls = _build_prior_feedback([ls_exp])
     assert "Combine with ts_rank or ts_zscore." not in fb_ls
-    assert "sub-threshold Sharpe" in fb_ls
+    assert "Observed Sharpe is below the active policy requirement" in fb_ls
     assert not vie_pattern.search(fb_ls), (
         "fb_ls must not contain any Vietnamese characters"
     )
@@ -732,7 +731,7 @@ def test_prior_feedback_masks_passed_expression() -> None:
     # Must contain masked/abstract notification
     assert "[PASSED (Sharpe: 1.75, Fitness: 1.35)]" in feedback
     assert "[Masked Formula]" in feedback
-    assert "Preserve the underlying economic hypothesis" in feedback
+    assert "Candidate met the active policy requirements" in feedback
 
 
 def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:

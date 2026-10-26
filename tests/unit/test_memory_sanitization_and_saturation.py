@@ -191,7 +191,8 @@ def test_prior_feedback_single_line_format_structure() -> None:
     assert "Sharpe: 0.90" in feedback
     assert "Fitness: 0.65" in feedback
     assert "Prior signal" in feedback
-    assert "-> Fix:" in feedback
+    assert "-> Diagnostic:" in feedback
+    assert "Fix:" not in feedback
 
 
 def test_prior_feedback_empty_returns_empty_string() -> None:

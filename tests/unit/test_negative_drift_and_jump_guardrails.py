@@ -40,13 +40,10 @@ def test_compact_feedback_severe_negative_drift() -> None:
     )
     assert "[FAILED - Severe Negative Return Drift (Sharpe: -1.50)]" in feedback_neg
     assert (
-        "Diagnostic Analysis: The signal generated persistent inverse cross-sectional returns with significant negative drift."
+        "Diagnostic: The signal generated persistent inverse cross-sectional returns with significant negative drift."
         in feedback_neg
     )
-    assert (
-        "Consider re-evaluating whether the underlying economic mechanism should be framed as momentum or contrarian."
-        in feedback_neg
-    )
+    assert "momentum or contrarian" not in feedback_neg
 
     # Edge case: exactly -0.50
     feedback_boundary = _format_compact_experiment_feedback(
@@ -119,8 +116,7 @@ def test_compact_feedback_concentrated_weight_data_sparsity() -> None:
     assert "[FAILED - Concentrated Weight (Sharpe: 0.30, Fitness: 0.20)]" in feedback
     assert "Signal failed CONCENTRATED_WEIGHT limits." in feedback
     assert "Field sparsity is unverified" in feedback
-    assert "measure joint coverage and transformed NaNs" in feedback
-    assert "controlled ablations" in feedback
+    assert "controlled ablations" not in feedback
 
 
 def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() -> None:

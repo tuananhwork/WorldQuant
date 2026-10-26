@@ -12,6 +12,7 @@ from typing import Any
 from brain_research.application.context_compiler import compress_correlation_feedback
 from brain_research.domain.memory import RelevantMemoryItem
 from brain_research.domain.models import CandidateExperiment
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 
 def _extract_experiment_details(exp: Any) -> tuple[str, Any, Any, list[str]]:
@@ -378,7 +379,7 @@ def _format_compact_experiment_feedback(
     if is_positive:
         return (
             f"- [PASSED ({metrics_summary_str})]: '[Masked Formula]' -> "
-            "Fix: Preserve the underlying economic hypothesis while exploring orthogonal mathematical formulations."
+            "Diagnostic: Candidate met the active policy requirements."
         )
 
     reasons_upper = [r.upper() for r in reasons]
@@ -424,12 +425,16 @@ def _format_compact_experiment_feedback(
             "TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r
         )
     ):
-        to_bound = max_turnover if math.isinf(max_turnover) is False else 0.70
+        to_bound = (
+            max_turnover
+            if math.isinf(max_turnover) is False
+            else resolve_policy_thresholds().max_turnover
+        )
         delta = turnover - to_bound if turnover > to_bound else 0.0
         delta_str = f" by delta +{delta:.4f}" if delta > 0 else ""
         return (
             f"- [FAILED - High Turnover ({turnover:.2f}) (HIGH_TURNOVER, {turnover:.2f} > {to_bound:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Fix: Diagnostic: Turnover exceeded policy limit ({to_bound:.2f}){delta_str}; Consider applying temporal smoothing, regime conditioning, or state persistence to reduce churn."
+            f"Diagnostic: Turnover exceeded policy limit ({to_bound:.2f}){delta_str}."
         )
 
     if (
@@ -441,22 +446,21 @@ def _format_compact_experiment_feedback(
     ):
         return (
             f"- [FAILED - Low Turnover ({turnover:.2f})]: {masked_target} -> "
-            "Fix: Observed turnover is below active lower bound; consider shorten lookback windows or increasing signal sensitivity."
+            "Diagnostic: Observed turnover is below the active lower bound."
         )
 
     if "SUB_UNIVERSE" in reasons_combined:
         return (
             f"- [FAILED - Sub-Universe Sharpe ({metrics_summary_str})]: {masked_target} -> "
-            "Fix: Inspect sub-universe performance and robustness. This check does not "
-            "establish concentration failure or identify a causal field; compare controlled ablations."
+            "Diagnostic: Sub-universe Sharpe is below the active requirement. This check does not "
+            "establish concentration failure or identify a causal field."
         )
 
     if "CONCENTRATED_WEIGHT" in reasons_combined:
         return (
             f"- [FAILED - Concentrated Weight ({metrics_summary_str})]: {masked_target} -> "
-            "Fix: Diagnostic Analysis: Signal failed CONCENTRATED_WEIGHT limits. "
-            "Field sparsity is unverified; measure joint coverage and transformed NaNs, "
-            "then compare controlled ablations before attributing a cause."
+            "Diagnostic: Signal failed CONCENTRATED_WEIGHT limits. "
+            "Field sparsity is unverified, so no cause is established."
         )
 
     if "UNCONSTRAINED_DIVIDE" in reasons_combined:
@@ -468,33 +472,32 @@ def _format_compact_experiment_feedback(
     if sharpe <= -0.50:
         return (
             f"- [FAILED - Severe Negative Return Drift (Sharpe: {sharpe:.2f})]: {masked_target} -> "
-            "Fix: Diagnostic Analysis: The signal generated persistent inverse cross-sectional returns with significant negative drift. "
-            "Consider re-evaluating whether the underlying economic mechanism should be framed as momentum or contrarian."
+            "Diagnostic: The signal generated persistent inverse cross-sectional returns with significant negative drift."
         )
 
     if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
         telemetry_suffix = f" ({metrics_summary_str})" if returns is not None else ""
         return (
             f"- [FAILED - Low Sharpe ({sharpe:.2f})]{telemetry_suffix}: {masked_target} -> "
-            "Fix: Observed sub-threshold Sharpe is below the active policy requirement; reassess hypothesis validity and structural diversity."
+            "Diagnostic: Observed Sharpe is below the active policy requirement."
         )
 
     if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
         return (
             f"- [FAILED - Low Fitness ({metrics_summary_str})]: {masked_target} -> "
-            "Fix: Observed fitness is below active policy threshold; assess field coverage, signal redundancy, and structural trade-offs."
+            "Diagnostic: Observed fitness is below the active policy threshold."
         )
 
     if reasons:
         reason = reasons[0]
         return (
             f"- [FAILED - {reason} ({metrics_summary_str})]: {masked_target} -> "
-            "Fix: Review catalog-defined syntax, arity, units, and field compatibility."
+            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
         )
 
     return (
         f"- [FAILED - Unverified ({metrics_summary_str})]: {masked_target} -> "
-        "Fix: Review catalog-defined syntax, arity, units, and field compatibility."
+        "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
     )
 
 
