@@ -38,6 +38,7 @@ from brain_research.graph.nodes.persistence_nodes import (
     _route_after_research_decision,
 )
 from brain_research.graph.nodes.planning_nodes import _planner_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 from brain_research.persistence.models import EvaluationRecord
 from brain_research.persistence.runtime import DomainStateRepository
 
@@ -231,7 +232,7 @@ def test_generation_allocation_contract_lists_only_allowed_prompt_fields() -> No
     )
 
     mock_client = MagicMock()
-    mock_client.complete_json.return_value = MagicMock(
+    mock_client.complete_json.return_value = GeneratedAlphaBatch(
         expressions=["group_rank(operating_income, subindustry)"],
         hypothesis="test",
     )
@@ -323,7 +324,7 @@ def test_generation_does_not_reject_novel_packet_expressions_due_to_unrelated_hi
     llm_expression = "group_neutralize(ts_decay_linear(subtract(rank(iv_skew), rank(adv20)), 15), subindustry)"
 
     mock_client = MagicMock()
-    mock_client.complete_json.return_value = MagicMock(
+    mock_client.complete_json.return_value = GeneratedAlphaBatch(
         expressions=[llm_expression],
         hypothesis=fresh_packet.hypothesis,
     )

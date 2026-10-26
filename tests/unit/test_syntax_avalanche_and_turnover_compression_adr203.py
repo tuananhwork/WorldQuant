@@ -37,7 +37,11 @@ def test_auto_flatten_nested_group_ranks_reduces_depth_to_allowed() -> None:
 
 def test_refinement_system_prompt_includes_adr203_guardrails() -> None:
     """Verify REFINEMENT_SYSTEM_PROMPT includes debiased group nesting limit, cadence alignment, and turnover trade-off guidance (ADR-212)."""
-    assert "Group Operator Nesting Limit" in REFINEMENT_SYSTEM_PROMPT
-    assert "more than 2 levels deep" in REFINEMENT_SYSTEM_PROMPT
-    assert "Turnover & Fitness Trade-off" in REFINEMENT_SYSTEM_PROMPT
-    assert "Cadence Alignment" in REFINEMENT_SYSTEM_PROMPT
+    from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
+
+    assert (
+        f"nested at most {MAX_GROUP_OPERATOR_NESTING} levels deep"
+        in REFINEMENT_SYSTEM_PROMPT
+    )
+    assert "turnover" in REFINEMENT_SYSTEM_PROMPT.lower()
+    assert "cadence" in REFINEMENT_SYSTEM_PROMPT.lower()

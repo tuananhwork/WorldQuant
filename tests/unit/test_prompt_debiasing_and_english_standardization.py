@@ -198,7 +198,7 @@ def test_exploration_guidance_is_non_mandatory() -> None:
 
     assert "CROSS-DATASET & EXPLORATION GUIDANCE:" in guidance
     assert "MANDATE" not in guidance
-    assert "Diverse candidate signals may explore both deep single-domain" in guidance
+    assert "single domain" in guidance
 
 
 def test_cartography_saturation_threshold_raised() -> None:

@@ -37,6 +37,8 @@ class DummyLLMClient(OpenAICompatibleClient):
         user: str,
         response_model: type[GeneratedAlphaBatch],
         temperature: float = 0.2,
+        **_kwargs: object,
+
     ) -> GeneratedAlphaBatch:
         self.last_system = system
         self.last_user = user

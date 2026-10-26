@@ -4,6 +4,7 @@ from brain_research.llm_contracts.synthesis.schemas import (
     CompactExperimentSignal,
     FindingReflectionInput,
     LLMResearchIdea,
+    PriorFindingSummary,
     ResearchIdeaInput,
     SynthesisReflection,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "FindingReflectionInput",
     "FindingReflectionTask",
     "LLMResearchIdea",
+    "PriorFindingSummary",
     "ResearchIdeaInput",
     "ResearchIdeaSynthesisTask",
     "SynthesisReflection",

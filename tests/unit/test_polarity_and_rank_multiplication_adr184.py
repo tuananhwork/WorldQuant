@@ -38,14 +38,13 @@ def test_system_prompt_includes_simulator_polarity_convention():
     catalog = default_catalog()
     generator = AlphaGenerator(client=None, catalog=catalog)
     packet = _build_test_packet()
-    prompt_fields = ["implied_volatility_call_30", "volume", "cap"]
 
-    sys_prompt = generator._build_system_prompt(packet, prompt_fields)
+    sys_prompt = generator.build_system_prompt(packet)
 
     # 1. Must contain directional convention
-    assert "SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION:" in sys_prompt
-    assert "HIGHEST algebraic signal scores" in sys_prompt
-    assert "LOWEST algebraic signal scores" in sys_prompt
+    assert "SIMULATOR POLARITY" in sys_prompt
+    assert "highest algebraic scores" in sys_prompt
+    assert "lowest" in sys_prompt
 
     # 2. Must be 100% compliant with prompt rules
     violations = lint_prompt_compliance(sys_prompt)
@@ -57,13 +56,11 @@ def test_system_prompt_includes_quantile_multiplication_conservation():
     catalog = default_catalog()
     generator = AlphaGenerator(client=None, catalog=catalog)
     packet = _build_test_packet()
-    prompt_fields = ["implied_volatility_call_30", "volume", "cap"]
 
-    sys_prompt = generator._build_system_prompt(packet, prompt_fields)
+    sys_prompt = generator.build_system_prompt(packet)
 
     # 1. Must contain quantile algebra guidance
-    assert "QUANTILE SPACE CONSERVATION & ANTI-DEGENERACY:" in sys_prompt
-    assert "Product Degeneracy Warning:" in sys_prompt
+    assert "multiplying normalized variables compresses tail breadth" in sys_prompt
 
     # 2. Must be 100% compliant with prompt rules
     violations = lint_prompt_compliance(sys_prompt)

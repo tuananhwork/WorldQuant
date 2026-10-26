@@ -12,6 +12,10 @@ from typing import Any
 from pydantic import Field, model_validator
 from typing_extensions import Self
 
+from brain_research.domain.expression_limits import (
+    FITNESS_TURNOVER_FLOOR,
+    NUMERIC_LITERAL_BOUND,
+)
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateStatus,
@@ -493,7 +497,7 @@ def _validate_cached(
                 return _Parsed(token.value.lower(), UNIT_DIMENSIONLESS, is_event=False)
             if token.kind == "number":
                 value = float(token.value)
-                if not 0 <= value <= 100_000:
+                if not 0 <= value <= NUMERIC_LITERAL_BOUND:
                     raise ValueError("numeric literal is outside the safe bound")
                 return _Parsed(
                     format(value, ".15g"), UNIT_DIMENSIONLESS, is_event=False
@@ -1561,23 +1565,23 @@ def _extract_failed_checks_and_cues(
             )
             diag_parts = [
                 f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
-                "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
+                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, {FITNESS_TURNOVER_FLOOR:g})).",
             ]
             if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
                 diag_parts.append(
                     f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
                 )
-                if isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+                if isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
                     diag_parts.append(
-                        "Moreover, observed Turnover is already below the 12.5% (0.125) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Prioritize reversing negative signal polarity and improving directional return conviction."
+                        f"Moreover, observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Reassess the signal direction implied by the hypothesis and the directional return conviction."
                     )
                 else:
                     diag_parts.append(
-                        "Prioritize correcting directional signal conviction and return polarity before tuning turnover."
+                        "Directional signal conviction and return polarity are the binding constraints, ahead of turnover."
                     )
-            elif isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+            elif isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
                 diag_parts.append(
-                    f"Observed Turnover{to_info} is already at or below the 12.5% (0.125) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
+                    f"Observed Turnover{to_info} is already at or below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
                 )
             else:
                 diag_parts.append(
@@ -1688,23 +1692,23 @@ def _extract_failed_checks_and_cues(
             )
             diag_parts = [
                 f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
-                "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
+                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, {FITNESS_TURNOVER_FLOOR:g})).",
             ]
             if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
                 diag_parts.append(
                     f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
                 )
-                if isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+                if isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
                     diag_parts.append(
-                        "Moreover, observed Turnover is already below the 12.5% (0.125) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Prioritize reversing negative signal polarity and improving directional return conviction."
+                        f"Moreover, observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Reassess the signal direction implied by the hypothesis and the directional return conviction."
                     )
                 else:
                     diag_parts.append(
-                        "Prioritize correcting directional signal conviction and return polarity before tuning turnover."
+                        "Directional signal conviction and return polarity are the binding constraints, ahead of turnover."
                     )
-            elif isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+            elif isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
                 diag_parts.append(
-                    f"Observed Turnover{to_info} is already at or below the 12.5% (0.125) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
+                    f"Observed Turnover{to_info} is already at or below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
                 )
             else:
                 diag_parts.append(

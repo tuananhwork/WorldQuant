@@ -37,14 +37,17 @@ from brain_research.domain.transformations import (
     has_division_operator,
 )
 from brain_research.llm_contracts.base import LLMClientProtocol
+from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.synthesis import (
-    CompactExperimentSignal,
     FindingReflectionInput,
     FindingReflectionTask,
+    PriorFindingSummary,
 )
 from brain_research.llm_contracts.synthesis import (
     SynthesisReflection as SynthesisReflection,
 )
+
+MAX_PRIOR_FINDINGS_IN_PROMPT = 3
 
 
 class ExperimentAnalysisResult(StrictModel):
@@ -890,7 +893,7 @@ class ExperimentAnalyzer:
 logger = logging.getLogger(__name__)
 
 
-def _build_reflection_prompt(
+def _build_reflection_input(
     *,
     hypothesis: ResearchHypothesis,
     experiments: list[Experiment],
@@ -899,107 +902,33 @@ def _build_reflection_prompt(
     diag_report: DiagnosticReport | None = None,
     prior_findings: list[ResearchFinding] | None = None,
     policy: Any | None = None,
-) -> tuple[str, str]:
-    system_prompt = (
-        "You are an expert quantitative researcher analyzing alpha experiment results at WorldQuant Brain.\n"
-        "Synthesize empirical findings by reflecting deeply on why the hypothesis succeeded or failed.\n"
-        "CRITICAL CONCISENESS & PROMPT ECONOMY MANDATE:\n"
-        "1. The 'conclusion' field MUST be concise, under 1000 tokens (strictly 1 to 2 paragraphs).\n"
-        "2. Focus exclusively on the underlying economic mechanism, why the market anomaly held or dissipated, "
-        "and key quantitative empirical facts (observed Sharpe, turnover friction, decay speed).\n"
-        "3. Do NOT include candidate expressions, formula AST tokens, or diagnostic prescriptions.\n"
-        "4. Compare observed metrics with the active policy thresholds and describe objective trade-offs.\n"
-        "5. Do NOT prescribe alpha formulas, operators, or parameter recipes; keep next actions focused on empirical checks.\n"
-        "6. This conclusion will be fed verbatim and without truncation into future hypothesis planning prompts.\n"
-        "7. Results support only implemented expressions, not omitted hypothesis components. Flag lineage mismatches; compare simulation settings before attributing improvements to formulas. Synthetic rationale is unverified, and causal sparsity requires coverage measurements and controlled ablation. Qualification is not completed submission.\n"
-        "Respond with structured JSON adhering to the schema:\n"
-        "{\n"
-        '  "conclusion": "Concise 1-2 paragraph evidence-grounded economic conclusion (<1000 tokens)",\n'
-        '  "confidence": 0.85,\n'
-        '  "evidence_summary": "Summary of supporting and contradicting evidence",\n'
-        '  "tags": ["tag1", "tag2"]  // 3 to 6 concise lowercase semantic tags. Do not enumerate generic keywords.\n'
-        "}"
+) -> FindingReflectionInput:
+    """Single typed reflection context shared by the contract task and legacy generator path."""
+    return FindingReflectionInput(
+        hypothesis_id=hypothesis.hypothesis_id,
+        hypothesis_statement=str(hypothesis.statement or ""),
+        hypothesis_rationale=str(hypothesis.rationale or ""),
+        experiments=list(experiments or []),
+        peak_metrics=peak_metrics or {},
+        failure_reasons=list(failure_reasons or []),
+        policy=PolicyRequirements.from_policy(policy),
+        stability_flag=(diag_report.stability_flag if diag_report else None),
+        prior_findings=[
+            PriorFindingSummary(
+                finding_id=f.finding_id,
+                conclusion=f.conclusion,
+                failure_mode=f.failure_mode,
+                tags=list(f.tags),
+            )
+            for f in (prior_findings or [])[-MAX_PRIOR_FINDINGS_IN_PROMPT:]
+        ],
     )
 
-    lines = [
-        f"Hypothesis ID: {hypothesis.hypothesis_id}",
-        f"Hypothesis Statement: {hypothesis.statement}",
-    ]
-    if hypothesis.rationale:
-        lines.append(f"Hypothesis Rationale: {hypothesis.rationale}")
 
-    lines.append(f"Total Experiments: {len(experiments)}")
-    lines.append(f"Peak Metrics: {peak_metrics}")
-    lines.append(f"Failure Reasons: {', '.join(failure_reasons) or 'None'}")
-    if policy is not None:
-        threshold_names = (
-            "min_sharpe",
-            "min_fitness",
-            "min_test_sharpe",
-            "min_test_fitness",
-            "max_train_test_sharpe_gap",
-            "max_turnover",
-            "min_turnover",
-            "max_drawdown",
-            "min_margin",
-            "max_self_correlation",
-            "max_concentration",
-        )
-        thresholds = {
-            name: getattr(policy, name)
-            for name in threshold_names
-            if getattr(policy, name, None) is not None
-        }
-        lines.append(
-            f"Active Policy Thresholds ({getattr(policy, 'version', 'unknown')}): {thresholds}"
-        )
-
-    if diag_report and diag_report.stability_flag:
-        lines.append(f"Stability Flag: {diag_report.stability_flag}")
-
-    window_size = 8
-    recent_experiments = (
-        experiments[-window_size:] if len(experiments) > window_size else experiments
-    )
-    lines.append(
-        f"\nExperiment Details (Recent {len(recent_experiments)} of {len(experiments)} Trials):"
-        if len(experiments) > window_size
-        else "\nExperiment Details:"
-    )
-    for exp in recent_experiments:
-        exp_passed = exp.evaluation.passed if exp.evaluation else False
-        status_str = "PASSED" if exp_passed else "REJECTED"
-
-        metrics_dict = (
-            exp.metrics
-            if hasattr(exp, "metrics") and isinstance(exp.metrics, dict)
-            else (exp.get("metrics", {}) if isinstance(exp, dict) else {})
-        )
-        rejection_reasons = (
-            exp.rejection_reasons
-            if hasattr(exp, "rejection_reasons")
-            else (exp.get("rejection_reasons", []) if isinstance(exp, dict) else [])
-        )
-        exp_id = (
-            exp.experiment_id
-            if hasattr(exp, "experiment_id")
-            else (exp.get("experiment_id", "") if isinstance(exp, dict) else "")
-        )
-
-        lines.append(
-            f"- Experiment {exp_id}: "
-            f"Sharpe={metrics_dict.get('sharpe', 0.0):.2f}, "
-            f"Turnover={metrics_dict.get('turnover', 0.0):.2f}, "
-            f"Fitness={metrics_dict.get('fitness', 0.0):.2f}, "
-            f"Status={status_str}, "
-            f"Rejections={rejection_reasons}, "
-            f"Hypothesis={exp.hypothesis_id}, Expression={exp.expression}, "
-            f"Settings={exp.simulation.settings if exp.simulation else {}}"
-        )
-
-    lines.append("\nReflect on these results and provide the synthesis JSON.")
-    user_prompt = "\n".join(lines)
-    return system_prompt, user_prompt
+def _build_reflection_prompt(**kwargs: Any) -> tuple[str, str]:
+    task = FindingReflectionTask()
+    payload = _build_reflection_input(**kwargs)
+    return task.build_system_prompt(payload), task.build_user_prompt(payload)
 
 
 def _parse_reflection_response(raw: Any) -> SynthesisReflection:
@@ -1541,71 +1470,21 @@ class FindingSynthesizer:
         ):
             candidates_to_try.append(inner_client)
 
+        finding_input = _build_reflection_input(
+            hypothesis=hypothesis,
+            experiments=experiments,
+            peak_metrics=peak_metrics,
+            failure_reasons=failure_reasons,
+            diag_report=diag_report,
+            prior_findings=prior_findings,
+            policy=policy,
+        )
+        task = FindingReflectionTask()
         for candidate_client in candidates_to_try:
             try:
-                hyp_stmt = getattr(hypothesis, "statement", None) or (
-                    hypothesis.get("statement")
-                    if isinstance(hypothesis, dict)
-                    else str(hypothesis)
-                )
-                compact_signals: list[CompactExperimentSignal] = []
-                for exp in experiments or []:
-                    if hasattr(exp, "experiment_id"):
-                        m = getattr(exp, "metrics", {}) or {}
-                        rej = getattr(exp, "rejection_reasons", []) or []
-                        compact_signals.append(
-                            CompactExperimentSignal(
-                                experiment_id=str(exp.experiment_id),
-                                expression=str(getattr(exp, "expression", "")),
-                                hypothesis_id=getattr(exp, "hypothesis_id", None),
-                                settings=getattr(
-                                    getattr(exp, "simulation", None), "settings", {}
-                                ),
-                                sharpe=float(m.get("sharpe", 0.0) or 0.0),
-                                fitness=float(m.get("fitness", 0.0) or 0.0),
-                                turnover=float(m.get("turnover", 0.0) or 0.0),
-                                failed_checks=[str(r)[:50] for r in rej[:3]],
-                                passed=bool(getattr(exp, "passed", False)),
-                            )
-                        )
-                    elif isinstance(exp, dict):
-                        m = exp.get("metrics", {}) or {}
-                        rej = (
-                            exp.get("rejection_reasons", exp.get("failed_checks", []))
-                            or []
-                        )
-                        compact_signals.append(
-                            CompactExperimentSignal(
-                                experiment_id=str(exp.get("experiment_id", "")),
-                                expression=str(exp.get("expression", "")),
-                                hypothesis_id=exp.get("hypothesis_id"),
-                                settings=exp.get("settings", {}),
-                                sharpe=float(
-                                    m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0
-                                ),
-                                fitness=float(
-                                    m.get("fitness", exp.get("fitness", 0.0)) or 0.0
-                                ),
-                                turnover=float(
-                                    m.get("turnover", exp.get("turnover", 0.0)) or 0.0
-                                ),
-                                failed_checks=[str(r)[:50] for r in rej[:3]],
-                                passed=bool(exp.get("passed", False)),
-                            )
-                        )
-
-                task = FindingReflectionTask()
-                finding_input = FindingReflectionInput(
-                    hypothesis_statement=str(hyp_stmt or ""),
-                    experiments=compact_signals or [],
-                    peak_metrics=peak_metrics or {},
-                    failure_reasons=failure_reasons or [],
-                )
                 res = task.execute(
                     candidate_client,
                     finding_input,
-                    temperature=1.0,
-                    max_tokens=512,
                     metadata=reflection_metadata,
                 )
                 if (

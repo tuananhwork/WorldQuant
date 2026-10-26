@@ -155,18 +155,11 @@ def test_prompts_contain_hard_ast_constraints_and_multiplier_prohibitions() -> N
     # 2. Syntax repair system prompt
     assert "depth" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
     assert "rank" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
-    assert (
-        "multiplier" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
-        or "constant" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
-    )
+    assert "literals" in SYNTAX_REPAIR_SYSTEM_PROMPT.lower()
 
     # 3. Generation system prompt
     assert "depth" in GENERATION_SYSTEM_PROMPT.lower()
-    assert (
-        "multiplier" in GENERATION_SYSTEM_PROMPT.lower()
-        or "decimal" in GENERATION_SYSTEM_PROMPT.lower()
-        or "constant" in GENERATION_SYSTEM_PROMPT.lower()
-    )
+    assert "literals" in GENERATION_SYSTEM_PROMPT.lower()
 
 
 def test_optimizer_filters_out_variants_exceeding_depth_nine() -> None:

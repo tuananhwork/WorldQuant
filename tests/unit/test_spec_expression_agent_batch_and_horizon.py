@@ -192,8 +192,8 @@ def test_ac3_abstract_diagnostic_culprits_no_raw_formula():
         diagnostic_culprits=[raw_culprit_if_else, raw_culprit_group_mul]
     )
     assert "mean_equity_sentiment_score" not in feedback
-    assert "Discontinue hard binary regime thresholding" in feedback
-    assert "Avoid deep factor interactions inside group neutralization" in feedback
+    assert "hard conditional thresholding" in feedback
+    assert "multiplicative interaction under group neutralization" in feedback
 
 
 def test_ac4_horizon_guidance_in_prompt(sample_catalog):

@@ -205,16 +205,12 @@ def test_generation_prompt_guides_intraday_volatility_and_forbids_price_max_cons
         target_categories=["PRICE_VOLUME", "OPTIONS"],
     )
 
-    sys_prompt = generator._build_system_prompt(
-        packet=packet, prompt_fields=["close", "open", "high", "low"]
-    )
+    sys_prompt = generator.build_system_prompt(packet=packet)
 
-    # Must contain guidance for continuous intraday volatility over sparse options
-    assert "parkinson" in sys_prompt.lower() or "intraday" in sys_prompt.lower(), (
-        "Expected prompt to guide continuous intraday volatility metrics to resolve options sparsity"
-    )
+    # The prompt states dimensional-consistency and coverage principles without naming fields.
+    assert "dimension" in sys_prompt.lower()
+    assert "sparse" in sys_prompt.lower()
+    assert "parkinson" not in sys_prompt.lower()
+    from brain_research.application.generation.feedback import lint_prompt_compliance
 
-    # Must warn against unit-mismatched max(Price, constant)
-    assert "unit" in sys_prompt.lower() or "log(" in sys_prompt.lower(), (
-        "Expected prompt to guide unit-preserving denominator protection or log ratios"
-    )
+    assert lint_prompt_compliance(sys_prompt) == []

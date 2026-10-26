@@ -168,9 +168,8 @@ def test_modeler_prompt_includes_price_volume_tail_conviction_guidance() -> None
     sys_prompt = modeler._build_system_prompt()
 
     # Check key objective principles for short-term price-volume turnover reduction
-    assert "price-volume" in sys_prompt.lower()
-    assert "tail" in sys_prompt.lower()
-    assert "conviction" in sys_prompt.lower()
+    assert "turnover" in sys_prompt.lower()
+    assert "responsiveness" in sys_prompt.lower()
 
     # Verify no sample alphas in sys_prompt
     for line in sys_prompt.splitlines():

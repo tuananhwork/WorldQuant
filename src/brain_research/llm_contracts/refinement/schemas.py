@@ -7,6 +7,10 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.constraints import (
+    ExpressionConstraints,
+    PolicyRequirements,
+)
 
 
 class RefinedAlphaCandidate(StrictContractModel):
@@ -65,6 +69,10 @@ class RefinementInput(StrictContractModel):
     thematic_fields: list[str] = Field(default_factory=list)
     grouping_fields: list[str] = Field(default_factory=list)
     differential_contrast: dict[str, Any] | None = None
+    policy: PolicyRequirements | None = None
+    expression_constraints: ExpressionConstraints = Field(
+        default_factory=ExpressionConstraints
+    )
 
 
 class SyntaxRepairInput(StrictContractModel):

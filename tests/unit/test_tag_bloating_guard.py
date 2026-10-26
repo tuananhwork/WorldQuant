@@ -97,8 +97,4 @@ def test_build_reflection_prompt_includes_bounding_guidance():
         failure_reasons=[],
     )
 
-    expected_guidance = (
-        '  "tags": ["tag1", "tag2"]  // 3 to 6 concise lowercase semantic tags. '
-        "Do not enumerate generic keywords.\n"
-    )
-    assert expected_guidance in system_prompt
+    assert "3 to 6 concise lowercase semantic tags" in system_prompt

@@ -64,6 +64,7 @@ def test_alpha_generator_prompt_includes_factor_interaction_guidance() -> None:
     """Verify AlphaGenerator system prompt includes factor interaction and ratio scaling directives."""
     from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PROMPT
 
-    assert "Factor Interaction & Sparsity Awareness" in GENERATION_SYSTEM_PROMPT
-    assert "Scale & Horizon Alignment" in GENERATION_SYSTEM_PROMPT
-    assert "Distribution Preservation" in GENERATION_SYSTEM_PROMPT
+    lowered = GENERATION_SYSTEM_PROMPT.lower()
+    assert "scale invariance" in lowered
+    assert "cadence" in lowered
+    assert "breadth and concentration" in lowered

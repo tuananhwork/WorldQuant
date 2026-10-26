@@ -1983,7 +1983,7 @@ def test_trace21_finding_modeler_emits_concentrated_weight_actionable_directive(
     assert len(captured_payloads) >= 1
     user_prompt = captured_payloads[0]
     assert "WEIGHT_CONCENTRATION_BOTTLENECK" in user_prompt
-    assert "bounded rank space" in user_prompt
+    assert "observed max weight" in user_prompt
 
 
 
@@ -2159,9 +2159,8 @@ def test_trace30_finding_refinement_system_prompt_mandates_anti_concentration():
     from brain_research.llm_contracts.refinement.prompts import REFINEMENT_SYSTEM_PROMPT
 
     prompt_lower = REFINEMENT_SYSTEM_PROMPT.lower()
-    assert "concentrated_weight" in prompt_lower or "anti-concentration" in prompt_lower
-    assert "z-score" in prompt_lower or "rank" in prompt_lower
-    assert "10%" in REFINEMENT_SYSTEM_PROMPT or "0.10" in REFINEMENT_SYSTEM_PROMPT
+    assert "concentrated_weight" in prompt_lower
+    assert "rank" in prompt_lower
 
 
 

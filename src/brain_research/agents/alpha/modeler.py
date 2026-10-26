@@ -13,12 +13,14 @@ from brain_research.agents.alpha.fields import (
 from brain_research.agents.alpha.utils import _is_timeout_error, _safe_candidate_id
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
     _extract_failed_checks_and_cues,
     default_catalog,
 )
+from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
 from brain_research.domain.models import (
     AlphaCandidate,
     AlphaRefinementResponse,
@@ -32,11 +34,15 @@ from brain_research.domain.models import (
 from brain_research.domain.transformations import (
     has_unconstrained_divide,
 )
+from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.refinement import (
     AlphaRefinementTask,
     RefinementInput,
     SyntaxRepairInput,
     SyntaxRepairTask,
+)
+from brain_research.llm_contracts.refinement.prompts import (
+    build_refinement_system_prompt,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,8 +79,8 @@ def _build_syntax_repair_hints(raw_expr: str, val: Any) -> list[str]:
         )
         if "winsorize" in raw_expr.lower():
             hints.append(
-                "SINGLE-ARITY 'winsorize': 'winsorize' strictly accepts only 1 argument in WorldQuant Brain FASTEXPR: winsorize(x). "
-                "Strip the second threshold argument (e.g. replace 'winsorize(expr, 0.02)' with 'winsorize(expr)')."
+                "SINGLE-ARITY 'winsorize': the catalog signature accepts exactly one argument. "
+                "Remove the extra threshold argument."
             )
     if any("STATIC_DIVISION_BY_ZERO" in s for s in errors_str) or any(
         getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in error_details
@@ -88,9 +94,9 @@ def _build_syntax_repair_hints(raw_expr: str, val: Any) -> list[str]:
         for s in errors_str
     ):
         hints.append(
-            "EXCESSIVE GROUP OPERATOR NESTING: Group operators (group_rank, group_zscore, group_neutralize, group_scale) "
-            "must not be nested more than 2 levels deep. Replace nested inner group operations with standard operations "
-            "(e.g. replace inner group_rank with rank, or remove redundant group_neutralize/group_zscore wrappers)."
+            "EXCESSIVE GROUP OPERATOR NESTING: group operators "
+            f"must not be nested more than {MAX_GROUP_OPERATOR_NESTING} levels deep. "
+            "Reduce the nesting by removing redundant group wrappers or using non-group normalization."
         )
     if any(
         "expression depth" in s.lower()
@@ -278,6 +284,28 @@ class RefinementService:
         return output_candidates
 
 
+_TASK_MODE_STATEMENTS: dict[str, str] = {
+    "refine": "Refine the candidate to resolve the observed failures.",
+    "restructure": (
+        "Restructure the candidate expression to resolve the diagnosed bottleneck while "
+        "keeping the hypothesis mechanism."
+    ),
+    "exploration_jump": (
+        "Exploration jump: the lineage has stagnated; integrate a complementary factor "
+        "dimension available in the catalog into the core expression."
+    ),
+    "elite": (
+        "Multi-turn refinement of a high-performing candidate: resolve the failing checks "
+        "without diluting the signal that produces the observed performance."
+    ),
+}
+
+
+def _settings_policy_requirements() -> PolicyRequirements:
+    """Policy thresholds from active settings for call sites without an explicit policy."""
+    return PolicyRequirements.resolve(None, load_settings())
+
+
 class AlphaModeler:
     def __init__(
         self,
@@ -292,43 +320,15 @@ class AlphaModeler:
         self.generator = generator
 
     @classmethod
-    def _build_system_prompt(cls) -> str:
+    def _build_system_prompt(
+        cls,
+        policy: PolicyRequirements | None = None,
+        task_mode: str = "refine",
+    ) -> str:
+        """Shared refinement system prompt plus a one-line task-mode statement."""
         return (
-            "You are a Senior Quantitative Alpha Research Specialist and Mathematical Modeler at WorldQuant BRAIN.\n"
-            "Your mission is to formulate sharp, novel, high-conviction mathematical Alpha expressions in WorldQuant BRAIN FASTEXPR syntax, "
-            "faithfully implementing the high-level Strategic Directives and Economic Diagnosis provided by the Principal Strategist.\n\n"
-            "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-            "1. Strategic Directive Execution: Strictly adhere to the economic diagnosis and strategic directives provided by the Strategist. "
-            "Translate strategic concepts into concise, elegant mathematical formulas.\n"
-            "2. Anti-Dilution, High Conviction & Fitness Mechanics: Avoid redundant defensive nesting, over-stacked ranking, or superficial template wrappers that flatten signal distributions. "
-            "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING: "
-            "Fitness is mathematically driven by Sharpe scaled by the root return-to-turnover ratio: Fitness = Sharpe * sqrt(|Annualized Returns| / max(Turnover, 0.125)). "
-            "To maximize Fitness, balance signal strength with transaction efficiency. Ultra-short lookbacks on accounting or forecast estimate metrics spike turnover needlessly; "
-            "prefer medium lookback windows (10-30 days) and controlled decay (10-20 days) for fundamental and analyst estimates to achieve lower turnover (5% - 15%) and elevate Fitness >= 1.00.\n"
-            "   - Price-Volume & High-Frequency Turnover Mechanics: For short-term price-volume signals where alpha horizons are tight (1-5 days), indiscriminately extending temporal decay lookbacks risks decaying signal predictive power and depressing annualized returns faster than turnover compresses. "
-            "To effectively reduce turnover without eroding Sharpe and Returns, concentrate conviction onto extreme distributional tails (e.g. non-linear continuous power transformations or selective rank thresholds) to eliminate noisy micro-churn in low-conviction regimes while maintaining high exposure during acute dislocation events.\n"
-            "3. Scale Normalization & Ratio Stability: For fundamental and analyst metrics, ensure signals are scale-normalized across market-cap tiers using market cap, price, volume, or dimensionless transformations from the catalog. Avoid placing raw dimensional accounting fields in denominators with arbitrary constants.\n"
-            "4. Anti-Magic Weights & Continuous Formulation:\n"
-            "   - STRICTLY FORBIDDEN: Arbitrary magic weights. Multi-factor combining weights must be derived organically through catalog uniformization, volatility scaling, or unweighted additive ranking, never ungrounded floating-point constants.\n"
-            "   - STRICTLY FORBIDDEN: Piecewise step-function signals with multiple or nested conditional clauses on returns. Piecewise thresholding destroys cross-sectional ranking continuity and creates noisy zero-variance partitions. Formulate continuous monotonic relationships using catalog operators; avoid piecewise step functions and floating-point arbitrary weights.\n"
-            "5. Mandatory Parsimony & Robustness: Prefer concise, parsimonious formulas (<= 4 core operators). Combine factors additively or as a controlled ratio before applying temporal decay smoothing and final group neutralization from the catalog.\n"
-            "6. Forbidden Motifs Compliance: Strictly avoid any mathematical motifs, operators, or structures listed in the Strategist's forbidden motifs.\n"
-            "7. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
-            "and valid positive time-series lookback windows. All function arguments MUST be positional: NEVER use keyword arguments with '='. "
-            "All arithmetic operands must be dimensionally compatible. Cross-sectional rank operators produce normalized scores; to invert ranking polarity, use operator 'reverse(x)'.\n"
-            "   - CRITICAL GROUP OPERATOR NESTING LIMIT (MAX DEPTH <= 2): Group operators (group_rank, group_neutralize, group_zscore, group_scale) must NEVER be nested more than 2 levels deep! Stacking group_rank inside another group_rank destroys variance and triggers hard validation errors. Use simple rank() or ts_rank() for inner components and reserve group_neutralize strictly for the outer portfolio wrapper.\n"
-            "   - Functional Formulation: Prefer explicit functional prefix operators matching catalog signatures "
-            "over ambiguous parenthesized infix arithmetic to guarantee valid AST compilation.\n"
-            "   - Grouping Field Arity: Group operators strictly require a valid categorical grouping field identifier from the provided allowed grouping fields list as their classification parameter. "
-            "Never pass continuous transformation expressions as the group classification parameter.\n"
-            "   - Quantile Homogeneity: When combining factors via arithmetic add or subtract, ensure both operands share the same distribution space (e.g. both rank-normalized via group_rank/rank, or both standardized via group_zscore). Never subtract or add an unranked continuous product or variable directly with a bounded group_rank [0, 1].\n"
-            "   - Dimensional Consistency: Never subtract or add a per-share metric (e.g. cash flow per share, EPS, price) directly with an aggregate financial total (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n"
-            "8. Mandatory Safe Denominator Protection & Numeric Bounds: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension: wrap denominator as max(abs(denom), 1e-4) or add(abs(denom), 1e-4); a bare add(denom, constant) is NOT a valid guard. "
-            "All numeric constants must stay within [-100000, 100000] (never use constants > 100000). Use at most 2 'add' operators per expression (< 3 raw accumulated additions). "
-            "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
-            "9. Diversity & Pure Formulations: Provide 3 to 4 distinct, highly creative mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
-            "10. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
+            f"{build_refinement_system_prompt(policy)}\n\n"
+            f"TASK MODE: {_TASK_MODE_STATEMENTS.get(task_mode, _TASK_MODE_STATEMENTS['refine'])}"
         )
 
     def _build_refinement_prompt(
@@ -636,27 +636,14 @@ class AlphaModeler:
         generation_info: dict[str, Any] | None = None
         specific_bottleneck_directive: str | None = math_diag.mathematical_directive
 
-        sys_prompt = (
-            "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
-            "Your mission is to perform diagnostic-guided mathematical restructuring of Alpha candidate expressions, "
-            "maximizing predictive power, Sharpe ratio, and capital efficiency.\n\n"
-            "STRICT POSITIONAL-ONLY & PREFIX SYNTAX RULES (MANDATORY):\n"
-            "1. POSITIONAL ARGUMENTS ONLY: NEVER use '=' keyword arguments (e.g. NEVER group=subindustry; use group_rank(x, subindustry)).\n"
-            "2. STRICT FUNCTIONAL PREFIX OPERATORS: NEVER use infix arithmetic (+, -, *, /). Always use explicit functional prefix operators: "
-            "add(a, b), subtract(a, b), multiply(a, b), divide(a, b).\n"
-            "3. MAX GROUP OPERATOR DEPTH <= 2: Do NOT nest group operators (group_rank, group_neutralize, group_zscore) more than 2 layers deep.\n"
-            "4. QUANTILE HOMOGENEITY: Never combine a bounded cross-sectional rank [0, 1] with an unranked continuous product or variable via add/subtract. Align both terms into homogeneous quantile space using group_rank/rank before combining, or combine raw factors before ranking.\n"
-            "5. SAFE DENOMINATOR PROTECTION & NUMERIC BOUNDS: Every division divide(num, denom) MUST strictly protect its denominator against zero division: wrap denominator as max(abs(denom), 1e-4) or add(abs(denom), 1e-4); a bare add(denom, constant) is NOT a valid guard. All numeric constants must stay within [-100000, 100000] (never use constants > 100000) and use at most 2 'add' operators per expression. Bare unconstrained denominators fail preflight validation and are never simulated.\n"
-            "6. DIMENSIONAL UNIT CONSISTENCY: Never subtract or add per-share metrics (e.g. cash flow per share, EPS, price) directly with aggregate financial totals (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n\n"
-            "CORE QUANTITATIVE PRINCIPLES:\n"
-            "1. Signal-to-Noise Maximization: Address the root quantitative bottleneck identified in the mathematical diagnostic directive.\n"
-            "2. Anti-Dilution Guard: Do NOT wrap expressions in superficial redundant templates or excessive nested rank layers.\n"
-            "3. Nonlinear Factor Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or power transformations.\n"
-            f"4. Analytical Fitness Tradeoff: {math_diag.directive_title}. "
-            f"Required Annualized Return: {math_diag.required_returns * 100:.1f}%, Max Tolerable Turnover: {math_diag.max_tolerable_turnover * 100:.1f}%.\n"
-            "5. Diversity: Provide 4 to 6 distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR JSON syntax.\n"
-            "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
+        policy_requirements = PolicyRequirements(
+            min_sharpe=min_sh_thresh,
+            min_fitness=min_fit_thresh,
+            max_turnover=float(
+                getattr(policy, "max_turnover", None) or settings.evaluation_max_turnover
+            ),
         )
+        sys_prompt = self._build_system_prompt(policy_requirements, "restructure")
 
         has_sub_universe_failure = any(
             "SUB_UNIVERSE" in str(item).upper() or "SUBUNIVERSE" in str(item).upper()
@@ -675,9 +662,9 @@ class AlphaModeler:
         ):
             directive_str = "INVERSE_PREDICTABILITY_POLARITY_INVERSION"
             specific_bottleneck_directive = (
-                f"STRONG_INVERSE_PREDICTABILITY: Observed In-Sample Sharpe is deeply negative ({is_sharpe:.2f}). "
-                "The underlying economic driver has strong predictive power with inverted polarity. "
-                "Apply mathematical polarity inversion by inverting operand order, sign, or ranking direction to capture positive alpha."
+                f"STRONG_INVERSE_PREDICTABILITY: Observed In-Sample Sharpe is strongly negative "
+                f"({is_sharpe:.2f}), which indicates the driver is predictive with the opposite "
+                "sign to the one implemented. Reassess the polarity implied by the hypothesis."
             )
         elif math_diag.bottleneck == FitnessBottleneckType.RETURN_DEFICIT:
             directive_str = "RETURN_DEFICIT_AMPLIFY_CONVICTION"
@@ -697,20 +684,7 @@ class AlphaModeler:
             specific_bottleneck_directive = math_diag.mathematical_directive
         elif mode == "exploration_jump":
             directive_str = "INJECT_ORTHOGONAL_FACTOR_TO_ESCAPE_STAGNATION"
-            sys_prompt = (
-                "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
-                "Your mission is to perform an Exploration Jump: inject an orthogonal, complementary factor dimension "
-                "(such as Fundamental quality, Earnings revisions, Cash flow efficiency, or Price-Volume momentum) "
-                "into the core Alpha expression to escape local optima stagnation.\n\n"
-                "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-                "1. Orthogonal Factor Integration: Intelligently integrate a complementary factor dimension from the catalog "
-                "into the mathematical formula via interaction terms, relative ranking, or conditioning without crude string additions.\n"
-                "2. Zero Formula Templates: Restructure the inner mathematical operators and fields directly.\n"
-                "3. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid arity and operand types.\n"
-                "4. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-                "5. Diversity & Pure Formulations: Provide distinct mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
-                "6. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
-            )
+            sys_prompt = self._build_system_prompt(policy_requirements, "exploration_jump")
         elif generation_depth >= 2 and is_elite_or_promising and has_conc_failure:
             directive_str = "MULTI_TURN_ELITE_REFINEMENT"
             max_gens = 6 if is_elite_alpha else 4
@@ -721,41 +695,20 @@ class AlphaModeler:
                 "parent_pnl": is_pnl,
             }
             specific_bottleneck_directive = (
-                f"The Alpha generates exceptional profitability (${is_pnl:,.0f} PnL, Sharpe {is_sharpe:.2f}), "
-                "confirming the underlying economic anomaly is highly viable. "
-                "To resolve cross-sectional weight concentration while maximizing information ratio and Fitness: "
-                "1. PRESERVE the core orthogonal factor interaction. "
-                "2. AVOID redundant defensive operator nesting that flattens distribution tails and dilutes alpha into noise. "
-                "3. ELIMINATE weight concentration by mapping heavy-tailed factors into bounded rank space (rank or group_rank) before group neutralization, and using broader groupings (industry or sector) in narrow universes."
+                f"Observed profitability is high (PnL {is_pnl:,.0f}, Sharpe {is_sharpe:.2f}) "
+                "and the candidate fails weight-concentration checks. Preserve the signal "
+                "interaction that produces this profile while changing how portfolio weights "
+                "are distributed."
             )
-            sys_prompt = (
-                "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
-                "Your mission is to perform multi-turn deep refinement on an Elite Alpha candidate, "
-                "maximizing signal-to-noise ratio, Sharpe ratio, and capital efficiency without diluting signal power.\n\n"
-                "CORE PRINCIPLES (100% PURE STANDARD ENGLISH & UNBIASED EXPLORATION):\n"
-                "1. Signal Conviction Amplification: Maximize the separation between high-conviction long vs short assets. "
-                "Do NOT dilute the signal with redundant nested rank, scale, or clipping wrappers.\n"
-                "2. Anti-Dilution Guard: Stacking multiple ranking or scaling layers flattens the distribution tail and destroys alpha. "
-                "Maintain concise, high-impact mathematical formulations.\n"
-                "3. Nonlinear Factor Interactions: Exploit cross-sectional disparities using multiplicative, ratio, or conditional "
-                "interactions across orthogonal factor dimensions (such as volume/liquidity shocks, price momentum, and fundamental quality).\n"
-                "4. Capital Efficiency & Fitness: Elevate Fitness and Sharpe by filtering out marginal, low-conviction transactions "
-                "that generate unnecessary turnover churn.\n"
-                "5. Strict FASTEXPR Compliance: Use ONLY allowed operators from the catalog. Ensure valid operator arity, correct operand types, "
-                "and valid positive lookback windows.\n"
-                "6. Lineage & Negative Memory: Avoid reproducing mathematical motifs that failed in prior attempts on this lineage.\n"
-                "7. Diversity: Provide distinct mathematical formulations addressing risk bottlenecks while actively boosting Sharpe ratio.\n"
-                "8. JSON Response: Respond strictly with a valid JSON object matching the requested schema."
-            )
+            sys_prompt = self._build_system_prompt(policy_requirements, "elite")
         else:
             directive_str = "RESTRUCTURE_CORE_EXPRESSION_TO_RESOLVE_FAILURES"
 
         if has_sub_universe_failure:
             sub_uni_directive = (
-                f"SUB_UNIVERSE_BOTTLENECK: Alpha fails Sub-Universe Sharpe test (observed: {sub_universe_sharpe:.2f} < 1.00), "
-                "indicating severe data sparsity or alpha decay outside large-cap stocks. "
-                "Replace sparse metrics with dense market fields (e.g. trading volume, volatility, price momentum) "
-                "or apply liquidity conditioning to avoid allocating noise in thin sub-universes."
+                f"SUB_UNIVERSE_BOTTLENECK: the Sub-Universe Sharpe check failed (observed "
+                f"{sub_universe_sharpe:.2f}); this indicates data sparsity or alpha decay "
+                "outside the most liquid stocks."
             )
             specific_bottleneck_directive = (
                 f"{specific_bottleneck_directive}\n{sub_uni_directive}"
@@ -764,8 +717,8 @@ class AlphaModeler:
             )
         if has_units_failure:
             units_directive = (
-                "DIMENSIONAL_UNITS_WARNING: The platform flagged dimensional inconsistency or unscaled constants in arithmetic operations. "
-                "Ensure all operands are dimensionally homogeneous by converting variables to dimensionless ranks, z-scores, or ratios before arithmetic combination."
+                "DIMENSIONAL_UNITS_WARNING: the platform flagged dimensional inconsistency or "
+                "unscaled constants in arithmetic operations."
             )
             specific_bottleneck_directive = (
                 f"{specific_bottleneck_directive}\n{units_directive}"
@@ -774,11 +727,14 @@ class AlphaModeler:
             )
         if has_conc_failure:
             conc_directive = (
-                "WEIGHT_CONCENTRATION_BOTTLENECK: The platform flagged portfolio weight concentration (CONCENTRATED_WEIGHT failed; single-stock weight exceeds 10% limit or micro-clusters concentrate capital). "
-                "To eliminate weight concentration while strictly preserving high Sharpe and Fitness: "
-                "1. Map heavy-tailed or multiplicative interactions into bounded rank space using rank(...) or group_rank(...) prior to neutralization. "
-                "2. When neutralizing in narrow universes (e.g. TOP200), prefer broader groupings ('industry' or 'sector') over micro-subindustries with 1-2 stocks. "
-                "3. Prefer additive combination of normalized factors over raw unranked z-score multiplication."
+                "WEIGHT_CONCENTRATION_BOTTLENECK: the platform flagged portfolio weight "
+                "concentration (CONCENTRATED_WEIGHT failed"
+                + (
+                    f"; observed max weight {max_weight}"
+                    if max_weight is not None
+                    else ""
+                )
+                + "). Capital is concentrated in few instruments."
             )
             specific_bottleneck_directive = (
                 f"{specific_bottleneck_directive}\n{conc_directive}"
@@ -955,23 +911,13 @@ class AlphaModeler:
         )
 
         try:
-            import inspect
-
-            sig_params = inspect.signature(client.complete_json).parameters
-            call_kwargs: dict[str, Any] = {
-                "system": sys_prompt,
-                "user": user_prompt,
-                "response_model": AlphaRefinementResponse,
-                "temperature": temperature,
-            }
-            if (
-                any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
-                )
-                or "name" in sig_params
-            ):
-                call_kwargs["name"] = "llm:AlphaRefinementResponse"
-            response = client.complete_json(**call_kwargs)
+            response = client.complete_json(
+                system=sys_prompt,
+                user=user_prompt,
+                response_model=AlphaRefinementResponse,
+                temperature=temperature,
+                name="llm:AlphaRefinementResponse",
+            )
         except Exception as exc:
             if _is_timeout_error(exc):
                 raise
@@ -1381,7 +1327,9 @@ class AlphaModeler:
             candidate_expression=cand_expr,
         )
         grouping_fields = _curate_grouping_fields(catalog, max_fields=8)
-        sys_prompt = self._build_system_prompt()
+        sys_prompt = self._build_system_prompt(
+            _settings_policy_requirements(), "refine"
+        )
 
         user_payload: dict[str, Any] = {
             "strategist_reflection": {
@@ -1452,23 +1400,13 @@ class AlphaModeler:
         user_prompt = json.dumps(user_payload, indent=2)
 
         try:
-            import inspect
-
-            sig_params = inspect.signature(client.complete_json).parameters
-            call_kwargs: dict[str, Any] = {
-                "system": sys_prompt,
-                "user": user_prompt,
-                "response_model": AlphaRefinementResponse,
-                "temperature": temperature,
-            }
-            if (
-                any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
-                )
-                or "name" in sig_params
-            ):
-                call_kwargs["name"] = "llm:AlphaRefinementResponse"
-            response = client.complete_json(**call_kwargs)
+            response = client.complete_json(
+                system=sys_prompt,
+                user=user_prompt,
+                response_model=AlphaRefinementResponse,
+                temperature=temperature,
+                name="llm:AlphaRefinementResponse",
+            )
         except Exception as exc:
             if _is_timeout_error(exc):
                 raise

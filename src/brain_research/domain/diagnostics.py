@@ -131,9 +131,9 @@ def compute_fitness_mathematical_diagnostic(
             directive = (
                 f"QUANTITATIVE DIAGNOSTIC (TURNOVER CHURN): Observed Annualized Return ({safe_ret * 100:.1f}%) is healthy, "
                 f"but Turnover ({safe_to * 100:.1f}%) excessively dampens Fitness via the square root denominator. "
-                f"To achieve Target Fitness >= {target_fitness:.2f}, you MUST compress turnover below {max_to * 100:.1f}% "
-                f"by extending lookback differentials (e.g. ts_delta from 5 to 15-25 days) or introducing "
-                f"temporal decay smoothing (`ts_decay_linear`)."
+                f"Reaching Target Fitness >= {target_fitness:.2f} requires turnover below "
+                f"{max_to * 100:.1f}% at the observed return level; choose how to reduce churn "
+                f"while preserving the economic signal."
             )
     else:
         b_type = FitnessBottleneckType.BALANCED_NEAR_PASS

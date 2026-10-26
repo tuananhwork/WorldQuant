@@ -161,6 +161,12 @@ def lint_prompt_compliance(prompt: str) -> list[str]:
         r"rank\(a\)\s*\+\s*rank\(b\)",
         r"max\(abs\([^)]*\),\s*epsilon\)",
         r"subuniverse_sharpe\s*>=",
+        # Sample-call literals: any operator-style call carrying a numeric argument.
+        r"\b(?:winsorize|scale|truncate|rank|group_[a-z_]+|ts_[a-z_]+|add|subtract|multiply|divide|max|min|abs)\s*\((?!\s*Turnover\b)[^()]*\b\d+(?:\.\d+)?\b[^()]*\)",
+        r"rank\s*\(\s*rank\s*\(",
+        r"\b\d(?:\.\d+)?e-?\d+\b",
+        # Fixed lookback or turnover recipes typed into prose.
+        r"\b\d+\s*-\s*\d+\s*days\b",
     )
     for pattern in forbidden_patterns:
         if re.search(pattern, prompt, flags=re.IGNORECASE):
@@ -261,21 +267,23 @@ def synthesize_remediation_directives(
 
 
 def abstract_diagnostic_culprit(culprit: str) -> str:
-    """Transform a raw failed FASTEXPR formula into an abstract qualitative structural directive."""
+    """Describe a failed FASTEXPR culprit by its structural traits without prescribing a fix."""
     s = str(culprit).strip()
     if not s:
         return ""
     if "(" not in s or ")" not in s:
         return s
 
+    traits: list[str] = []
     if "if_else" in s or "greater" in s or "less" in s:
-        return "Discontinue hard binary regime thresholding; prefer smooth continuous rank/zscore transformations."
+        traits.append("hard conditional thresholding")
     if "group_neutralize" in s or "multiply" in s:
-        return "Avoid deep factor interactions inside group neutralization; prefer simple normalized factor inputs."
+        traits.append("multiplicative interaction under group neutralization")
     if "divide" in s or "ts_mean" in s:
-        return "Ensure ratio denominators are bounded and time-series lookbacks match holding horizon frequency."
-
-    return "Review the failed structural topology against catalog contracts and observed portfolio trade-offs."
+        traits.append("ratio or rolling-mean structure")
+    if not traits:
+        return "Review the failed structural topology against catalog contracts and observed portfolio trade-offs."
+    return "Failed structure involved: " + "; ".join(traits) + "."
 
 
 def build_remediation_feedback(

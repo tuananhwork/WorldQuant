@@ -32,6 +32,8 @@ class MockTestLLMClient:
         max_tokens: int | None = None,
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
+        **_kwargs: object,
+
     ) -> Any:
         self.last_system_prompt = system
         self.last_user_prompt = user
@@ -161,7 +163,7 @@ def test_opportunity_engine_no_exchange_keywords_in_opportunities():
 
 
 def test_multi_horizon_dynamics_guidance_present():
-    # AC-6: Strategist prompt must include Multi-Horizon Signal Dynamics guidance
+    # AC-6: Strategist prompt must account for mixed update cadences
     catalog = default_catalog()
     compiler = ExpressionCompiler(catalog)
     client = MockTestLLMClient()
@@ -180,4 +182,4 @@ def test_multi_horizon_dynamics_guidance_present():
         experiments=[],
     )
     sys_refl = client.last_system_prompt
-    assert "Multi-Horizon" in sys_refl or "multi-horizon" in sys_refl.lower()
+    assert "cadence" in sys_refl.lower()

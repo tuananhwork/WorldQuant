@@ -34,7 +34,6 @@ from brain_research.application.ast_validator import (
 from brain_research.application.context_compiler import (
     build_abstract_operator_grammar_and_intuition,
     build_dynamic_exploration_guidance,
-    build_objective_hierarchy,
     build_options_sparsity_safeguard_directive,
     check_options_coverage_sparsity,
     compress_research_evidence,
@@ -68,19 +67,17 @@ from brain_research.application.generation.models import (
     GenerationResult,
     GenerationScopeUnsupportedError,
 )
-from brain_research.application.generation.taxonomy import (
-    ABSTRACT_MATH_PRIMITIVES,
-    EXPLORATION_DIVERSITY_GUIDANCE,
-)
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     normalize_pipeline_mode,
 )
+from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
 )
+from brain_research.domain.expression_limits import SPARSE_COVERAGE_THRESHOLD
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -88,6 +85,7 @@ from brain_research.domain.models import (
     ExpressionCoverage,
     ResearchPacket,
 )
+from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.generation import (
     AlphaGenerationInput,
     AlphaGenerationTask,
@@ -192,66 +190,35 @@ class AlphaGenerator:
             )
         return "\n".join(parent_telemetry_lines)
 
-    def _build_system_prompt(
-        self, packet: ResearchPacket, prompt_fields: list[str]
-    ) -> str:
-        cat_op_categories = sorted(
-            {op.category for op in self.compiler.catalog.operators if op.category}
-        )
-        cat_field_categories = sorted(
-            {
-                f.category.upper()
-                for f in self.compiler.catalog.fields
-                if f.category
-                and str(f.category).lower() not in ("unknown", "other", "")
-            }
-        )
-        catalog_meta_parts: list[str] = []
-        if cat_op_categories:
-            catalog_meta_parts.append(
-                f"- Available Operator Categories: {', '.join(cat_op_categories)}"
-            )
-        if cat_field_categories:
-            catalog_meta_parts.append(
-                f"- Available Field Categories: {', '.join(cat_field_categories)}"
-            )
-        catalog_meta_section = "\n".join(catalog_meta_parts)
-        if catalog_meta_section:
-            catalog_meta_section = f"\n\nCATALOG METADATA:\n{catalog_meta_section}"
+    def _system_prompt_inputs(
+        self, packet: Any, policy: Any | None = None
+    ) -> dict[str, Any]:
+        """Typed fields that parameterize the single generation system prompt."""
+        catalog = self.compiler.catalog
+        return {
+            "policy": PolicyRequirements.resolve(policy, load_settings()),
+            "max_candidates": min(self.max_candidates, 16),
+            "operator_categories": sorted(
+                {op.category for op in catalog.operators if op.category}
+            ),
+            "field_categories": sorted(
+                {
+                    f.category.upper()
+                    for f in catalog.fields
+                    if f.category
+                    and str(f.category).lower() not in ("unknown", "other", "")
+                }
+            ),
+            "research_context": extract_academic_math_context(packet) or "",
+        }
 
-        objective_hierarchy_section = build_objective_hierarchy()
-        math_context_section = extract_academic_math_context(packet)
-
-        return (
-            "You are a WorldQuant BRAIN quantitative alpha researcher generating "
-            "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
-            "(keys: 'hypothesis' and 'expressions').\n"
-            "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
-            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
-            f"{catalog_meta_section}\n\n"
-            f"{math_context_section}\n\n"
-            f"{objective_hierarchy_section}\n\n"
-            f"{ABSTRACT_MATH_PRIMITIVES}\n\n"
-            f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
-            "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
-            f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
-            "- AST Depth Limit: Maximum AST depth is 8. Construct mathematically cohesive expressions with appropriate depth matching the hypothesis mechanism.\n"
-            "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
-            "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
-            "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics, cross-sectional normalization, or protective non-zero lower bounds. Bare unconstrained denominators violate preflight execution rules.\n"
-            "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
-            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
-            "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
-            "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Scale Normalization & Financial Ratio Consistency: When formulating accounting ratios, always normalize by a scale denominator like assets, equity, sales, or cap before ranking. Never divide dollar metrics by volume shares without price; sales divided by adv20 is prohibited.\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
-            "- Volatility Metric Selection: Prioritize continuous intraday volatility metrics like Parkinson over sparse options indicators.\n"
-            "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
-            "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
+    def build_system_prompt(self, packet: Any, policy: Any | None = None) -> str:
+        """Render the generation system prompt exactly as generate() will send it."""
+        payload = AlphaGenerationInput(
+            hypothesis_statement=str(getattr(packet, "hypothesis", "") or ""),
+            **self._system_prompt_inputs(packet, policy),
         )
+        return AlphaGenerationTask().build_system_prompt(payload)
 
     def generate(
         self,
@@ -978,56 +945,12 @@ class AlphaGenerator:
                 "Preserve this contract in the generated context; use only catalog-supported fields."
             )
 
-        objective_hierarchy_section = build_objective_hierarchy()
         dynamic_exploration_section = build_dynamic_exploration_guidance(
             self.compiler.catalog, prompt_fields
         )
 
         active_policy = policy if policy is not None else kwargs.get("policy")
-        min_sh = float(getattr(active_policy, "min_sharpe", 1.25) or 1.25)
-        min_fit = float(getattr(active_policy, "min_fitness", 1.00) or 1.00)
-        max_to = float(getattr(active_policy, "max_turnover", 0.70) or 0.70)
-
-        metric_optimization_guidance = (
-            "METRIC OPTIMIZATION & FORMULATION DIRECTIVES:\n"
-            f"- Evaluation Policy Requirements: Target Sharpe >= {min_sh:.2f}, Fitness >= {min_fit:.2f}, Turnover <= {max_to:.2f}.\n\n"
-            "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING:\n"
-            "- Fitness Mechanics: Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)). Balance return magnitude with holding horizon.\n"
-            "- Horizon Alignment: Choose temporal scales using the research horizon and verified field update frequencies.\n"
-            "- Preserve dimensional consistency and account for coverage and concentration without imposing a mathematical template.\n"
-        )
-
-        system_prompt = (
-            "You are a WorldQuant BRAIN quantitative alpha researcher generating "
-            "FASTEXPR expressions. Return only the requested JSON schema matching GeneratedAlphaBatch "
-            "(keys: 'hypothesis' and 'expressions').\n"
-            "Use only catalog-resolved fields and operators explicitly provided in the allowed lists.\n"
-            "Optimize against the evaluation policy and research objective; do not assume fixed metric thresholds.\n\n"
-            f"{metric_optimization_guidance}\n"
-            f"{catalog_meta_section}\n\n"
-            f"{objective_hierarchy_section}\n\n"
-            f"{ABSTRACT_MATH_PRIMITIVES}\n\n"
-            f"{EXPLORATION_DIVERSITY_GUIDANCE}\n\n"
-            "FASTEXPR SYNTAX AND SCHEMA CONSTRAINTS:\n"
-            f"- Return 1 to {self.max_candidates} valid, distinct FASTEXPR expressions.\n"
-            "- AST Depth Limit: Maximum AST depth is 8. Construct mathematically cohesive expressions with appropriate depth matching the hypothesis mechanism.\n"
-            "- Functional Formulation: Use explicit functional operators (multiply, divide, add, subtract) instead of infix operators (+, -, *, /) or comparisons (>, <).\n"
-            "- Grouping Fields: Group operators (group_rank, group_neutralize) require a valid categorical field (subindustry, industry, sector).\n"
-            "- Time-Series Operators: Lookback window must be an integer >= 1 matching data frequency.\n"
-            "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures).\n"
-            "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division ratio must explicitly bound its denominator away from zero using dynamic scale metrics, cross-sectional normalization, or protective non-zero lower bounds. Bare unconstrained denominators violate preflight execution rules.\n"
-            "- Numeric Constant & Additive Limits: Numeric literals must stay within [-100000, 100000] (never use constants > 100000). Use at most 2 'add' operators per expression (< 3 raw accumulated additions).\n"
-            "- Dimensionless Consistency: Never mix dimensionless constants directly with raw dimensional matrix fields in add/subtract.\n"
-            "- Homogeneous Metric Space: When combining multi-factor signals, ensure terms share a compatible normalized scale space (such as rank or z-score transforms).\n"
-            "- SIMULATOR PORTFOLIO EXECUTION & POLARITY CONVENTION: The backtest simulator universally allocates Long capital (positive weights) to equities with the HIGHEST algebraic signal scores, and Short capital (negative weights) to equities with the LOWEST algebraic signal scores. When a hypothesis asserts that equities with high factor X underperform, structure the expression such that high factor X produces a LOW numerical score. Maintain consistent trade polarity without redundant compounding inversions.\n\n"
-            "DYNAMIC SAFETY AND HYGIENE CONSTRAINTS:\n"
-            "- Scale Normalization & Financial Ratio Consistency: When formulating accounting ratios, always normalize by a scale denominator like assets, equity, sales, or cap before ranking. Never divide dollar metrics by volume shares without price; sales divided by adv20 is prohibited.\n"
-            "- Ensure signal persistence and turnover align with the economic horizon. Rely on structural persistence, regime triggers, long-window statistics, or simulation-level portfolio decay rather than forcing redundant time-series smoothing.\n"
-            "- Weight Concentration Guard: Bound factors using catalog transforms to maintain balanced cross-sectional capital distribution.\n"
-            "- Data Suitability: Select measurements based on the economic mechanism and verified catalog metadata.\n"
-            "- Units Consistency Guard: Avoid dimensional mismatches. Ensure ratio denominators maintain dimensional homogeneity by bounding fields with rolling statistics of the same metric, or mapping inputs into rank space.\n"
-            "Ensure each candidate expression has a distinct mathematical formulation and economic rationale across the batch."
-        )
+        system_inputs = self._system_prompt_inputs(actual_packet, active_policy)
 
         horizon_guidance = (
             "LOOKBACK HORIZON ALIGNMENT GUIDELINES: Select temporal lookback parameters dynamically to align with research horizon and catalog operator contracts; "
@@ -1166,7 +1089,7 @@ class AlphaGenerator:
             if spec is not None:
                 is_f_sparse = bool(getattr(spec, "is_sparse", False))
                 cov = getattr(spec, "coverage", 1.0)
-                if cov is not None and float(cov) < 0.70:
+                if cov is not None and float(cov) < SPARSE_COVERAGE_THRESHOLD:
                     is_f_sparse = True
             elif self.compiler and self.compiler.catalog:
                 cat_field = next(
@@ -1180,7 +1103,7 @@ class AlphaGenerator:
                 if cat_field:
                     cov = float(getattr(cat_field, "coverage", 1.0) or 1.0)
                     is_evt = bool(getattr(cat_field, "is_event", False))
-                    if cov < 0.70 or is_evt:
+                    if cov < SPARSE_COVERAGE_THRESHOLD or is_evt:
                         is_f_sparse = True
             if is_f_sparse:
                 sparse_fields.append(f)
@@ -1188,11 +1111,10 @@ class AlphaGenerator:
         if len(sparse_fields) >= 2:
             concentration_guard_section = (
                 "CROSS-SECTIONAL SPARSITY & CONCENTRATION GUARD [GUARD:CONCENTRATION]:\n"
-                f"- The following fields exhibit sparse cross-sectional coverage (<70% or event-driven): {', '.join(sparse_fields)}.\n"
-                "- MANDATORY ANTI-CONCENTRATION CONSTRAINT: Do NOT cross-multiply raw ranks or scores of multiple sparse fields "
-                "(e.g. avoid 'rank(sparse_a) * rank(sparse_b)'), which collapses active portfolio breadth and causes CONCENTRATED_WEIGHT failures.\n"
-                "- Required Formulation: Combine sparse fields additively (e.g. 'rank(sparse_a) + rank(sparse_b)') or use conditional gating / ts_backfill "
-                "to maintain portfolio stock breadth >= 300 stocks across the active universe."
+                f"- Sparse or event-driven fields (coverage below {SPARSE_COVERAGE_THRESHOLD:.0%}): {', '.join(sparse_fields)}.\n"
+                "- Multiplying normalized scores of several sparse fields collapses active portfolio "
+                "breadth and has produced CONCENTRATED_WEIGHT failures; choose the combination "
+                "method that keeps breadth across the universe."
             )
             user_prompt_parts.append(concentration_guard_section)
         if allocation_contract_section:
@@ -1256,21 +1178,12 @@ class AlphaGenerator:
 
         user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.max_candidates} distinct expressions. "
-            "Vary the mathematical formulation across the batch to cover different economic intuitions "
-            "without requiring any named semantic archetype or predefined factor family. "
-            "Use only Allowed fields/operators and ensure every expression is syntactically valid FASTEXPR. "
-            "The expressions array must not be empty."
+            "Vary the mathematical structure across the batch without requiring any named archetype "
+            "or predefined factor family. Use only the allowed fields and operators. "
+            "The candidates array must not be empty."
         )
 
         user_prompt = "\n\n".join(user_prompt_parts)
-
-        prompt_hash = hashlib.sha256(
-            json.dumps(
-                {"system": system_prompt, "user": user_prompt},
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
 
         if temperature is not None:
             effective_temperature = max(0.0, min(float(temperature), 2.0))
@@ -1387,23 +1300,24 @@ class AlphaGenerator:
             candidate_fields=list(prompt_fields),
             concept_mappings=concept_mappings,
             allowed_operators=sorted(self.compiler.catalog.operator_map.keys()),
-            grouping_fields=["subindustry", "industry", "sector"],
+            grouping_fields=[str(g) for g in curated_groups],
             field_specifications=field_specs_data,
             target_universe=str(sim_universe or "TOP3000"),
             target_region=str(sim_region or "USA"),
             market_delay=int(sim_delay if sim_delay is not None else 1),
             prior_experiments=list(prior_experiments or [])[:3],
             reflection_directives=safe_refl_directives,
-            system_prompt=system_prompt,
+            **system_inputs,
             user_prompt=user_prompt,
             prompt_metadata=prompt_meta,
             effective_temperature=effective_temperature,
         )
         task = AlphaGenerationTask()
+        system_prompt = task.build_system_prompt(gen_input)
         prompt_hash = hashlib.sha256(
             json.dumps(
                 {
-                    "system": task.build_system_prompt(gen_input),
+                    "system": system_prompt,
                     "user": task.build_user_prompt(gen_input),
                 },
                 sort_keys=True,

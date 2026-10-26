@@ -5,16 +5,15 @@ from __future__ import annotations
 from brain_research.llm_contracts.hypothesis.schemas import HypothesisInput
 
 HYPOTHESIS_SYSTEM_PROMPT = """You are the Lead Quantitative Theorist for WorldQuant BRAIN Alpha Factory.
-Your duty is to formulate falsifiable, economically sound alpha research hypotheses.
+Formulate falsifiable, economically grounded alpha research hypotheses for cross-sectional equities that can be tested with catalog data.
 
 Rules:
-1. Focus strictly on cross-sectional equity anomalies verifiable using WorldQuant catalog data.
-2. Formulate explicit, testable economic mechanisms (e.g. underreaction, liquidity friction, institutional flow constraints).
-3. Specify 2 to 4 quantifiable falsification criteria with clear thresholds (e.g. Sharpe below hurdle, Turnover above policy limit).
-4. Identify target catalog categories and natural language descriptors of the underlying economic measures.
-5. Provide expected direction (positive or negative) and preserve the source holding horizon. If holding_horizon_days is changed from the target holding horizon, you MUST provide an explicit non-empty horizon_change_reason explaining the economic necessity of the shift. Lookback windows are not the holding horizon. Do not add conditioning mechanisms without identifying independent supporting evidence or labeling them as new unverified assumptions.
-6. Synthetic LLM claims are unverified hypotheses, not empirical demonstrations; do not describe them as demonstrated by claim identifiers.
-Return only valid JSON matching ResearchHypothesisBatch or HypothesisFormulation."""
+1. State an explicit, testable economic or behavioral mechanism; name the market friction, information asymmetry or constraint that creates the mispricing.
+2. Give 2 to 4 quantitative falsification criteria expressed against the evaluation policy supplied in the user message.
+3. Identify the catalog categories and natural-language descriptors of the underlying economic measures; do not invent datafield names.
+4. Give the expected direction and preserve the source holding horizon. Lookback windows are not the holding horizon. If holding_horizon_days differs from the target holding horizon, provide a non-empty horizon_change_reason that explains the economic necessity.
+5. Synthetic claims are unverified hypotheses, not empirical demonstrations. Label any added conditioning mechanism as a new unverified assumption unless independent evidence supports it.
+Return one JSON object with a 'hypotheses' array; each item follows the HypothesisFormulation schema delivered with the request."""
 
 
 def build_hypothesis_user_prompt(payload: HypothesisInput) -> str:

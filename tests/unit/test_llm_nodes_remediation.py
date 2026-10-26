@@ -26,5 +26,5 @@ def test_expression_generator_prompt_contains_continuous_signal_rule():
     catalog = default_catalog()
     mock_client = MagicMock()
     gen = AlphaGenerator(client=mock_client, catalog=catalog)
-    prompt_str = gen._build_system_prompt(None, ["returns", "volume"])
-    assert "if_else" in prompt_str.lower() or "continuous" in prompt_str.lower()
+    prompt_str = gen.build_system_prompt(None)
+    assert "step functions" in prompt_str.lower()

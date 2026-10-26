@@ -30,11 +30,11 @@ def test_system_prompt_contains_anti_concentration_and_fitness_guidance():
     generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=2)
     packet = _make_dummy_packet()
 
-    prompt = generator._build_system_prompt(packet, ["cashflow_op", "assets", "cap"])
+    prompt = generator.build_system_prompt(packet)
 
     # Verify abstract weight dispersion and fitness principles are present
-    assert "Weight Dispersion & Anti-Concentration" in prompt
-    assert "Fitness Optimization & Turnover Balance" in prompt
+    assert "Breadth and concentration" in prompt
+    assert "Fitness = Sharpe" in prompt
     assert "CONCENTRATED_WEIGHT" in prompt
     assert "Pure English" not in prompt  # pure english check
 
