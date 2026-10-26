@@ -251,13 +251,149 @@ def _is_valid_promote_target(
 class _ResearchDecisionStage:
     """Phase state for one _inner_research_decision_impl pass (method-object form of the former function)."""
 
-    def __init__(self, alpha_agent: Any = None, planner: Any = None) -> None:
+    def __init__(
+        self,
+        alpha_agent: AlphaAgent | None = None,
+        planner: ExperimentPlanner | None = None,
+    ) -> None:
         self.alpha_agent = alpha_agent
         self.planner = planner
+        self.target_simulation: Any = None
+        self.target_evaluation: Any = None
 
     def run(self, state: GraphState) -> GraphState:
         self.state = state
         self.current = GraphStateModel.from_state(self.state)
+        early = self._guard_budget()
+        if early is not None:
+            return early
+
+        # [POLICY:ROUTING] Deterministic short-circuit: passed and near-pass candidates are
+        # routed by policy, so the strategist LLM is not consulted for them.
+        early = self._route_by_policy()
+        if early is not None:
+            return early
+
+        # ADR-196: Motif Stagnation Circuit Breaker
+        early = self._motif_circuit_breaker()
+        if early is not None:
+            return early
+
+        # 1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning
+
+        # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
+        early = self._run_injected_planner()
+        if early is not None:
+            return early
+
+        # 3. Handle Stagnation & Crossover when no LLM client is available
+        self.active_agent = self.alpha_agent or AlphaAgent(
+            generator=cast(Any, None), catalog=self.current.catalog or default_catalog()
+        )
+
+        self.client = getattr(self.active_agent, "client", None)
+        if self.client is None and hasattr(self.active_agent, "generator"):
+            self.client = getattr(
+                getattr(self.active_agent, "generator"), "client", None
+            )
+        if type(self.client).__name__ == "MagicMock" and not isinstance(
+            self.client, LLMClientProtocol
+        ):
+            self.client = None
+
+        early = self._transition_evaluated_candidate()
+        if early is not None:
+            return early
+
+        # When candidate queue is non-empty and no LLM client is available, consume queue first
+        early = self._consume_queue_without_llm()
+        if early is not None:
+            return early
+
+        # 4. Invoke LLM Strategist for Synthesis Reflection
+        self._reflect_with_strategist()
+
+        self._default_reflection_decision()
+
+        # 5. Pure Harness Execution based on Strategist Decision
+        early = self._handle_promote()
+        if early is not None:
+            return early
+
+        # 5.2 REMAP_FIELDS (ADR-206)
+        early = self._handle_remap_fields()
+        if early is not None:
+            return early
+
+        # 5.3 ABANDON
+        early = self._handle_abandon()
+        if early is not None:
+            return early
+
+        # 5.3 NEW_HYPOTHESIS
+        early = self._handle_new_hypothesis()
+        if early is not None:
+            return early
+
+        # 5.4 DEEP_REFINE / ORTHOGONAL_PIVOT / EXPLORATION_JUMP / CONTINUE_HYPOTHESIS / MUTATE
+        # Target candidate resolution with lineage peak rollback
+        self._resolve_target_candidate()
+
+        early = self._apply_peak_rollback()
+        if early is not None:
+            return early
+
+        early = self._handle_no_target()
+        if early is not None:
+            return early
+
+        # ADR-156: Anti-Premature Refinement
+        # If both current candidate and peak candidate have sub-viable signal (Sharpe < 0.70),
+        # do NOT waste LLM tokens and risk non-linear overfitting via premature refinement.
+        # Pivot to NEW_HYPOTHESIS instead unless a specific peak candidate is being rolled back.
+        early = self._check_hypothesis_continuation()
+        if early is not None:
+            return early
+
+        # Cross-hypothesis continuation requires a fresh, fully bound contract.
+        # Never partially restore an old hypothesis under the current allocation.
+        early = self._align_target_with_state()
+        if early is not None:
+            return early
+
+        # Invoke Modeler (AlphaRefiner)
+        self._refine_target()
+
+        # Check if current evaluated candidate is viable for optimization before consuming queue
+        early = self._promote_winning_candidate()
+        if early is not None:
+            return early
+
+        early = self._motif_budget_check()
+        if early is not None:
+            return early
+
+        early = self._route_viable_for_optimizer()
+        if early is not None:
+            return early
+
+        early = self._handle_directional_pivot()
+        if early is not None:
+            return early
+
+        # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
+        early = self._consume_queue_after_refine()
+        if early is not None:
+            return early
+
+        early = self._emit_refined_candidates()
+        if early is not None:
+            return early
+
+        return self._emit_no_candidates()
+
+    def _guard_budget(self) -> GraphState | None:
+        """Block the decision when the run duration budget is exhausted."""
         if _run_budget_expired(self.current):
             self.output = _with_event(
                 self.current,
@@ -270,9 +406,10 @@ class _ResearchDecisionStage:
                 [*self.current.errors, "run duration budget exceeded before decision"]
             )
             return self.output
+        return None
 
-        # [POLICY:ROUTING] Deterministic short-circuit: passed and near-pass candidates are
-        # routed by policy, so the strategist LLM is not consulted for them.
+    def _route_by_policy(self) -> GraphState | None:
+        """Deterministic routing of passed and near-pass candidates to the optimizer."""
         from brain_research.config import load_settings as _load_routing_settings
 
         if (
@@ -325,8 +462,10 @@ class _ResearchDecisionStage:
                 }
             )
             return self.output
+        return None
 
-        # ADR-196: Motif Stagnation Circuit Breaker
+    def _motif_circuit_breaker(self) -> GraphState | None:
+        """Pivot to a new hypothesis when a motif keeps failing evaluation."""
         self.cand_expr = (
             self.current.candidate.expression if self.current.candidate else ""
         )
@@ -370,10 +509,10 @@ class _ResearchDecisionStage:
                 }
             )
             return self.output
+        return None
 
-        # 1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning
-
-        # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
+    def _run_injected_planner(self) -> GraphState | None:
+        """Handle explicitly injected (non-default) experiment planners."""
         self.is_custom_mock_planner = self.planner is not None and not isinstance(
             self.planner, ExperimentPlanner
         )
@@ -530,22 +669,10 @@ class _ResearchDecisionStage:
                         }
                     )
                     return self.output
+        return None
 
-        # 3. Handle Stagnation & Crossover when no LLM client is available
-        self.active_agent = self.alpha_agent or AlphaAgent(
-            generator=cast(Any, None), catalog=self.current.catalog or default_catalog()
-        )
-
-        self.client = getattr(self.active_agent, "client", None)
-        if self.client is None and hasattr(self.active_agent, "generator"):
-            self.client = getattr(
-                getattr(self.active_agent, "generator"), "client", None
-            )
-        if type(self.client).__name__ == "MagicMock" and not isinstance(
-            self.client, LLMClientProtocol
-        ):
-            self.client = None
-
+    def _transition_evaluated_candidate(self) -> GraphState | None:
+        """Move an already-evaluated, un-simulated candidate to a new hypothesis."""
         if (
             self.current.candidate
             and self.current.candidate.status == CandidateStatus.EVALUATED
@@ -573,8 +700,10 @@ class _ResearchDecisionStage:
             self.output["failure_context"] = None
             self.output["status"] = _resolve_status_for_running(self.current)
             return self.output
+        return None
 
-        # When candidate queue is non-empty and no LLM client is available, consume queue first
+    def _consume_queue_without_llm(self) -> GraphState | None:
+        """Consume the candidate queue first when no LLM client is available."""
         self.cand_pnl = float(
             (
                 (self.current.simulation.metrics if self.current.simulation else {})
@@ -634,8 +763,10 @@ class _ResearchDecisionStage:
                     }
                 )
                 return self.output
+        return None
 
-        # 4. Invoke LLM Strategist for Synthesis Reflection
+    def _reflect_with_strategist(self) -> None:
+        """Ask the strategist for a reflection decision."""
         self.reflection_decision: SynthesisReflectionDecision | None = None
         if hasattr(self.active_agent, "reflect_and_decide_strategy"):
             try:
@@ -680,6 +811,8 @@ class _ResearchDecisionStage:
             except Exception:
                 self.reflection_decision = None
 
+    def _default_reflection_decision(self) -> None:
+        """Build a deterministic reflection decision when the strategist gave none."""
         if self.reflection_decision is None or not isinstance(
             self.reflection_decision, SynthesisReflectionDecision
         ):
@@ -752,7 +885,9 @@ class _ResearchDecisionStage:
                 ],
             )
 
-        # 5. Pure Harness Execution based on Strategist Decision
+    def _handle_promote(self) -> GraphState | None:
+        """Apply a PROMOTE strategist decision (primary and batch dispositions)."""
+        assert self.reflection_decision is not None
         self.chosen = self.reflection_decision.chosen_decision
 
         # 5.1 PROMOTE (with multi-candidate batch disposition support)
@@ -884,8 +1019,11 @@ class _ResearchDecisionStage:
                     mode="json"
                 )
             return self.output
+        return None
 
-        # 5.2 REMAP_FIELDS (ADR-206)
+    def _handle_remap_fields(self) -> GraphState | None:
+        """Apply a REMAP_FIELDS strategist decision."""
+        assert self.reflection_decision is not None
         if self.chosen == StrategicDecisionType.REMAP_FIELDS:
             self.quarantined = list(
                 getattr(self.reflection_decision, "quarantined_concept_fields", [])
@@ -948,8 +1086,11 @@ class _ResearchDecisionStage:
             self.output["next_candidate_queued"] = False
             self.output["status"] = _resolve_status_for_running(self.current)
             return self.output
+        return None
 
-        # 5.3 ABANDON
+    def _handle_abandon(self) -> GraphState | None:
+        """Apply an ABANDON strategist decision."""
+        assert self.reflection_decision is not None
         if self.chosen == StrategicDecisionType.ABANDON:
             self.output = _with_event(
                 self.current,
@@ -980,8 +1121,11 @@ class _ResearchDecisionStage:
                 ),
             ).model_dump(mode="json")
             return self.output
+        return None
 
-        # 5.3 NEW_HYPOTHESIS
+    def _handle_new_hypothesis(self) -> GraphState | None:
+        """Apply a NEW_HYPOTHESIS strategist decision."""
+        assert self.reflection_decision is not None
         if self.chosen == StrategicDecisionType.NEW_HYPOTHESIS:
             self.max_hyps = (
                 self.current.research_goal.max_hypotheses
@@ -1060,9 +1204,11 @@ class _ResearchDecisionStage:
             self.output["failure_context"] = None
             self.output["status"] = _resolve_status_for_running(self.current)
             return self.output
+        return None
 
-        # 5.4 DEEP_REFINE / ORTHOGONAL_PIVOT / EXPLORATION_JUMP / CONTINUE_HYPOTHESIS / MUTATE
-        # Target candidate resolution with lineage peak rollback
+    def _resolve_target_candidate(self) -> None:
+        """Resolve the candidate the strategist wants refined (or the peak candidate)."""
+        assert self.reflection_decision is not None
         self.target_cand: AlphaCandidate | None = None
         self.is_peak_rollback = False
         if self.reflection_decision.target_candidate_id:
@@ -1168,6 +1314,8 @@ class _ResearchDecisionStage:
                 )
             )
 
+    def _apply_peak_rollback(self) -> GraphState | None:
+        """Enforce adaptive peak-rollback ceilings for peak-candidate rollbacks."""
         from brain_research.config import load_settings
 
         self.settings = load_settings()
@@ -1270,7 +1418,10 @@ class _ResearchDecisionStage:
                 )
                 return self.output
             self.curr_rollback_attempts = self.updated_rollback_attempts
+        return None
 
+    def _handle_no_target(self) -> GraphState | None:
+        """Fall back to the queue or a new hypothesis when no target exists."""
         if self.target_cand is None:
             if self.current.candidate_queue:
                 self.compiler = ExpressionCompiler(
@@ -1340,11 +1491,10 @@ class _ResearchDecisionStage:
             self.output["failure_context"] = None
             self.output["status"] = _resolve_status_for_running(self.current)
             return self.output
+        return None
 
-        # ADR-156: Anti-Premature Refinement
-        # If both current candidate and peak candidate have sub-viable signal (Sharpe < 0.70),
-        # do NOT waste LLM tokens and risk non-linear overfitting via premature refinement.
-        # Pivot to NEW_HYPOTHESIS instead unless a specific peak candidate is being rolled back.
+    def _check_hypothesis_continuation(self) -> GraphState | None:
+        """Pivot to a new hypothesis on sub-threshold continuation."""
         self.refl_chosen = getattr(self.reflection_decision, "chosen_decision", None)
         self.active_hyp_id = (
             getattr(self.current.current_hypothesis, "hypothesis_id", "")
@@ -1434,9 +1584,11 @@ class _ResearchDecisionStage:
             self.output["candidate_id"] = None
             self.output["status"] = _resolve_status_for_running(self.current)
             return self.output
+        return None
 
-        # Cross-hypothesis continuation requires a fresh, fully bound contract.
-        # Never partially restore an old hypothesis under the current allocation.
+    def _align_target_with_state(self) -> GraphState | None:
+        """Align simulation/evaluation with the chosen target candidate."""
+        assert self.target_cand is not None
         self.active_hypothesis = self.current.current_hypothesis
         self.target_hyp_id = (
             getattr(self.target_cand, "hypothesis_id", None)
@@ -1491,8 +1643,12 @@ class _ResearchDecisionStage:
             and self.target_evaluation.candidate_id != self.target_cand.candidate_id
         ):
             self.target_evaluation = None
+        return None
 
-        # Invoke Modeler (AlphaRefiner)
+    def _refine_target(self) -> None:
+        """Refine the target candidate through the alpha agent."""
+        assert self.reflection_decision is not None
+        assert self.target_cand is not None
         self.refined_candidates: list[AlphaCandidate] = []
         if _run_budget_expired(self.current):
             logger.info(
@@ -1557,7 +1713,8 @@ class _ResearchDecisionStage:
                 except Exception:
                     self.refined_candidates = []
 
-        # Check if current evaluated candidate is viable for optimization before consuming queue
+    def _promote_winning_candidate(self) -> GraphState | None:
+        """Promote the winning candidate or compute optimizer viability inputs."""
         self.sim_m = self.current.simulation.metrics if self.current.simulation else {}
         self.eval_sh = float(
             (self.current.evaluation.scorecard if self.current.evaluation else {}).get(
@@ -1661,7 +1818,10 @@ class _ResearchDecisionStage:
                     else self.winning_eval
                 )
             return self.output
+        return None
 
+    def _motif_budget_check(self) -> GraphState | None:
+        """Evaluate motif attempt budget for the optimizer gate."""
         self.cand_expr = (
             self.current.candidate.expression if self.current.candidate else ""
         )
@@ -1700,7 +1860,10 @@ class _ResearchDecisionStage:
                 }
             )
             return self.output
+        return None
 
+    def _route_viable_for_optimizer(self) -> GraphState | None:
+        """Route a viable candidate to the optimizer with refined candidates preserved."""
         self.is_candidate_viable_for_opt = bool(
             self.current.candidate
             and self.current.evaluation
@@ -1783,7 +1946,11 @@ class _ResearchDecisionStage:
                 }
             )
             return self.output
+        return None
 
+    def _handle_directional_pivot(self) -> GraphState | None:
+        """Emit the pivot decision for ORTHOGONAL_PIVOT / REMAP_FIELDS style choices."""
+        assert self.reflection_decision is not None
         self.refl_chosen = getattr(self.reflection_decision, "chosen_decision", None)
         self.refl_chosen_val = (
             self.refl_chosen.value
@@ -1832,8 +1999,10 @@ class _ResearchDecisionStage:
                 }
             )
             return self.output
+        return None
 
-        # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
+    def _consume_queue_after_refine(self) -> GraphState | None:
+        """Consume the queue when refinement produced no candidates."""
         if (
             not self.is_directional_pivot
             and not self.refined_candidates
@@ -1884,7 +2053,12 @@ class _ResearchDecisionStage:
                     }
                 )
                 return self.output
+        return None
 
+    def _emit_refined_candidates(self) -> GraphState | None:
+        """Emit refined candidates as the MUTATE_CANDIDATE decision."""
+        assert self.reflection_decision is not None
+        assert self.target_cand is not None
         if self.refined_candidates:
             self.primary_candidate = self.refined_candidates[0]
             self.rest_candidates = self.refined_candidates[1:]
@@ -1998,7 +2172,10 @@ class _ResearchDecisionStage:
                 }
             )
             return self.output
+        return None
 
+    def _emit_no_candidates(self) -> GraphState:
+        """Emit NEW_HYPOTHESIS when refinement produced nothing."""
         self.output = _with_event(
             self.current,
             "research_decision",
