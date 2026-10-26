@@ -48,15 +48,12 @@ def test_extract_failed_checks_includes_inverse_turnover_sensitivity_target() ->
     diag = cue.get("economic_diagnostic", "")
 
     # 1. Must include mathematical turnover ceiling
-    assert "Target Turnover Ceiling" in diag or "target_turnover_ceiling" in str(cue)
+    assert "Turnover ceiling" in diag
     assert "40.9%" in diag or "0.408" in diag or "40.8%" in diag
 
-    # 2. Must state the exact turnover reduction needed
-    assert (
-        "reduction needed" in diag.lower()
-        or "deficit" in diag.lower()
-        or "reduce" in diag.lower()
-    )
+    # 2. Must state the observed excess over the ceiling, as a number, not a directive
+    assert "excess over ceiling" in diag
+    assert "focus" not in diag.lower()
 
 
 def test_modeler_prompt_includes_differential_lineage_contrast() -> None:

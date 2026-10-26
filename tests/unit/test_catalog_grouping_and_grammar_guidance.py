@@ -33,7 +33,6 @@ class MockTestLLMClient:
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
         **_kwargs: object,
-
     ) -> Any:
         self.last_system_prompt = system
         self.last_user_prompt = user
@@ -131,7 +130,7 @@ def test_system_prompts_contain_fastexpr_grammar_standards():
 
 
 def test_extract_failed_checks_and_cues_concentrated_weight_objective_diagnostic():
-    # AC-4: Concentrated weight failure diagnostic must explain heavy tail distribution trade-offs
+    # AC-4: Concentrated weight diagnostic reports the observation without prescribing operators
     scorecard = {"max_weight": 0.1656}
     rejection_reasons = ["CONCENTRATED_WEIGHT"]
 
@@ -142,8 +141,10 @@ def test_extract_failed_checks_and_cues_concentrated_weight_objective_diagnostic
     cue = cues[0]
     assert cue["check_name"] == "CONCENTRATED_WEIGHT"
     diag = cue["economic_diagnostic"]
-    assert "tail" in diag.lower() or "distribution" in diag.lower()
-    assert "uniform" in diag.lower() or "uniformization" in diag.lower()
+    assert "0.1656" in diag
+    assert not any(
+        op in diag.lower() for op in ("rank", "quantile", "group_scale", "uniform")
+    )
 
 
 def test_opportunity_engine_no_exchange_keywords_in_opportunities():

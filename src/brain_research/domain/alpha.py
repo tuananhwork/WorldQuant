@@ -792,7 +792,9 @@ class _ExpressionValidator:
                         remediation="Use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)' for matrix backfilling, or pass a group field like 'densify(subindustry)'.",
                     )
 
-    def _resolve_result_unit(self, arguments: Any, output_unit: Any, token: Any) -> _Parsed:
+    def _resolve_result_unit(
+        self, arguments: Any, output_unit: Any, token: Any
+    ) -> _Parsed:
         """Resolve the result unit of the call and build the parsed result."""
         result_unit = output_unit
         if token.value == "bucket":
@@ -1543,6 +1545,127 @@ def normalize_failure_check_key(raw_name: str) -> str:
     return name
 
 
+def _check_metric_lookup() -> dict[str, tuple[str, Any]]:
+    """Scorecard field and policy limit per failed-check key (limits come from Settings)."""
+    from brain_research.config import load_settings
+    from brain_research.domain.policy_thresholds import resolve_policy_thresholds
+
+    thresholds = resolve_policy_thresholds()
+    settings = load_settings()
+    return {
+        "SHARPE": ("is_sharpe", thresholds.min_sharpe),
+        "FITNESS": ("is_fitness", thresholds.min_fitness),
+        "TURNOVER": ("is_turnover", thresholds.max_turnover),
+        "DRAWDOWN": ("is_drawdown", settings.evaluation_max_drawdown),
+        "MARGIN": ("is_margin", settings.evaluation_min_margin),
+        "CONCENTRATED_WEIGHT": ("max_weight", settings.evaluation_max_concentration),
+        "SUB_UNIVERSE_SHARPE": (
+            "sub_universe_sharpe",
+            settings.evaluation_min_sub_universe_sharpe,
+        ),
+        "UNITS": ("units_warning", "NO_WARNINGS"),
+    }
+
+
+def _scorecard_value(scorecard: dict[str, Any], *keys: str) -> Any:
+    """First non-None scorecard entry among ``keys``."""
+    for key in keys:
+        if scorecard.get(key) is not None:
+            return scorecard[key]
+    return None
+
+
+def _format_number(value: Any, spec: str) -> str:
+    return format(value, spec) if isinstance(value, (int, float)) else str(value)
+
+
+def _fitness_diagnostic(
+    scorecard: dict[str, Any], observed: Any, limit: Any, min_sharpe: float
+) -> str:
+    """Observed Fitness against its formula inputs, without prescribing a remedy."""
+    obs_sh = _scorecard_value(scorecard, "is_sharpe", "sharpe")
+    obs_ret = _scorecard_value(scorecard, "is_returns", "returns")
+    obs_to = _scorecard_value(scorecard, "is_turnover", "turnover")
+    to_info = (
+        f" (observed Turnover: {obs_to:.1%})"
+        if isinstance(obs_to, (int, float))
+        else ""
+    )
+    parts = [
+        f"Fitness: observed {_format_number(observed, '.2f')} failed required threshold {_format_number(limit, '.2f')}.",
+        f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, {FITNESS_TURNOVER_FLOOR:g})).",
+    ]
+    at_floor = isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR
+    if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
+        parts.append(
+            f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
+        )
+        if at_floor:
+            parts.append(
+                f"Observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} denominator floor."
+            )
+    elif at_floor:
+        parts.append(
+            f"Observed Turnover{to_info} is at or below the {FITNESS_TURNOVER_FLOOR:.1%} denominator floor, so the Fitness denominator no longer changes with Turnover."
+        )
+    else:
+        parts.append(
+            f"Position churn{to_info} enters the Fitness denominator as Turnover."
+        )
+        if (
+            isinstance(obs_sh, (int, float))
+            and obs_sh >= min_sharpe
+            and isinstance(obs_ret, (int, float))
+            and obs_ret > 0.0
+            and isinstance(obs_to, (int, float))
+            and obs_to > 0.0
+        ):
+            req_fit = (
+                float(limit) if isinstance(limit, (int, float)) and limit > 0 else 1.0
+            )
+            max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
+            excess = max(0.0, obs_to - max_allowed_to)
+            parts.append(
+                f"Turnover ceiling implied by Fitness >= {req_fit:.2f} at the observed Sharpe and returns: "
+                f"{max_allowed_to:.1%} (current: {obs_to:.1%}, excess over ceiling: {excess:.1%})."
+            )
+    return " ".join(parts)
+
+
+def _check_diagnostic(
+    norm_key: str,
+    observed: Any,
+    limit: Any,
+    scorecard: dict[str, Any],
+    min_sharpe: float,
+    provided: Any = None,
+) -> str:
+    """Observation-only diagnostic for one failed check (no operators or remedies)."""
+    if norm_key == "CONCENTRATED_WEIGHT":
+        return (
+            f"Weight Concentration: observed max weight ({_format_number(observed, '.4f')}) failed "
+            f"required threshold ({_format_number(limit, '.2f')}). The check does not establish a cause."
+        )
+    if norm_key == "SUB_UNIVERSE_SHARPE":
+        return (
+            f"Sub-Universe Robustness: observed Sub-Universe Sharpe ({_format_number(observed, '.2f')}) failed "
+            f"required threshold ({_format_number(limit, '.2f')}). This is not a concentration failure and "
+            "does not establish a coverage or sparsity cause."
+        )
+    if norm_key == "UNITS":
+        return (
+            "Units Warning: the expression combines dimensionally mismatched fields or adds "
+            "unscaled constants to dimensional variables."
+        )
+    if norm_key == "FITNESS":
+        return _fitness_diagnostic(scorecard, observed, limit, min_sharpe)
+    if provided and "failed validation" not in str(provided).lower():
+        return str(provided)
+    if observed is not None:
+        return f"Metric {norm_key} breached policy bounds (observed: {observed}, required: {limit})."
+    return f"Metric {norm_key} failed evaluation policy bounds."
+
+
 def _extract_failed_checks_and_cues(
     scorecard: dict[str, Any] | None = None,
     rejection_reasons: list[str] | None = None,
@@ -1550,27 +1673,12 @@ def _extract_failed_checks_and_cues(
 ) -> list[dict[str, Any]]:
     """Deduplicate check failures and map to observed metrics without tautological text."""
     scorecard = scorecard or {}
-    rejection_reasons = rejection_reasons or []
-    failed_checks_raw = failed_checks_raw or []
-
-    from brain_research.domain.policy_thresholds import resolve_policy_thresholds
-
-    thresholds = resolve_policy_thresholds()
-    metric_lookup = {
-        "SHARPE": ("is_sharpe", thresholds.min_sharpe),
-        "FITNESS": ("is_fitness", thresholds.min_fitness),
-        "TURNOVER": ("is_turnover", thresholds.max_turnover),
-        "DRAWDOWN": ("is_drawdown", 0.25),
-        "MARGIN": ("is_margin", 0.0005),
-        "CONCENTRATED_WEIGHT": ("max_weight", 0.10),
-        "SUB_UNIVERSE_SHARPE": ("sub_universe_sharpe", 1.0),
-        "UNITS": ("units_warning", "NO_WARNINGS"),
-    }
-
+    metric_lookup = _check_metric_lookup()
+    min_sharpe = metric_lookup["SHARPE"][1]
     formatted_cues: list[dict[str, Any]] = []
     seen_normalized_keys: set[str] = set()
 
-    for chk in failed_checks_raw:
+    for chk in failed_checks_raw or []:
         if not isinstance(chk, dict):
             continue
         raw_name = str(chk.get("name", "")).upper()
@@ -1578,263 +1686,53 @@ def _extract_failed_checks_and_cues(
         if not norm_key or norm_key in seen_normalized_keys:
             continue
         seen_normalized_keys.add(norm_key)
-
         val = chk.get("value")
         limit = (
             chk.get("limit") or chk.get("threshold") or chk.get("required_threshold")
         )
         if val is None and norm_key in metric_lookup:
             field_name, default_limit = metric_lookup[norm_key]
-            val = (
-                scorecard.get(field_name)
-                if scorecard.get(field_name) is not None
-                else scorecard.get(norm_key.lower())
-            )
+            val = _scorecard_value(scorecard, field_name, norm_key.lower())
             if limit is None:
                 limit = default_limit
-
-        diag = chk.get("diagnostic") or chk.get("message")
-        if norm_key == "CONCENTRATED_WEIGHT":
-            obs_str = f"{val:.4f}" if isinstance(val, (int, float)) else str(val)
-            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            diag = (
-                f"Weight Concentration: Observed max weight ({obs_str}) failed required threshold ({lim_str}). "
-                "The check does not establish a cause. Measure joint coverage, transformed NaNs, "
-                "and weight tails before choosing a remedy; compare changes using controlled ablation "
-                "with fixed simulation settings."
-            )
-        elif norm_key == "SUB_UNIVERSE_SHARPE":
-            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
-            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            diag = (
-                f"Sub-Universe Robustness Bottleneck: Observed Sub-Universe Sharpe ({obs_str}) failed required threshold ({lim_str}). "
-                "This is not a concentration failure and does not establish a coverage or sparsity cause. "
-                "Measure joint coverage and transformed NaNs in the tested sub-universe, then use "
-                "controlled ablation with fixed simulation settings to distinguish possible causes."
-            )
-        elif norm_key == "UNITS":
-            diag = (
-                "Dimensional Consistency Violation (Units Warning): Expression combines dimensionally mismatched fields "
-                "or adds unscaled constants to dimensional variables (e.g. adding raw values to dollar volume or share counts). "
-                "Formulate dimensionless variables using cross-sectional rank, zscore, or homogeneous ratios before combining."
-            )
-        elif norm_key == "FITNESS":
-            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
-            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            obs_sh = (
-                scorecard.get("is_sharpe")
-                if scorecard.get("is_sharpe") is not None
-                else scorecard.get("sharpe")
-            )
-            obs_ret = (
-                scorecard.get("is_returns")
-                if scorecard.get("is_returns") is not None
-                else scorecard.get("returns")
-            )
-            obs_to = (
-                scorecard.get("is_turnover")
-                if scorecard.get("is_turnover") is not None
-                else scorecard.get("turnover")
-            )
-            to_info = (
-                f" (observed Turnover: {obs_to:.1%})"
-                if isinstance(obs_to, (int, float))
-                else ""
-            )
-            diag_parts = [
-                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
-                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, {FITNESS_TURNOVER_FLOOR:g})).",
-            ]
-            if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
-                diag_parts.append(
-                    f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
-                )
-                if (
-                    isinstance(obs_to, (int, float))
-                    and obs_to <= FITNESS_TURNOVER_FLOOR
-                ):
-                    diag_parts.append(
-                        f"Moreover, observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Reassess the signal direction implied by the hypothesis and the directional return conviction."
-                    )
-                else:
-                    diag_parts.append(
-                        "Directional signal conviction and return polarity are the binding constraints, ahead of turnover."
-                    )
-            elif isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
-                diag_parts.append(
-                    f"Observed Turnover{to_info} is already at or below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
-                )
-            else:
-                diag_parts.append(
-                    f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator."
-                )
-                if (
-                    isinstance(obs_sh, (int, float))
-                    and obs_sh >= thresholds.min_sharpe
-                    and isinstance(obs_ret, (int, float))
-                    and obs_ret > 0.0
-                    and isinstance(obs_to, (int, float))
-                    and obs_to > 0.0
-                ):
-                    req_fit = (
-                        float(limit)
-                        if isinstance(limit, (int, float)) and limit > 0
-                        else 1.0
-                    )
-                    max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
-                    to_deficit = max(0.0, obs_to - max_allowed_to)
-                    diag_parts.append(
-                        f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
-                        f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
-                    )
-                else:
-                    diag_parts.append(
-                        "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
-                        "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
-                    )
-            diag = " ".join(diag_parts)
-        elif not diag or "failed validation" in str(diag).lower():
-            diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
-
+        diag = _check_diagnostic(
+            norm_key,
+            val,
+            limit,
+            scorecard,
+            min_sharpe,
+            provided=chk.get("diagnostic") or chk.get("message"),
+        )
         formatted_cues.append(
             {
                 "check_name": raw_name,
                 "observed_value": val if val is not None else "N/A",
                 "required_threshold": limit if limit is not None else "N/A",
                 "severity": "CRITICAL",
-                "economic_diagnostic": str(diag),
+                "economic_diagnostic": diag,
             }
         )
 
-    for r in rejection_reasons:
-        raw_name = str(r).strip()
+    for reason in rejection_reasons or []:
+        raw_name = str(reason).strip()
         norm_key = normalize_failure_check_key(raw_name)
         if not norm_key or norm_key in seen_normalized_keys:
             continue
         seen_normalized_keys.add(norm_key)
-
         val = None
         limit = "N/A"
         if norm_key in metric_lookup:
-            field_name, default_limit = metric_lookup[norm_key]
-            val = (
-                scorecard.get(field_name)
-                if scorecard.get(field_name) is not None
-                else scorecard.get(norm_key.lower())
-            )
-            limit = default_limit
-
-        if norm_key == "CONCENTRATED_WEIGHT":
-            obs_str = f"{val:.4f}" if isinstance(val, (int, float)) else str(val)
-            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            diag = (
-                f"Statistical Trade-Off (Weight Concentration): Multiplicative or multi-term factor interaction "
-                f"creates heavy distribution tails where outlier stocks absorb excessive capital (observed max weight: {obs_str}, "
-                f"required threshold: {lim_str}). Apply cross-sectional uniformization or range-dampening (such as rank, "
-                f"quantile, group_rank, or group_scale) on composite signals prior to neutralization to restore uniform allocations."
-            )
-        elif norm_key == "SUB_UNIVERSE_SHARPE":
-            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
-            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            diag = (
-                f"Sub-Universe Robustness Bottleneck: Observed Sub-Universe Sharpe ({obs_str}) failed required threshold ({lim_str}). "
-                f"Underlying signal fields suffer severe data sparsity or poor coverage across the broader TOP3000 universe (outside large-caps). "
-                f"Substitute sparse metrics with high-coverage dense variables (e.g. trading volume, price momentum, volatility) or apply "
-                f"liquidity conditioning (such as trade_when or liquidity weighting) to avoid noise in thin sub-universes."
-            )
-        elif norm_key == "UNITS":
-            diag = (
-                "Dimensional Consistency Violation (Units Warning): Expression combines dimensionally mismatched fields "
-                "or adds unscaled constants to dimensional variables (e.g. adding raw values to dollar volume or share counts). "
-                "Formulate dimensionless variables using cross-sectional rank, zscore, or homogeneous ratios before combining."
-            )
-        elif norm_key == "FITNESS":
-            obs_str = f"{val:.2f}" if isinstance(val, (int, float)) else str(val)
-            lim_str = f"{limit:.2f}" if isinstance(limit, (int, float)) else str(limit)
-            obs_sh = (
-                scorecard.get("is_sharpe")
-                if scorecard.get("is_sharpe") is not None
-                else scorecard.get("sharpe")
-            )
-            obs_ret = (
-                scorecard.get("is_returns")
-                if scorecard.get("is_returns") is not None
-                else scorecard.get("returns")
-            )
-            obs_to = (
-                scorecard.get("is_turnover")
-                if scorecard.get("is_turnover") is not None
-                else scorecard.get("turnover")
-            )
-            to_info = (
-                f" (observed Turnover: {obs_to:.1%})"
-                if isinstance(obs_to, (int, float))
-                else ""
-            )
-            diag_parts = [
-                f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
-                f"WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, {FITNESS_TURNOVER_FLOOR:g})).",
-            ]
-            if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
-                diag_parts.append(
-                    f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
-                )
-                if (
-                    isinstance(obs_to, (int, float))
-                    and obs_to <= FITNESS_TURNOVER_FLOOR
-                ):
-                    diag_parts.append(
-                        f"Moreover, observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Reassess the signal direction implied by the hypothesis and the directional return conviction."
-                    )
-                else:
-                    diag_parts.append(
-                        "Directional signal conviction and return polarity are the binding constraints, ahead of turnover."
-                    )
-            elif isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
-                diag_parts.append(
-                    f"Observed Turnover{to_info} is already at or below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
-                )
-            else:
-                diag_parts.append(
-                    f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator."
-                )
-                if (
-                    isinstance(obs_sh, (int, float))
-                    and obs_sh >= thresholds.min_sharpe
-                    and isinstance(obs_ret, (int, float))
-                    and obs_ret > 0.0
-                    and isinstance(obs_to, (int, float))
-                    and obs_to > 0.0
-                ):
-                    req_fit = (
-                        float(limit)
-                        if isinstance(limit, (int, float)) and limit > 0
-                        else 1.0
-                    )
-                    max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
-                    to_deficit = max(0.0, obs_to - max_allowed_to)
-                    diag_parts.append(
-                        f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
-                        f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
-                    )
-                else:
-                    diag_parts.append(
-                        "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
-                        "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
-                    )
-            diag = " ".join(diag_parts)
-        elif val is not None:
-            diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
-        else:
-            diag = f"Metric {norm_key} failed evaluation policy bounds."
-
+            field_name, limit = metric_lookup[norm_key]
+            val = _scorecard_value(scorecard, field_name, norm_key.lower())
         formatted_cues.append(
             {
                 "check_name": raw_name,
                 "observed_value": val if val is not None else "NON_COMPLIANT",
                 "required_threshold": limit,
                 "severity": "CRITICAL",
-                "economic_diagnostic": diag,
+                "economic_diagnostic": _check_diagnostic(
+                    norm_key, val, limit, scorecard, min_sharpe
+                ),
             }
         )
 
