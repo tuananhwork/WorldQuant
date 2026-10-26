@@ -65,6 +65,191 @@ def _get_ttl_seconds(uri: str) -> int:
     return 86400
 
 
+class _SourceFetch:
+    """Method-object form of `SourceCollector.fetch`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "SourceCollector") -> None:
+        self.owner = owner
+        self.content: bytes | None = None
+
+    def run(self, source: SourceSpec) -> SourceArtifact:
+        self.source = source
+        self.started_at = time.perf_counter()
+        self.cache_hit = False
+        with LangfuseTracer.trace_span(
+            "research:fetch_source",
+            input_data={
+                "source_id": self.source.source_id,
+                "uri": self.source.uri,
+                "tier": self.source.tier,
+            },
+            error_output=lambda exc: {
+                "source_id": self.source.source_id,
+                "uri": self.source.uri,
+                "status": "FAILED",
+                "cache_hit": self.cache_hit,
+                "latency_ms": round((time.perf_counter() - self.started_at) * 1000, 3),
+                "byte_size": 0,
+                "error": str(exc),
+            },
+        ) as self.obs:
+            self._check_fetch_policy()
+
+            self._download()
+
+            self._build_artifact()
+            if self.obs is not None and hasattr(self.obs, "update"):
+                try:
+                    self.obs.update(
+                        output={
+                            "source_id": self.artifact.source_id,
+                            "uri": self.artifact.uri,
+                            "status": "SUCCEEDED",
+                            "cache_hit": self.cache_hit,
+                            "latency_ms": round(
+                                (time.perf_counter() - self.started_at) * 1000, 3
+                            ),
+                            "content_type": self.artifact.content_type,
+                            "byte_size": self.artifact.byte_size,
+                            "sha256": self.artifact.sha256,
+                            "evidence_quality": getattr(
+                                self.artifact.evidence_quality,
+                                "value",
+                                str(self.artifact.evidence_quality),
+                            ),
+                        }
+                    )
+                except Exception:
+                    logger.debug("Suppressed exception in fetch()", exc_info=True)
+                    pass
+            return self.artifact
+
+    def _check_fetch_policy(self) -> None:
+        """Reject non-allowlisted, PDF, non-HTTP, disallowed or private hosts."""
+        if not self.source.allowlisted:
+            raise SourcePolicyError(
+                f"source is not allowlisted: {self.source.source_id}"
+            )
+        self.parsed = urlparse(self.source.uri)
+        if self.parsed.path.lower().endswith(".pdf"):
+            raise SourcePolicyError(
+                "Binary PDF sources are rejected; use lean metadata APIs."
+            )
+        self.host = (self.parsed.hostname or "").lower().rstrip(".")
+        if (
+            self.parsed.scheme not in {"https", "http"}
+            or self.host not in self.owner.allowed_hosts
+        ):
+            raise SourcePolicyError(
+                f"source host is not allowlisted: {self.source.uri}"
+            )
+        if _host_resolves_private(self.host):
+            raise SourcePolicyError(
+                f"source resolves to a private address: {self.host}"
+            )
+
+    def _download(self) -> None:
+        """Load the source from cache or download it with retries."""
+        self.cached = self.owner._get_from_cache(self.source.uri)
+        if self.cached is not None:
+            self.cache_hit = True
+            self.content, self.content_type_str = self.cached
+        else:
+            self.last_exc: Exception | None = None
+            self.content = None
+            self.content_type_str = "application/octet-stream"
+            for self.attempt in range(max(1, self.owner.max_retries)):
+                if "arxiv.org" in self.host:
+                    self.elapsed = (
+                        time.time() - SourceCollector._last_arxiv_fetch_timestamp
+                    )
+                    if self.elapsed < 3.0:
+                        time.sleep(3.0 - self.elapsed)
+                    SourceCollector._last_arxiv_fetch_timestamp = time.time()
+                    self.owner._last_arxiv_fetch_timestamp = (
+                        SourceCollector._last_arxiv_fetch_timestamp
+                    )
+
+                try:
+                    with httpx.Client(
+                        http2=True,
+                        timeout=float(self.owner.settings.source_timeout_seconds),
+                        follow_redirects=True,
+                        headers={
+                            "User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com; quantitative-research)",
+                            "Accept": "application/atom+xml, application/xml, text/xml, */*",
+                        },
+                    ) as self.client:
+                        self.response = self.client.get(self.source.uri)
+                        self.response.raise_for_status()
+                        self.content_type_header = self.response.headers.get(
+                            "content-type", ""
+                        ).lower()
+                        if (
+                            "application/pdf" in self.content_type_header
+                            or "application/octet-stream" in self.content_type_header
+                        ):
+                            raise SourcePolicyError(
+                                "Binary PDF sources are rejected; use lean metadata APIs."
+                            )
+                        self.content = self.response.content
+                        self.content_type_str = self.response.headers.get(
+                            "content-type", "application/octet-stream"
+                        ).split(";", 1)[0]
+                        self.owner._save_to_cache(
+                            self.source.uri, self.content_type_str, self.content
+                        )
+                        break
+                except SourcePolicyError:
+                    raise
+                except Exception as exc:
+                    self.last_exc = exc
+                    if self.attempt < self.owner.max_retries - 1:
+                        self.jitter = (
+                            random.uniform(0.1, 0.5)
+                            if self.owner.backoff_factor < 0.5
+                            else random.uniform(0.5, 1.5)
+                        )
+                        time.sleep(
+                            self.owner.backoff_factor * (2**self.attempt) + self.jitter
+                        )
+            if self.content is None:
+                raise SourcePolicyError(
+                    f"failed to fetch source {self.source.uri} after {self.owner.max_retries} attempts: {self.last_exc}"
+                ) from self.last_exc
+
+    def _build_artifact(self) -> None:
+        """Check the size limit, snapshot the bytes and build the artifact."""
+        assert self.content is not None
+        if len(self.content) > self.owner.settings.source_max_bytes:
+            raise SourcePolicyError("source exceeds configured maximum size")
+        self.snapshot_ref = (
+            self.owner.artifact_store.put_bytes(
+                self.content,
+                media_type=self.content_type_str,
+            )
+            if self.owner.artifact_store is not None
+            else None
+        )
+        self.artifact = SourceArtifact(
+            source_id=self.source.source_id,
+            uri=self.source.uri,
+            tier=self.source.tier,
+            retrieved_at=datetime.now(timezone.utc),
+            content_type=self.content_type_str,
+            sha256=hashlib.sha256(self.content).hexdigest(),
+            byte_size=len(self.content),
+            publication_date=self.source.publication_date,
+            snapshot_ref=self.snapshot_ref,
+            text=self.content.decode("utf-8", errors="replace"),
+            evidence_quality=(
+                EvidenceQuality.AUTHORITATIVE
+                if self.source.tier.startswith(("worldquant-", "official-"))
+                else EvidenceQuality.CITED
+            ),
+        )
+
+
 class SourceCollector:
     """Fetch bounded public sources while preventing private-network access with resilient caching & backoff."""
 
@@ -170,157 +355,7 @@ class SourceCollector:
             logger.warning("Failed saving to source cache: %s", exc)
 
     def fetch(self, source: SourceSpec) -> SourceArtifact:
-        started_at = time.perf_counter()
-        cache_hit = False
-        with LangfuseTracer.trace_span(
-            "research:fetch_source",
-            input_data={
-                "source_id": source.source_id,
-                "uri": source.uri,
-                "tier": source.tier,
-            },
-            error_output=lambda exc: {
-                "source_id": source.source_id,
-                "uri": source.uri,
-                "status": "FAILED",
-                "cache_hit": cache_hit,
-                "latency_ms": round((time.perf_counter() - started_at) * 1000, 3),
-                "byte_size": 0,
-                "error": str(exc),
-            },
-        ) as obs:
-            if not source.allowlisted:
-                raise SourcePolicyError(
-                    f"source is not allowlisted: {source.source_id}"
-                )
-            parsed = urlparse(source.uri)
-            if parsed.path.lower().endswith(".pdf"):
-                raise SourcePolicyError(
-                    "Binary PDF sources are rejected; use lean metadata APIs."
-                )
-            host = (parsed.hostname or "").lower().rstrip(".")
-            if parsed.scheme not in {"https", "http"} or host not in self.allowed_hosts:
-                raise SourcePolicyError(f"source host is not allowlisted: {source.uri}")
-            if _host_resolves_private(host):
-                raise SourcePolicyError(f"source resolves to a private address: {host}")
-
-            cached = self._get_from_cache(source.uri)
-            if cached is not None:
-                cache_hit = True
-                content, content_type_str = cached
-            else:
-                last_exc: Exception | None = None
-                content = None
-                content_type_str = "application/octet-stream"
-                for attempt in range(max(1, self.max_retries)):
-                    if "arxiv.org" in host:
-                        elapsed = (
-                            time.time() - SourceCollector._last_arxiv_fetch_timestamp
-                        )
-                        if elapsed < 3.0:
-                            time.sleep(3.0 - elapsed)
-                        SourceCollector._last_arxiv_fetch_timestamp = time.time()
-                        self._last_arxiv_fetch_timestamp = (
-                            SourceCollector._last_arxiv_fetch_timestamp
-                        )
-
-                    try:
-                        with httpx.Client(
-                            http2=True,
-                            timeout=float(self.settings.source_timeout_seconds),
-                            follow_redirects=True,
-                            headers={
-                                "User-Agent": "WorldQuantBrainResearch/0.1 (research@worldquantbrain.com; quantitative-research)",
-                                "Accept": "application/atom+xml, application/xml, text/xml, */*",
-                            },
-                        ) as client:
-                            response = client.get(source.uri)
-                            response.raise_for_status()
-                            content_type_header = response.headers.get(
-                                "content-type", ""
-                            ).lower()
-                            if (
-                                "application/pdf" in content_type_header
-                                or "application/octet-stream" in content_type_header
-                            ):
-                                raise SourcePolicyError(
-                                    "Binary PDF sources are rejected; use lean metadata APIs."
-                                )
-                            content = response.content
-                            content_type_str = response.headers.get(
-                                "content-type", "application/octet-stream"
-                            ).split(";", 1)[0]
-                            self._save_to_cache(source.uri, content_type_str, content)
-                            break
-                    except SourcePolicyError:
-                        raise
-                    except Exception as exc:
-                        last_exc = exc
-                        if attempt < self.max_retries - 1:
-                            jitter = (
-                                random.uniform(0.1, 0.5)
-                                if self.backoff_factor < 0.5
-                                else random.uniform(0.5, 1.5)
-                            )
-                            time.sleep(self.backoff_factor * (2**attempt) + jitter)
-                if content is None:
-                    raise SourcePolicyError(
-                        f"failed to fetch source {source.uri} after {self.max_retries} attempts: {last_exc}"
-                    ) from last_exc
-
-            assert content is not None
-            if len(content) > self.settings.source_max_bytes:
-                raise SourcePolicyError("source exceeds configured maximum size")
-            snapshot_ref = (
-                self.artifact_store.put_bytes(
-                    content,
-                    media_type=content_type_str,
-                )
-                if self.artifact_store is not None
-                else None
-            )
-            artifact = SourceArtifact(
-                source_id=source.source_id,
-                uri=source.uri,
-                tier=source.tier,
-                retrieved_at=datetime.now(timezone.utc),
-                content_type=content_type_str,
-                sha256=hashlib.sha256(content).hexdigest(),
-                byte_size=len(content),
-                publication_date=source.publication_date,
-                snapshot_ref=snapshot_ref,
-                text=content.decode("utf-8", errors="replace"),
-                evidence_quality=(
-                    EvidenceQuality.AUTHORITATIVE
-                    if source.tier.startswith(("worldquant-", "official-"))
-                    else EvidenceQuality.CITED
-                ),
-            )
-            if obs is not None and hasattr(obs, "update"):
-                try:
-                    obs.update(
-                        output={
-                            "source_id": artifact.source_id,
-                            "uri": artifact.uri,
-                            "status": "SUCCEEDED",
-                            "cache_hit": cache_hit,
-                            "latency_ms": round(
-                                (time.perf_counter() - started_at) * 1000, 3
-                            ),
-                            "content_type": artifact.content_type,
-                            "byte_size": artifact.byte_size,
-                            "sha256": artifact.sha256,
-                            "evidence_quality": getattr(
-                                artifact.evidence_quality,
-                                "value",
-                                str(artifact.evidence_quality),
-                            ),
-                        }
-                    )
-                except Exception:
-                    logger.debug("Suppressed exception in fetch()", exc_info=True)
-                    pass
-            return artifact
+        return _SourceFetch(self).run(source=source)
 
 
 _ARXIV_CATEGORY_TARGETS: dict[str, tuple[str, ...]] = {
@@ -449,6 +484,360 @@ def _clean_paper_abstract_to_mechanism(text: str) -> str:
     return mechanism or text[:250]
 
 
+class _PacketBuild:
+    """Method-object form of `ResearchPacketBuilder.build`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "ResearchPacketBuilder") -> None:
+        self.owner = owner
+        self.excerpt = ""
+        self.patterns: set[str] = set()
+        self.pub_date: datetime | None = None
+        self.fb_reason: str | None = None
+
+    def run(
+        self,
+        artifacts: list[SourceArtifact],
+        hypothesis: str,
+        *,
+        contract: HypothesisContract | None = None,
+        auto_contract: bool = True,
+        seen_titles: Iterable[str] | None = None,
+        seen_ids: Iterable[str] | None = None,
+        selected_index: int | None = None,
+        requested_sources_count: int | None = None,
+        has_academic_source: bool = False,
+        academic_success: bool = True,
+        topic: Any = None,
+        objective: str | None = None,
+        packet_id: str | None = None,
+        hypothesis_id: str | None = None,
+        lineage_id: str | None = None,
+        call_id: str | None = None,
+        iteration_id: str | None = None,
+    ) -> ResearchPacket:
+        self.artifacts = artifacts
+        self.hypothesis = hypothesis
+        self.contract = contract
+        self.auto_contract = auto_contract
+        self.seen_titles = seen_titles
+        self.seen_ids = seen_ids
+        self.selected_index = selected_index
+        self.requested_sources_count = requested_sources_count
+        self.has_academic_source = has_academic_source
+        self.academic_success = academic_success
+        self.topic = topic
+        self.objective = objective
+        self.packet_id = packet_id
+        self.hypothesis_id = hypothesis_id
+        self.lineage_id = lineage_id
+        self.call_id = call_id
+        self.iteration_id = iteration_id
+        if not self.artifacts:
+            raise ValueError("at least one source artifact is required")
+        self._extract_claims()
+
+        self._validate_objective_alignment()
+
+        self._derive_contract()
+
+        self._resolve_contract_fields()
+
+        self._grade_evidence_quality()
+
+        self._compose_packet_text()
+
+        return ResearchPacket(
+            packet_id=self.packet_id or str(uuid4()),
+            source_manifest=[artifact.sha256 for artifact in self.artifacts],
+            artifact_refs=[
+                artifact.snapshot_ref
+                for artifact in self.artifacts
+                if artifact.snapshot_ref is not None
+            ],
+            claims=self.claims,
+            hypothesis=self.eff_hypothesis_str,
+            formula_patterns=sorted(self.formula_patterns),
+            created_at=datetime.now(timezone.utc),
+            evidence_quality=self.eq,
+            fallback_reason=self.fb_reason,
+            title=self.pkt_title,
+            abstract=self.pkt_abstract,
+            mechanism=self.clean_mech,
+            expected_direction=self.exp_dir,
+            horizon=self.horiz,
+            conditioning=self.cond,
+            falsification_criteria=self.falsif,
+            provenance_refs=self.prov,
+            hypothesis_payload=self.hypothesis_payload,
+            target_categories=self.target_categories,
+            target_field_keywords=self.target_field_keywords,
+            target_data_descriptions=self.target_descs,
+            requested_sources_count=self.requested_sources_count or len(self.artifacts),
+            successful_sources_count=len(self.artifacts),
+            topic=str(self.topic.value if hasattr(self.topic, "value") else self.topic)
+            if self.topic
+            else None,
+            source_urls={
+                a.source_id: canonical_source_url(a.uri) for a in self.artifacts
+            },
+            claim_source_map={c.claim_id: list(c.source_ids) for c in self.claims},
+            hypothesis_id=self.hypothesis_id,
+            lineage_id=self.lineage_id,
+            call_id=self.call_id,
+            iteration_id=self.iteration_id,
+        )
+
+    def _extract_claims(self) -> None:
+        """Extract claims and the hypothesis payload from every source artifact."""
+        self.claims: list[ResearchClaim] = []
+        self.formula_patterns: set[str] = set()
+        self.hypothesis_payload: ResearchHypothesisPayload | None = None
+        for artifact in self.artifacts:
+            self.excerpt, self.patterns = _research_excerpt(
+                artifact.text,
+                uri=artifact.uri,
+                seen_titles=self.seen_titles,
+                seen_ids=self.seen_ids,
+            )
+            self.formula_patterns.update(self.patterns)
+            if self.hypothesis_payload is None:
+                self.hypothesis_payload = extract_economic_hypothesis(
+                    artifact.text,
+                    uri=artifact.uri,
+                    selected_index=self.selected_index,
+                    seen_titles=self.seen_titles,
+                    seen_ids=self.seen_ids,
+                )
+            self.pub_date = artifact.publication_date
+            if self.pub_date is None:
+                _text, _patterns, self.extracted_pub = extract_thematic_evidence(
+                    artifact.text,
+                    uri=artifact.uri,
+                    seen_titles=self.seen_titles,
+                    seen_ids=self.seen_ids,
+                )
+                if (
+                    self.extracted_pub is not None
+                    and self.extracted_pub <= artifact.retrieved_at
+                ):
+                    self.pub_date = self.extracted_pub
+            self.leakage_reasons = _leakage_reasons(
+                artifact.model_copy(update={"publication_date": self.pub_date})
+            )
+            if self.leakage_reasons:
+                raise LeakagePolicyError(
+                    f"source {artifact.source_id} failed leakage policy: "
+                    + "; ".join(self.leakage_reasons)
+                )
+            self.claims.append(
+                ResearchClaim(
+                    claim_id=str(uuid4()),
+                    text=self.excerpt or f"Source available: {artifact.uri}",
+                    source_ids=[artifact.source_id],
+                    source_tier=artifact.tier,
+                    as_of=self.pub_date or artifact.retrieved_at,
+                    published_at=self.pub_date,
+                    leakage_checked=True,
+                    leakage_reasons=[],
+                    evidence_quality=artifact.evidence_quality,
+                    locators=[f"char:0-{min(len(artifact.text), 512)}"],
+                    content_hash=artifact.sha256,
+                )
+            )
+
+    def _validate_objective_alignment(self) -> None:
+        """Clean the hypothesis text and require alignment with the objective."""
+        self.raw_eff_hyp = (
+            self.hypothesis_payload.anomaly_name
+            if self.hypothesis_payload
+            and self.hypothesis_payload.anomaly_name
+            and not any(
+                a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
+                for a in self.artifacts
+            )
+            else (
+                self.hypothesis
+                or (
+                    self.hypothesis_payload.anomaly_name
+                    if self.hypothesis_payload and self.hypothesis_payload.anomaly_name
+                    else None
+                )
+            )
+        )
+        self.eff_hypothesis = (
+            _clean_paper_abstract_to_mechanism(self.raw_eff_hyp)
+            if self.raw_eff_hyp
+            else self.raw_eff_hyp
+        )
+        if self.objective and not (
+            _topic_objective_alignment(self.hypothesis, self.objective)
+            or (
+                self.eff_hypothesis
+                and _topic_objective_alignment(self.eff_hypothesis, self.objective)
+            )
+        ):
+            raise ValueError("research hypothesis alignment failed for objective")
+
+    def _derive_contract(self) -> None:
+        """Derive the hypothesis contract and payload when none was supplied."""
+        if self.contract is None and self.auto_contract:
+            self.default_mech = (
+                self.hypothesis_payload.economic_mechanism
+                if self.hypothesis_payload
+                and self.hypothesis_payload.economic_mechanism
+                else (
+                    self.hypothesis
+                    or "Cross-sectional alpha signal exploiting market anomaly with risk-adjusted hurdle"
+                )
+            )
+            self.default_exp_dir = (
+                self.hypothesis_payload.expected_direction
+                if self.hypothesis_payload
+                and self.hypothesis_payload.expected_direction
+                else ExpectedDirection.POSITIVE
+            )
+            self.default_horizon = (
+                self.hypothesis_payload.horizon
+                if self.hypothesis_payload and self.hypothesis_payload.horizon
+                else Horizon(value=20, unit=HorizonUnit.DAYS)
+            )
+            self.default_conditioning = (
+                list(self.hypothesis_payload.target_proxies)
+                if self.hypothesis_payload and self.hypothesis_payload.target_proxies
+                else []
+            )
+            self.default_criteria = [
+                FalsificationCriterion(
+                    metric="sharpe",
+                    operator="<",
+                    threshold=1.25,
+                    window="in-sample",
+                ),
+                FalsificationCriterion(
+                    metric="turnover",
+                    operator=">",
+                    threshold=0.70,
+                    window="in-sample",
+                ),
+            ]
+            self.contract = HypothesisContract(
+                mechanism=self.default_mech[:8192],
+                expected_direction=self.default_exp_dir,
+                horizon=self.default_horizon,
+                conditioning=self.default_conditioning[:64],
+                falsification_criteria=self.default_criteria,
+                provenance_refs=[artifact.sha256 for artifact in self.artifacts][:128],
+            )
+
+        if self.hypothesis_payload is None and self.contract is not None:
+            self.hypothesis_payload = ResearchHypothesisPayload(
+                anomaly_name=(self.hypothesis or "Cross-sectional alpha anomaly")[:256],
+                economic_mechanism=self.contract.mechanism[:4096],
+                expected_direction=self.contract.expected_direction,
+                horizon=self.contract.horizon,
+                target_proxies=list(self.contract.conditioning)[:32],
+                source_citation="Hypothesis contract",
+            )
+
+    def _resolve_contract_fields(self) -> None:
+        """Resolve target metadata and the contract's mechanism and conditioning."""
+        self.target_categories, self.target_field_keywords = _research_target_metadata(
+            self.artifacts
+        )
+        self.mech = self.contract.mechanism if self.contract else None
+        self.exp_dir = self.contract.expected_direction if self.contract else None
+        self.horiz = self.contract.horizon if self.contract else None
+        from brain_research.application.hypothesis_planning import (
+            _UNSUPPORTED_INTENT_MARKERS,
+        )
+
+        self.cond = [
+            c
+            for c in (list(self.contract.conditioning) if self.contract else [])
+            if not any(
+                marker in str(c).lower() for marker in _UNSUPPORTED_INTENT_MARKERS
+            )
+        ]
+        self.falsif = (
+            list(self.contract.falsification_criteria) if self.contract else []
+        )
+        self.prov = list(self.contract.provenance_refs) if self.contract else []
+
+    def _grade_evidence_quality(self) -> None:
+        """Grade the evidence quality from the artifacts and retrieval success."""
+        if any(
+            a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
+            for a in self.artifacts
+        ):
+            self.eq = EvidenceQuality.SYNTHETIC_FALLBACK
+            self.fb_reason = (
+                "no authoritative source artifact was fetched; synthetic fallback used"
+            )
+        elif self.has_academic_source and not self.academic_success:
+            self.eq = EvidenceQuality.DEGRADED
+            self.fb_reason = "primary academic research source failed to fetch; research packet is degraded"
+        elif (
+            self.requested_sources_count is not None
+            and len(self.artifacts) < self.requested_sources_count
+        ):
+            self.eq = EvidenceQuality.PARTIAL_CITED
+            self.fb_reason = f"partial retrieval ({len(self.artifacts)}/{self.requested_sources_count} sources succeeded)"
+        elif all(
+            a.tier.startswith(("worldquant-", "official-")) for a in self.artifacts
+        ):
+            self.eq = EvidenceQuality.AUTHORITATIVE
+            self.fb_reason = None
+        else:
+            self.eq = EvidenceQuality.CITED
+            self.fb_reason = None
+
+    def _compose_packet_text(self) -> None:
+        """Compose the packet hypothesis, title, abstract and target descriptions."""
+        self.raw_eff_hyp = (
+            self.hypothesis_payload.anomaly_name
+            if self.hypothesis_payload
+            and self.hypothesis_payload.anomaly_name
+            and not any(
+                a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
+                for a in self.artifacts
+            )
+            else (
+                self.hypothesis
+                or (
+                    self.hypothesis_payload.anomaly_name
+                    if self.hypothesis_payload and self.hypothesis_payload.anomaly_name
+                    else None
+                )
+            )
+        )
+        self.eff_hypothesis = (
+            _clean_paper_abstract_to_mechanism(self.raw_eff_hyp)
+            if self.raw_eff_hyp
+            else self.raw_eff_hyp
+        )
+        self.eff_hypothesis_str = (
+            self.eff_hypothesis
+            or self.hypothesis
+            or "Cross-sectional alpha signal exploiting market anomaly"
+        )
+        self.target_descs = (
+            [self.mech[:256]] if self.mech else ([self.eff_hypothesis_str[:256]])
+        )
+        self.pkt_title = (
+            self.hypothesis_payload.anomaly_name
+            if self.hypothesis_payload and self.hypothesis_payload.anomaly_name
+            else self.hypothesis
+        )[:256]
+        self.pkt_abstract = (
+            self.hypothesis_payload.economic_mechanism
+            if self.hypothesis_payload and self.hypothesis_payload.economic_mechanism
+            else (self.claims[0].text if self.claims else self.hypothesis)
+        )[:4096]
+        self.clean_mech = (
+            _clean_paper_abstract_to_mechanism(self.mech) if self.mech else None
+        )
+
+
 class ResearchPacketBuilder:
     """Build a cited packet without allowing uncited model assertions."""
 
@@ -473,262 +862,20 @@ class ResearchPacketBuilder:
         call_id: str | None = None,
         iteration_id: str | None = None,
     ) -> ResearchPacket:
-        if not artifacts:
-            raise ValueError("at least one source artifact is required")
-        claims: list[ResearchClaim] = []
-        formula_patterns: set[str] = set()
-        hypothesis_payload: ResearchHypothesisPayload | None = None
-        for artifact in artifacts:
-            excerpt, patterns = _research_excerpt(
-                artifact.text,
-                uri=artifact.uri,
-                seen_titles=seen_titles,
-                seen_ids=seen_ids,
-            )
-            formula_patterns.update(patterns)
-            if hypothesis_payload is None:
-                hypothesis_payload = extract_economic_hypothesis(
-                    artifact.text,
-                    uri=artifact.uri,
-                    selected_index=selected_index,
-                    seen_titles=seen_titles,
-                    seen_ids=seen_ids,
-                )
-            pub_date = artifact.publication_date
-            if pub_date is None:
-                _, _, extracted_pub = extract_thematic_evidence(
-                    artifact.text,
-                    uri=artifact.uri,
-                    seen_titles=seen_titles,
-                    seen_ids=seen_ids,
-                )
-                if extracted_pub is not None and extracted_pub <= artifact.retrieved_at:
-                    pub_date = extracted_pub
-            leakage_reasons = _leakage_reasons(
-                artifact.model_copy(update={"publication_date": pub_date})
-            )
-            if leakage_reasons:
-                raise LeakagePolicyError(
-                    f"source {artifact.source_id} failed leakage policy: "
-                    + "; ".join(leakage_reasons)
-                )
-            claims.append(
-                ResearchClaim(
-                    claim_id=str(uuid4()),
-                    text=excerpt or f"Source available: {artifact.uri}",
-                    source_ids=[artifact.source_id],
-                    source_tier=artifact.tier,
-                    as_of=pub_date or artifact.retrieved_at,
-                    published_at=pub_date,
-                    leakage_checked=True,
-                    leakage_reasons=[],
-                    evidence_quality=artifact.evidence_quality,
-                    locators=[f"char:0-{min(len(artifact.text), 512)}"],
-                    content_hash=artifact.sha256,
-                )
-            )
-
-        raw_eff_hyp = (
-            hypothesis_payload.anomaly_name
-            if hypothesis_payload
-            and hypothesis_payload.anomaly_name
-            and not any(
-                a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
-                for a in artifacts
-            )
-            else (
-                hypothesis
-                or (
-                    hypothesis_payload.anomaly_name
-                    if hypothesis_payload and hypothesis_payload.anomaly_name
-                    else None
-                )
-            )
-        )
-        eff_hypothesis = (
-            _clean_paper_abstract_to_mechanism(raw_eff_hyp)
-            if raw_eff_hyp
-            else raw_eff_hyp
-        )
-        if objective and not (
-            _topic_objective_alignment(hypothesis, objective)
-            or (
-                eff_hypothesis and _topic_objective_alignment(eff_hypothesis, objective)
-            )
-        ):
-            raise ValueError("research hypothesis alignment failed for objective")
-
-        if contract is None and auto_contract:
-            default_mech = (
-                hypothesis_payload.economic_mechanism
-                if hypothesis_payload and hypothesis_payload.economic_mechanism
-                else (
-                    hypothesis
-                    or "Cross-sectional alpha signal exploiting market anomaly with risk-adjusted hurdle"
-                )
-            )
-            default_exp_dir = (
-                hypothesis_payload.expected_direction
-                if hypothesis_payload and hypothesis_payload.expected_direction
-                else ExpectedDirection.POSITIVE
-            )
-            default_horizon = (
-                hypothesis_payload.horizon
-                if hypothesis_payload and hypothesis_payload.horizon
-                else Horizon(value=20, unit=HorizonUnit.DAYS)
-            )
-            default_conditioning = (
-                list(hypothesis_payload.target_proxies)
-                if hypothesis_payload and hypothesis_payload.target_proxies
-                else []
-            )
-            default_criteria = [
-                FalsificationCriterion(
-                    metric="sharpe",
-                    operator="<",
-                    threshold=1.25,
-                    window="in-sample",
-                ),
-                FalsificationCriterion(
-                    metric="turnover",
-                    operator=">",
-                    threshold=0.70,
-                    window="in-sample",
-                ),
-            ]
-            contract = HypothesisContract(
-                mechanism=default_mech[:8192],
-                expected_direction=default_exp_dir,
-                horizon=default_horizon,
-                conditioning=default_conditioning[:64],
-                falsification_criteria=default_criteria,
-                provenance_refs=[artifact.sha256 for artifact in artifacts][:128],
-            )
-
-        if hypothesis_payload is None and contract is not None:
-            hypothesis_payload = ResearchHypothesisPayload(
-                anomaly_name=(hypothesis or "Cross-sectional alpha anomaly")[:256],
-                economic_mechanism=contract.mechanism[:4096],
-                expected_direction=contract.expected_direction,
-                horizon=contract.horizon,
-                target_proxies=list(contract.conditioning)[:32],
-                source_citation="Hypothesis contract",
-            )
-
-        target_categories, target_field_keywords = _research_target_metadata(artifacts)
-        mech = contract.mechanism if contract else None
-        exp_dir = contract.expected_direction if contract else None
-        horiz = contract.horizon if contract else None
-        from brain_research.application.hypothesis_planning import (
-            _UNSUPPORTED_INTENT_MARKERS,
-        )
-
-        cond = [
-            c
-            for c in (list(contract.conditioning) if contract else [])
-            if not any(
-                marker in str(c).lower() for marker in _UNSUPPORTED_INTENT_MARKERS
-            )
-        ]
-        falsif = list(contract.falsification_criteria) if contract else []
-        prov = list(contract.provenance_refs) if contract else []
-
-        if any(
-            a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK for a in artifacts
-        ):
-            eq = EvidenceQuality.SYNTHETIC_FALLBACK
-            fb_reason = (
-                "no authoritative source artifact was fetched; synthetic fallback used"
-            )
-        elif has_academic_source and not academic_success:
-            eq = EvidenceQuality.DEGRADED
-            fb_reason = "primary academic research source failed to fetch; research packet is degraded"
-        elif (
-            requested_sources_count is not None
-            and len(artifacts) < requested_sources_count
-        ):
-            eq = EvidenceQuality.PARTIAL_CITED
-            fb_reason = f"partial retrieval ({len(artifacts)}/{requested_sources_count} sources succeeded)"
-        elif all(a.tier.startswith(("worldquant-", "official-")) for a in artifacts):
-            eq = EvidenceQuality.AUTHORITATIVE
-            fb_reason = None
-        else:
-            eq = EvidenceQuality.CITED
-            fb_reason = None
-
-        raw_eff_hyp = (
-            hypothesis_payload.anomaly_name
-            if hypothesis_payload
-            and hypothesis_payload.anomaly_name
-            and not any(
-                a.evidence_quality == EvidenceQuality.SYNTHETIC_FALLBACK
-                for a in artifacts
-            )
-            else (
-                hypothesis
-                or (
-                    hypothesis_payload.anomaly_name
-                    if hypothesis_payload and hypothesis_payload.anomaly_name
-                    else None
-                )
-            )
-        )
-        eff_hypothesis = (
-            _clean_paper_abstract_to_mechanism(raw_eff_hyp)
-            if raw_eff_hyp
-            else raw_eff_hyp
-        )
-        eff_hypothesis_str = (
-            eff_hypothesis
-            or hypothesis
-            or "Cross-sectional alpha signal exploiting market anomaly"
-        )
-        target_descs = [mech[:256]] if mech else ([eff_hypothesis_str[:256]])
-        pkt_title = (
-            hypothesis_payload.anomaly_name
-            if hypothesis_payload and hypothesis_payload.anomaly_name
-            else hypothesis
-        )[:256]
-        pkt_abstract = (
-            hypothesis_payload.economic_mechanism
-            if hypothesis_payload and hypothesis_payload.economic_mechanism
-            else (claims[0].text if claims else hypothesis)
-        )[:4096]
-        clean_mech = _clean_paper_abstract_to_mechanism(mech) if mech else None
-
-        return ResearchPacket(
-            packet_id=packet_id or str(uuid4()),
-            source_manifest=[artifact.sha256 for artifact in artifacts],
-            artifact_refs=[
-                artifact.snapshot_ref
-                for artifact in artifacts
-                if artifact.snapshot_ref is not None
-            ],
-            claims=claims,
-            hypothesis=eff_hypothesis_str,
-            formula_patterns=sorted(formula_patterns),
-            created_at=datetime.now(timezone.utc),
-            evidence_quality=eq,
-            fallback_reason=fb_reason,
-            title=pkt_title,
-            abstract=pkt_abstract,
-            mechanism=clean_mech,
-            expected_direction=exp_dir,
-            horizon=horiz,
-            conditioning=cond,
-            falsification_criteria=falsif,
-            provenance_refs=prov,
-            hypothesis_payload=hypothesis_payload,
-            target_categories=target_categories,
-            target_field_keywords=target_field_keywords,
-            target_data_descriptions=target_descs,
-            requested_sources_count=requested_sources_count or len(artifacts),
-            successful_sources_count=len(artifacts),
-            topic=str(topic.value if hasattr(topic, "value") else topic)
-            if topic
-            else None,
-            source_urls={a.source_id: canonical_source_url(a.uri) for a in artifacts},
-            claim_source_map={c.claim_id: list(c.source_ids) for c in claims},
+        return _PacketBuild(self).run(
+            artifacts=artifacts,
+            hypothesis=hypothesis,
+            contract=contract,
+            auto_contract=auto_contract,
+            seen_titles=seen_titles,
+            seen_ids=seen_ids,
+            selected_index=selected_index,
+            requested_sources_count=requested_sources_count,
+            has_academic_source=has_academic_source,
+            academic_success=academic_success,
+            topic=topic,
+            objective=objective,
+            packet_id=packet_id,
             hypothesis_id=hypothesis_id,
             lineage_id=lineage_id,
             call_id=call_id,
