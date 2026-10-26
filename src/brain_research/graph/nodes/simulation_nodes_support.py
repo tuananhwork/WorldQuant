@@ -5,9 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from brain_research.application.ast_validator import StrictAstPreflightValidator
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.alpha import (
     default_catalog,
     resolve_active_catalog,

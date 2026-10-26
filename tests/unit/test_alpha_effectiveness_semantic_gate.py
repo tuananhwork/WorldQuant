@@ -5,10 +5,8 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
 from brain_research.domain.models import (
     CanonicalHypothesisCard,

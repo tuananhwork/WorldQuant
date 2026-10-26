@@ -306,7 +306,7 @@ def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
 
 def test_generation_context_includes_fields_bound_to_required_intents(monkeypatch):
     """The expression LLM must receive the authoritative fields selected by the card."""
-    from brain_research.application.pipeline_contracts import FieldIntentMapper
+    from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
     from brain_research.domain.models import (
         CanonicalHypothesisCard,
         ExpectedDirection,
@@ -413,7 +413,7 @@ def test_generation_context_includes_fields_bound_to_required_intents(monkeypatc
 def test_enforced_generation_admits_parsimonious_candidate_covering_partial_intent(
     monkeypatch,
 ):
-    from brain_research.application.pipeline_contracts import FieldIntentMapper
+    from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
     from brain_research.domain.models import (
         CanonicalHypothesisCard,
         ExpectedDirection,
@@ -518,7 +518,7 @@ def test_enforced_generation_admits_parsimonious_candidate_covering_partial_inte
 def test_enforced_generation_fails_closed_on_zero_intent_batch(
     monkeypatch,
 ):
-    from brain_research.application.pipeline_contracts import FieldIntentMapper
+    from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
     from brain_research.domain.models import (
         CanonicalHypothesisCard,
         ExpectedDirection,

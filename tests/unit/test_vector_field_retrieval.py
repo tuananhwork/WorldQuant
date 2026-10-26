@@ -461,10 +461,8 @@ def test_is_short_horizon_context_expansion() -> None:
 
 def test_simulation_semantic_errors_admits_partial_intent_coverage() -> None:
     """_simulation_semantic_errors admits candidates with partial intent coverage instead of blocking."""
-    from brain_research.application.pipeline_contracts import (
-        CanonicalHypothesisCard,
-        FieldIntentMapper,
-    )
+    from brain_research.application.pipeline_contracts import CanonicalHypothesisCard
+    from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
     from brain_research.domain.alpha import default_catalog
     from brain_research.domain.models import AlphaCandidate, PipelineV2Mode
     from brain_research.graph.nodes.simulation_nodes_support import (

@@ -5,9 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from brain_research.application.llm import LLMContractError
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import ExpressionCompiler, resolve_active_catalog
 from brain_research.domain.models import (
     AlphaCandidate,

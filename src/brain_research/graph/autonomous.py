@@ -75,23 +75,23 @@ from brain_research.application.orchestration_guards import (
 from brain_research.application.orchestration_guards import (
     FailureController as FailureController,
 )
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate as ExpressionFeasibilityGate,
-)
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper as FieldIntentMapper,
+from brain_research.application.pipeline_cards import (
+    validate_card_parity as validate_card_parity,
 )
 from brain_research.application.pipeline_contracts import (
     ResearchSourceGate as ResearchSourceGate,
 )
 from brain_research.application.pipeline_contracts import (
-    semantic_signature as semantic_signature,
-)
-from brain_research.application.pipeline_contracts import (
     set_card_transferability as set_card_transferability,
 )
-from brain_research.application.pipeline_contracts import (
-    validate_card_parity as validate_card_parity,
+from brain_research.application.pipeline_feasibility import (
+    ExpressionFeasibilityGate as ExpressionFeasibilityGate,
+)
+from brain_research.application.pipeline_feasibility_check import (
+    semantic_signature as semantic_signature,
+)
+from brain_research.application.pipeline_intent_mapper import (
+    FieldIntentMapper as FieldIntentMapper,
 )
 from brain_research.application.planner import (
     ExperimentPlanner as ExperimentPlanner,

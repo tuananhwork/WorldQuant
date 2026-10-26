@@ -18,10 +18,8 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.submission import SubmissionService
 from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import default_catalog

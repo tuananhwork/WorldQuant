@@ -2,11 +2,9 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from brain_research.application.pipeline_contracts import (
-    CanonicalHypothesisCard,
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_contracts import CanonicalHypothesisCard
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import default_catalog, resolve_active_catalog
 from brain_research.domain.models import (
     AlphaCandidate,

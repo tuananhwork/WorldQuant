@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.alpha import ExpressionCompiler, resolve_active_catalog
 from brain_research.domain.models import (
     AlphaCandidate,

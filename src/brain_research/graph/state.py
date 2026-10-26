@@ -10,7 +10,7 @@ from typing import Any, NotRequired, TypedDict
 
 from pydantic import Field, field_validator
 
-from brain_research.application.pipeline_contracts import normalize_pipeline_mode
+from brain_research.application.pipeline_intent_mapper import normalize_pipeline_mode
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget

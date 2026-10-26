@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.models import (
     AlphaCandidate,

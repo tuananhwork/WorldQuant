@@ -38,11 +38,11 @@ from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
 )
 from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
     ResearchSourceGate,
-    semantic_signature,
     set_card_transferability,
 )
+from brain_research.application.pipeline_feasibility_check import semantic_signature
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.research import ResearchPacketBuilder, SourceCollector
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog

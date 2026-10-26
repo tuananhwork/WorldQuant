@@ -14,9 +14,7 @@ from brain_research.application.decision_service_support import (
     _near_pass_shortcut_blocked,
     _resolve_status_for_running,
 )
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.routing_policy import (
     evaluation_belongs_to_candidate,
     optimizer_route,

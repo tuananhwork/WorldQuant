@@ -12,9 +12,7 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_formulation,
     sanitize_english_context,
 )
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.models import (
     HypothesisFormulation,
     HypothesisStatus,

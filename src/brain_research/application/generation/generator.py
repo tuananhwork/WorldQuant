@@ -47,9 +47,7 @@ from brain_research.application.generation.models import (
     GenerationResult,
 )
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,

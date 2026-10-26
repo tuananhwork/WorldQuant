@@ -9,10 +9,8 @@ from brain_research.application.generation import (
     AlphaGenerator,
     GenerationRequest,
 )
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import ExpressionCompiler
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -29,11 +27,13 @@ from brain_research.graph.state import (
 
 if TYPE_CHECKING:
     from brain_research.application.generation.models import GenerationRequest
-    from brain_research.application.pipeline_contracts import (
+    from brain_research.application.pipeline_feasibility import (
         ExpressionFeasibilityGate,
-        ExpressionGateResult,
-        FieldIntentMapper,
     )
+    from brain_research.application.pipeline_feasibility_check import (
+        ExpressionGateResult,
+    )
+    from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
     from brain_research.domain.alpha import (
         CatalogField,
         ExpressionCompiler,

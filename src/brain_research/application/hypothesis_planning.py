@@ -9,14 +9,6 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from brain_research.application.pipeline_contracts import (  # noqa: F401
-    CardParityResult,
-    ClaimResolutionResult,
-    ResearchSourceGate,
-    card_from_inputs,
-    set_card_transferability,
-    validate_card_parity,
-)
 from brain_research.domain.models import (
     CandidateExperiment,
     EvidenceQuality,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
-from brain_research.application.pipeline_contracts import FieldIntentMapper
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,

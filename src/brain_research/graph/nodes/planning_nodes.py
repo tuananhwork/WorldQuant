@@ -22,9 +22,7 @@ from collections.abc import Callable
 from typing import Any
 
 from brain_research.application.experiment_controller import ExperimentController
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.planner import (
     ExperimentPlanner,
 )

@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.manager import ResearchManager
-from brain_research.application.pipeline_contracts import ExpressionFeasibilityGate
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,

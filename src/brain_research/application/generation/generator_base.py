@@ -8,9 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, Sequence
 from brain_research.application.generation.models import (
     GenerationRequest,
 )
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-)
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -27,7 +25,9 @@ if TYPE_CHECKING:
 
     from brain_research.application.generation.feedback import FieldClusterAnalysis
     from brain_research.application.generation.generator import AlphaGenerator
-    from brain_research.application.pipeline_contracts import ExpressionGateResult
+    from brain_research.application.pipeline_feasibility_check import (
+        ExpressionGateResult,
+    )
     from brain_research.domain.alpha import CatalogField, ExpressionValidation
     from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 logger = logging.getLogger(__name__)

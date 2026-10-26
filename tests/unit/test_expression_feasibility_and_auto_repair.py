@@ -24,11 +24,9 @@ from brain_research.application.ast_validator import (
 from brain_research.application.generation import (
     AlphaGenerator,
 )
-from brain_research.application.pipeline_contracts import (
-    ExpressionFeasibilityGate,
-    FieldIntentMapper,
-    ResearchSourceGate,
-)
+from brain_research.application.pipeline_contracts import ResearchSourceGate
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,

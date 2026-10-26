@@ -52,7 +52,7 @@ from brain_research.application.generation.taxonomy import (
     generate_technical_drivers,
 )
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.pipeline_contracts import ExpressionFeasibilityGate
+from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.memory import RelevantMemoryItem
 
 __all__ = [

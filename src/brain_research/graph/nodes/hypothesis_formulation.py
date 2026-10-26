@@ -10,10 +10,8 @@ from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_expected_direction,
 )
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
-    ResearchSourceGate,
-)
+from brain_research.application.pipeline_contracts import ResearchSourceGate
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import (
     BrainCatalog,
     default_catalog,
@@ -109,7 +107,7 @@ def _reconcile_formulation_intents(
         return formulation
 
     raw_intents = list(formulation.target_intents or formulation.target_proxies)
-    from brain_research.application.pipeline_contracts import _field_authoritative
+    from brain_research.application.pipeline_intent_phases import _field_authoritative
 
     def _has_authoritative_match(intent: str) -> bool:
         cands = mapper._candidates(intent, regular_only=True)

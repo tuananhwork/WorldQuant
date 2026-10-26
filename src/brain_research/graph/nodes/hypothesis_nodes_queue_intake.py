@@ -5,10 +5,10 @@ from __future__ import annotations
 import hashlib
 from typing import Any, cast
 
+from brain_research.application.pipeline_cards import validate_card_parity
 from brain_research.application.pipeline_contracts import (
     ResearchSourceGate,
     set_card_transferability,
-    validate_card_parity,
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (

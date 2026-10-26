@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from brain_research.application.pipeline_contracts import (
-    FieldIntentMapper,
-)
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.models import (
     CanonicalHypothesisCard,
     PipelineV2Mode,
@@ -94,7 +92,7 @@ def _enforce_hypothesis_intent_feasibility(
     if not mapper.has_authoritative_fields():
         return card
 
-    from brain_research.application.pipeline_contracts import _field_authoritative
+    from brain_research.application.pipeline_intent_phases import _field_authoritative
 
     def _is_intent_resolvable(intent: str) -> bool:
         cands = mapper._candidates(intent, regular_only=True)

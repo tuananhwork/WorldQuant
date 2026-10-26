@@ -19,7 +19,7 @@ import inspect
 from typing import Any
 
 from brain_research.application.context_compiler import bound_excluded_expressions
-from brain_research.application.pipeline_contracts import semantic_signature
+from brain_research.application.pipeline_feasibility_check import semantic_signature
 from brain_research.config import load_settings
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.field_roles import GROUP_FIELDS
