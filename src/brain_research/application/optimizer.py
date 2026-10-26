@@ -105,6 +105,8 @@ class _OptimizeRun:
         self.simulations_run: int
         self.variants_skipped: int
         self.batch_size: int
+        self.var_idx: int
+        self.var_expr: str
 
     def run(
         self,
@@ -318,114 +320,122 @@ class _OptimizeRun:
             else self.app_settings.optimizer_parallel_simulations
         )
 
+    def _harden_settings_for_concentration(self) -> None:
+        """Widen universe and truncation when the incumbent is concentrated or illiquid."""
+        self.cand_pnl = float(self.initial_metrics.get("pnl", 0.0) or 0.0)
+        self.cand_turnover = float(self.initial_metrics.get("turnover", 1.0) or 1.0)
+        self.has_concentrated = any(
+            "CONCENTRATED_WEIGHT" in str(r).upper()
+            or "WEIGHT_CONCENTRATION" in str(r).upper()
+            for r in (getattr(self.initial_evaluation, "rejection_reasons", []) or [])
+        )
+        self.cand_sharpe = float(self.initial_metrics.get("sharpe", 0.0) or 0.0)
+        if (
+            self.cand_pnl > 200000.0
+            or self.cand_turnover < 0.10
+            or self.has_concentrated
+            or self.cand_sharpe >= 1.25
+        ) and str(self.req_settings.get("universe", "")).upper() in (
+            "TOP500",
+            "TOP1000",
+            "",
+        ):
+            self.req_settings["universe"] = "TOP3000"
+            self.req_settings["truncation"] = "0.05"
+            self.req_settings["pasteurization"] = "ON"
+            self.req_settings["nan_handling"] = "OFF"
+            self.req_settings["nanHandling"] = "OFF"
+            self.req_settings["neutralization"] = "SUBINDUSTRY"
+
+    def _prepare_one_variant(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        self.var_cand_id = (
+            f"{self.candidate.candidate_id}-opt-s{self.step}v{self.var_idx}"
+        )
+        try:
+            self.var_cand = self.owner.compiler.compile(
+                candidate_id=self.var_cand_id,
+                expression=self.var_expr,
+                lineage=[
+                    *self.candidate.lineage,
+                    self.candidate.candidate_id,
+                    f"opt-s{self.step}",
+                ],
+                hypothesis_id=self.candidate.hypothesis_id,
+            )
+        except ValueError as ex:
+            logger.warning(
+                f"[Optimizer] Failed to compile variant {self.var_cand_id}: {ex}"
+            )
+            return False
+
+        if self.candidate_gate is not None:
+            self.bound_candidate = self.candidate_gate(self.var_cand)
+            if self.bound_candidate is None:
+                logger.info(
+                    "[Optimizer] Skipping variant %s: active semantic contract rejected it",
+                    self.var_cand_id,
+                )
+                return False
+            self.var_cand = self.bound_candidate
+            self.var_expr = self.var_cand.expression
+
+        # Build simulation settings with Decay Coherence Gate
+        self.req_settings = dict(
+            self.base_settings
+            or self.initial_simulation.settings
+            or DEFAULT_SIMULATION_SETTINGS
+        )
+        self._harden_settings_for_concentration()
+
+        # DECAY COHERENCE GATE: Inherit parent decay setting if specified,
+        # avoiding double-decay lag only when decay is unspecified.
+        self.parent_decay = None
+        if self.base_settings and "decay" in self.base_settings:
+            self.parent_decay = self.base_settings["decay"]
+        elif (
+            self.initial_simulation.settings
+            and "decay" in self.initial_simulation.settings
+        ):
+            self.parent_decay = self.initial_simulation.settings["decay"]
+
+        if self.parent_decay is not None:
+            self.req_settings["decay"] = str(self.parent_decay)
+        else:
+            self.ast_smoothing = _find_smoothing_call(self.var_expr)
+            if self.ast_smoothing is not None:
+                self.req_settings["decay"] = "0"
+            elif (
+                "decay" not in self.req_settings
+                or str(self.req_settings["decay"]) == "0"
+            ):
+                self.req_settings["decay"] = "4"
+
+        self.req = SimulationRequest(
+            operation_key=f"sim-opt-{self.run_id}-{self.iteration_id}-{self.var_cand_id}",
+            candidate_id=self.var_cand_id,
+            expression=self.var_expr,
+            settings=self.req_settings,
+        )
+        self.prepared_variants.append(
+            (
+                self.var_idx,
+                self.var_expr,
+                self.var_cand,
+                self.req_settings,
+                self.req,
+            )
+        )
+        return False
+
     def _prepare_variant_requests(self) -> None:
         """Gate each variant and build its simulation request."""
         self.prepared_variants: list[
             tuple[int, str, AlphaCandidate, dict[str, Any], SimulationRequest]
         ] = []
         for self.var_idx, self.var_expr in enumerate(self.variants):
-            self.var_cand_id = (
-                f"{self.candidate.candidate_id}-opt-s{self.step}v{self.var_idx}"
-            )
-            try:
-                self.var_cand = self.owner.compiler.compile(
-                    candidate_id=self.var_cand_id,
-                    expression=self.var_expr,
-                    lineage=[
-                        *self.candidate.lineage,
-                        self.candidate.candidate_id,
-                        f"opt-s{self.step}",
-                    ],
-                    hypothesis_id=self.candidate.hypothesis_id,
-                )
-            except ValueError as ex:
-                logger.warning(
-                    f"[Optimizer] Failed to compile variant {self.var_cand_id}: {ex}"
-                )
-                continue
-
-            if self.candidate_gate is not None:
-                self.bound_candidate = self.candidate_gate(self.var_cand)
-                if self.bound_candidate is None:
-                    logger.info(
-                        "[Optimizer] Skipping variant %s: active semantic contract rejected it",
-                        self.var_cand_id,
-                    )
-                    continue
-                self.var_cand = self.bound_candidate
-                self.var_expr = self.var_cand.expression
-
-            # Build simulation settings with Decay Coherence Gate
-            self.req_settings = dict(
-                self.base_settings
-                or self.initial_simulation.settings
-                or DEFAULT_SIMULATION_SETTINGS
-            )
-            self.cand_pnl = float(self.initial_metrics.get("pnl", 0.0) or 0.0)
-            self.cand_turnover = float(self.initial_metrics.get("turnover", 1.0) or 1.0)
-            self.has_concentrated = any(
-                "CONCENTRATED_WEIGHT" in str(r).upper()
-                or "WEIGHT_CONCENTRATION" in str(r).upper()
-                for r in (
-                    getattr(self.initial_evaluation, "rejection_reasons", []) or []
-                )
-            )
-            self.cand_sharpe = float(self.initial_metrics.get("sharpe", 0.0) or 0.0)
-            if (
-                self.cand_pnl > 200000.0
-                or self.cand_turnover < 0.10
-                or self.has_concentrated
-                or self.cand_sharpe >= 1.25
-            ) and str(self.req_settings.get("universe", "")).upper() in (
-                "TOP500",
-                "TOP1000",
-                "",
-            ):
-                self.req_settings["universe"] = "TOP3000"
-                self.req_settings["truncation"] = "0.05"
-                self.req_settings["pasteurization"] = "ON"
-                self.req_settings["nan_handling"] = "OFF"
-                self.req_settings["nanHandling"] = "OFF"
-                self.req_settings["neutralization"] = "SUBINDUSTRY"
-
-            # DECAY COHERENCE GATE: Inherit parent decay setting if specified,
-            # avoiding double-decay lag only when decay is unspecified.
-            self.parent_decay = None
-            if self.base_settings and "decay" in self.base_settings:
-                self.parent_decay = self.base_settings["decay"]
-            elif (
-                self.initial_simulation.settings
-                and "decay" in self.initial_simulation.settings
-            ):
-                self.parent_decay = self.initial_simulation.settings["decay"]
-
-            if self.parent_decay is not None:
-                self.req_settings["decay"] = str(self.parent_decay)
-            else:
-                self.ast_smoothing = _find_smoothing_call(self.var_expr)
-                if self.ast_smoothing is not None:
-                    self.req_settings["decay"] = "0"
-                elif (
-                    "decay" not in self.req_settings
-                    or str(self.req_settings["decay"]) == "0"
-                ):
-                    self.req_settings["decay"] = "4"
-
-            self.req = SimulationRequest(
-                operation_key=f"sim-opt-{self.run_id}-{self.iteration_id}-{self.var_cand_id}",
-                candidate_id=self.var_cand_id,
-                expression=self.var_expr,
-                settings=self.req_settings,
-            )
-            self.prepared_variants.append(
-                (
-                    self.var_idx,
-                    self.var_expr,
-                    self.var_cand,
-                    self.req_settings,
-                    self.req,
-                )
-            )
+            if self._prepare_one_variant():
+                break
 
     def _run_variant_batches(self) -> bool | None:
         """Simulate prepared variants in batches and score them."""
@@ -800,95 +810,31 @@ class _OptimizeRun:
                 else None
             ) or self.run_id
 
-            LangfuseTracer.record_score(
-                name="evaluation_passed",
-                value=bool(self.eval_res.passed),
-                data_type="BOOLEAN",
-                metadata={
-                    "candidate_id": self.var_cand_id,
-                    "optimizer_step": self.step,
-                    "stage": "optimizer",
-                },
-                trace_id=self.target_trace_id,
-                observation_id=self.obs_id,
-            )
-            LangfuseTracer.record_score(
-                name="evaluation_verdict",
-                value=self.verdict_str,
-                data_type="CATEGORICAL",
-                metadata={
-                    "candidate_id": self.var_cand_id,
-                    "optimizer_step": self.step,
-                    "stage": "optimizer",
-                },
-                trace_id=self.target_trace_id,
-                observation_id=self.obs_id,
-            )
+            def record(name: str, value: bool | float | str, data_type: str) -> None:
+                LangfuseTracer.record_score(
+                    name=name,
+                    value=value,
+                    data_type=data_type,
+                    metadata={
+                        "candidate_id": self.var_cand_id,
+                        "optimizer_step": self.step,
+                        "stage": "optimizer",
+                    },
+                    trace_id=self.target_trace_id,
+                    observation_id=self.obs_id,
+                )
+
+            record("evaluation_passed", bool(self.eval_res.passed), "BOOLEAN")
+            record("evaluation_verdict", self.verdict_str, "CATEGORICAL")
             if self.var_metrics.get("sharpe") is not None:
-                self.sh_val = float(self.var_metrics["sharpe"])
-                LangfuseTracer.record_score(
-                    name="sharpe",
-                    value=self.sh_val,
-                    data_type="NUMERIC",
-                    metadata={
-                        "candidate_id": self.var_cand_id,
-                        "optimizer_step": self.step,
-                        "stage": "optimizer",
-                    },
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-                LangfuseTracer.record_score(
-                    name="sharpe_ratio",
-                    value=self.sh_val,
-                    data_type="NUMERIC",
-                    metadata={
-                        "candidate_id": self.var_cand_id,
-                        "optimizer_step": self.step,
-                        "stage": "optimizer",
-                    },
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            if self.var_metrics.get("fitness") is not None:
-                LangfuseTracer.record_score(
-                    name="fitness",
-                    value=float(self.var_metrics["fitness"]),
-                    data_type="NUMERIC",
-                    metadata={
-                        "candidate_id": self.var_cand_id,
-                        "optimizer_step": self.step,
-                        "stage": "optimizer",
-                    },
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            if self.var_metrics.get("turnover") is not None:
-                LangfuseTracer.record_score(
-                    name="turnover",
-                    value=float(self.var_metrics["turnover"]),
-                    data_type="NUMERIC",
-                    metadata={
-                        "candidate_id": self.var_cand_id,
-                        "optimizer_step": self.step,
-                        "stage": "optimizer",
-                    },
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
+                sharpe = float(self.var_metrics["sharpe"])
+                record("sharpe", sharpe, "NUMERIC")
+                record("sharpe_ratio", sharpe, "NUMERIC")
+            for metric in ("fitness", "turnover"):
+                if self.var_metrics.get(metric) is not None:
+                    record(metric, float(self.var_metrics[metric]), "NUMERIC")
             if self.variant_improved:
-                LangfuseTracer.record_score(
-                    name="optimizer_winner",
-                    value=1.0,
-                    data_type="NUMERIC",
-                    metadata={
-                        "candidate_id": self.var_cand_id,
-                        "optimizer_step": self.step,
-                        "stage": "optimizer",
-                    },
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
+                record("optimizer_winner", 1.0, "NUMERIC")
         except Exception as score_exc:
             logger.debug(
                 "Failed recording optimizer variant Langfuse score: %s",
