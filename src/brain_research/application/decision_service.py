@@ -248,1622 +248,1787 @@ def _is_valid_promote_target(
     return _promote_experiment(current, candidate_id) is not None
 
 
+class _ResearchDecisionStage:
+    """Phase state for one _inner_research_decision_impl pass (method-object form of the former function)."""
+
+    def __init__(self, alpha_agent: Any = None, planner: Any = None) -> None:
+        self.alpha_agent = alpha_agent
+        self.planner = planner
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        if _run_budget_expired(self.current):
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            self.output["errors"] = bound_errors(
+                [*self.current.errors, "run duration budget exceeded before decision"]
+            )
+            return self.output
+
+        # [POLICY:ROUTING] Deterministic short-circuit: passed and near-pass candidates are
+        # routed by policy, so the strategist LLM is not consulted for them.
+        from brain_research.config import load_settings as _load_routing_settings
+
+        if (
+            self.current.candidate is not None
+            and self.current.evaluation is not None
+            and self.current.evaluation.passed
+            and evaluation_belongs_to_candidate(self.current)
+        ):
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.PROMOTE.value,
+                reason="PASSED_ROUTE_TO_OPTIMIZER",
+                candidate_id=self.current.candidate.candidate_id,
+            )
+            self.output.update(
+                {
+                    "research_decision": ExperimentDecision.PROMOTE.value,
+                    "research_decision_reason": "PASSED_ROUTE_TO_OPTIMIZER",
+                    "candidate": self.current.candidate.model_dump(mode="json"),
+                    "candidate_id": self.current.candidate.candidate_id,
+                    "next_candidate_queued": False,
+                    "status": _resolve_status_for_running(self.current),
+                    "workflow_mode": "exploitation",
+                    "parent_candidate": self.current.candidate.model_dump(mode="json"),
+                }
+            )
+            return self.output
+        if (
+            self.current.candidate is not None
+            and optimizer_route(self.current, _load_routing_settings()) == "NEAR_PASS"
+            and not _near_pass_shortcut_blocked(self.current)
+        ):
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision="NEAR_PASS_OPTIMIZE",
+                reason="NEAR_PASS_ROUTE_TO_OPTIMIZER",
+                candidate_id=self.current.candidate.candidate_id,
+            )
+            self.output.update(
+                {
+                    "research_decision": None,
+                    "research_decision_reason": "NEAR_PASS_ROUTE_TO_OPTIMIZER",
+                    "candidate": self.current.candidate.model_dump(mode="json"),
+                    "candidate_id": self.current.candidate.candidate_id,
+                    "status": _resolve_status_for_running(self.current),
+                }
+            )
+            return self.output
+
+        # ADR-196: Motif Stagnation Circuit Breaker
+        self.cand_expr = (
+            self.current.candidate.expression if self.current.candidate else ""
+        )
+        self.motif_sig = compute_motif_signature(self.cand_expr)
+        self.motif_attempts = dict(self.current.motif_attempts or {})
+        self.motif_count = (
+            self.motif_attempts.get(self.motif_sig, 0) if self.motif_sig else 0
+        )
+        self.is_passed = bool(
+            self.current.evaluation and self.current.evaluation.passed
+        )
+
+        if self.motif_sig and self.motif_count >= 2 and not self.is_passed:
+            logger.info(
+                "[CircuitBreaker] Motif '%s' attempted %d times without passing evaluation. Triggering NEW_HYPOTHESIS.",
+                self.motif_sig[:60],
+                self.motif_count,
+            )
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+                candidate_id=self.current.candidate.candidate_id
+                if self.current.candidate
+                else None,
+            )
+            self.output.update(
+                {
+                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                    "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+                    "candidate": self.current.candidate.model_dump(mode="json")
+                    if self.current.candidate
+                    else None,
+                    "candidate_id": self.current.candidate.candidate_id
+                    if self.current.candidate
+                    else None,
+                    "motif_attempts": self.motif_attempts,
+                    "status": _resolve_status_for_running(self.current),
+                }
+            )
+            return self.output
+
+        # 1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning
+
+        # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
+        self.is_custom_mock_planner = self.planner is not None and not isinstance(
+            self.planner, ExperimentPlanner
+        )
+        if (
+            self.is_custom_mock_planner
+            and self.planner is not None
+            and self.current.current_hypothesis is not None
+        ):
+            self.jump_intent_map = self.current.field_intent_map
+            if self.current.hypothesis_card is not None:
+                self.jump_intent_map = FieldIntentMapper(
+                    self.current.catalog or default_catalog(),
+                    mode=pipeline_mode_for_run(
+                        self.current.run_id, self.current.pipeline_v2_mode
+                    ).value,
+                ).map(
+                    self.current.hypothesis_card,
+                    excluded_field_names=self.current.excluded_field_names,
+                )
+            self.plan = self.planner.plan_next_experiment(
+                hypothesis=self.current.current_hypothesis,
+                prior_experiments=self.current.experiments,
+                findings=self.current.findings,
+                decision=ExperimentDecision.EXPLORATION_JUMP,
+                base_expression=self.current.candidate.expression
+                if self.current.candidate
+                else None,
+                canonical_hypothesis_card=self.current.hypothesis_card,
+                field_intent_map=self.jump_intent_map,
+                prior_experiment_ids=[
+                    experiment.experiment_id for experiment in self.current.experiments
+                ],
+                prior_fingerprints=[
+                    experiment.candidate.fingerprint
+                    for experiment in self.current.experiments
+                    if experiment.candidate
+                ],
+            )
+            if self.current.allocation_contract and self.plan:
+                self.plan = self.plan.model_copy(
+                    update={
+                        "parameters": {
+                            **self.plan.parameters,
+                            "allocation_contract": self.current.allocation_contract,
+                        }
+                    }
+                )
+            if self.plan and self.plan.proposed_expression:
+                self.compiler = ExpressionCompiler(
+                    self.current.catalog or default_catalog()
+                )
+                self.val = self.compiler.validate(self.plan.proposed_expression)
+                if self.val.valid:
+                    self.compiled = self.compiler.compile(
+                        candidate_id=safe_candidate_id(
+                            base_id=self.current.candidate.candidate_id
+                            if self.current.candidate
+                            else "plan",
+                            action=self.plan.experiment_type.value.lower()[:4],
+                            extra=self.plan.plan_id,
+                        ),
+                        expression=self.val.normalized_expression,
+                        lineage=[
+                            *(
+                                getattr(self.current.candidate, "lineage", [])
+                                if self.current.candidate
+                                else []
+                            ),
+                            *(
+                                [self.current.candidate.candidate_id]
+                                if self.current.candidate
+                                else []
+                            ),
+                            f"plan_{self.plan.experiment_type.value.lower()}",
+                        ],
+                        hypothesis_id=self.current.current_hypothesis.hypothesis_id,
+                        version=(
+                            getattr(self.current.candidate, "version", 1) + 1
+                            if self.current.candidate
+                            else 1
+                        ),
+                    )
+                    self.compiled = self.compiled.model_copy(
+                        update={"plan_id": self.plan.plan_id}
+                    )
+                    if (
+                        self.plan.experiment_type != ExperimentType.EXPLORATION_JUMP
+                        and _candidate_is_noop_for_current_request(
+                            self.current, self.compiled
+                        )
+                    ):
+                        self.output = _with_event(
+                            self.current,
+                            "research_decision",
+                            "CANDIDATE_REJECTED",
+                            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                            reason="NOOP_SIMULATION_REQUEST",
+                            plan_id=self.plan.plan_id,
+                        )
+                        self.output.update(
+                            {
+                                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                                "research_decision_reason": "NOOP_SIMULATION_REQUEST",
+                                "candidate_batch": [],
+                                "candidate_queue": [],
+                                "next_candidate_queued": False,
+                                "reflection_directives": [],
+                                "diagnostic_culprits": [],
+                                "failure_context": None,
+                                "status": _resolve_status_for_running(self.current),
+                            }
+                        )
+                        return self.output
+
+                    self.output = _with_event(
+                        self.current,
+                        "research_decision",
+                        "DECISION_MADE",
+                        decision=self.plan.experiment_type.value,
+                        reason="PLANNER_PROPOSED_EXPERIMENT",
+                        plan_id=self.plan.plan_id,
+                    )
+                    self.output.update(
+                        {
+                            "research_decision": self.plan.experiment_type.value,
+                            "research_decision_reason": "PLANNER_PROPOSED_EXPERIMENT",
+                            "experiment_plan": self.plan.model_dump(mode="json"),
+                            "field_intent_map": (
+                                self.jump_intent_map.model_dump(mode="json")
+                                if self.jump_intent_map is not None
+                                else cast(Any, None)
+                            ),
+                            "allocation_contract": self.current.allocation_contract,
+                            "candidate": self.compiled.model_dump(mode="json"),
+                            "candidate_id": self.compiled.candidate_id,
+                            "candidate_batch": [self.compiled.model_dump(mode="json")],
+                            "candidate_queue": [
+                                c.model_dump(mode="json")
+                                if hasattr(c, "model_dump")
+                                else cast(dict[str, Any], c)
+                                for c in self.current.candidate_queue
+                            ],
+                            "simulation": cast(Any, None),
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "next_candidate_queued": True,
+                            "iteration_id": next_iteration_id(
+                                self.current.iteration_id
+                            ),
+                            "peak_candidate_rollback_attempts": dict(
+                                self.current.peak_candidate_rollback_attempts or {}
+                            ),
+                            "status": _resolve_status_for_running(self.current),
+                        }
+                    )
+                    return self.output
+
+        # 3. Handle Stagnation & Crossover when no LLM client is available
+        self.active_agent = self.alpha_agent or AlphaAgent(
+            generator=cast(Any, None), catalog=self.current.catalog or default_catalog()
+        )
+
+        self.client = getattr(self.active_agent, "client", None)
+        if self.client is None and hasattr(self.active_agent, "generator"):
+            self.client = getattr(
+                getattr(self.active_agent, "generator"), "client", None
+            )
+        if type(self.client).__name__ == "MagicMock" and not isinstance(
+            self.client, LLMClientProtocol
+        ):
+            self.client = None
+
+        if (
+            self.current.candidate
+            and self.current.candidate.status == CandidateStatus.EVALUATED
+            and self.current.simulation is None
+            and self.current.evaluation is None
+            and self.current.research_decision is None
+            and self.client is None
+        ):
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="CANDIDATE_EVALUATED_TRANSITION_NEW_HYPOTHESIS",
+            )
+            self.output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+            self.output["research_decision_reason"] = (
+                "CANDIDATE_EVALUATED_TRANSITION_NEW_HYPOTHESIS"
+            )
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            self.output["next_candidate_queued"] = False
+            self.output["reflection_directives"] = []
+            self.output["diagnostic_culprits"] = []
+            self.output["failure_context"] = None
+            self.output["status"] = _resolve_status_for_running(self.current)
+            return self.output
+
+        # When candidate queue is non-empty and no LLM client is available, consume queue first
+        self.cand_pnl = float(
+            (
+                (self.current.simulation.metrics if self.current.simulation else {})
+                or {}
+            ).get("pnl", 0.0)
+            or 0.0
+        )
+        if (
+            self.current.candidate_queue
+            and self.client is None
+            and self.cand_pnl < 200000.0
+        ):
+            self.compiler = ExpressionCompiler(
+                self.current.catalog or default_catalog()
+            )
+            self.valid_queue = [
+                AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                for q in self.current.candidate_queue
+                if self.compiler.validate(
+                    (
+                        AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                    ).expression
+                ).valid
+            ]
+            if self.valid_queue:
+                self.next_cand = self.valid_queue[0]
+                self.output = _with_event(
+                    self.current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    reason="NEXT_CANDIDATE_FROM_QUEUE",
+                    candidate_id=self.next_cand.candidate_id,
+                )
+                self.output.update(
+                    {
+                        "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                        "research_decision_reason": "NEXT_CANDIDATE_FROM_QUEUE",
+                        "candidate": self.next_cand.model_dump(mode="json"),
+                        "candidate_id": self.next_cand.candidate_id,
+                        "candidate_batch": [],
+                        "candidate_queue": [
+                            c.model_dump(mode="json")
+                            if hasattr(c, "model_dump")
+                            else cast(dict[str, Any], c)
+                            for c in self.valid_queue[1:]
+                        ],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "iteration_id": next_iteration_id(self.current.iteration_id),
+                        "peak_candidate_rollback_attempts": dict(
+                            self.current.peak_candidate_rollback_attempts or {}
+                        ),
+                        "status": _resolve_status_for_running(self.current),
+                    }
+                )
+                return self.output
+
+        # 4. Invoke LLM Strategist for Synthesis Reflection
+        self.reflection_decision: SynthesisReflectionDecision | None = None
+        if hasattr(self.active_agent, "reflect_and_decide_strategy"):
+            try:
+                self.filtered_failed_checks = (
+                    [
+                        chk
+                        for chk in (self.current.simulation.checks or [])
+                        if isinstance(chk, dict)
+                        and (
+                            str(chk.get("result", "")).upper()
+                            in ("FAIL", "FAILED", "ERROR")
+                            or chk.get("passed") is False
+                        )
+                    ]
+                    if self.current.simulation
+                    else None
+                )
+
+                self.reflection_decision = (
+                    self.active_agent.reflect_and_decide_strategy(
+                        candidate=self.current.candidate,
+                        candidate_batch=self.current.candidate_batch,
+                        simulation=self.current.simulation,
+                        simulation_batch=self.current.simulation_batch,
+                        evaluation=self.current.evaluation,
+                        failed_checks=self.filtered_failed_checks,
+                        rejection_reasons=self.current.evaluation.rejection_reasons
+                        if self.current.evaluation
+                        else None,
+                        experiments=self.current.experiments,
+                        hypothesis=self.current.current_hypothesis,
+                        hypotheses=self.current.hypotheses,
+                        packet=self.current.research_packet,
+                        policy=self.current.policy,
+                        catalog=self.current.catalog or default_catalog(),
+                        excluded_field_names=self.current.excluded_field_names,
+                        reflection_directives=self.current.reflection_directives,
+                        diagnostic_culprits=self.current.diagnostic_culprits,
+                        quarantined_fields=self.current.quarantined_fields,
+                    )
+                )
+            except Exception:
+                self.reflection_decision = None
+
+        if self.reflection_decision is None or not isinstance(
+            self.reflection_decision, SynthesisReflectionDecision
+        ):
+            # Deterministic fallback when strategist is unavailable or unconfigured
+            self.cand_metrics = (
+                self.current.simulation.metrics if self.current.simulation else {}
+            ) or {}
+            self.cand_sh = float(self.cand_metrics.get("sharpe", 0.0) or 0.0)
+            self.cand_pnl = float(self.cand_metrics.get("pnl", 0.0) or 0.0)
+            self.has_subuniverse_failure = bool(
+                self.current.evaluation
+                and any(
+                    "SUB_UNIVERSE" in str(r).upper()
+                    for r in (self.current.evaluation.rejection_reasons or [])
+                )
+            )
+            if self.current.evaluation is not None and self.current.evaluation.passed:
+                self.chosen_decision = StrategicDecisionType.PROMOTE
+                self.economic_diagnosis = f"Candidate passed all evaluation checks (Sharpe {self.cand_sh:.2f}, PnL ${self.cand_pnl:,.0f}); promoting to submission pipeline."
+            elif self.current.candidate is not None:
+                self.chosen_decision = StrategicDecisionType.DEEP_REFINE
+                self.economic_diagnosis = (
+                    "Candidate failed evaluation; initiating strategic refinement."
+                )
+            else:
+                self.chosen_decision = StrategicDecisionType.NEW_HYPOTHESIS
+                self.economic_diagnosis = (
+                    "No candidate available; transitioning to new hypothesis."
+                )
+
+            self.peak_exp = None
+            self.peak_sharpe = -999.0
+            for exp in self.current.experiments:
+                if exp.candidate:
+                    self.s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
+                    if self.s > self.peak_sharpe:
+                        self.peak_sharpe = self.s
+                        self.peak_exp = exp
+            self.curr_sharpe = float(
+                (
+                    self.current.simulation.metrics if self.current.simulation else {}
+                ).get("sharpe", -999.0)
+                or -999.0
+            )
+            self.fallback_target_id: str | None = None
+            if (
+                self.peak_exp
+                and self.peak_exp.candidate
+                and self.peak_sharpe >= 0.80
+                and self.peak_sharpe > self.curr_sharpe + 0.4
+            ):
+                self.fallback_target_id = self.peak_exp.candidate.candidate_id
+            else:
+                self.fallback_target_id = (
+                    self.current.candidate.candidate_id
+                    if self.current.candidate
+                    else None
+                )
+
+            self.reflection_decision = SynthesisReflectionDecision(
+                economic_diagnosis=self.economic_diagnosis,
+                chosen_decision=self.chosen_decision,
+                target_candidate_id=self.fallback_target_id,
+                confidence_score=0.85,
+                strategic_directives=[
+                    StrategicDirective(
+                        action="Optimize expression to satisfy policy thresholds",
+                        intended_improvement="Sharpe / Fitness / Turnover",
+                    )
+                ],
+            )
+
+        # 5. Pure Harness Execution based on Strategist Decision
+        self.chosen = self.reflection_decision.chosen_decision
+
+        # 5.1 PROMOTE (with multi-candidate batch disposition support)
+        # [GUARD:PROMOTE_TARGET] Drop PROMOTE dispositions / targets without a passed evaluation.
+        self.all_dispositions = list(
+            getattr(self.reflection_decision, "batch_dispositions", [])
+        )
+        self.promoted_from_dispositions = [
+            disp.candidate_id
+            for disp in self.all_dispositions
+            if getattr(disp, "disposition", "") == "PROMOTE"
+            or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
+        ]
+        self.valid_dispositions = [
+            cid
+            for cid in self.promoted_from_dispositions
+            if _is_valid_promote_target(self.current, cid)
+        ]
+        self.primary_promote_id: str | None = None
+        if self.chosen == StrategicDecisionType.PROMOTE:
+            self.target_id = self.reflection_decision.target_candidate_id
+            if _is_valid_promote_target(self.current, self.target_id):
+                self.primary_promote_id = self.target_id
+            elif self.current.candidate is not None and _is_valid_promote_target(
+                self.current, self.current.candidate.candidate_id
+            ):
+                self.primary_promote_id = self.current.candidate.candidate_id
+        if self.primary_promote_id is None and self.valid_dispositions:
+            self.primary_promote_id = self.valid_dispositions[0]
+        self.is_promote_chosen = self.primary_promote_id is not None
+        if not self.is_promote_chosen and (
+            self.chosen == StrategicDecisionType.PROMOTE
+            or self.promoted_from_dispositions
+        ):
+            self.reflection_decision = self.reflection_decision.model_copy(
+                update={
+                    "chosen_decision": StrategicDecisionType.DEEP_REFINE
+                    if self.chosen == StrategicDecisionType.PROMOTE
+                    else self.chosen,
+                    "batch_dispositions": [
+                        d
+                        for d in self.all_dispositions
+                        if d.candidate_id not in self.promoted_from_dispositions
+                    ],
+                }
+            )
+            self.chosen = self.reflection_decision.chosen_decision
+        self.promoted_from_dispositions = self.valid_dispositions
+
+        if self.is_promote_chosen:
+            self.primary_promote_cand: AlphaCandidate | None = None
+            self.primary_exp: CandidateExperiment | None = None
+            self.current_is_primary = (
+                self.current.candidate is not None
+                and self.current.candidate.candidate_id == self.primary_promote_id
+            )
+            if self.current_is_primary and (
+                self.current.evaluation is not None
+                and self.current.evaluation.passed
+                and evaluation_belongs_to_candidate(self.current)
+            ):
+                self.primary_promote_cand = self.current.candidate
+            else:
+                self.primary_exp = _promote_experiment(
+                    self.current, self.primary_promote_id
+                )
+                if self.primary_exp is not None:
+                    self.primary_promote_cand = self.primary_exp.candidate
+                    for bc in self.current.candidate_batch:
+                        if bc.candidate_id == self.primary_promote_id:
+                            self.primary_promote_cand = bc
+                            break
+
+            # Only valid (passed) extra promoted candidates are queued for later promotion
+            self.extra_promoted_cands = []
+            if self.current.candidate_batch:
+                for bc in self.current.candidate_batch:
+                    if bc.candidate_id in self.promoted_from_dispositions and (
+                        self.primary_promote_cand is None
+                        or bc.candidate_id != self.primary_promote_cand.candidate_id
+                    ):
+                        self.extra_promoted_cands.append(bc)
+
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.PROMOTE.value,
+                reason="STRATEGIST_CHOSE_PROMOTE",
+                economic_diagnosis=self.reflection_decision.economic_diagnosis,
+            )
+            self.output["research_decision"] = ExperimentDecision.PROMOTE.value
+            self.output["research_decision_reason"] = "STRATEGIST_CHOSE_PROMOTE"
+            if self.primary_promote_cand:
+                self.output["candidate"] = self.primary_promote_cand.model_dump(
+                    mode="json"
+                )
+                self.output["candidate_id"] = self.primary_promote_cand.candidate_id
+            if self.primary_exp is not None:
+                # The evaluation must belong to the promoted candidate.
+                self.output["simulation"] = (
+                    self.primary_exp.simulation.model_dump(mode="json")
+                    if self.primary_exp.simulation is not None
+                    else cast(Any, None)
+                )
+                self.output["evaluation"] = (
+                    self.primary_exp.evaluation.model_dump(mode="json")
+                    if self.primary_exp.evaluation is not None
+                    else cast(Any, None)
+                )
+                self.output["current_experiment"] = self.primary_exp.model_dump(
+                    mode="json"
+                )
+            if self.extra_promoted_cands:
+                self.output["candidate_queue"] = [
+                    *[c.model_dump(mode="json") for c in self.extra_promoted_cands],
+                    *[
+                        c.model_dump(mode="json")
+                        if hasattr(c, "model_dump")
+                        else cast(dict[str, Any], c)
+                        for c in self.current.candidate_queue
+                    ],
+                ]
+            self.output["next_candidate_queued"] = False
+            self.output["status"] = _resolve_status_for_running(self.current)
+            self.output["workflow_mode"] = "exploitation"
+            if self.primary_promote_cand:
+                self.output["parent_candidate"] = self.primary_promote_cand.model_dump(
+                    mode="json"
+                )
+            return self.output
+
+        # 5.2 REMAP_FIELDS (ADR-206)
+        if self.chosen == StrategicDecisionType.REMAP_FIELDS:
+            self.quarantined = list(
+                getattr(self.reflection_decision, "quarantined_concept_fields", [])
+                or []
+            )
+            if not self.quarantined and getattr(
+                self.current, "diagnostic_culprits", None
+            ):
+                self.quarantined = list(self.current.diagnostic_culprits)
+            # A model assertion is not measured evidence. Only catalog-invalid fields
+            # can be restricted here until controlled-measurement evidence is wired.
+            self.catalog = self.current.catalog or default_catalog()
+            self.unsupported = [
+                name
+                for name in self.quarantined
+                if name not in self.catalog.field_names
+            ]
+            if self.quarantined and not self.unsupported:
+                self.output = _with_event(
+                    self.current,
+                    "research_decision",
+                    "QUARANTINE_DEFERRED",
+                    reason="QUARANTINE_EVIDENCE_REQUIRED",
+                    proposed_fields=self.quarantined,
+                )
+                self.output["research_decision"] = "REMAP_FIELDS"
+                self.output["research_decision_reason"] = "QUARANTINE_EVIDENCE_REQUIRED"
+                self.output["quarantined_fields"] = list(
+                    self.current.quarantined_fields or []
+                )
+                self.output["data_cartography_contract"] = None
+                self.output["cartography_context_hash"] = None
+                self.output["status"] = _resolve_status_for_running(self.current)
+                self.output["candidate_batch"] = []
+                self.output["candidate_queue"] = []
+                self.output["next_candidate_queued"] = False
+                return self.output
+            self.quarantined = self.unsupported
+            self.updated_quarantined = list(
+                dict.fromkeys(
+                    [*(self.current.quarantined_fields or []), *self.quarantined]
+                )
+            )
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision="REMAP_FIELDS",
+                reason="STRATEGIST_CHOSE_REMAP_FIELDS",
+                economic_diagnosis=self.reflection_decision.economic_diagnosis,
+                quarantined_fields=self.updated_quarantined,
+            )
+            self.output["research_decision"] = "REMAP_FIELDS"
+            self.output["research_decision_reason"] = "STRATEGIST_CHOSE_REMAP_FIELDS"
+            self.output["quarantined_fields"] = self.updated_quarantined
+            self.output["data_cartography_contract"] = None
+            self.output["cartography_context_hash"] = None
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            self.output["next_candidate_queued"] = False
+            self.output["status"] = _resolve_status_for_running(self.current)
+            return self.output
+
+        # 5.3 ABANDON
+        if self.chosen == StrategicDecisionType.ABANDON:
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.ABANDON.value,
+                reason="STRATEGIST_CHOSE_ABANDON",
+                economic_diagnosis=self.reflection_decision.economic_diagnosis,
+            )
+            self.output["research_decision"] = ExperimentDecision.ABANDON.value
+            self.output["research_decision_reason"] = "STRATEGIST_CHOSE_ABANDON"
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            self.output["next_candidate_queued"] = False
+            self.output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            self.output["terminal_summary"] = make_terminal_summary(
+                self.current,
+                terminal_gate="research_decision",
+                terminal_reason="STRATEGIST_CHOSE_ABANDON",
+                candidate_disposition=(
+                    self.current.candidate.status.value
+                    if self.current.candidate
+                    else None
+                ),
+                decision=ExperimentDecision.ABANDON.value,
+                metrics_completeness=(
+                    "complete" if self.current.simulation else "none"
+                ),
+            ).model_dump(mode="json")
+            return self.output
+
+        # 5.3 NEW_HYPOTHESIS
+        if self.chosen == StrategicDecisionType.NEW_HYPOTHESIS:
+            self.max_hyps = (
+                self.current.research_goal.max_hypotheses
+                if self.current.research_goal
+                else 3
+            )
+            self.hyps_exhausted = len(self.current.hypotheses) >= self.max_hyps
+
+            if self.hyps_exhausted and not self.current.hypothesis_queue:
+                self.output = _with_event(
+                    self.current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.ABANDON.value,
+                    reason="ALL_HYPOTHESES_EXHAUSTED",
+                    economic_diagnosis=self.reflection_decision.economic_diagnosis,
+                )
+                self.output["research_decision"] = ExperimentDecision.ABANDON.value
+                self.output["research_decision_reason"] = "ALL_HYPOTHESES_EXHAUSTED"
+                self.output["candidate_batch"] = []
+                self.output["candidate_queue"] = []
+                self.output["next_candidate_queued"] = False
+                self.output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+                self.output["terminal_summary"] = make_terminal_summary(
+                    self.current,
+                    terminal_gate="research_decision",
+                    terminal_reason="ALL_HYPOTHESES_EXHAUSTED",
+                    candidate_disposition=(
+                        self.current.candidate.status.value
+                        if self.current.candidate
+                        else None
+                    ),
+                    decision=ExperimentDecision.ABANDON.value,
+                    metrics_completeness=(
+                        "complete" if self.current.simulation else "none"
+                    ),
+                ).model_dump(mode="json")
+                return self.output
+
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="STRATEGIST_CHOSE_NEW_HYPOTHESIS",
+                economic_diagnosis=self.reflection_decision.economic_diagnosis,
+            )
+            from brain_research.graph.nodes.persistence_nodes import (
+                _should_refresh_packet_for_queue,
+            )
+
+            self.output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+            self.output["research_decision_reason"] = "STRATEGIST_CHOSE_NEW_HYPOTHESIS"
+            if not self.current.hypothesis_queue or _should_refresh_packet_for_queue(
+                self.current
+            ):
+                self.output["research_packet"] = None
+            self.output["current_hypothesis"] = None
+            self.output["hypothesis_card"] = None
+            self.output["field_intent_map"] = None
+            self.output["data_cartography_contract"] = None
+            self.output["selected_prompt_fields"] = []
+            self.output["simulation_status"] = None
+            self.output["evaluation_status"] = None
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            self.output["next_candidate_queued"] = False
+            self.output["simulation"] = cast(Any, None)
+            self.output["evaluation"] = cast(Any, None)
+            self.output["submission_request"] = cast(Any, None)
+            self.output["candidate"] = cast(Any, None)
+            self.output["candidate_id"] = cast(Any, None)
+            self.output["iteration_id"] = next_iteration_id(self.current.iteration_id)
+            self.output["reflection_directives"] = []
+            self.output["diagnostic_culprits"] = []
+            self.output["failure_context"] = None
+            self.output["status"] = _resolve_status_for_running(self.current)
+            return self.output
+
+        # 5.4 DEEP_REFINE / ORTHOGONAL_PIVOT / EXPLORATION_JUMP / CONTINUE_HYPOTHESIS / MUTATE
+        # Target candidate resolution with lineage peak rollback
+        self.target_cand: AlphaCandidate | None = None
+        self.is_peak_rollback = False
+        if self.reflection_decision.target_candidate_id:
+            # Check current batch candidates first
+            if self.current.candidate_batch:
+                for bc in self.current.candidate_batch:
+                    if bc.candidate_id == self.reflection_decision.target_candidate_id:
+                        self.target_cand = bc
+                        break
+            if self.target_cand is None:
+                for exp in self.current.experiments:
+                    if (
+                        exp.candidate
+                        and exp.candidate.candidate_id
+                        == self.reflection_decision.target_candidate_id
+                    ):
+                        self.target_cand = exp.candidate
+                        if (
+                            self.current.candidate
+                            and self.target_cand.candidate_id
+                            != self.current.candidate.candidate_id
+                        ):
+                            self.is_peak_rollback = True
+                        break
+            if self.target_cand is None:
+                if (
+                    self.current.candidate
+                    and self.current.candidate.candidate_id
+                    == self.reflection_decision.target_candidate_id
+                ):
+                    self.target_cand = self.current.candidate
+                elif (
+                    self.current.parent_candidate
+                    and getattr(self.current.parent_candidate, "candidate_id", None)
+                    == self.reflection_decision.target_candidate_id
+                ):
+                    self.target_cand = (
+                        self.current.parent_candidate
+                        if isinstance(self.current.parent_candidate, AlphaCandidate)
+                        else AlphaCandidate.model_validate(
+                            self.current.parent_candidate
+                        )
+                    )
+                    if (
+                        self.current.candidate
+                        and self.target_cand
+                        and self.target_cand.candidate_id
+                        != self.current.candidate.candidate_id
+                    ):
+                        self.is_peak_rollback = True
+
+        self.peak_exp = None
+        self.peak_sharpe = -999.0
+        self.curr_hyp_id_for_peak = (
+            getattr(self.current.current_hypothesis, "hypothesis_id", None)
+            if self.current.current_hypothesis
+            else None
+        )
+        for exp in self.current.experiments:
+            if exp.candidate:
+                self.exp_hid = getattr(exp.candidate, "hypothesis_id", None) or getattr(
+                    exp, "hypothesis_id", None
+                )
+                if self.exp_hid == "default-hypothesis":
+                    self.exp_hid = None
+                if (
+                    self.curr_hyp_id_for_peak
+                    and self.exp_hid
+                    and str(self.exp_hid) != str(self.curr_hyp_id_for_peak)
+                ):
+                    continue
+                self.s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
+                if self.s > self.peak_sharpe:
+                    self.peak_sharpe = self.s
+                    self.peak_exp = exp
+        self.curr_sharpe = float(
+            (self.current.simulation.metrics if self.current.simulation else {}).get(
+                "sharpe", -999.0
+            )
+            or -999.0
+        )
+        if (
+            self.peak_exp
+            and self.peak_exp.candidate
+            and self.peak_sharpe >= 0.80
+            and self.peak_sharpe > self.curr_sharpe + 0.4
+        ):
+            if self.target_cand is None or (
+                self.current.candidate
+                and self.target_cand.candidate_id == self.current.candidate.candidate_id
+            ):
+                self.target_cand = self.peak_exp.candidate
+                self.is_peak_rollback = True
+
+        if self.target_cand is None:
+            self.target_cand = self.current.candidate or (
+                self.current.parent_candidate
+                if isinstance(self.current.parent_candidate, AlphaCandidate)
+                else (
+                    AlphaCandidate.model_validate(self.current.parent_candidate)
+                    if self.current.parent_candidate
+                    else None
+                )
+            )
+
+        from brain_research.config import load_settings
+
+        self.settings = load_settings()
+        self.curr_rollback_attempts = dict(
+            self.current.peak_candidate_rollback_attempts or {}
+        )
+        if self.is_peak_rollback and self.target_cand is not None:
+            self.peak_cand_id = self.target_cand.candidate_id
+            self.target_exp = None
+            for exp in self.current.experiments:
+                if (
+                    exp.candidate
+                    and exp.candidate.candidate_id == self.target_cand.candidate_id
+                ):
+                    self.target_exp = exp
+                    break
+            if (
+                self.target_exp is None
+                and self.peak_exp
+                and self.peak_exp.candidate
+                and self.peak_exp.candidate.candidate_id
+                == self.target_cand.candidate_id
+            ):
+                self.target_exp = self.peak_exp
+
+            self.adaptive_ceiling = compute_adaptive_rollback_ceiling(
+                self.target_exp or self.peak_exp, self.settings
+            )
+
+            # Rollback key resolution: hypothesis_id if present, else AST structural fingerprint
+            self.rollback_key: str
+            if (
+                self.current.current_hypothesis
+                and self.current.current_hypothesis.hypothesis_id
+            ):
+                self.rollback_key = self.current.current_hypothesis.hypothesis_id
+            elif self.target_cand and getattr(self.target_cand, "hypothesis_id", None):
+                self.rollback_key = str(
+                    self.target_cand.hypothesis_id or self.target_cand.candidate_id
+                )
+            elif self.target_cand and getattr(self.target_cand, "expression", None):
+                try:
+                    from brain_research.application.context_compiler import (
+                        extract_signal_structural_fingerprint,
+                    )
+
+                    self.fp = extract_signal_structural_fingerprint(
+                        self.target_cand.expression
+                    )
+                    self.rollback_key = self.fp or self.target_cand.candidate_id
+                except Exception:
+                    self.rollback_key = self.target_cand.candidate_id
+            else:
+                self.rollback_key = (
+                    self.target_cand.candidate_id if self.target_cand else "unknown"
+                )
+
+            self.attempts = max(
+                self.curr_rollback_attempts.get(self.rollback_key, 0),
+                self.curr_rollback_attempts.get(self.peak_cand_id, 0),
+            )
+            self.updated_rollback_attempts = {
+                **self.curr_rollback_attempts,
+                self.rollback_key: self.attempts + 1,
+            }
+            if self.peak_cand_id != self.rollback_key:
+                self.updated_rollback_attempts[self.peak_cand_id] = self.attempts + 1
+
+            if self.attempts >= self.adaptive_ceiling:
+                self.reason_str = f"ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED: ceiling={self.adaptive_ceiling}"
+                self.output = _with_event(
+                    self.current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                    reason=self.reason_str,
+                    peak_candidate_id=self.peak_cand_id,
+                    attempts=self.attempts,
+                    ceiling=self.adaptive_ceiling,
+                )
+                self.output.update(
+                    {
+                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                        "research_decision_reason": self.reason_str,
+                        "candidate_batch": [],
+                        "candidate_queue": [],
+                        "next_candidate_queued": False,
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "candidate": cast(Any, None),
+                        "candidate_id": cast(Any, None),
+                        "iteration_id": next_iteration_id(self.current.iteration_id),
+                        "peak_candidate_rollback_attempts": self.updated_rollback_attempts,
+                        "reflection_directives": [],
+                        "diagnostic_culprits": [],
+                        "failure_context": None,
+                        "status": _resolve_status_for_running(self.current),
+                    }
+                )
+                return self.output
+            self.curr_rollback_attempts = self.updated_rollback_attempts
+
+        if self.target_cand is None:
+            if self.current.candidate_queue:
+                self.compiler = ExpressionCompiler(
+                    self.current.catalog or default_catalog()
+                )
+                self.valid_queue = [
+                    AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                    for q in self.current.candidate_queue
+                    if self.compiler.validate(
+                        (
+                            AlphaCandidate.model_validate(q)
+                            if isinstance(q, dict)
+                            else q
+                        ).expression
+                    ).valid
+                ]
+                if self.valid_queue:
+                    self.next_cand = self.valid_queue[0]
+                    self.output = _with_event(
+                        self.current,
+                        "research_decision",
+                        "DECISION_MADE",
+                        decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                        reason="EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                        candidate_id=self.next_cand.candidate_id,
+                    )
+                    self.output.update(
+                        {
+                            "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                            "research_decision_reason": "EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                            "candidate": self.next_cand.model_dump(mode="json"),
+                            "candidate_id": self.next_cand.candidate_id,
+                            "candidate_batch": [],
+                            "candidate_queue": [
+                                c.model_dump(mode="json")
+                                if hasattr(c, "model_dump")
+                                else cast(dict[str, Any], c)
+                                for c in self.valid_queue[1:]
+                            ],
+                            "simulation": cast(Any, None),
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "next_candidate_queued": True,
+                            "iteration_id": next_iteration_id(
+                                self.current.iteration_id
+                            ),
+                            "peak_candidate_rollback_attempts": self.curr_rollback_attempts,
+                            "status": _resolve_status_for_running(self.current),
+                        }
+                    )
+                    return self.output
+
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="NO_TARGET_CANDIDATE_AVAILABLE",
+            )
+            self.output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+            self.output["research_decision_reason"] = "NO_TARGET_CANDIDATE_AVAILABLE"
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            self.output["next_candidate_queued"] = False
+            self.output["reflection_directives"] = []
+            self.output["diagnostic_culprits"] = []
+            self.output["failure_context"] = None
+            self.output["status"] = _resolve_status_for_running(self.current)
+            return self.output
+
+        # ADR-156: Anti-Premature Refinement
+        # If both current candidate and peak candidate have sub-viable signal (Sharpe < 0.70),
+        # do NOT waste LLM tokens and risk non-linear overfitting via premature refinement.
+        # Pivot to NEW_HYPOTHESIS instead unless a specific peak candidate is being rolled back.
+        self.refl_chosen = getattr(self.reflection_decision, "chosen_decision", None)
+        self.active_hyp_id = (
+            getattr(self.current.current_hypothesis, "hypothesis_id", "")
+            if self.current.current_hypothesis
+            else ""
+        )
+        self.batch_cand_ids = {
+            getattr(bc, "candidate_id", None)
+            or (bc.get("candidate_id") if isinstance(bc, dict) else None)
+            for bc in (self.current.candidate_batch or [])
+        }
+        self.prior_hyp_exp_count = (
+            sum(
+                1
+                for e in (self.current.experiments or [])
+                if (
+                    getattr(e, "hypothesis_id", "")
+                    or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
+                )
+                == self.active_hyp_id
+                and (
+                    (
+                        getattr(getattr(e, "candidate", None), "candidate_id", None)
+                        if not isinstance(e, dict)
+                        else (e.get("candidate") or {}).get("candidate_id")
+                    )
+                    not in self.batch_cand_ids
+                )
+            )
+            if self.active_hyp_id
+            else 0
+        )
+        self.has_current_batch_exp = bool(
+            self.active_hyp_id
+            and any(
+                (
+                    getattr(e, "hypothesis_id", "")
+                    or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
+                )
+                == self.active_hyp_id
+                for e in (self.current.experiments or [])
+            )
+        )
+        self.hyp_exp_count = self.prior_hyp_exp_count + (
+            1 if self.has_current_batch_exp and self.batch_cand_ids else 0
+        )
+        if not self.batch_cand_ids and self.active_hyp_id:
+            self.hyp_exp_count = self.prior_hyp_exp_count
+        from brain_research.config import load_settings
+
+        self.settings = getattr(self.current, "settings", None) or load_settings()
+        self.min_continuation_attempts = getattr(
+            self.settings, "hypothesis_min_continuation_attempts", 2
+        )
+
+        if (
+            self.refl_chosen
+            in (ExperimentDecision.CONTINUE_HYPOTHESIS.value, "CONTINUE_HYPOTHESIS")
+            and self.curr_sharpe < 0.70
+            and self.peak_sharpe < 0.70
+            and not self.is_peak_rollback
+            and self.hyp_exp_count >= self.min_continuation_attempts
+        ):
+            self.reason_str = f"SUB_THRESHOLD_SHARPE_PIVOT_NEW_HYPOTHESIS: peak={self.peak_sharpe:.2f}, curr={self.curr_sharpe:.2f} < 0.70"
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason=self.reason_str,
+                peak_sharpe=self.peak_sharpe,
+                curr_sharpe=self.curr_sharpe,
+            )
+            self.output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+            self.output["research_decision_reason"] = self.reason_str
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            self.output["next_candidate_queued"] = False
+            self.output["reflection_directives"] = []
+            self.output["diagnostic_culprits"] = []
+            self.output["failure_context"] = None
+            self.output["allocation_contract"] = {}
+            self.output["field_intent_map"] = None
+            self.output["selected_prompt_fields"] = []
+            self.output["hypothesis_card"] = None
+            self.output["candidate"] = None
+            self.output["candidate_id"] = None
+            self.output["status"] = _resolve_status_for_running(self.current)
+            return self.output
+
+        # Cross-hypothesis continuation requires a fresh, fully bound contract.
+        # Never partially restore an old hypothesis under the current allocation.
+        self.active_hypothesis = self.current.current_hypothesis
+        self.target_hyp_id = (
+            getattr(self.target_cand, "hypothesis_id", None)
+            if self.target_cand
+            else None
+        )
+        if (
+            self.target_hyp_id
+            and self.active_hypothesis
+            and (self.active_hypothesis.hypothesis_id != self.target_hyp_id)
+        ):
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "TARGET_HYPOTHESIS_MISMATCH",
+                target_candidate_id=self.target_cand.candidate_id
+                if self.target_cand
+                else None,
+                target_hypothesis_id=self.target_hyp_id,
+            )
+            self.output["status"] = "BLOCKED"
+            self.output["research_decision_reason"] = "TARGET_HYPOTHESIS_MISMATCH"
+            return self.output
+
+        self.target_simulation = self.current.simulation
+        self.target_evaluation = self.current.evaluation
+        if self.target_cand.candidate_id != getattr(
+            self.current.candidate, "candidate_id", None
+        ):
+            self.target_experiment = next(
+                (
+                    exp
+                    for exp in reversed(self.current.experiments)
+                    if exp.candidate
+                    and exp.candidate.candidate_id == self.target_cand.candidate_id
+                ),
+                None,
+            )
+            self.target_simulation = (
+                self.target_experiment.simulation if self.target_experiment else None
+            )
+            self.target_evaluation = (
+                self.target_experiment.evaluation if self.target_experiment else None
+            )
+        if (
+            self.target_simulation
+            and self.target_simulation.candidate_id != self.target_cand.candidate_id
+        ):
+            self.target_simulation = None
+        if (
+            self.target_evaluation
+            and self.target_evaluation.candidate_id != self.target_cand.candidate_id
+        ):
+            self.target_evaluation = None
+
+        # Invoke Modeler (AlphaRefiner)
+        self.refined_candidates: list[AlphaCandidate] = []
+        if _run_budget_expired(self.current):
+            logger.info(
+                "Run duration budget expired before candidate refinement (limit=%ds); skipping LLM refinement.",
+                self.current.policy.limits.max_duration_seconds,
+            )
+        else:
+            if hasattr(self.active_agent, "refine_with_strategic_directive"):
+                try:
+                    self.refined_candidates = (
+                        self.active_agent.refine_with_strategic_directive(
+                            decision=self.reflection_decision,
+                            target_candidate=self.target_cand,
+                            simulation=self.target_simulation,
+                            evaluation=self.target_evaluation,
+                            failed_checks=self.target_simulation.checks
+                            if self.target_simulation
+                            else None,
+                            rejection_reasons=self.target_evaluation.rejection_reasons
+                            if self.target_evaluation
+                            else None,
+                            hypothesis=self.active_hypothesis,
+                            packet=self.current.research_packet,
+                            policy=self.current.policy,
+                            excluded_expressions=self.current.excluded_expressions,
+                            excluded_field_names=self.current.excluded_field_names,
+                            reflection_directives=self.current.reflection_directives,
+                            diagnostic_culprits=self.current.diagnostic_culprits,
+                            quarantined_fields=self.current.quarantined_fields,
+                        )
+                    )
+                    if not isinstance(self.refined_candidates, list) or not all(
+                        isinstance(c, AlphaCandidate) for c in self.refined_candidates
+                    ):
+                        self.refined_candidates = []
+                except Exception:
+                    self.refined_candidates = []
+
+            if not self.refined_candidates and hasattr(
+                self.active_agent, "refine_candidate_with_llm"
+            ):
+                try:
+                    self.refined_candidates = (
+                        self.active_agent.refine_candidate_with_llm(
+                            candidate=self.target_cand,
+                            simulation=self.target_simulation,
+                            evaluation=self.target_evaluation,
+                            hypothesis=self.active_hypothesis,
+                            packet=self.current.research_packet,
+                            policy=self.current.policy,
+                            excluded_expressions=self.current.excluded_expressions,
+                            excluded_field_names=self.current.excluded_field_names,
+                            reflection_directives=self.current.reflection_directives,
+                            diagnostic_culprits=self.current.diagnostic_culprits,
+                            quarantined_fields=self.current.quarantined_fields,
+                        )
+                    )
+                    if not isinstance(self.refined_candidates, list) or not all(
+                        isinstance(c, AlphaCandidate) for c in self.refined_candidates
+                    ):
+                        self.refined_candidates = []
+                except Exception:
+                    self.refined_candidates = []
+
+        # Check if current evaluated candidate is viable for optimization before consuming queue
+        self.sim_m = self.current.simulation.metrics if self.current.simulation else {}
+        self.eval_sh = float(
+            (self.current.evaluation.scorecard if self.current.evaluation else {}).get(
+                "sharpe", self.sim_m.get("sharpe", 0.0)
+            )
+            or 0.0
+        )
+        self.eval_fit = float(
+            (self.current.evaluation.scorecard if self.current.evaluation else {}).get(
+                "fitness", self.sim_m.get("fitness", 0.0)
+            )
+            or 0.0
+        )
+        self.cand_pnl = float(self.sim_m.get("pnl", 0.0) or 0.0)
+        self.cand_to = float(self.sim_m.get("turnover", 1.0) or 1.0)
+        self.target_sh = resolve_policy_thresholds(
+            self.current.evaluation_policy
+        ).min_sharpe
+        self.near_pass_threshold = self.target_sh * 0.95
+
+        self.curr_cid = (
+            getattr(self.current.candidate, "candidate_id", None)
+            if self.current.candidate
+            else None
+        )
+        self.opt_rep = self.state.get("optimization_report")
+        self.has_candidate_optimized = bool(
+            (
+                isinstance(self.opt_rep, dict)
+                and self.opt_rep.get("candidate_id") == self.curr_cid
+            )
+            or (
+                self.current.candidate is not None
+                and getattr(self.current.candidate, "is_optimized", False)
+            )
+        )
+
+        self.has_subuniverse_failure = bool(
+            self.current.evaluation
+            and any(
+                "SUB_UNIVERSE" in str(r).upper()
+                for r in (self.current.evaluation.rejection_reasons or [])
+            )
+        )
+
+        # ADR-185: Absolute Priority for Passed Candidates.
+        # If the current candidate or any candidate in recent experiments PASSED all criteria
+        # (Sharpe >= 1.25, Fitness >= 1.00, 0 failed checks), PROMOTE IT DIRECTLY!
+        # Do NOT mutate, do NOT route to optimizer, and do NOT replace it with an inferior variant.
+        self.winning_cand: AlphaCandidate | None = None
+        self.winning_sim: Any = None
+        self.winning_eval: Any = None
+        if (
+            self.current.candidate
+            and self.current.evaluation
+            and self.current.evaluation.passed
+        ):
+            self.winning_cand = self.current.candidate
+            self.winning_sim = self.current.simulation
+            self.winning_eval = self.current.evaluation
+        else:
+            for exp in reversed(self.current.experiments or []):
+                if (
+                    exp.candidate
+                    and exp.evaluation
+                    and getattr(exp.evaluation, "passed", False)
+                ):
+                    self.winning_cand = exp.candidate
+                    self.winning_sim = exp.simulation
+                    self.winning_eval = exp.evaluation
+                    break
+
+        if self.winning_cand is not None:
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.PROMOTE.value,
+                reason="CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION",
+                candidate_id=self.winning_cand.candidate_id,
+            )
+            self.output.update(
+                {
+                    "research_decision": ExperimentDecision.PROMOTE.value,
+                    "research_decision_reason": "CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION",
+                    "candidate": self.winning_cand.model_dump(mode="json"),
+                    "candidate_id": self.winning_cand.candidate_id,
+                    "status": _resolve_status_for_running(self.current),
+                }
+            )
+            if self.winning_sim is not None:
+                self.output["simulation"] = (
+                    self.winning_sim.model_dump(mode="json")
+                    if hasattr(self.winning_sim, "model_dump")
+                    else self.winning_sim
+                )
+            if self.winning_eval is not None:
+                self.output["evaluation"] = (
+                    self.winning_eval.model_dump(mode="json")
+                    if hasattr(self.winning_eval, "model_dump")
+                    else self.winning_eval
+                )
+            return self.output
+
+        self.cand_expr = (
+            self.current.candidate.expression if self.current.candidate else ""
+        )
+        self.motif_sig = compute_motif_signature(self.cand_expr)
+        self.motif_attempts = dict(self.current.motif_attempts or {})
+        self.motif_count = (
+            self.motif_attempts.get(self.motif_sig, 0) if self.motif_sig else 0
+        )
+
+        # ADR-196: Motif Stagnation Circuit Breaker
+        # If the same structural motif has been attempted/optimized >= 2 times and candidate did not pass,
+        # break the endless mutation/optimizer loop and force NEW_HYPOTHESIS.
+        if self.motif_sig and self.motif_count >= 2:
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+                reason="MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+                candidate_id=self.current.candidate.candidate_id
+                if self.current.candidate
+                else None,
+            )
+            self.output.update(
+                {
+                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                    "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+                    "candidate": self.current.candidate.model_dump(mode="json")
+                    if self.current.candidate
+                    else None,
+                    "candidate_id": self.current.candidate.candidate_id
+                    if self.current.candidate
+                    else None,
+                    "motif_attempts": self.motif_attempts,
+                    "status": _resolve_status_for_running(self.current),
+                }
+            )
+            return self.output
+
+        self.is_candidate_viable_for_opt = bool(
+            self.current.candidate
+            and self.current.evaluation
+            and not self.has_candidate_optimized
+            and not self.has_subuniverse_failure
+            and (
+                self.eval_sh >= 1.20
+                or self.eval_sh >= self.near_pass_threshold
+                or (
+                    self.eval_sh >= 1.25
+                    and self.eval_fit >= 0.70
+                    and self.cand_to <= 0.45
+                )
+                or (self.cand_pnl >= 1_000_000.0 and self.eval_sh >= 1.00)
+                or (
+                    self.cand_pnl > 1_000_000.0
+                    and self.eval_sh >= self.target_sh * 0.5
+                    and self.cand_to <= 0.35
+                )
+            )
+        )
+
+        if self.is_candidate_viable_for_opt:
+            self.updated_motif_attempts = dict(self.motif_attempts)
+            if self.motif_sig:
+                self.updated_motif_attempts[self.motif_sig] = self.motif_count + 1
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                reason="NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
+                candidate_id=self.current.candidate.candidate_id
+                if self.current.candidate
+                else None,
+            )
+            # ADR-180: Single Source of Truth for Refinement.
+            # Preserve 100% of refined_candidates generated by Modeler into candidate_batch/queue
+            # so they are inherited by the optimizer rather than thrown away and re-generated.
+            self.preserved_batch = (
+                [c.model_dump(mode="json") for c in self.refined_candidates]
+                if self.refined_candidates
+                else []
+            )
+            # ADR-190: Preserve the evaluated near-pass candidate for optimizer
+            # and queue ALL refined_candidates for optimizer inheritance.
+            self.preserved_queue = (
+                [c.model_dump(mode="json") for c in self.refined_candidates]
+                + [
+                    c.model_dump(mode="json")
+                    if hasattr(c, "model_dump")
+                    else cast(dict[str, Any], c)
+                    for c in self.current.candidate_queue
+                ]
+                if self.refined_candidates
+                else [
+                    c.model_dump(mode="json")
+                    if hasattr(c, "model_dump")
+                    else cast(dict[str, Any], c)
+                    for c in self.current.candidate_queue
+                ]
+            )
+            self.active_target_cand = self.current.candidate
+            self.output.update(
+                {
+                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                    "research_decision_reason": "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
+                    "candidate": self.active_target_cand.model_dump(mode="json")
+                    if self.active_target_cand
+                    else None,
+                    "candidate_id": self.active_target_cand.candidate_id
+                    if self.active_target_cand
+                    else None,
+                    "candidate_batch": self.preserved_batch,
+                    "candidate_queue": self.preserved_queue,
+                    "submission_request": cast(Any, None),
+                    "next_candidate_queued": False,
+                    "motif_attempts": self.updated_motif_attempts,
+                    "status": _resolve_status_for_running(self.current),
+                }
+            )
+            return self.output
+
+        self.refl_chosen = getattr(self.reflection_decision, "chosen_decision", None)
+        self.refl_chosen_val = (
+            self.refl_chosen.value
+            if self.refl_chosen is not None and hasattr(self.refl_chosen, "value")
+            else str(self.refl_chosen or "")
+        ).upper()
+        self.is_directional_pivot = self.refl_chosen_val in (
+            "ORTHOGONAL_PIVOT",
+            "REMAP_FIELDS",
+            "NEW_HYPOTHESIS",
+            "ABANDON",
+        )
+
+        # If strategist explicitly chose a directional pivot, do not resurrect failed candidates from stale queue (ADR-209)
+        if self.is_directional_pivot and not self.refined_candidates:
+            self.reason_str = f"STRATEGIST_CHOSE_{self.refl_chosen_val}"
+            self.decision_target = (
+                "REMAP_FIELDS"
+                if self.refl_chosen_val == "REMAP_FIELDS"
+                else (
+                    "ORTHOGONAL_PIVOT"
+                    if self.refl_chosen_val == "ORTHOGONAL_PIVOT"
+                    else (
+                        ExperimentDecision.NEW_HYPOTHESIS.value
+                        if self.refl_chosen_val == "NEW_HYPOTHESIS"
+                        else ExperimentDecision.ABANDON.value
+                    )
+                )
+            )
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=self.decision_target,
+                reason=self.reason_str,
+                economic_diagnosis=self.reflection_decision.economic_diagnosis,
+            )
+            self.output.update(
+                {
+                    "research_decision": self.decision_target,
+                    "research_decision_reason": self.reason_str,
+                    "candidate_batch": [],
+                    "candidate_queue": [],
+                    "next_candidate_queued": False,
+                    "status": _resolve_status_for_running(self.current),
+                }
+            )
+            return self.output
+
+        # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
+        if (
+            not self.is_directional_pivot
+            and not self.refined_candidates
+            and self.current.candidate_queue
+        ):
+            self.compiler = ExpressionCompiler(
+                self.current.catalog or default_catalog()
+            )
+            self.valid_queue = [
+                AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                for q in self.current.candidate_queue
+                if self.compiler.validate(
+                    (
+                        AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
+                    ).expression
+                ).valid
+            ]
+            if self.valid_queue:
+                self.next_cand = self.valid_queue[0]
+                self.output = _with_event(
+                    self.current,
+                    "research_decision",
+                    "DECISION_MADE",
+                    decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                    reason="EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                    candidate_id=self.next_cand.candidate_id,
+                )
+                self.output.update(
+                    {
+                        "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
+                        "research_decision_reason": "EXPLORE_REMAINING_QUEUE_CANDIDATE",
+                        "candidate": self.next_cand.model_dump(mode="json"),
+                        "candidate_id": self.next_cand.candidate_id,
+                        "candidate_batch": [],
+                        "candidate_queue": [
+                            c.model_dump(mode="json")
+                            if hasattr(c, "model_dump")
+                            else cast(dict[str, Any], c)
+                            for c in self.valid_queue[1:]
+                        ],
+                        "simulation": cast(Any, None),
+                        "evaluation": cast(Any, None),
+                        "submission_request": cast(Any, None),
+                        "next_candidate_queued": True,
+                        "iteration_id": next_iteration_id(self.current.iteration_id),
+                        "peak_candidate_rollback_attempts": self.curr_rollback_attempts,
+                        "status": _resolve_status_for_running(self.current),
+                    }
+                )
+                return self.output
+
+        if self.refined_candidates:
+            self.primary_candidate = self.refined_candidates[0]
+            self.rest_candidates = self.refined_candidates[1:]
+            self.output = _with_event(
+                self.current,
+                "research_decision",
+                "DECISION_MADE",
+                decision=ExperimentDecision.MUTATE_CANDIDATE.value,
+                reason="LLM_REFINED_CORE_EXPRESSION",
+                original_candidate_id=self.target_cand.candidate_id,
+                remediation_count=len(self.refined_candidates),
+                economic_diagnosis=self.reflection_decision.economic_diagnosis,
+                chosen_decision=(
+                    self.reflection_decision.chosen_decision.value
+                    if hasattr(self.reflection_decision.chosen_decision, "value")
+                    else str(self.reflection_decision.chosen_decision)
+                ),
+            )
+
+            self.output.update(
+                {
+                    "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
+                    "research_decision_reason": "LLM_REFINED_CORE_EXPRESSION",
+                    "candidate": self.primary_candidate.model_dump(mode="json"),
+                    "candidate_id": self.primary_candidate.candidate_id,
+                    "candidate_batch": [
+                        c.model_dump(mode="json") for c in self.refined_candidates
+                    ],
+                    "candidate_queue": (
+                        lambda: [
+                            *[
+                                c.model_dump(mode="json")
+                                if hasattr(c, "model_dump")
+                                else cast(dict[str, Any], c)
+                                for c in self.rest_candidates
+                            ],
+                            *(
+                                []
+                                if self.is_directional_pivot
+                                else [
+                                    (
+                                        c.model_dump(mode="json")
+                                        if hasattr(c, "model_dump")
+                                        else cast(dict[str, Any], c)
+                                    )
+                                    for c in self.current.candidate_queue
+                                    if (
+                                        c.candidate_id
+                                        if isinstance(c, AlphaCandidate)
+                                        else (
+                                            c.get("candidate_id")
+                                            if isinstance(c, dict)
+                                            else None
+                                        )
+                                    )
+                                    not in {
+                                        disp.candidate_id
+                                        for disp in getattr(
+                                            self.reflection_decision,
+                                            "batch_dispositions",
+                                            [],
+                                        )
+                                        if getattr(disp, "disposition", "") == "DISCARD"
+                                    }
+                                    and (
+                                        self.active_hypothesis is None
+                                        or (
+                                            c.hypothesis_id
+                                            if isinstance(c, AlphaCandidate)
+                                            else (
+                                                c.get("hypothesis_id")
+                                                if isinstance(c, dict)
+                                                else None
+                                            )
+                                        )
+                                        == getattr(
+                                            self.active_hypothesis,
+                                            "hypothesis_id",
+                                            None,
+                                        )
+                                    )
+                                ]
+                            ),
+                        ]
+                    )(),
+                    "current_hypothesis": (
+                        self.active_hypothesis.model_dump(mode="json")
+                        if isinstance(self.active_hypothesis, ResearchHypothesis)
+                        else (
+                            self.active_hypothesis
+                            if isinstance(self.active_hypothesis, dict)
+                            else None
+                        )
+                    ),
+                    "simulation": None,
+                    "evaluation": None,
+                    "optimization_report": None,
+                    "robustness_report": None,
+                    "submission_request": cast(Any, None),
+                    "parent_candidate": (
+                        self.target_cand.model_dump(mode="json")
+                        if hasattr(self.target_cand, "model_dump")
+                        else cast(dict[str, Any] | None, self.target_cand)
+                    ),
+                    "next_candidate_queued": True,
+                    "status": _resolve_status_for_running(self.current),
+                    "workflow_mode": "exploitation",
+                    "consecutive_jump_failures": 0,
+                    "iteration_id": next_iteration_id(self.current.iteration_id),
+                    "peak_candidate_rollback_attempts": self.curr_rollback_attempts,
+                }
+            )
+            return self.output
+
+        self.output = _with_event(
+            self.current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason="REFINEMENT_PRODUCED_NO_CANDIDATES",
+        )
+        self.output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+        self.output["research_decision_reason"] = "REFINEMENT_PRODUCED_NO_CANDIDATES"
+        self.output["candidate_batch"] = []
+        self.output["candidate_queue"] = []
+        self.output["next_candidate_queued"] = False
+        self.output["simulation"] = cast(Any, None)
+        self.output["evaluation"] = cast(Any, None)
+        self.output["submission_request"] = cast(Any, None)
+        self.output["iteration_id"] = next_iteration_id(self.current.iteration_id)
+        self.output["reflection_directives"] = []
+        self.output["diagnostic_culprits"] = []
+        self.output["failure_context"] = None
+        self.output["status"] = _resolve_status_for_running(self.current)
+        return self.output
+
+
 def _inner_research_decision_impl(
     state: GraphState,
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
     """Pure execution harness coordinating dual-agent cognitive alpha evolution loop."""
-    current = GraphStateModel.from_state(state)
-    if _run_budget_expired(current):
-        output = _with_event(
-            current,
-            "research_decision",
-            "BUDGET_EXCEEDED",
-            budget="duration",
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        output["errors"] = bound_errors(
-            [*current.errors, "run duration budget exceeded before decision"]
-        )
-        return output
-
-    # [POLICY:ROUTING] Deterministic short-circuit: passed and near-pass candidates are
-    # routed by policy, so the strategist LLM is not consulted for them.
-    from brain_research.config import load_settings as _load_routing_settings
-
-    if (
-        current.candidate is not None
-        and current.evaluation is not None
-        and current.evaluation.passed
-        and evaluation_belongs_to_candidate(current)
-    ):
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.PROMOTE.value,
-            reason="PASSED_ROUTE_TO_OPTIMIZER",
-            candidate_id=current.candidate.candidate_id,
-        )
-        output.update(
-            {
-                "research_decision": ExperimentDecision.PROMOTE.value,
-                "research_decision_reason": "PASSED_ROUTE_TO_OPTIMIZER",
-                "candidate": current.candidate.model_dump(mode="json"),
-                "candidate_id": current.candidate.candidate_id,
-                "next_candidate_queued": False,
-                "status": _resolve_status_for_running(current),
-                "workflow_mode": "exploitation",
-                "parent_candidate": current.candidate.model_dump(mode="json"),
-            }
-        )
-        return output
-    if (
-        current.candidate is not None
-        and optimizer_route(current, _load_routing_settings()) == "NEAR_PASS"
-        and not _near_pass_shortcut_blocked(current)
-    ):
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision="NEAR_PASS_OPTIMIZE",
-            reason="NEAR_PASS_ROUTE_TO_OPTIMIZER",
-            candidate_id=current.candidate.candidate_id,
-        )
-        output.update(
-            {
-                "research_decision": None,
-                "research_decision_reason": "NEAR_PASS_ROUTE_TO_OPTIMIZER",
-                "candidate": current.candidate.model_dump(mode="json"),
-                "candidate_id": current.candidate.candidate_id,
-                "status": _resolve_status_for_running(current),
-            }
-        )
-        return output
-
-    # ADR-196: Motif Stagnation Circuit Breaker
-    cand_expr = current.candidate.expression if current.candidate else ""
-    motif_sig = compute_motif_signature(cand_expr)
-    motif_attempts = dict(current.motif_attempts or {})
-    motif_count = motif_attempts.get(motif_sig, 0) if motif_sig else 0
-    is_passed = bool(current.evaluation and current.evaluation.passed)
-
-    if motif_sig and motif_count >= 2 and not is_passed:
-        logger.info(
-            "[CircuitBreaker] Motif '%s' attempted %d times without passing evaluation. Triggering NEW_HYPOTHESIS.",
-            motif_sig[:60],
-            motif_count,
-        )
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-            candidate_id=current.candidate.candidate_id if current.candidate else None,
-        )
-        output.update(
-            {
-                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-                "candidate": current.candidate.model_dump(mode="json")
-                if current.candidate
-                else None,
-                "candidate_id": current.candidate.candidate_id
-                if current.candidate
-                else None,
-                "motif_attempts": motif_attempts,
-                "status": _resolve_status_for_running(current),
-            }
-        )
-        return output
-
-    # 1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning
-
-    # 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)
-    is_custom_mock_planner = planner is not None and not isinstance(
-        planner, ExperimentPlanner
-    )
-    if (
-        is_custom_mock_planner
-        and planner is not None
-        and current.current_hypothesis is not None
-    ):
-        jump_intent_map = current.field_intent_map
-        if current.hypothesis_card is not None:
-            jump_intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(),
-                mode=pipeline_mode_for_run(
-                    current.run_id, current.pipeline_v2_mode
-                ).value,
-            ).map(
-                current.hypothesis_card,
-                excluded_field_names=current.excluded_field_names,
-            )
-        plan = planner.plan_next_experiment(
-            hypothesis=current.current_hypothesis,
-            prior_experiments=current.experiments,
-            findings=current.findings,
-            decision=ExperimentDecision.EXPLORATION_JUMP,
-            base_expression=current.candidate.expression if current.candidate else None,
-            canonical_hypothesis_card=current.hypothesis_card,
-            field_intent_map=jump_intent_map,
-            prior_experiment_ids=[
-                experiment.experiment_id for experiment in current.experiments
-            ],
-            prior_fingerprints=[
-                experiment.candidate.fingerprint
-                for experiment in current.experiments
-                if experiment.candidate
-            ],
-        )
-        if current.allocation_contract and plan:
-            plan = plan.model_copy(
-                update={
-                    "parameters": {
-                        **plan.parameters,
-                        "allocation_contract": current.allocation_contract,
-                    }
-                }
-            )
-        if plan and plan.proposed_expression:
-            compiler = ExpressionCompiler(current.catalog or default_catalog())
-            val = compiler.validate(plan.proposed_expression)
-            if val.valid:
-                compiled = compiler.compile(
-                    candidate_id=safe_candidate_id(
-                        base_id=current.candidate.candidate_id
-                        if current.candidate
-                        else "plan",
-                        action=plan.experiment_type.value.lower()[:4],
-                        extra=plan.plan_id,
-                    ),
-                    expression=val.normalized_expression,
-                    lineage=[
-                        *(
-                            getattr(current.candidate, "lineage", [])
-                            if current.candidate
-                            else []
-                        ),
-                        *(
-                            [current.candidate.candidate_id]
-                            if current.candidate
-                            else []
-                        ),
-                        f"plan_{plan.experiment_type.value.lower()}",
-                    ],
-                    hypothesis_id=current.current_hypothesis.hypothesis_id,
-                    version=(
-                        getattr(current.candidate, "version", 1) + 1
-                        if current.candidate
-                        else 1
-                    ),
-                )
-                compiled = compiled.model_copy(update={"plan_id": plan.plan_id})
-                if (
-                    plan.experiment_type != ExperimentType.EXPLORATION_JUMP
-                    and _candidate_is_noop_for_current_request(current, compiled)
-                ):
-                    output = _with_event(
-                        current,
-                        "research_decision",
-                        "CANDIDATE_REJECTED",
-                        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                        reason="NOOP_SIMULATION_REQUEST",
-                        plan_id=plan.plan_id,
-                    )
-                    output.update(
-                        {
-                            "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                            "research_decision_reason": "NOOP_SIMULATION_REQUEST",
-                            "candidate_batch": [],
-                            "candidate_queue": [],
-                            "next_candidate_queued": False,
-                            "reflection_directives": [],
-                            "diagnostic_culprits": [],
-                            "failure_context": None,
-                            "status": _resolve_status_for_running(current),
-                        }
-                    )
-                    return output
-
-                output = _with_event(
-                    current,
-                    "research_decision",
-                    "DECISION_MADE",
-                    decision=plan.experiment_type.value,
-                    reason="PLANNER_PROPOSED_EXPERIMENT",
-                    plan_id=plan.plan_id,
-                )
-                output.update(
-                    {
-                        "research_decision": plan.experiment_type.value,
-                        "research_decision_reason": "PLANNER_PROPOSED_EXPERIMENT",
-                        "experiment_plan": plan.model_dump(mode="json"),
-                        "field_intent_map": (
-                            jump_intent_map.model_dump(mode="json")
-                            if jump_intent_map is not None
-                            else cast(Any, None)
-                        ),
-                        "allocation_contract": current.allocation_contract,
-                        "candidate": compiled.model_dump(mode="json"),
-                        "candidate_id": compiled.candidate_id,
-                        "candidate_batch": [compiled.model_dump(mode="json")],
-                        "candidate_queue": [
-                            c.model_dump(mode="json")
-                            if hasattr(c, "model_dump")
-                            else cast(dict[str, Any], c)
-                            for c in current.candidate_queue
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "next_candidate_queued": True,
-                        "iteration_id": next_iteration_id(current.iteration_id),
-                        "peak_candidate_rollback_attempts": dict(
-                            current.peak_candidate_rollback_attempts or {}
-                        ),
-                        "status": _resolve_status_for_running(current),
-                    }
-                )
-                return output
-
-    # 3. Handle Stagnation & Crossover when no LLM client is available
-    active_agent = alpha_agent or AlphaAgent(
-        generator=cast(Any, None), catalog=current.catalog or default_catalog()
-    )
-
-    client = getattr(active_agent, "client", None)
-    if client is None and hasattr(active_agent, "generator"):
-        client = getattr(getattr(active_agent, "generator"), "client", None)
-    if type(client).__name__ == "MagicMock" and not isinstance(
-        client, LLMClientProtocol
-    ):
-        client = None
-
-    if (
-        current.candidate
-        and current.candidate.status == CandidateStatus.EVALUATED
-        and current.simulation is None
-        and current.evaluation is None
-        and current.research_decision is None
-        and client is None
-    ):
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="CANDIDATE_EVALUATED_TRANSITION_NEW_HYPOTHESIS",
-        )
-        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
-        output["research_decision_reason"] = (
-            "CANDIDATE_EVALUATED_TRANSITION_NEW_HYPOTHESIS"
-        )
-        output["candidate_batch"] = []
-        output["candidate_queue"] = []
-        output["next_candidate_queued"] = False
-        output["reflection_directives"] = []
-        output["diagnostic_culprits"] = []
-        output["failure_context"] = None
-        output["status"] = _resolve_status_for_running(current)
-        return output
-
-    # When candidate queue is non-empty and no LLM client is available, consume queue first
-    cand_pnl = float(
-        ((current.simulation.metrics if current.simulation else {}) or {}).get(
-            "pnl", 0.0
-        )
-        or 0.0
-    )
-    if current.candidate_queue and client is None and cand_pnl < 200000.0:
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
-        valid_queue = [
-            AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-            for q in current.candidate_queue
-            if compiler.validate(
-                (
-                    AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-                ).expression
-            ).valid
-        ]
-        if valid_queue:
-            next_cand = valid_queue[0]
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                reason="NEXT_CANDIDATE_FROM_QUEUE",
-                candidate_id=next_cand.candidate_id,
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                    "research_decision_reason": "NEXT_CANDIDATE_FROM_QUEUE",
-                    "candidate": next_cand.model_dump(mode="json"),
-                    "candidate_id": next_cand.candidate_id,
-                    "candidate_batch": [],
-                    "candidate_queue": [
-                        c.model_dump(mode="json")
-                        if hasattr(c, "model_dump")
-                        else cast(dict[str, Any], c)
-                        for c in valid_queue[1:]
-                    ],
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "next_candidate_queued": True,
-                    "iteration_id": next_iteration_id(current.iteration_id),
-                    "peak_candidate_rollback_attempts": dict(
-                        current.peak_candidate_rollback_attempts or {}
-                    ),
-                    "status": _resolve_status_for_running(current),
-                }
-            )
-            return output
-
-    # 4. Invoke LLM Strategist for Synthesis Reflection
-    reflection_decision: SynthesisReflectionDecision | None = None
-    if hasattr(active_agent, "reflect_and_decide_strategy"):
-        try:
-            filtered_failed_checks = (
-                [
-                    chk
-                    for chk in (current.simulation.checks or [])
-                    if isinstance(chk, dict)
-                    and (
-                        str(chk.get("result", "")).upper()
-                        in ("FAIL", "FAILED", "ERROR")
-                        or chk.get("passed") is False
-                    )
-                ]
-                if current.simulation
-                else None
-            )
-
-            reflection_decision = active_agent.reflect_and_decide_strategy(
-                candidate=current.candidate,
-                candidate_batch=current.candidate_batch,
-                simulation=current.simulation,
-                simulation_batch=current.simulation_batch,
-                evaluation=current.evaluation,
-                failed_checks=filtered_failed_checks,
-                rejection_reasons=current.evaluation.rejection_reasons
-                if current.evaluation
-                else None,
-                experiments=current.experiments,
-                hypothesis=current.current_hypothesis,
-                hypotheses=current.hypotheses,
-                packet=current.research_packet,
-                policy=current.policy,
-                catalog=current.catalog or default_catalog(),
-                excluded_field_names=current.excluded_field_names,
-                reflection_directives=current.reflection_directives,
-                diagnostic_culprits=current.diagnostic_culprits,
-                quarantined_fields=current.quarantined_fields,
-            )
-        except Exception:
-            reflection_decision = None
-
-    if reflection_decision is None or not isinstance(
-        reflection_decision, SynthesisReflectionDecision
-    ):
-        # Deterministic fallback when strategist is unavailable or unconfigured
-        cand_metrics = (current.simulation.metrics if current.simulation else {}) or {}
-        cand_sh = float(cand_metrics.get("sharpe", 0.0) or 0.0)
-        cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
-        has_subuniverse_failure = bool(
-            current.evaluation
-            and any(
-                "SUB_UNIVERSE" in str(r).upper()
-                for r in (current.evaluation.rejection_reasons or [])
-            )
-        )
-        if current.evaluation is not None and current.evaluation.passed:
-            chosen_decision = StrategicDecisionType.PROMOTE
-            economic_diagnosis = f"Candidate passed all evaluation checks (Sharpe {cand_sh:.2f}, PnL ${cand_pnl:,.0f}); promoting to submission pipeline."
-        elif current.candidate is not None:
-            chosen_decision = StrategicDecisionType.DEEP_REFINE
-            economic_diagnosis = (
-                "Candidate failed evaluation; initiating strategic refinement."
-            )
-        else:
-            chosen_decision = StrategicDecisionType.NEW_HYPOTHESIS
-            economic_diagnosis = (
-                "No candidate available; transitioning to new hypothesis."
-            )
-
-        peak_exp = None
-        peak_sharpe = -999.0
-        for exp in current.experiments:
-            if exp.candidate:
-                s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
-                if s > peak_sharpe:
-                    peak_sharpe = s
-                    peak_exp = exp
-        curr_sharpe = float(
-            (current.simulation.metrics if current.simulation else {}).get(
-                "sharpe", -999.0
-            )
-            or -999.0
-        )
-        fallback_target_id: str | None = None
-        if (
-            peak_exp
-            and peak_exp.candidate
-            and peak_sharpe >= 0.80
-            and peak_sharpe > curr_sharpe + 0.4
-        ):
-            fallback_target_id = peak_exp.candidate.candidate_id
-        else:
-            fallback_target_id = (
-                current.candidate.candidate_id if current.candidate else None
-            )
-
-        reflection_decision = SynthesisReflectionDecision(
-            economic_diagnosis=economic_diagnosis,
-            chosen_decision=chosen_decision,
-            target_candidate_id=fallback_target_id,
-            confidence_score=0.85,
-            strategic_directives=[
-                StrategicDirective(
-                    action="Optimize expression to satisfy policy thresholds",
-                    intended_improvement="Sharpe / Fitness / Turnover",
-                )
-            ],
-        )
-
-    # 5. Pure Harness Execution based on Strategist Decision
-    chosen = reflection_decision.chosen_decision
-
-    # 5.1 PROMOTE (with multi-candidate batch disposition support)
-    # [GUARD:PROMOTE_TARGET] Drop PROMOTE dispositions / targets without a passed evaluation.
-    all_dispositions = list(getattr(reflection_decision, "batch_dispositions", []))
-    promoted_from_dispositions = [
-        disp.candidate_id
-        for disp in all_dispositions
-        if getattr(disp, "disposition", "") == "PROMOTE"
-        or getattr(disp, "disposition", "") == StrategicDecisionType.PROMOTE.value
-    ]
-    valid_dispositions = [
-        cid
-        for cid in promoted_from_dispositions
-        if _is_valid_promote_target(current, cid)
-    ]
-    primary_promote_id: str | None = None
-    if chosen == StrategicDecisionType.PROMOTE:
-        target_id = reflection_decision.target_candidate_id
-        if _is_valid_promote_target(current, target_id):
-            primary_promote_id = target_id
-        elif current.candidate is not None and _is_valid_promote_target(
-            current, current.candidate.candidate_id
-        ):
-            primary_promote_id = current.candidate.candidate_id
-    if primary_promote_id is None and valid_dispositions:
-        primary_promote_id = valid_dispositions[0]
-    is_promote_chosen = primary_promote_id is not None
-    if not is_promote_chosen and (
-        chosen == StrategicDecisionType.PROMOTE or promoted_from_dispositions
-    ):
-        reflection_decision = reflection_decision.model_copy(
-            update={
-                "chosen_decision": StrategicDecisionType.DEEP_REFINE
-                if chosen == StrategicDecisionType.PROMOTE
-                else chosen,
-                "batch_dispositions": [
-                    d
-                    for d in all_dispositions
-                    if d.candidate_id not in promoted_from_dispositions
-                ],
-            }
-        )
-        chosen = reflection_decision.chosen_decision
-    promoted_from_dispositions = valid_dispositions
-
-    if is_promote_chosen:
-        primary_promote_cand: AlphaCandidate | None = None
-        primary_exp: CandidateExperiment | None = None
-        current_is_primary = (
-            current.candidate is not None
-            and current.candidate.candidate_id == primary_promote_id
-        )
-        if current_is_primary and (
-            current.evaluation is not None
-            and current.evaluation.passed
-            and evaluation_belongs_to_candidate(current)
-        ):
-            primary_promote_cand = current.candidate
-        else:
-            primary_exp = _promote_experiment(current, primary_promote_id)
-            if primary_exp is not None:
-                primary_promote_cand = primary_exp.candidate
-                for bc in current.candidate_batch:
-                    if bc.candidate_id == primary_promote_id:
-                        primary_promote_cand = bc
-                        break
-
-        # Only valid (passed) extra promoted candidates are queued for later promotion
-        extra_promoted_cands = []
-        if current.candidate_batch:
-            for bc in current.candidate_batch:
-                if bc.candidate_id in promoted_from_dispositions and (
-                    primary_promote_cand is None
-                    or bc.candidate_id != primary_promote_cand.candidate_id
-                ):
-                    extra_promoted_cands.append(bc)
-
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.PROMOTE.value,
-            reason="STRATEGIST_CHOSE_PROMOTE",
-            economic_diagnosis=reflection_decision.economic_diagnosis,
-        )
-        output["research_decision"] = ExperimentDecision.PROMOTE.value
-        output["research_decision_reason"] = "STRATEGIST_CHOSE_PROMOTE"
-        if primary_promote_cand:
-            output["candidate"] = primary_promote_cand.model_dump(mode="json")
-            output["candidate_id"] = primary_promote_cand.candidate_id
-        if primary_exp is not None:
-            # The evaluation must belong to the promoted candidate.
-            output["simulation"] = (
-                primary_exp.simulation.model_dump(mode="json")
-                if primary_exp.simulation is not None
-                else cast(Any, None)
-            )
-            output["evaluation"] = (
-                primary_exp.evaluation.model_dump(mode="json")
-                if primary_exp.evaluation is not None
-                else cast(Any, None)
-            )
-            output["current_experiment"] = primary_exp.model_dump(mode="json")
-        if extra_promoted_cands:
-            output["candidate_queue"] = [
-                *[c.model_dump(mode="json") for c in extra_promoted_cands],
-                *[
-                    c.model_dump(mode="json")
-                    if hasattr(c, "model_dump")
-                    else cast(dict[str, Any], c)
-                    for c in current.candidate_queue
-                ],
-            ]
-        output["next_candidate_queued"] = False
-        output["status"] = _resolve_status_for_running(current)
-        output["workflow_mode"] = "exploitation"
-        if primary_promote_cand:
-            output["parent_candidate"] = primary_promote_cand.model_dump(mode="json")
-        return output
-
-    # 5.2 REMAP_FIELDS (ADR-206)
-    if chosen == StrategicDecisionType.REMAP_FIELDS:
-        quarantined = list(
-            getattr(reflection_decision, "quarantined_concept_fields", []) or []
-        )
-        if not quarantined and getattr(current, "diagnostic_culprits", None):
-            quarantined = list(current.diagnostic_culprits)
-        # A model assertion is not measured evidence. Only catalog-invalid fields
-        # can be restricted here until controlled-measurement evidence is wired.
-        catalog = current.catalog or default_catalog()
-        unsupported = [name for name in quarantined if name not in catalog.field_names]
-        if quarantined and not unsupported:
-            output = _with_event(
-                current,
-                "research_decision",
-                "QUARANTINE_DEFERRED",
-                reason="QUARANTINE_EVIDENCE_REQUIRED",
-                proposed_fields=quarantined,
-            )
-            output["research_decision"] = "REMAP_FIELDS"
-            output["research_decision_reason"] = "QUARANTINE_EVIDENCE_REQUIRED"
-            output["quarantined_fields"] = list(current.quarantined_fields or [])
-            output["data_cartography_contract"] = None
-            output["cartography_context_hash"] = None
-            output["status"] = _resolve_status_for_running(current)
-            output["candidate_batch"] = []
-            output["candidate_queue"] = []
-            output["next_candidate_queued"] = False
-            return output
-        quarantined = unsupported
-        updated_quarantined = list(
-            dict.fromkeys([*(current.quarantined_fields or []), *quarantined])
-        )
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision="REMAP_FIELDS",
-            reason="STRATEGIST_CHOSE_REMAP_FIELDS",
-            economic_diagnosis=reflection_decision.economic_diagnosis,
-            quarantined_fields=updated_quarantined,
-        )
-        output["research_decision"] = "REMAP_FIELDS"
-        output["research_decision_reason"] = "STRATEGIST_CHOSE_REMAP_FIELDS"
-        output["quarantined_fields"] = updated_quarantined
-        output["data_cartography_contract"] = None
-        output["cartography_context_hash"] = None
-        output["candidate_batch"] = []
-        output["candidate_queue"] = []
-        output["next_candidate_queued"] = False
-        output["status"] = _resolve_status_for_running(current)
-        return output
-
-    # 5.3 ABANDON
-    if chosen == StrategicDecisionType.ABANDON:
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.ABANDON.value,
-            reason="STRATEGIST_CHOSE_ABANDON",
-            economic_diagnosis=reflection_decision.economic_diagnosis,
-        )
-        output["research_decision"] = ExperimentDecision.ABANDON.value
-        output["research_decision_reason"] = "STRATEGIST_CHOSE_ABANDON"
-        output["candidate_batch"] = []
-        output["candidate_queue"] = []
-        output["next_candidate_queued"] = False
-        output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-        output["terminal_summary"] = make_terminal_summary(
-            current,
-            terminal_gate="research_decision",
-            terminal_reason="STRATEGIST_CHOSE_ABANDON",
-            candidate_disposition=(
-                current.candidate.status.value if current.candidate else None
-            ),
-            decision=ExperimentDecision.ABANDON.value,
-            metrics_completeness=("complete" if current.simulation else "none"),
-        ).model_dump(mode="json")
-        return output
-
-    # 5.3 NEW_HYPOTHESIS
-    if chosen == StrategicDecisionType.NEW_HYPOTHESIS:
-        max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
-        hyps_exhausted = len(current.hypotheses) >= max_hyps
-
-        if hyps_exhausted and not current.hypothesis_queue:
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.ABANDON.value,
-                reason="ALL_HYPOTHESES_EXHAUSTED",
-                economic_diagnosis=reflection_decision.economic_diagnosis,
-            )
-            output["research_decision"] = ExperimentDecision.ABANDON.value
-            output["research_decision_reason"] = "ALL_HYPOTHESES_EXHAUSTED"
-            output["candidate_batch"] = []
-            output["candidate_queue"] = []
-            output["next_candidate_queued"] = False
-            output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-            output["terminal_summary"] = make_terminal_summary(
-                current,
-                terminal_gate="research_decision",
-                terminal_reason="ALL_HYPOTHESES_EXHAUSTED",
-                candidate_disposition=(
-                    current.candidate.status.value if current.candidate else None
-                ),
-                decision=ExperimentDecision.ABANDON.value,
-                metrics_completeness=("complete" if current.simulation else "none"),
-            ).model_dump(mode="json")
-            return output
-
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="STRATEGIST_CHOSE_NEW_HYPOTHESIS",
-            economic_diagnosis=reflection_decision.economic_diagnosis,
-        )
-        from brain_research.graph.nodes.persistence_nodes import (
-            _should_refresh_packet_for_queue,
-        )
-
-        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
-        output["research_decision_reason"] = "STRATEGIST_CHOSE_NEW_HYPOTHESIS"
-        if not current.hypothesis_queue or _should_refresh_packet_for_queue(current):
-            output["research_packet"] = None
-        output["current_hypothesis"] = None
-        output["hypothesis_card"] = None
-        output["field_intent_map"] = None
-        output["data_cartography_contract"] = None
-        output["selected_prompt_fields"] = []
-        output["simulation_status"] = None
-        output["evaluation_status"] = None
-        output["candidate_batch"] = []
-        output["candidate_queue"] = []
-        output["next_candidate_queued"] = False
-        output["simulation"] = cast(Any, None)
-        output["evaluation"] = cast(Any, None)
-        output["submission_request"] = cast(Any, None)
-        output["candidate"] = cast(Any, None)
-        output["candidate_id"] = cast(Any, None)
-        output["iteration_id"] = next_iteration_id(current.iteration_id)
-        output["reflection_directives"] = []
-        output["diagnostic_culprits"] = []
-        output["failure_context"] = None
-        output["status"] = _resolve_status_for_running(current)
-        return output
-
-    # 5.4 DEEP_REFINE / ORTHOGONAL_PIVOT / EXPLORATION_JUMP / CONTINUE_HYPOTHESIS / MUTATE
-    # Target candidate resolution with lineage peak rollback
-    target_cand: AlphaCandidate | None = None
-    is_peak_rollback = False
-    if reflection_decision.target_candidate_id:
-        # Check current batch candidates first
-        if current.candidate_batch:
-            for bc in current.candidate_batch:
-                if bc.candidate_id == reflection_decision.target_candidate_id:
-                    target_cand = bc
-                    break
-        if target_cand is None:
-            for exp in current.experiments:
-                if (
-                    exp.candidate
-                    and exp.candidate.candidate_id
-                    == reflection_decision.target_candidate_id
-                ):
-                    target_cand = exp.candidate
-                    if (
-                        current.candidate
-                        and target_cand.candidate_id != current.candidate.candidate_id
-                    ):
-                        is_peak_rollback = True
-                    break
-        if target_cand is None:
-            if (
-                current.candidate
-                and current.candidate.candidate_id
-                == reflection_decision.target_candidate_id
-            ):
-                target_cand = current.candidate
-            elif (
-                current.parent_candidate
-                and getattr(current.parent_candidate, "candidate_id", None)
-                == reflection_decision.target_candidate_id
-            ):
-                target_cand = (
-                    current.parent_candidate
-                    if isinstance(current.parent_candidate, AlphaCandidate)
-                    else AlphaCandidate.model_validate(current.parent_candidate)
-                )
-                if (
-                    current.candidate
-                    and target_cand
-                    and target_cand.candidate_id != current.candidate.candidate_id
-                ):
-                    is_peak_rollback = True
-
-    peak_exp = None
-    peak_sharpe = -999.0
-    curr_hyp_id_for_peak = (
-        getattr(current.current_hypothesis, "hypothesis_id", None)
-        if current.current_hypothesis
-        else None
-    )
-    for exp in current.experiments:
-        if exp.candidate:
-            exp_hid = getattr(exp.candidate, "hypothesis_id", None) or getattr(
-                exp, "hypothesis_id", None
-            )
-            if exp_hid == "default-hypothesis":
-                exp_hid = None
-            if (
-                curr_hyp_id_for_peak
-                and exp_hid
-                and str(exp_hid) != str(curr_hyp_id_for_peak)
-            ):
-                continue
-            s = float((exp.metrics or {}).get("sharpe", -999.0) or -999.0)
-            if s > peak_sharpe:
-                peak_sharpe = s
-                peak_exp = exp
-    curr_sharpe = float(
-        (current.simulation.metrics if current.simulation else {}).get("sharpe", -999.0)
-        or -999.0
-    )
-    if (
-        peak_exp
-        and peak_exp.candidate
-        and peak_sharpe >= 0.80
-        and peak_sharpe > curr_sharpe + 0.4
-    ):
-        if target_cand is None or (
-            current.candidate
-            and target_cand.candidate_id == current.candidate.candidate_id
-        ):
-            target_cand = peak_exp.candidate
-            is_peak_rollback = True
-
-    if target_cand is None:
-        target_cand = current.candidate or (
-            current.parent_candidate
-            if isinstance(current.parent_candidate, AlphaCandidate)
-            else (
-                AlphaCandidate.model_validate(current.parent_candidate)
-                if current.parent_candidate
-                else None
-            )
-        )
-
-    from brain_research.config import load_settings
-
-    settings = load_settings()
-    curr_rollback_attempts = dict(current.peak_candidate_rollback_attempts or {})
-    if is_peak_rollback and target_cand is not None:
-        peak_cand_id = target_cand.candidate_id
-        target_exp = None
-        for exp in current.experiments:
-            if exp.candidate and exp.candidate.candidate_id == target_cand.candidate_id:
-                target_exp = exp
-                break
-        if (
-            target_exp is None
-            and peak_exp
-            and peak_exp.candidate
-            and peak_exp.candidate.candidate_id == target_cand.candidate_id
-        ):
-            target_exp = peak_exp
-
-        adaptive_ceiling = compute_adaptive_rollback_ceiling(
-            target_exp or peak_exp, settings
-        )
-
-        # Rollback key resolution: hypothesis_id if present, else AST structural fingerprint
-        rollback_key: str
-        if current.current_hypothesis and current.current_hypothesis.hypothesis_id:
-            rollback_key = current.current_hypothesis.hypothesis_id
-        elif target_cand and getattr(target_cand, "hypothesis_id", None):
-            rollback_key = str(target_cand.hypothesis_id or target_cand.candidate_id)
-        elif target_cand and getattr(target_cand, "expression", None):
-            try:
-                from brain_research.application.context_compiler import (
-                    extract_signal_structural_fingerprint,
-                )
-
-                fp = extract_signal_structural_fingerprint(target_cand.expression)
-                rollback_key = fp or target_cand.candidate_id
-            except Exception:
-                rollback_key = target_cand.candidate_id
-        else:
-            rollback_key = target_cand.candidate_id if target_cand else "unknown"
-
-        attempts = max(
-            curr_rollback_attempts.get(rollback_key, 0),
-            curr_rollback_attempts.get(peak_cand_id, 0),
-        )
-        updated_rollback_attempts = {
-            **curr_rollback_attempts,
-            rollback_key: attempts + 1,
-        }
-        if peak_cand_id != rollback_key:
-            updated_rollback_attempts[peak_cand_id] = attempts + 1
-
-        if attempts >= adaptive_ceiling:
-            reason_str = f"ADAPTIVE_PEAK_ROLLBACK_CIRCUIT_BREAKER_TRIGGERED: ceiling={adaptive_ceiling}"
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                reason=reason_str,
-                peak_candidate_id=peak_cand_id,
-                attempts=attempts,
-                ceiling=adaptive_ceiling,
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                    "research_decision_reason": reason_str,
-                    "candidate_batch": [],
-                    "candidate_queue": [],
-                    "next_candidate_queued": False,
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "candidate": cast(Any, None),
-                    "candidate_id": cast(Any, None),
-                    "iteration_id": next_iteration_id(current.iteration_id),
-                    "peak_candidate_rollback_attempts": updated_rollback_attempts,
-                    "reflection_directives": [],
-                    "diagnostic_culprits": [],
-                    "failure_context": None,
-                    "status": _resolve_status_for_running(current),
-                }
-            )
-            return output
-        curr_rollback_attempts = updated_rollback_attempts
-
-    if target_cand is None:
-        if current.candidate_queue:
-            compiler = ExpressionCompiler(current.catalog or default_catalog())
-            valid_queue = [
-                AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-                for q in current.candidate_queue
-                if compiler.validate(
-                    (
-                        AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-                    ).expression
-                ).valid
-            ]
-            if valid_queue:
-                next_cand = valid_queue[0]
-                output = _with_event(
-                    current,
-                    "research_decision",
-                    "DECISION_MADE",
-                    decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                    reason="EXPLORE_REMAINING_QUEUE_CANDIDATE",
-                    candidate_id=next_cand.candidate_id,
-                )
-                output.update(
-                    {
-                        "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                        "research_decision_reason": "EXPLORE_REMAINING_QUEUE_CANDIDATE",
-                        "candidate": next_cand.model_dump(mode="json"),
-                        "candidate_id": next_cand.candidate_id,
-                        "candidate_batch": [],
-                        "candidate_queue": [
-                            c.model_dump(mode="json")
-                            if hasattr(c, "model_dump")
-                            else cast(dict[str, Any], c)
-                            for c in valid_queue[1:]
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "next_candidate_queued": True,
-                        "iteration_id": next_iteration_id(current.iteration_id),
-                        "peak_candidate_rollback_attempts": curr_rollback_attempts,
-                        "status": _resolve_status_for_running(current),
-                    }
-                )
-                return output
-
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="NO_TARGET_CANDIDATE_AVAILABLE",
-        )
-        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
-        output["research_decision_reason"] = "NO_TARGET_CANDIDATE_AVAILABLE"
-        output["candidate_batch"] = []
-        output["candidate_queue"] = []
-        output["next_candidate_queued"] = False
-        output["reflection_directives"] = []
-        output["diagnostic_culprits"] = []
-        output["failure_context"] = None
-        output["status"] = _resolve_status_for_running(current)
-        return output
-
-    # ADR-156: Anti-Premature Refinement
-    # If both current candidate and peak candidate have sub-viable signal (Sharpe < 0.70),
-    # do NOT waste LLM tokens and risk non-linear overfitting via premature refinement.
-    # Pivot to NEW_HYPOTHESIS instead unless a specific peak candidate is being rolled back.
-    refl_chosen = getattr(reflection_decision, "chosen_decision", None)
-    active_hyp_id = (
-        getattr(current.current_hypothesis, "hypothesis_id", "")
-        if current.current_hypothesis
-        else ""
-    )
-    batch_cand_ids = {
-        getattr(bc, "candidate_id", None)
-        or (bc.get("candidate_id") if isinstance(bc, dict) else None)
-        for bc in (current.candidate_batch or [])
-    }
-    prior_hyp_exp_count = (
-        sum(
-            1
-            for e in (current.experiments or [])
-            if (
-                getattr(e, "hypothesis_id", "")
-                or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
-            )
-            == active_hyp_id
-            and (
-                (
-                    getattr(getattr(e, "candidate", None), "candidate_id", None)
-                    if not isinstance(e, dict)
-                    else (e.get("candidate") or {}).get("candidate_id")
-                )
-                not in batch_cand_ids
-            )
-        )
-        if active_hyp_id
-        else 0
-    )
-    has_current_batch_exp = bool(
-        active_hyp_id
-        and any(
-            (
-                getattr(e, "hypothesis_id", "")
-                or (e.get("hypothesis_id", "") if isinstance(e, dict) else "")
-            )
-            == active_hyp_id
-            for e in (current.experiments or [])
-        )
-    )
-    hyp_exp_count = prior_hyp_exp_count + (
-        1 if has_current_batch_exp and batch_cand_ids else 0
-    )
-    if not batch_cand_ids and active_hyp_id:
-        hyp_exp_count = prior_hyp_exp_count
-    from brain_research.config import load_settings
-
-    settings = getattr(current, "settings", None) or load_settings()
-    min_continuation_attempts = getattr(
-        settings, "hypothesis_min_continuation_attempts", 2
-    )
-
-    if (
-        refl_chosen
-        in (ExperimentDecision.CONTINUE_HYPOTHESIS.value, "CONTINUE_HYPOTHESIS")
-        and curr_sharpe < 0.70
-        and peak_sharpe < 0.70
-        and not is_peak_rollback
-        and hyp_exp_count >= min_continuation_attempts
-    ):
-        reason_str = f"SUB_THRESHOLD_SHARPE_PIVOT_NEW_HYPOTHESIS: peak={peak_sharpe:.2f}, curr={curr_sharpe:.2f} < 0.70"
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason=reason_str,
-            peak_sharpe=peak_sharpe,
-            curr_sharpe=curr_sharpe,
-        )
-        output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
-        output["research_decision_reason"] = reason_str
-        output["candidate_batch"] = []
-        output["candidate_queue"] = []
-        output["next_candidate_queued"] = False
-        output["reflection_directives"] = []
-        output["diagnostic_culprits"] = []
-        output["failure_context"] = None
-        output["allocation_contract"] = {}
-        output["field_intent_map"] = None
-        output["selected_prompt_fields"] = []
-        output["hypothesis_card"] = None
-        output["candidate"] = None
-        output["candidate_id"] = None
-        output["status"] = _resolve_status_for_running(current)
-        return output
-
-    # Cross-hypothesis continuation requires a fresh, fully bound contract.
-    # Never partially restore an old hypothesis under the current allocation.
-    active_hypothesis = current.current_hypothesis
-    target_hyp_id = getattr(target_cand, "hypothesis_id", None) if target_cand else None
-    if (
-        target_hyp_id
-        and active_hypothesis
-        and (active_hypothesis.hypothesis_id != target_hyp_id)
-    ):
-        output = _with_event(
-            current,
-            "research_decision",
-            "TARGET_HYPOTHESIS_MISMATCH",
-            target_candidate_id=target_cand.candidate_id if target_cand else None,
-            target_hypothesis_id=target_hyp_id,
-        )
-        output["status"] = "BLOCKED"
-        output["research_decision_reason"] = "TARGET_HYPOTHESIS_MISMATCH"
-        return output
-
-    target_simulation = current.simulation
-    target_evaluation = current.evaluation
-    if target_cand.candidate_id != getattr(current.candidate, "candidate_id", None):
-        target_experiment = next(
-            (
-                exp
-                for exp in reversed(current.experiments)
-                if exp.candidate
-                and exp.candidate.candidate_id == target_cand.candidate_id
-            ),
-            None,
-        )
-        target_simulation = target_experiment.simulation if target_experiment else None
-        target_evaluation = target_experiment.evaluation if target_experiment else None
-    if target_simulation and target_simulation.candidate_id != target_cand.candidate_id:
-        target_simulation = None
-    if target_evaluation and target_evaluation.candidate_id != target_cand.candidate_id:
-        target_evaluation = None
-
-    # Invoke Modeler (AlphaRefiner)
-    refined_candidates: list[AlphaCandidate] = []
-    if _run_budget_expired(current):
-        logger.info(
-            "Run duration budget expired before candidate refinement (limit=%ds); skipping LLM refinement.",
-            current.policy.limits.max_duration_seconds,
-        )
-    else:
-        if hasattr(active_agent, "refine_with_strategic_directive"):
-            try:
-                refined_candidates = active_agent.refine_with_strategic_directive(
-                    decision=reflection_decision,
-                    target_candidate=target_cand,
-                    simulation=target_simulation,
-                    evaluation=target_evaluation,
-                    failed_checks=target_simulation.checks
-                    if target_simulation
-                    else None,
-                    rejection_reasons=target_evaluation.rejection_reasons
-                    if target_evaluation
-                    else None,
-                    hypothesis=active_hypothesis,
-                    packet=current.research_packet,
-                    policy=current.policy,
-                    excluded_expressions=current.excluded_expressions,
-                    excluded_field_names=current.excluded_field_names,
-                    reflection_directives=current.reflection_directives,
-                    diagnostic_culprits=current.diagnostic_culprits,
-                    quarantined_fields=current.quarantined_fields,
-                )
-                if not isinstance(refined_candidates, list) or not all(
-                    isinstance(c, AlphaCandidate) for c in refined_candidates
-                ):
-                    refined_candidates = []
-            except Exception:
-                refined_candidates = []
-
-        if not refined_candidates and hasattr(
-            active_agent, "refine_candidate_with_llm"
-        ):
-            try:
-                refined_candidates = active_agent.refine_candidate_with_llm(
-                    candidate=target_cand,
-                    simulation=target_simulation,
-                    evaluation=target_evaluation,
-                    hypothesis=active_hypothesis,
-                    packet=current.research_packet,
-                    policy=current.policy,
-                    excluded_expressions=current.excluded_expressions,
-                    excluded_field_names=current.excluded_field_names,
-                    reflection_directives=current.reflection_directives,
-                    diagnostic_culprits=current.diagnostic_culprits,
-                    quarantined_fields=current.quarantined_fields,
-                )
-                if not isinstance(refined_candidates, list) or not all(
-                    isinstance(c, AlphaCandidate) for c in refined_candidates
-                ):
-                    refined_candidates = []
-            except Exception:
-                refined_candidates = []
-
-    # Check if current evaluated candidate is viable for optimization before consuming queue
-    sim_m = current.simulation.metrics if current.simulation else {}
-    eval_sh = float(
-        (current.evaluation.scorecard if current.evaluation else {}).get(
-            "sharpe", sim_m.get("sharpe", 0.0)
-        )
-        or 0.0
-    )
-    eval_fit = float(
-        (current.evaluation.scorecard if current.evaluation else {}).get(
-            "fitness", sim_m.get("fitness", 0.0)
-        )
-        or 0.0
-    )
-    cand_pnl = float(sim_m.get("pnl", 0.0) or 0.0)
-    cand_to = float(sim_m.get("turnover", 1.0) or 1.0)
-    target_sh = resolve_policy_thresholds(current.evaluation_policy).min_sharpe
-    near_pass_threshold = target_sh * 0.95
-
-    curr_cid = (
-        getattr(current.candidate, "candidate_id", None) if current.candidate else None
-    )
-    opt_rep = state.get("optimization_report")
-    has_candidate_optimized = bool(
-        (isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid)
-        or (
-            current.candidate is not None
-            and getattr(current.candidate, "is_optimized", False)
-        )
-    )
-
-    has_subuniverse_failure = bool(
-        current.evaluation
-        and any(
-            "SUB_UNIVERSE" in str(r).upper()
-            for r in (current.evaluation.rejection_reasons or [])
-        )
-    )
-
-    # ADR-185: Absolute Priority for Passed Candidates.
-    # If the current candidate or any candidate in recent experiments PASSED all criteria
-    # (Sharpe >= 1.25, Fitness >= 1.00, 0 failed checks), PROMOTE IT DIRECTLY!
-    # Do NOT mutate, do NOT route to optimizer, and do NOT replace it with an inferior variant.
-    winning_cand: AlphaCandidate | None = None
-    winning_sim: Any = None
-    winning_eval: Any = None
-    if current.candidate and current.evaluation and current.evaluation.passed:
-        winning_cand = current.candidate
-        winning_sim = current.simulation
-        winning_eval = current.evaluation
-    else:
-        for exp in reversed(current.experiments or []):
-            if (
-                exp.candidate
-                and exp.evaluation
-                and getattr(exp.evaluation, "passed", False)
-            ):
-                winning_cand = exp.candidate
-                winning_sim = exp.simulation
-                winning_eval = exp.evaluation
-                break
-
-    if winning_cand is not None:
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.PROMOTE.value,
-            reason="CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION",
-            candidate_id=winning_cand.candidate_id,
-        )
-        output.update(
-            {
-                "research_decision": ExperimentDecision.PROMOTE.value,
-                "research_decision_reason": "CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION",
-                "candidate": winning_cand.model_dump(mode="json"),
-                "candidate_id": winning_cand.candidate_id,
-                "status": _resolve_status_for_running(current),
-            }
-        )
-        if winning_sim is not None:
-            output["simulation"] = (
-                winning_sim.model_dump(mode="json")
-                if hasattr(winning_sim, "model_dump")
-                else winning_sim
-            )
-        if winning_eval is not None:
-            output["evaluation"] = (
-                winning_eval.model_dump(mode="json")
-                if hasattr(winning_eval, "model_dump")
-                else winning_eval
-            )
-        return output
-
-    cand_expr = current.candidate.expression if current.candidate else ""
-    motif_sig = compute_motif_signature(cand_expr)
-    motif_attempts = dict(current.motif_attempts or {})
-    motif_count = motif_attempts.get(motif_sig, 0) if motif_sig else 0
-
-    # ADR-196: Motif Stagnation Circuit Breaker
-    # If the same structural motif has been attempted/optimized >= 2 times and candidate did not pass,
-    # break the endless mutation/optimizer loop and force NEW_HYPOTHESIS.
-    if motif_sig and motif_count >= 2:
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-            reason="MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-            candidate_id=current.candidate.candidate_id if current.candidate else None,
-        )
-        output.update(
-            {
-                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                "research_decision_reason": "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-                "candidate": current.candidate.model_dump(mode="json")
-                if current.candidate
-                else None,
-                "candidate_id": current.candidate.candidate_id
-                if current.candidate
-                else None,
-                "motif_attempts": motif_attempts,
-                "status": _resolve_status_for_running(current),
-            }
-        )
-        return output
-
-    is_candidate_viable_for_opt = bool(
-        current.candidate
-        and current.evaluation
-        and not has_candidate_optimized
-        and not has_subuniverse_failure
-        and (
-            eval_sh >= 1.20
-            or eval_sh >= near_pass_threshold
-            or (eval_sh >= 1.25 and eval_fit >= 0.70 and cand_to <= 0.45)
-            or (cand_pnl >= 1_000_000.0 and eval_sh >= 1.00)
-            or (
-                cand_pnl > 1_000_000.0
-                and eval_sh >= target_sh * 0.5
-                and cand_to <= 0.35
-            )
-        )
-    )
-
-    if is_candidate_viable_for_opt:
-        updated_motif_attempts = dict(motif_attempts)
-        if motif_sig:
-            updated_motif_attempts[motif_sig] = motif_count + 1
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-            reason="NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
-            candidate_id=current.candidate.candidate_id if current.candidate else None,
-        )
-        # ADR-180: Single Source of Truth for Refinement.
-        # Preserve 100% of refined_candidates generated by Modeler into candidate_batch/queue
-        # so they are inherited by the optimizer rather than thrown away and re-generated.
-        preserved_batch = (
-            [c.model_dump(mode="json") for c in refined_candidates]
-            if refined_candidates
-            else []
-        )
-        # ADR-190: Preserve the evaluated near-pass candidate for optimizer
-        # and queue ALL refined_candidates for optimizer inheritance.
-        preserved_queue = (
-            [c.model_dump(mode="json") for c in refined_candidates]
-            + [
-                c.model_dump(mode="json")
-                if hasattr(c, "model_dump")
-                else cast(dict[str, Any], c)
-                for c in current.candidate_queue
-            ]
-            if refined_candidates
-            else [
-                c.model_dump(mode="json")
-                if hasattr(c, "model_dump")
-                else cast(dict[str, Any], c)
-                for c in current.candidate_queue
-            ]
-        )
-        active_target_cand = current.candidate
-        output.update(
-            {
-                "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                "research_decision_reason": "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER",
-                "candidate": active_target_cand.model_dump(mode="json")
-                if active_target_cand
-                else None,
-                "candidate_id": active_target_cand.candidate_id
-                if active_target_cand
-                else None,
-                "candidate_batch": preserved_batch,
-                "candidate_queue": preserved_queue,
-                "submission_request": cast(Any, None),
-                "next_candidate_queued": False,
-                "motif_attempts": updated_motif_attempts,
-                "status": _resolve_status_for_running(current),
-            }
-        )
-        return output
-
-    refl_chosen = getattr(reflection_decision, "chosen_decision", None)
-    refl_chosen_val = (
-        refl_chosen.value
-        if refl_chosen is not None and hasattr(refl_chosen, "value")
-        else str(refl_chosen or "")
-    ).upper()
-    is_directional_pivot = refl_chosen_val in (
-        "ORTHOGONAL_PIVOT",
-        "REMAP_FIELDS",
-        "NEW_HYPOTHESIS",
-        "ABANDON",
-    )
-
-    # If strategist explicitly chose a directional pivot, do not resurrect failed candidates from stale queue (ADR-209)
-    if is_directional_pivot and not refined_candidates:
-        reason_str = f"STRATEGIST_CHOSE_{refl_chosen_val}"
-        decision_target = (
-            "REMAP_FIELDS"
-            if refl_chosen_val == "REMAP_FIELDS"
-            else (
-                "ORTHOGONAL_PIVOT"
-                if refl_chosen_val == "ORTHOGONAL_PIVOT"
-                else (
-                    ExperimentDecision.NEW_HYPOTHESIS.value
-                    if refl_chosen_val == "NEW_HYPOTHESIS"
-                    else ExperimentDecision.ABANDON.value
-                )
-            )
-        )
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=decision_target,
-            reason=reason_str,
-            economic_diagnosis=reflection_decision.economic_diagnosis,
-        )
-        output.update(
-            {
-                "research_decision": decision_target,
-                "research_decision_reason": reason_str,
-                "candidate_batch": [],
-                "candidate_queue": [],
-                "next_candidate_queued": False,
-                "status": _resolve_status_for_running(current),
-            }
-        )
-        return output
-
-    # If candidate_queue has remaining items and refinement produced no new candidates, consume queue
-    if not is_directional_pivot and not refined_candidates and current.candidate_queue:
-        compiler = ExpressionCompiler(current.catalog or default_catalog())
-        valid_queue = [
-            AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-            for q in current.candidate_queue
-            if compiler.validate(
-                (
-                    AlphaCandidate.model_validate(q) if isinstance(q, dict) else q
-                ).expression
-            ).valid
-        ]
-        if valid_queue:
-            next_cand = valid_queue[0]
-            output = _with_event(
-                current,
-                "research_decision",
-                "DECISION_MADE",
-                decision=ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                reason="EXPLORE_REMAINING_QUEUE_CANDIDATE",
-                candidate_id=next_cand.candidate_id,
-            )
-            output.update(
-                {
-                    "research_decision": ExperimentDecision.CONTINUE_HYPOTHESIS.value,
-                    "research_decision_reason": "EXPLORE_REMAINING_QUEUE_CANDIDATE",
-                    "candidate": next_cand.model_dump(mode="json"),
-                    "candidate_id": next_cand.candidate_id,
-                    "candidate_batch": [],
-                    "candidate_queue": [
-                        c.model_dump(mode="json")
-                        if hasattr(c, "model_dump")
-                        else cast(dict[str, Any], c)
-                        for c in valid_queue[1:]
-                    ],
-                    "simulation": cast(Any, None),
-                    "evaluation": cast(Any, None),
-                    "submission_request": cast(Any, None),
-                    "next_candidate_queued": True,
-                    "iteration_id": next_iteration_id(current.iteration_id),
-                    "peak_candidate_rollback_attempts": curr_rollback_attempts,
-                    "status": _resolve_status_for_running(current),
-                }
-            )
-            return output
-
-    if refined_candidates:
-        primary_candidate = refined_candidates[0]
-        rest_candidates = refined_candidates[1:]
-        output = _with_event(
-            current,
-            "research_decision",
-            "DECISION_MADE",
-            decision=ExperimentDecision.MUTATE_CANDIDATE.value,
-            reason="LLM_REFINED_CORE_EXPRESSION",
-            original_candidate_id=target_cand.candidate_id,
-            remediation_count=len(refined_candidates),
-            economic_diagnosis=reflection_decision.economic_diagnosis,
-            chosen_decision=(
-                reflection_decision.chosen_decision.value
-                if hasattr(reflection_decision.chosen_decision, "value")
-                else str(reflection_decision.chosen_decision)
-            ),
-        )
-
-        output.update(
-            {
-                "research_decision": ExperimentDecision.MUTATE_CANDIDATE.value,
-                "research_decision_reason": "LLM_REFINED_CORE_EXPRESSION",
-                "candidate": primary_candidate.model_dump(mode="json"),
-                "candidate_id": primary_candidate.candidate_id,
-                "candidate_batch": [
-                    c.model_dump(mode="json") for c in refined_candidates
-                ],
-                "candidate_queue": (
-                    lambda: [
-                        *[
-                            c.model_dump(mode="json")
-                            if hasattr(c, "model_dump")
-                            else cast(dict[str, Any], c)
-                            for c in rest_candidates
-                        ],
-                        *(
-                            []
-                            if is_directional_pivot
-                            else [
-                                (
-                                    c.model_dump(mode="json")
-                                    if hasattr(c, "model_dump")
-                                    else cast(dict[str, Any], c)
-                                )
-                                for c in current.candidate_queue
-                                if (
-                                    c.candidate_id
-                                    if isinstance(c, AlphaCandidate)
-                                    else (
-                                        c.get("candidate_id")
-                                        if isinstance(c, dict)
-                                        else None
-                                    )
-                                )
-                                not in {
-                                    disp.candidate_id
-                                    for disp in getattr(
-                                        reflection_decision, "batch_dispositions", []
-                                    )
-                                    if getattr(disp, "disposition", "") == "DISCARD"
-                                }
-                                and (
-                                    active_hypothesis is None
-                                    or (
-                                        c.hypothesis_id
-                                        if isinstance(c, AlphaCandidate)
-                                        else (
-                                            c.get("hypothesis_id")
-                                            if isinstance(c, dict)
-                                            else None
-                                        )
-                                    )
-                                    == getattr(active_hypothesis, "hypothesis_id", None)
-                                )
-                            ]
-                        ),
-                    ]
-                )(),
-                "current_hypothesis": (
-                    active_hypothesis.model_dump(mode="json")
-                    if isinstance(active_hypothesis, ResearchHypothesis)
-                    else (
-                        active_hypothesis
-                        if isinstance(active_hypothesis, dict)
-                        else None
-                    )
-                ),
-                "simulation": None,
-                "evaluation": None,
-                "optimization_report": None,
-                "robustness_report": None,
-                "submission_request": cast(Any, None),
-                "parent_candidate": (
-                    target_cand.model_dump(mode="json")
-                    if hasattr(target_cand, "model_dump")
-                    else cast(dict[str, Any] | None, target_cand)
-                ),
-                "next_candidate_queued": True,
-                "status": _resolve_status_for_running(current),
-                "workflow_mode": "exploitation",
-                "consecutive_jump_failures": 0,
-                "iteration_id": next_iteration_id(current.iteration_id),
-                "peak_candidate_rollback_attempts": curr_rollback_attempts,
-            }
-        )
-        return output
-
-    output = _with_event(
-        current,
-        "research_decision",
-        "DECISION_MADE",
-        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-        reason="REFINEMENT_PRODUCED_NO_CANDIDATES",
-    )
-    output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
-    output["research_decision_reason"] = "REFINEMENT_PRODUCED_NO_CANDIDATES"
-    output["candidate_batch"] = []
-    output["candidate_queue"] = []
-    output["next_candidate_queued"] = False
-    output["simulation"] = cast(Any, None)
-    output["evaluation"] = cast(Any, None)
-    output["submission_request"] = cast(Any, None)
-    output["iteration_id"] = next_iteration_id(current.iteration_id)
-    output["reflection_directives"] = []
-    output["diagnostic_culprits"] = []
-    output["failure_context"] = None
-    output["status"] = _resolve_status_for_running(current)
-    return output
+    return _ResearchDecisionStage(alpha_agent, planner).run(state)
 
 
 def _research_decision_impl(
