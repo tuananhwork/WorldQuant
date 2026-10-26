@@ -10,7 +10,11 @@ from brain_research.application.generation import _build_prior_feedback
 from brain_research.application.planner import ExperimentPlanner
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.memory_semantic import build_memory_signature, compute_dense_embedding, normalize_category_str
+from brain_research.domain.memory_semantic import (
+    build_memory_signature,
+    compute_dense_embedding,
+    normalize_category_str,
+)
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,

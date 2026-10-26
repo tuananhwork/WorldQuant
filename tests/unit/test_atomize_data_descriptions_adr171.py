@@ -1,4 +1,6 @@
-from brain_research.application.context_compiler_vector import _atomize_data_descriptions
+from brain_research.application.context_compiler_vector import (
+    _atomize_data_descriptions,
+)
 
 
 def test_atomize_data_descriptions_splits_conjunctions():

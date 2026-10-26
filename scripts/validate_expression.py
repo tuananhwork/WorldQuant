@@ -29,7 +29,7 @@ from brain_research.persistence.models import (  # noqa: E402
     SimulationRecord,
     SubmissionOperationRecord,
 )
-from brain_research.persistence.runtime import create_runtime_engine  # noqa: E402
+from brain_research.persistence.runtime_support import create_runtime_engine
 from brain_research.persistence.simulation_cache import (
     compute_ast_fingerprint,  # noqa: E402
 )

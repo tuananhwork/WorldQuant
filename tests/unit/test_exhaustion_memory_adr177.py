@@ -7,8 +7,15 @@ Verifies:
 4. Strict compliance with LLM_PROMPT_RULES.md (English-only, no sample alphas, no prescriptive code).
 """
 
-from brain_research.application.generation.feedback import analyze_field_cluster_exhaustion, build_field_exhaustion_feedback, lint_prompt_compliance
-from brain_research.application.generation.feedback_prior import _format_compact_experiment_feedback, extract_expression_field_tokens
+from brain_research.application.generation.feedback import (
+    analyze_field_cluster_exhaustion,
+    build_field_exhaustion_feedback,
+    lint_prompt_compliance,
+)
+from brain_research.application.generation.feedback_prior import (
+    _format_compact_experiment_feedback,
+    extract_expression_field_tokens,
+)
 
 
 def test_extract_expression_field_tokens():

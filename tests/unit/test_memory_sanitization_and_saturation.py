@@ -8,7 +8,9 @@ Tests TDD requirements for Decision 33 and Dual-Band Memory Sanitization:
 """
 
 from brain_research.application.context_compiler import compress_correlation_feedback
-from brain_research.application.context_compiler_compression import extract_negative_patterns
+from brain_research.application.context_compiler_compression import (
+    extract_negative_patterns,
+)
 from brain_research.application.generation import (
     RelevantMemoryItem,
     _build_prior_feedback,

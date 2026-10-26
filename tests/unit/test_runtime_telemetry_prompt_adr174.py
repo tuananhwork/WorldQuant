@@ -8,7 +8,9 @@ Verifies:
 """
 
 from brain_research.application.generation.feedback import lint_prompt_compliance
-from brain_research.application.generation.feedback_prior import _format_compact_experiment_feedback
+from brain_research.application.generation.feedback_prior import (
+    _format_compact_experiment_feedback,
+)
 from brain_research.application.generation.formatting import (
     _format_prompt_fields,
 )

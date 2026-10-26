@@ -16,8 +16,17 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
-from brain_research.application.context_compiler import bound_excluded_expressions, build_dynamic_exploration_guidance, compress_correlation_feedback, compress_research_evidence, retrieve_semantic_fields
-from brain_research.application.context_compiler_compression import clean_evidence_text, extract_signal_structural_fingerprint
+from brain_research.application.context_compiler import (
+    bound_excluded_expressions,
+    build_dynamic_exploration_guidance,
+    compress_correlation_feedback,
+    compress_research_evidence,
+    retrieve_semantic_fields,
+)
+from brain_research.application.context_compiler_compression import (
+    clean_evidence_text,
+    extract_signal_structural_fingerprint,
+)
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import (
     BrainCatalog,

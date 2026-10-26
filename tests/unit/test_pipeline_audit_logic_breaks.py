@@ -37,7 +37,10 @@ from brain_research.graph.nodes.evaluation_nodes import (
 )
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.persistence_nodes import _persist_memory
-from brain_research.graph.nodes.persistence_routes import _route_after_persist, _route_after_research_decision
+from brain_research.graph.nodes.persistence_routes import (
+    _route_after_persist,
+    _route_after_research_decision,
+)
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
@@ -1316,7 +1319,9 @@ def test_trace4_finding_budget_expired_routes_to_persist_memory_after_decision()
     from datetime import datetime, timedelta, timezone
 
     from brain_research.domain.models import PolicySnapshot, RunLimits
-    from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
+    from brain_research.graph.nodes.persistence_routes import (
+        _route_after_research_decision,
+    )
 
     expired_started = datetime.now(timezone.utc) - timedelta(seconds=3700)
     policy = PolicySnapshot(

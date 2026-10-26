@@ -26,7 +26,7 @@ from brain_research.persistence.models import (  # noqa: E402
     EvaluationRecord,
     SimulationRecord,
 )
-from brain_research.persistence.runtime import create_runtime_engine  # noqa: E402
+from brain_research.persistence.runtime_support import create_runtime_engine
 
 
 def calculate_metric_stats(values: list[float]) -> dict[str, Any]:

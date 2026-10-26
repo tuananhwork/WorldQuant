@@ -24,13 +24,8 @@ from brain_research.persistence.models import (  # noqa: E402
     RunLeaseRecord,
     RunRecord,
 )
-from brain_research.persistence.runtime import (  # noqa: E402
-    EmergencyStop,
-    PauseControl,
-    PolicyApproval,
-    create_runtime_engine,
-    utc_now,
-)
+from brain_research.persistence.runtime import EmergencyStop, PauseControl, PolicyApproval, utc_now
+from brain_research.persistence.runtime_support import create_runtime_engine
 
 
 def get_system_health() -> dict[str, Any]:

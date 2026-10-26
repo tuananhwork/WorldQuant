@@ -29,7 +29,10 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.nodes.expression_nodes import _dedupe
-from brain_research.graph.nodes.persistence_routes import _route_after_persist, _route_after_research_decision
+from brain_research.graph.nodes.persistence_routes import (
+    _route_after_persist,
+    _route_after_research_decision,
+)
 from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 from brain_research.graph.state import GraphStateModel
 

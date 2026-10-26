@@ -22,8 +22,15 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.graph.nodes.decision_nodes import _research_decision_impl
-from brain_research.graph.nodes.persistence_nodes import _persist_memory, _route_after_optimize
-from brain_research.graph.nodes.persistence_routes import _route_after_manager, _route_after_persist, _route_after_research_decision
+from brain_research.graph.nodes.persistence_nodes import (
+    _persist_memory,
+    _route_after_optimize,
+)
+from brain_research.graph.nodes.persistence_routes import (
+    _route_after_manager,
+    _route_after_persist,
+    _route_after_research_decision,
+)
 from brain_research.graph.state import GraphState, initial_state
 
 

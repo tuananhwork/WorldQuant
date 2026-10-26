@@ -10,7 +10,9 @@ Verifies:
 from unittest.mock import MagicMock
 
 from brain_research.application.generation.feedback import lint_prompt_compliance
-from brain_research.application.generation.feedback_prior import _format_compact_experiment_feedback
+from brain_research.application.generation.feedback_prior import (
+    _format_compact_experiment_feedback,
+)
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.ast.stabilizers import stabilize_unstable_denominators

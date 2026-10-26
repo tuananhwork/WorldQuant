@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from brain_research.application.context_compiler import compress_correlation_feedback, compress_research_evidence
-from brain_research.application.context_compiler_compression import truncate_at_sentence_boundary
+from brain_research.application.context_compiler import (
+    compress_correlation_feedback,
+    compress_research_evidence,
+)
+from brain_research.application.context_compiler_compression import (
+    truncate_at_sentence_boundary,
+)
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
