@@ -11,13 +11,6 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.ast.genetic import (
-    ast_crossover,
-    ast_node_replacement,
-    ast_operator_perturbation,
-    ast_subtree_mutation,
-    exploration_jump,
-)
 from brain_research.domain.ast.node import ASTNode
 from brain_research.domain.ast.parser import (
     _detect_group_call,
@@ -644,49 +637,6 @@ class TransformationLibrary:
     ) -> list[str]:
         """Generate parametric variants for near-pass candidates."""
         return remediate_near_pass_candidate(expression, metrics, catalog=self.catalog)
-
-    def ast_crossover(
-        self, parent1: str, parent2: str, max_offspring: int = 6
-    ) -> list[str]:
-        """Perform AST Subtree Crossover between two parent expressions."""
-        return ast_crossover(
-            parent1, parent2, catalog=self.catalog, max_offspring=max_offspring
-        )
-
-    def ast_subtree_mutation(self, expression: str, max_variants: int = 6) -> list[str]:
-        """Perform AST Subtree Mutation replacing a subtree with a catalog-compatible alternative."""
-        return ast_subtree_mutation(
-            expression, catalog=self.catalog, max_variants=max_variants
-        )
-
-    def ast_node_replacement(
-        self, expression: str, target: str, replacement: str
-    ) -> str:
-        """Replace a specific AST node or subtree in expression with replacement."""
-        return ast_node_replacement(
-            expression, target, replacement, catalog=self.catalog
-        )
-
-    def ast_operator_perturbation(self, expression: str) -> list[str]:
-        """Perturb compatible operators in the expression AST."""
-        return ast_operator_perturbation(expression, catalog=self.catalog)
-
-    def exploration_jump(
-        self,
-        expression: str,
-        unexplored_field: str | None = None,
-        *,
-        operator: str | None = None,
-        window: int | None = None,
-    ) -> str:
-        """Inject an orthogonal factor into expression to escape local optima stagnation."""
-        return exploration_jump(
-            expression,
-            unexplored_field=unexplored_field,
-            catalog=self.catalog,
-            operator=operator,
-            window=window,
-        )
 
 
 class SubUniverseStabilizer:

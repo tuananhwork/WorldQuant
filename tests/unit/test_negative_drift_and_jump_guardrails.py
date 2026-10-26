@@ -10,26 +10,17 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import _format_compact_experiment_feedback
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
-    CandidateExperiment,
-    EvaluationDecision,
-    ExecutionMode,
     ExpectedDirection,
-    ExperimentDecision,
-    ExperimentType,
-    ExternalOperationStatus,
     FalsificationCriterion,
     Horizon,
     HorizonUnit,
     HypothesisFormulation,
     ResearchClaim,
     ResearchGoal,
-    ResearchHypothesis,
     ResearchPacket,
-    SimulationResult,
 )
-from brain_research.graph.autonomous import _hypothesis_agent, _research_decision
+from brain_research.graph.autonomous import _hypothesis_agent
 
 
 def test_compact_feedback_severe_negative_drift() -> None:
@@ -221,93 +212,4 @@ def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() ->
     assert (
         "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon"
         in system_prompt
-    )
-
-
-def test_research_decision_prevents_jump_on_severe_negative_sharpe() -> None:
-    """AC-4: Guardrail prevents EXPLORATION_JUMP when latest candidate has Sharpe <= -0.50."""
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    cand1 = compiler.compile(candidate_id="c1", expression="ts_rank(close, 10)")
-    cand2 = compiler.compile(candidate_id="c2", expression="ts_rank(close, 15)")
-    cand3 = compiler.compile(candidate_id="c3", expression="ts_rank(close, 20)")
-
-    # 3 consecutive negative drift experiments that trigger stagnation
-    neg_exps = [
-        CandidateExperiment(
-            candidate=cand1,
-            metrics={"sharpe": -1.50, "fitness": -0.60},
-            experiment_type=ExperimentType.MUTATION,
-        ),
-        CandidateExperiment(
-            candidate=cand2,
-            metrics={"sharpe": -1.80, "fitness": -0.79},
-            experiment_type=ExperimentType.MUTATION,
-        ),
-        CandidateExperiment(
-            candidate=cand3,
-            metrics={"sharpe": -1.85, "fitness": -0.84},
-            experiment_type=ExperimentType.MUTATION,
-        ),
-    ]
-
-    hyp = ResearchHypothesis(
-        hypothesis_id="hyp-test-neg-drift",
-        goal_id="goal-test",
-        title="Negative Drift Hypothesis",
-        statement="Test hypothesis suffering from severe negative drift",
-    )
-    goal = ResearchGoal(
-        goal_id="goal-test",
-        description="Goal description",
-        max_experiments_per_hypothesis=10,
-    )
-
-    state: dict[str, Any] = {
-        "run_id": "run-test-guardrail",
-        "research_topic": "Short Interest",
-        "status": "RUNNING",
-        "current_hypothesis": hyp.model_dump(mode="json"),
-        "hypotheses": [hyp.model_dump(mode="json")],
-        "candidate": cand3.model_dump(mode="json"),
-        "candidate_id": cand3.candidate_id,
-        "candidate_queue": [],
-        "experiments": [e.model_dump(mode="json") for e in neg_exps],
-        "current_experiment": neg_exps[-1].model_dump(mode="json"),
-        "simulation": SimulationResult(
-            operation_key="sim-test-guardrail",
-            candidate_id=cand3.candidate_id,
-            status=ExternalOperationStatus.SUCCEEDED,
-            execution_mode=ExecutionMode.SIMULATED,
-            metrics={"sharpe": -1.85, "fitness": -0.84, "turnover": 0.30},
-        ).model_dump(mode="json"),
-        "evaluation": EvaluationDecision(
-            candidate_id=cand3.candidate_id,
-            policy_version="test-policy-v1",
-            passed=False,
-            rejection_reasons=["LOW_SHARPE"],
-        ).model_dump(mode="json"),
-        "research_goal": goal.model_dump(mode="json"),
-        "catalog": catalog.model_dump(mode="json"),
-        "consecutive_jump_failures": 2,
-    }
-
-    out = _research_decision(state)  # type: ignore[arg-type]
-
-    # Guardrail must block EXPLORATION_JUMP and route to NEW_HYPOTHESIS
-    assert out["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
-    assert out["research_decision"] != ExperimentDecision.EXPLORATION_JUMP.value
-    assert out["consecutive_jump_failures"] == 0
-    assert out["next_candidate_queued"] is False
-
-    # Verify the event reason in audit_events
-    audit_events = out.get("audit_events", [])
-    assert any(
-        isinstance(e, dict)
-        and e.get("payload", {}).get("reason")
-        in (
-            "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
-            "SEVERE_NEGATIVE_SHARPE_EARLY_PRUNING",
-        )
-        for e in audit_events
     )

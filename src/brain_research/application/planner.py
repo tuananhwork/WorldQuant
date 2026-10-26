@@ -43,10 +43,6 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
-from brain_research.domain.transformations import (
-    ast_crossover,
-    exploration_jump,
-)
 
 
 def detect_stagnation(
@@ -871,18 +867,7 @@ class ExperimentPlanner:
             if decision == ExperimentDecision.EXPLORATION_JUMP:
                 return _finalize(
                     self._plan_exploration_jump(
-                        plan_id,
-                        hypothesis,
-                        latest_exp,
-                        target_expr,
-                        required_fields=[
-                            field_name
-                            for binding in (
-                                field_intent_map.bindings if field_intent_map else []
-                            )
-                            for field_name in binding.selected_fields
-                        ],
-                        excluded_expressions=[e.expression for e in prior_experiments],
+                        plan_id, hypothesis, latest_exp, target_expr
                     )
                 )
 
@@ -1568,11 +1553,6 @@ class ExperimentPlanner:
             if (latest_exp and latest_exp.metrics)
             else 0.0
         )
-        sharpe = (
-            float(latest_exp.metrics.get("sharpe", 0.0) or 0.0)
-            if (latest_exp and latest_exp.metrics)
-            else 0.0
-        )
         turnover = (
             float(latest_exp.metrics.get("turnover", 1.0) or 1.0)
             if (latest_exp and latest_exp.metrics)
@@ -1585,46 +1565,8 @@ class ExperimentPlanner:
             else []
         )
         has_concentrated = any("CONCENTRATED_WEIGHT" in str(r).upper() for r in reasons)
-        is_high_pnl_or_promising = (
-            (pnl > 200000.0)
-            or (turnover < 0.10 and turnover > 0.0)
-            or (sharpe >= 0.20 and turnover < 0.15)
-            or has_concentrated
-        )
-
+        # [GUARD:PURE_LLM] The planner issues a directive only; the LLM authors the expression.
         proposed = None
-        if is_high_pnl_or_promising and target_expr:
-            pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
-            for w in (2, 4, 5, 10):
-                if re.search(pattern, target_expr):
-                    reduced_expr = re.sub(
-                        pattern, r"\g<1>(\g<2>, " + str(w) + ")", target_expr
-                    )
-                else:
-                    reduced_expr = f"ts_decay_linear({target_expr}, {w})"
-
-                cand_expr_rn = f"group_neutralize(group_rank({reduced_expr}, subindustry), subindustry)"
-                val = self.compiler.validate(cand_expr_rn)
-                if val.valid:
-                    proposed = val.normalized_expression
-                    break
-
-                cand_expr = f"group_neutralize({reduced_expr}, subindustry)"
-                val = self.compiler.validate(cand_expr)
-                if val.valid:
-                    proposed = val.normalized_expression
-                    break
-
-                cand_expr_z = f"group_zscore({reduced_expr}, subindustry)"
-                val = self.compiler.validate(cand_expr_z)
-                if val.valid:
-                    proposed = val.normalized_expression
-                    break
-
-        if not proposed:
-            mutation_expr = exploration_jump(target_expr, catalog=self.catalog)
-            val = self.compiler.validate(mutation_expr)
-            proposed = val.normalized_expression if val.valid else target_expr
 
         plan_params: dict[str, Any] = {
             "decision": ExperimentDecision.MUTATE_CANDIDATE.value,
@@ -1673,27 +1615,18 @@ class ExperimentPlanner:
         if partner_expr is None:
             partner_expr = target_expr
 
-        offspring = ast_crossover(
-            target_expr, partner_expr, catalog=self.catalog, max_offspring=3
-        )
-        proposed = (
-            offspring[0]
-            if offspring
-            else exploration_jump(target_expr, catalog=self.catalog)
-        )
-
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
-            objective="Perform AST Subtree Crossover combining parent signals to generate novel multi-factor offspring",
+            objective="Combine complementary parent signals into a novel multi-factor expression",
             experiment_type=ExperimentType.CROSSOVER,
-            proposed_expression=proposed,
+            proposed_expression=None,
             parameters={
                 "decision": ExperimentDecision.CROSSOVER.value,
                 "parent_a": target_expr,
                 "parent_b": partner_expr,
             },
-            rationale="Recombining subtrees from complementary parent alphas to escape local optima.",
+            rationale="Complementary parent alphas are supplied as context so the LLM can recombine them and escape local optima.",
             expected_information_gain=0.85,
             expected_cost=1.0,
             priority=1,
@@ -1706,25 +1639,18 @@ class ExperimentPlanner:
         hypothesis: ResearchHypothesis,
         latest_exp: Experiment | None,
         target_expr: str,
-        *,
-        required_fields: list[str] | None = None,
-        excluded_expressions: list[str] | None = None,
     ) -> ExperimentPlan:
-        allowed = list(required_fields) if required_fields else None
-        jump_expr = exploration_jump(
-            target_expr, catalog=self.catalog, allowed_fields=allowed
-        )
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
-            objective="Execute Exploration Jump: inject orthogonal factor to escape local optima stagnation",
+            objective="Execute Exploration Jump: introduce an orthogonal factor to escape local optima stagnation",
             experiment_type=ExperimentType.EXPLORATION_JUMP,
-            proposed_expression=jump_expr,
+            proposed_expression=None,
             parameters={
                 "decision": ExperimentDecision.EXPLORATION_JUMP.value,
                 "stagnation_escaped": True,
             },
-            rationale="Alpha Sharpe stagnated over 3 consecutive mutations (< 0.05 gain). Injected orthogonal factor from catalog.",
+            rationale="Alpha Sharpe stagnated over 3 consecutive mutations (< 0.05 gain). The LLM is directed to introduce an orthogonal factor.",
             expected_information_gain=0.90,
             expected_cost=1.0,
             priority=1,

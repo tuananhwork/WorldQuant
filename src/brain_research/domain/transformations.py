@@ -1,9 +1,8 @@
-"""AST transformations, genetic recombine, root sanitizers, and denominator stabilizers facade."""
+"""AST transformations, root sanitizers, and denominator stabilizers facade."""
 
 from __future__ import annotations
 
 from brain_research.domain.ast import (
-    ASTGeneticEngine,
     ASTNode,
     SubUniverseStabilizer,
     TransformationLibrary,
@@ -17,11 +16,6 @@ from brain_research.domain.ast import (
     _is_already_stabilized_denom,
     apply_delta_to_ast_fields,
     apply_metric_remediation,
-    ast_crossover,
-    ast_node_replacement,
-    ast_operator_perturbation,
-    ast_structural_mutation,
-    ast_subtree_mutation,
     auto_patch_safe_denominators,
     canonical_simulation_request_identity,
     classify_component_role,
@@ -29,7 +23,6 @@ from brain_research.domain.ast import (
     convert_subtractions_to_financial_ratios,
     decompose_signal_components,
     estimate_turnover_risk,
-    exploration_jump,
     extract_denominator_components,
     extract_expression_root_signature,
     extract_expression_skeleton,
@@ -38,7 +31,6 @@ from brain_research.domain.ast import (
     generate_near_miss_parameter_variants,
     get_ast_depth,
     has_division_operator,
-    has_inner_subtree_mutation,
     has_unconstrained_divide,
     is_canonical_trap_skeleton,
     is_complex_subtree,
@@ -61,7 +53,6 @@ from brain_research.domain.ast import (
 )
 
 __all__ = [
-    "ASTGeneticEngine",
     "ASTNode",
     "SubUniverseStabilizer",
     "TransformationLibrary",
@@ -75,11 +66,6 @@ __all__ = [
     "_is_already_stabilized_denom",
     "apply_delta_to_ast_fields",
     "apply_metric_remediation",
-    "ast_crossover",
-    "ast_node_replacement",
-    "ast_operator_perturbation",
-    "ast_structural_mutation",
-    "ast_subtree_mutation",
     "auto_patch_safe_denominators",
     "canonical_simulation_request_identity",
     "classify_component_role",
@@ -87,7 +73,6 @@ __all__ = [
     "convert_subtractions_to_financial_ratios",
     "decompose_signal_components",
     "estimate_turnover_risk",
-    "exploration_jump",
     "extract_denominator_components",
     "extract_expression_root_signature",
     "extract_expression_skeleton",
@@ -96,7 +81,6 @@ __all__ = [
     "generate_near_miss_parameter_variants",
     "get_ast_depth",
     "has_division_operator",
-    "has_inner_subtree_mutation",
     "has_unconstrained_divide",
     "is_canonical_trap_skeleton",
     "is_complex_subtree",

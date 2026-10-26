@@ -1,17 +1,7 @@
-"""Domain AST package: Node tree, parser, root sanitizers, denominator stabilizers, genetic engine, and remediation."""
+"""Domain AST package: Node tree, parser, root sanitizers, denominator stabilizers, and remediation."""
 
 from __future__ import annotations
 
-from brain_research.domain.ast.genetic import (
-    ASTGeneticEngine,
-    ast_crossover,
-    ast_node_replacement,
-    ast_operator_perturbation,
-    ast_structural_mutation,
-    ast_subtree_mutation,
-    exploration_jump,
-    has_inner_subtree_mutation,
-)
 from brain_research.domain.ast.node import (
     ASTNode,
     _get_node_precedence,
@@ -76,7 +66,6 @@ from brain_research.domain.ast.stabilizers import (
 )
 
 __all__ = [
-    "ASTGeneticEngine",
     "ASTNode",
     "ExpressionStabilizer",
     "StabilizationResult",
@@ -92,11 +81,6 @@ __all__ = [
     "_is_already_stabilized_denom",
     "apply_delta_to_ast_fields",
     "apply_metric_remediation",
-    "ast_crossover",
-    "ast_node_replacement",
-    "ast_operator_perturbation",
-    "ast_structural_mutation",
-    "ast_subtree_mutation",
     "auto_align_heterogeneous_quantiles",
     "auto_patch_safe_denominators",
     "auto_prune_ast_depth",
@@ -107,7 +91,6 @@ __all__ = [
     "decompose_signal_components",
     "ensure_anti_concentration_bounds",
     "estimate_turnover_risk",
-    "exploration_jump",
     "extract_denominator_components",
     "extract_expression_root_signature",
     "extract_expression_skeleton",
@@ -116,7 +99,6 @@ __all__ = [
     "generate_near_miss_parameter_variants",
     "get_ast_depth",
     "has_division_operator",
-    "has_inner_subtree_mutation",
     "has_unconstrained_divide",
     "is_canonical_trap_skeleton",
     "is_complex_subtree",

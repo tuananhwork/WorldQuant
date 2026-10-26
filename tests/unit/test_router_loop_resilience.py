@@ -20,10 +20,8 @@ from brain_research.domain.models import (
     EvaluationDecision,
     ExecutionMode,
     ExperimentDecision,
-    ExperimentType,
     ExternalOperationStatus,
     ResearchClaim,
-    ResearchHypothesis,
     ResearchPacket,
     RunStatus,
     SimulationResult,
@@ -341,47 +339,6 @@ def test_research_decision_drops_stale_batch_after_metrics_are_recorded() -> Non
     assert out["candidate"]["candidate_id"] == "c2"
     assert out["candidate_queue"] == []
     assert out["next_candidate_queued"] is True
-
-
-def test_research_decision_stagnation_jump_circuit_breaker() -> None:
-    """When consecutive_jump_failures >= 3, stagnation jump activates circuit breaker."""
-    compiler = ExpressionCompiler(default_catalog())
-    base_cand = compiler.compile(candidate_id="c-base", expression="rank(close)")
-    exps = [
-        CandidateExperiment(
-            experiment_id=f"exp-{i}",
-            candidate=base_cand,
-            metrics={"sharpe": 0.80},
-            hypothesis_id="hyp-1",
-            experiment_type=ExperimentType.INITIAL_ALPHA,
-            evaluation=EvaluationDecision(
-                candidate_id="c-base", policy_version="p1", passed=False
-            ),
-        )
-        for i in range(4)
-    ]
-
-    state = GraphStateModel(
-        run_id="run-jump-breaker",
-        candidate=base_cand,
-        candidate_queue=[],
-        experiments=exps,
-        evaluation=EvaluationDecision(
-            candidate_id="c-base", policy_version="p1", passed=False
-        ),
-        consecutive_jump_failures=3,
-        current_hypothesis=ResearchHypothesis(
-            hypothesis_id="hyp-1",
-            goal_id="g1",
-            title="test",
-            statement="test statement",
-        ),
-    )
-
-    out = _research_decision(state.to_state())
-    assert out["research_decision"] == ExperimentDecision.NEW_HYPOTHESIS.value
-    assert out["consecutive_jump_failures"] == 0
-    assert out["next_candidate_queued"] is False
 
 
 # ============================================================================

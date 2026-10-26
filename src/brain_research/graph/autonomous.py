@@ -269,9 +269,6 @@ from brain_research.domain.readiness import (
 )
 from brain_research.domain.robustness import RobustnessTestType as RobustnessTestType
 from brain_research.domain.transformations import (
-    ASTGeneticEngine as ASTGeneticEngine,
-)
-from brain_research.domain.transformations import (
     has_division_operator as has_division_operator,
 )
 from brain_research.domain.transformations import (
