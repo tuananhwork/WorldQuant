@@ -2094,38 +2094,7 @@ class _ResearchDecisionStage:
             )
             self.val = self.compiler.validate(self.plan.proposed_expression)
             if self.val.valid:
-                self.compiled = self.compiler.compile(
-                    candidate_id=safe_candidate_id(
-                        base_id=self.current.candidate.candidate_id
-                        if self.current.candidate
-                        else "plan",
-                        action=self.plan.experiment_type.value.lower()[:4],
-                        extra=self.plan.plan_id,
-                    ),
-                    expression=self.val.normalized_expression,
-                    lineage=[
-                        *(
-                            getattr(self.current.candidate, "lineage", [])
-                            if self.current.candidate
-                            else []
-                        ),
-                        *(
-                            [self.current.candidate.candidate_id]
-                            if self.current.candidate
-                            else []
-                        ),
-                        f"plan_{self.plan.experiment_type.value.lower()}",
-                    ],
-                    hypothesis_id=self.current.current_hypothesis.hypothesis_id,
-                    version=(
-                        getattr(self.current.candidate, "version", 1) + 1
-                        if self.current.candidate
-                        else 1
-                    ),
-                )
-                self.compiled = self.compiled.model_copy(
-                    update={"plan_id": self.plan.plan_id}
-                )
+                self._compile_plan_candidate()
                 if (
                     self.plan.experiment_type != ExperimentType.EXPLORATION_JUMP
                     and _candidate_is_noop_for_current_request(
@@ -2155,47 +2124,85 @@ class _ResearchDecisionStage:
                     )
                     return self.output
 
-                self.output = _with_event(
-                    self.current,
-                    "research_decision",
-                    "DECISION_MADE",
-                    decision=self.plan.experiment_type.value,
-                    reason="PLANNER_PROPOSED_EXPERIMENT",
-                    plan_id=self.plan.plan_id,
-                )
-                self.output.update(
-                    {
-                        "research_decision": self.plan.experiment_type.value,
-                        "research_decision_reason": "PLANNER_PROPOSED_EXPERIMENT",
-                        "experiment_plan": self.plan.model_dump(mode="json"),
-                        "field_intent_map": (
-                            self.jump_intent_map.model_dump(mode="json")
-                            if self.jump_intent_map is not None
-                            else cast(Any, None)
-                        ),
-                        "allocation_contract": self.current.allocation_contract,
-                        "candidate": self.compiled.model_dump(mode="json"),
-                        "candidate_id": self.compiled.candidate_id,
-                        "candidate_batch": [self.compiled.model_dump(mode="json")],
-                        "candidate_queue": [
-                            c.model_dump(mode="json")
-                            if hasattr(c, "model_dump")
-                            else cast(dict[str, Any], c)
-                            for c in self.current.candidate_queue
-                        ],
-                        "simulation": cast(Any, None),
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "next_candidate_queued": True,
-                        "iteration_id": next_iteration_id(self.current.iteration_id),
-                        "peak_candidate_rollback_attempts": dict(
-                            self.current.peak_candidate_rollback_attempts or {}
-                        ),
-                        "status": _resolve_status_for_running(self.current),
-                    }
-                )
+                self._apply_injected_plan_output()
                 return self.output
         return None
+
+    def _compile_plan_candidate(self) -> None:
+        """Compile the validated plan expression into a candidate bound to the plan."""
+        assert self.current.current_hypothesis is not None
+        self.compiled = self.compiler.compile(
+            candidate_id=safe_candidate_id(
+                base_id=self.current.candidate.candidate_id
+                if self.current.candidate
+                else "plan",
+                action=self.plan.experiment_type.value.lower()[:4],
+                extra=self.plan.plan_id,
+            ),
+            expression=self.val.normalized_expression,
+            lineage=[
+                *(
+                    getattr(self.current.candidate, "lineage", [])
+                    if self.current.candidate
+                    else []
+                ),
+                *(
+                    [self.current.candidate.candidate_id]
+                    if self.current.candidate
+                    else []
+                ),
+                f"plan_{self.plan.experiment_type.value.lower()}",
+            ],
+            hypothesis_id=self.current.current_hypothesis.hypothesis_id,
+            version=(
+                getattr(self.current.candidate, "version", 1) + 1
+                if self.current.candidate
+                else 1
+            ),
+        )
+        self.compiled = self.compiled.model_copy(update={"plan_id": self.plan.plan_id})
+
+    def _apply_injected_plan_output(self) -> None:
+        """Write the planner-proposed experiment into the decision output."""
+        self.output = _with_event(
+            self.current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=self.plan.experiment_type.value,
+            reason="PLANNER_PROPOSED_EXPERIMENT",
+            plan_id=self.plan.plan_id,
+        )
+        self.output.update(
+            {
+                "research_decision": self.plan.experiment_type.value,
+                "research_decision_reason": "PLANNER_PROPOSED_EXPERIMENT",
+                "experiment_plan": self.plan.model_dump(mode="json"),
+                "field_intent_map": (
+                    self.jump_intent_map.model_dump(mode="json")
+                    if self.jump_intent_map is not None
+                    else cast(Any, None)
+                ),
+                "allocation_contract": self.current.allocation_contract,
+                "candidate": self.compiled.model_dump(mode="json"),
+                "candidate_id": self.compiled.candidate_id,
+                "candidate_batch": [self.compiled.model_dump(mode="json")],
+                "candidate_queue": [
+                    c.model_dump(mode="json")
+                    if hasattr(c, "model_dump")
+                    else cast(dict[str, Any], c)
+                    for c in self.current.candidate_queue
+                ],
+                "simulation": cast(Any, None),
+                "evaluation": cast(Any, None),
+                "submission_request": cast(Any, None),
+                "next_candidate_queued": True,
+                "iteration_id": next_iteration_id(self.current.iteration_id),
+                "peak_candidate_rollback_attempts": dict(
+                    self.current.peak_candidate_rollback_attempts or {}
+                ),
+                "status": _resolve_status_for_running(self.current),
+            }
+        )
 
 
 def _inner_research_decision_impl(
