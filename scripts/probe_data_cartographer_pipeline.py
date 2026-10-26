@@ -36,10 +36,8 @@ from brain_research.application.research_synthesis import (  # noqa: E402
 from brain_research.config import load_settings  # noqa: E402
 from brain_research.domain.alpha import resolve_active_catalog  # noqa: E402
 from brain_research.domain.manager import FactorTheme  # noqa: E402
-from brain_research.domain.models import (  # noqa: E402
-    DataCartographyContract,
-    ResearchGoal,
-)
+from brain_research.domain.models import DataCartographyContract
+from brain_research.domain.models_research import ResearchGoal
 from brain_research.graph.nodes.hypothesis_nodes import (  # noqa: E402
     _hypothesis_agent,
 )

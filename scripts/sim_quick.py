@@ -16,7 +16,8 @@ if str(repo_root / "src") not in sys.path:
 
 from brain_research.adapters.direct_api import BrainDirectApiAdapter  # noqa: E402
 from brain_research.config import load_settings  # noqa: E402
-from brain_research.domain.models import AlphaCandidate, SimulationRequest  # noqa: E402
+from brain_research.domain.models import AlphaCandidate
+from brain_research.domain.models_execution import SimulationRequest
 
 
 def run_quick_simulation(

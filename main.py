@@ -293,7 +293,7 @@ def _doctor(_: argparse.Namespace) -> int:
                 _is_rich_catalog,
                 _normalize_catalog_snapshot_payload,
             )
-            from brain_research.domain.alpha import BrainCatalog
+            from brain_research.domain.alpha_default_catalog import BrainCatalog
 
             raw_catalog = json.loads(cat_path.read_text(encoding="utf-8"))
             cat = BrainCatalog.model_validate(
@@ -665,7 +665,7 @@ def _approve_submit(args: argparse.Namespace) -> int:
     service = AutonomousRunService(settings)
     try:
         from brain_research.application.submission import SubmissionService
-        from brain_research.domain.models import SubmissionRequest
+        from brain_research.domain.models_execution import SubmissionRequest
         from brain_research.persistence.runtime import QuotaGuard
         from brain_research.persistence.submissions import SqlAlchemySubmissionStore
 
