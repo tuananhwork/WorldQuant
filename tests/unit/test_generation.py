@@ -722,8 +722,9 @@ def test_band2_mutation_directives_neutralized() -> None:
     user_prompt = captured_prompts.get("user", "")
     assert "Mutation Constraint" in user_prompt
     assert "preserve the core economic mechanism" in user_prompt
-    for prescriptive in ("smoothing", "outlier demotion", "ts_decay_linear"):
-        assert prescriptive not in user_prompt
+    assert "Directed Mutation Directives" not in user_prompt
+    assert "outlier demotion" not in user_prompt
+    assert "ts_decay_linear" not in user_prompt
 
 
 def test_core_prompt_fields_deprecated_and_legacy_select_fields() -> None:
