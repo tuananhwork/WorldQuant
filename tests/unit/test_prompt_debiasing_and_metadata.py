@@ -59,7 +59,9 @@ class MockLLMClient:
         self.response = response
 
     def complete_json(
-        self, *, system: str, user: str, response_model: type, temperature: float = 0.7
+        self, *, system: str, user: str, response_model: type, temperature: float = 0.7,
+        **_kwargs: object,
+
     ) -> Any:
         self.last_system = system
         self.last_user = user
@@ -134,12 +136,10 @@ def test_no_high_performing_signal_topology_block_in_generation_prompts() -> Non
 def test_abstract_operator_grammar_and_economic_intuition_guidelines() -> None:
     """Verify abstract FASTEXPR operator grammar and economic intuition guidelines exist without sample formulas."""
     guidance = build_abstract_operator_grammar_and_intuition()
-    assert "FASTEXPR OPERATOR GRAMMAR" in guidance
-    assert "Quality & Profitability" in guidance
-    assert "Value & Multiples" in guidance
-    assert "Momentum & Trend" in guidance
-    assert "Volatility" in guidance
-    assert "Liquidity & Microstructure" in guidance
+    assert "FASTEXPR GRAMMAR GUIDANCE" in guidance
+    # Guidance stays structure-agnostic: no predefined economic archetypes.
+    for archetype in ("Quality & Profitability", "Value & Multiples", "Momentum & Trend"):
+        assert archetype not in guidance
     # Must not contain concrete formula recipes
     assert lint_prompt_compliance(guidance) == []
 

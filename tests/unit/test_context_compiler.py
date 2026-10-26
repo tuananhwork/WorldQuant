@@ -251,7 +251,7 @@ def test_objective_hierarchy_prioritizes_fidelity_over_diversity() -> None:
     idx_decorr = hierarchy.index("3. DECORRELATION")
     idx_div = hierarchy.index("4. DIVERSITY")
     assert idx_fid < idx_val < idx_decorr < idx_div
-    assert "WITHOUT deviating from the core economic mechanism" in hierarchy
+    assert "without deviating from the core economic mechanism" in hierarchy
 
 
 def test_dynamic_exploration_guidance_strict_to_catalog() -> None:

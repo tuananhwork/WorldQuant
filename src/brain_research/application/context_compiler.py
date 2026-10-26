@@ -26,6 +26,7 @@ from brain_research.llm_contracts.cartography.schemas import (
     ThematicDatafieldSelection,
     ThematicFieldRole,
 )
+from brain_research.llm_contracts.constraints import OBJECTIVE_HIERARCHY
 
 logger = logging.getLogger(__name__)
 
@@ -419,16 +420,16 @@ def build_options_sparsity_safeguard_directive(
     has_options_risk: bool = False,
     options_fields: Sequence[str] | None = None,
 ) -> str:
-    """Return prompt directive when Option fields are present, requiring interaction with universal liquidity or ts_backfill."""
+    """Return a coverage observation when sparse Option fields are present."""
     if not has_options_risk and not options_fields:
         return ""
     field_str = f" ({', '.join(options_fields)})" if options_fields else ""
     return (
         "OPTIONS UNIVERSE COVERAGE & SPARSITY SAFEGUARD:\n"
-        f"- Sparse Coverage Alert: Selected option fields{field_str} exhibit significant data sparsity among smaller-capitalization stocks in the universe, which causes severe sub-universe performance collapse (LOW_SUB_UNIVERSE_SHARPE).\n"
-        "- Mandatory Safeguard: When utilizing option fields in candidate expressions, you MUST either: "
-        "(1) gate or interact them with a universal high-coverage market liquidity variable (such as volume or adv20), or "
-        "(2) wrap the field with ts_backfill(field, lookback) to guarantee continuity and prevent sub-universe variance dropouts."
+        f"- Selected option fields{field_str} have sparse coverage among smaller-capitalization "
+        "stocks in the universe; sparse coverage has produced LOW_SUB_UNIVERSE_SHARPE failures.\n"
+        "- Account for coverage when combining or conditioning these fields, and select the "
+        "handling method from the operators available in the catalog."
     )
 
 
@@ -3249,8 +3250,9 @@ def curate_thematic_datafields_with_llm(
         pool_str = "\n".join(lines)
 
         system_prompt = (
-            "You are a WorldQuant BRAIN Quantitative Data Architect selecting 12 to 18 optimal "
-            "FASTEXPR datafields from a candidate pool for an investment hypothesis.\n"
+            "You are a WorldQuant BRAIN Quantitative Data Architect selecting FASTEXPR datafields "
+            "from a candidate pool for an investment hypothesis. Select a cohesive set proportionate "
+            "to the hypothesis; every selected field must be a name from the candidate pool.\n"
             "Assign specific econometric roles to each selected field: "
             "CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, or EXHAUSTION_SIGNAL.\n"
             "Return only the structured JSON matching ThematicDatafieldSelection."
@@ -3260,7 +3262,7 @@ def curate_thematic_datafields_with_llm(
             f"Mechanism: {getattr(packet, 'mechanism', '') or ''}\n"
             f"Target Categories: {', '.join(getattr(packet, 'target_categories', []) or [])}\n\n"
             f"Candidate Pool:\n{pool_str}\n\n"
-            "Select 12 to 18 distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
+            "Select distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
         )
         try:
             res = client.complete_json(
@@ -3629,36 +3631,20 @@ def compress_correlation_feedback(
 
 def build_objective_hierarchy() -> str:
     """Return explicit objective hierarchy prioritizing hypothesis fidelity over exploratory diversity."""
-    return (
-        "OBJECTIVE HIERARCHY (Strict Priority Order):\n"
-        "1. HYPOTHESIS FIDELITY: Every generated expression must directly embody the economic mechanism "
-        "and empirical insight provided in the context.\n"
-        "2. FASTEXPR VALIDITY: Expressions must strictly satisfy FASTEXPR syntax, operator arity bounds, "
-        "and catalog field constraints.\n"
-        "3. DECORRELATION: Strictly avoid prohibited structural skeletons, saturated denominators, and canonical traps.\n"
-        "4. DIVERSITY: Explore mathematically distinct candidate variations across the batch WITHOUT deviating "
-        "from the core economic mechanism."
-    )
+    return OBJECTIVE_HIERARCHY
 
 
 def build_abstract_operator_grammar_and_intuition() -> str:
-    """Return abstract FASTEXPR grammar rules and economic intuition guidelines without sample formulas."""
+    """Return abstract FASTEXPR grammar guidance without sample formulas or archetypes."""
     return (
-        "FASTEXPR OPERATOR GRAMMAR & ECONOMIC INTUITION GUIDELINES:\n"
-        "- Signal Grammar: Construct multi-factor signals by combining time-series transformations "
-        "(trend, rolling statistics, momentum), cross-sectional normalization (ranking, group neutralization), "
-        "and non-linear interactions across orthogonal economic dimensions.\n"
-        "- Economic Intuition Dimensions:\n"
-        "  * Quality & Profitability: Relate balance sheet health, operating margins, or capital return flows to firm scale.\n"
-        "  * Value & Multiples: Compare fundamental earnings/cashflow flows against market pricing and enterprise scale.\n"
-        "  * Momentum & Trend: Measure directional return velocity, moving average spreads, and cross-sectional acceleration.\n"
-        "  * Volatility & Tail Risk: Exploit variance differentials, volatility skews, and market regime conditions.\n"
-        "  * Liquidity & Microstructure: Analyze trading volume imbalances, turnover dynamics, and order-flow friction.\n"
-        "- Parsimonious Composition: Build concise expressions (2 to 3 interacting components). Combine normalized terms additively "
-        "or through bounded ratios rather than deep unconstrained polynomial products.\n"
-        "- Cross-Sectional & Group Normalization: Normalize disparate fundamental, pricing, and risk terms cross-sectionally within industry or subindustry groups prior to combining or interacting them.\n"
-        "- Temporal Smoothing & Neutralization: Apply temporal smoothing and cross-sectional group neutralization to maintain portfolio turnover within policy limits and prevent concentrated instrument weights.\n"
-        "- Uniform Portfolio Weighting (Anti-Concentration): Ensure final signals have balanced cross-sectional distributions across small, mid, and large caps by applying cross-sectional ranking or peer-group neutralization across industry or subindustry classifications before temporal smoothing. Avoid dividing by unnormalized raw market variables directly; normalize denominator fields cross-sectionally or use bounded ratios."
+        "FASTEXPR GRAMMAR GUIDANCE:\n"
+        "- Signals are built from time-series transformations, cross-sectional normalization and "
+        "interactions; choose whichever the hypothesis mechanism implies.\n"
+        "- Normalize disparate terms into a common distribution space before combining them.\n"
+        "- Temporal smoothing and group neutralization are tools for meeting the policy turnover "
+        "and concentration thresholds, not mandatory wrappers.\n"
+        "- Ratios must use denominators with a scale comparable to the numerator and bounded away "
+        "from zero."
     )
 
 
@@ -3717,27 +3703,11 @@ def build_dynamic_exploration_guidance(
             f"using the allowed field catalog."
         )
 
-    canonical_order = [
-        "OPTION",
-        "OPTIONS",
-        "NEWS",
-        "NEWS_SENTIMENT",
-        "ANALYST",
-        "ANALYST_ESTIMATES",
-        "SOCIAL_MEDIA",
-        "MODEL",
-        "MICROSTRUCTURE_SHORT",
-    ]
-    ordered_alts = [c for c in canonical_order if c in alt_in_context]
-    remaining_alts = sorted(alt_in_context - set(canonical_order))
-    target_alts = ordered_alts[:4] if ordered_alts else remaining_alts
-
+    listed_alts = ", ".join(sorted(alt_in_context))
     return (
-        f"CROSS-DATASET & EXPLORATION GUIDANCE: Diverse candidate signals may explore both deep single-domain "
-        f"formulations ({core_desc}) and orthogonal cross-dataset combinations (e.g. {', '.join(target_alts)}) "
-        f"leveraging catalog-resolved statistical operators, conditional filters, and moment estimators. "
-        f"Formulate diverse signals across the batch exploring statistical moments, regressions, "
-        f"non-linear transforms, and conditional triggers."
+        f"CROSS-DATASET & EXPLORATION GUIDANCE: Candidates may be built within a single domain "
+        f"({core_desc}) or across the categories present in the injected fields "
+        f"({listed_alts}), whichever the hypothesis mechanism supports."
     )
 
 

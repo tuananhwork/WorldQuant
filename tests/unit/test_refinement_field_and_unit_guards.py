@@ -123,11 +123,10 @@ def test_refinement_system_prompt_has_quantile_and_unit_mandates() -> None:
     prompt = REFINEMENT_SYSTEM_PROMPT
 
     # 1. Quantile homogeneity rule
-    assert "Quantile Homogeneity" in prompt or "quantile" in prompt.lower()
-    assert "unranked" in prompt.lower() or "group_rank" in prompt
+    assert "distribution space" in prompt.lower()
 
     # 2. Dimensional consistency (per-share vs aggregate totals)
-    assert "per-share" in prompt.lower() or "aggregate" in prompt.lower()
+    assert "dimension" in prompt.lower()
 
     # 3. 100% Pure Standard English
     vietnamese_pattern = re.compile(

@@ -64,6 +64,8 @@ class MockDualAgentLLMClient:
         max_tokens: int | None = None,
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
+        **_kwargs: object,
+
     ) -> Any:
         self.total_call_count += 1
         self.last_system_prompt = system

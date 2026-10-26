@@ -76,4 +76,4 @@ def test_alpha_agent_refinement_prompt_injects_inverse_predictability_directive(
     directive = user_payload["specific_bottleneck_directive"]
     assert "STRONG_INVERSE_PREDICTABILITY" in directive
     assert "-2.08" in directive
-    assert "polarity inversion" in directive
+    assert "polarity" in directive

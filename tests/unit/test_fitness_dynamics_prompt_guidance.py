@@ -81,5 +81,5 @@ def test_alpha_refiner_system_prompt_contains_fitness_and_lookback_guidance():
     system_prompt = call_args.kwargs.get("system") or call_args[1].get("system", "")
     all_prompt = f"{system_prompt}\n{user_prompt}"
 
-    assert "FITNESS DYNAMICS & MULTI-DAY HORIZON BALANCING" in all_prompt
-    assert "10-30 days" in all_prompt
+    assert "Fitness = Sharpe * sqrt(" in all_prompt
+    assert "10-30 days" not in all_prompt  # no hardcoded lookback recipes

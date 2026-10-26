@@ -245,9 +245,4 @@ def test_modeler_prompt_bans_magic_weights_and_piecewise_if_else(
     modeler = AlphaModeler(client=mock_client, catalog=sample_catalog)
 
     sys_prompt = modeler._build_system_prompt()
-    assert "MAGIC" in sys_prompt.upper() or "WEIGHT" in sys_prompt.upper()
-    assert (
-        "PIECEWISE" in sys_prompt.upper()
-        or "STEP-FUNCTION" in sys_prompt.upper()
-        or "IF_ELSE" in sys_prompt.upper()
-    )
+    assert "arbitrary scaling constants" in sys_prompt.lower()

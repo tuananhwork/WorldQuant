@@ -25,6 +25,7 @@ def test_get_vector_store_client_falls_back_when_file_locked() -> None:
 
 def test_strategist_system_prompt_has_objective_turnover_tradeoff_guidance() -> None:
     """Verify Strategist prompt explains high turnover dampening on Fitness without discouraging turnover compression."""
-    assert "When Turnover is elevated" in STRATEGIST_SYSTEM_PROMPT
-    assert "expanding lookback windows" in STRATEGIST_SYSTEM_PROMPT
+    assert "turnover" in STRATEGIST_SYSTEM_PROMPT.lower()
+    assert "Fitness = Sharpe * sqrt(" in STRATEGIST_SYSTEM_PROMPT
+    assert "operator recipes" in STRATEGIST_SYSTEM_PROMPT
     assert "never penalized" not in STRATEGIST_SYSTEM_PROMPT.lower()

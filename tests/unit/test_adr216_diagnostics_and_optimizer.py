@@ -53,7 +53,8 @@ def test_fitness_diagnostic_identifies_turnover_churn_when_turnover_high() -> No
     assert diag.bottleneck == FitnessBottleneckType.TURNOVER_CHURN
     # TO_max = 1.30^2 * 0.12 / 1.0^2 = 1.69 * 0.12 = 0.2028 (20.3%)
     assert pytest.approx(diag.max_tolerable_turnover, rel=1e-2) == 0.2028
-    assert "compress turnover" in diag.mathematical_directive.lower()
+    assert "turnover below" in diag.mathematical_directive.lower()
+    assert "ts_decay_linear" not in diag.mathematical_directive
 
 
 def test_fitness_diagnostic_identifies_healthy_alpha() -> None:

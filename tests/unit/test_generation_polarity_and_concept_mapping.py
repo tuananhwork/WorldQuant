@@ -93,8 +93,8 @@ def test_alpha_generation_input_contract_and_prompt_builder():
     )
 
     prompt = build_generation_user_prompt(gen_input)
-    assert "TRADE POLARITY CONVENTION: Expected Direction = NEGATIVE" in prompt
-    assert "Short priority / inverse ranking" in prompt
+    assert "Expected Direction = NEGATIVE" in prompt
+    assert "LOWER algebraic scores" in prompt
 
     # Prompt must contain parseable JSON payload adhering to schema
     json_start = prompt.find("{")
@@ -246,9 +246,9 @@ def test_generator_sparsity_and_concentration_guard():
 
     call_args = mock_client.complete_json.call_args
     prompt_text = call_args.kwargs.get("user") or str(call_args)
-    assert "CROSS-SECTIONAL SPARSITY & CONCENTRATION GUARD [GUARD:CONCENTRATION]:" in prompt_text
-    assert "MANDATORY ANTI-CONCENTRATION CONSTRAINT" in prompt_text
-    assert "breadth >= 300 stocks" in prompt_text
+    assert "[GUARD:CONCENTRATION]" in prompt_text
+    assert "sparse_sentiment_field" in prompt_text
+    assert "sparse_analyst_field" in prompt_text
 
 
 def test_universe_parity_guard_normalization():

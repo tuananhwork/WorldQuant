@@ -14,6 +14,7 @@ from brain_research.application.generation import (
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.catalog_data import DatasetCategory
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 
 
 def test_options_fields_in_catalog() -> None:
@@ -136,7 +137,7 @@ def test_prompt_expression_neutrality() -> None:
     )
 
     # Capture complete_json arguments
-    mock_client.complete_json.return_value = MagicMock(
+    mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="test", expressions=["rank(returns)"]
     )
     with patch(
@@ -158,4 +159,4 @@ def test_prompt_expression_neutrality() -> None:
     # Ensure no forced named archetypes
     assert "Archetype 1" not in system_prompt
     assert "Archetype 2" not in system_prompt
-    assert "without requiring any named semantic archetype" in user_prompt
+    assert "without requiring any named archetype" in user_prompt

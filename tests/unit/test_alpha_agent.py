@@ -34,6 +34,8 @@ class MockLLMClient:
         user: str,
         response_model: type,
         temperature: float = 0.5,
+        **_kwargs: object,
+
     ) -> Any:
         self.last_system_prompt = system
         self.last_user_prompt = user
@@ -101,7 +103,7 @@ def test_no_hardcoded_formula_examples_in_prompts() -> None:
     assert "add(abs(denom), 0.001)" not in rem_sys_prompt
     assert "max(abs(denom), 0.001)" not in rem_sys_prompt
     assert "max(abs(x), eps)" not in rem_sys_prompt
-    assert "SAFE DENOMINATOR PROTECTION" in rem_sys_prompt
+    assert "bounded away from zero" in rem_sys_prompt
 
 
 def test_fitness_mathematical_mechanics_in_prompts() -> None:
@@ -182,7 +184,7 @@ def test_reflect_and_decide_strategy_bridges_findings_to_strategist() -> None:
     assert not any("f-1" == rf.get("finding_id") for rf in recent_findings)
 
     # Check warning about sparse data in system prompt
-    assert "Recent Research Findings" in mock_client.last_system_prompt
+    assert "recent_research_findings" in mock_client.last_system_prompt
 
 
 def test_curate_grouping_fields_limits_to_8_and_excludes_pv13_bloat() -> None:
@@ -271,10 +273,7 @@ def test_refine_with_strategic_directive_prompts() -> None:
     assert "add(abs(denom), 0.001)" not in sys_prompt
     assert "max(abs(denom), 0.001)" not in sys_prompt
     assert "max(abs(x), eps)" not in sys_prompt
-    assert (
-        "Ensure scale denominators are bounded away from zero using dynamic scale metrics"
-        in sys_prompt
-    )
+    assert "bounded away from zero" in sys_prompt
 
     # Fitness mechanics
     assert (

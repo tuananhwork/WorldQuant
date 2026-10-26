@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.constraints import PolicyRequirements
 
 
 class StrategicDecisionType(str, Enum):
@@ -110,3 +111,4 @@ class StrategistInput(StrictContractModel):
     grouping_fields: list[str] = Field(default_factory=list)
     all_policy_checks_passed: bool = False
     promotion_guidance: str | None = None
+    policy: PolicyRequirements | None = None

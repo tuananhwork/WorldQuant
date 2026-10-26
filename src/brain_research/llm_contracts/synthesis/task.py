@@ -38,8 +38,8 @@ class FindingReflectionTask(BaseLLMTask[FindingReflectionInput, SynthesisReflect
     task_name = "finding_synthesis_reflection"
     input_schema = FindingReflectionInput
     output_schema = SynthesisReflection
-    default_temperature = 1.0
-    default_max_tokens = 512
+    default_temperature = 0.3
+    default_max_tokens = 2048
 
     def build_system_prompt(self, payload: FindingReflectionInput) -> str:
         return FINDING_REFLECTION_SYSTEM_PROMPT

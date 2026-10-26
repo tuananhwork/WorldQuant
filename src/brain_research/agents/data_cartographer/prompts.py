@@ -64,12 +64,14 @@ def build_data_cartographer_user_prompt(
 
     if runtime_environment:
         parts.append("\nRUNTIME ENVIRONMENT:")
-        univ = runtime_environment.get("target_universe", "TOP3000")
-        delay = runtime_environment.get("market_delay", 1)
-        cov = runtime_environment.get("min_required_coverage", 0.65)
-        parts.append(f"- Target Universe: {univ}")
-        parts.append(f"- Execution Delay: {delay}")
-        parts.append(f"- Minimum Coverage: {cov}")
+        for label, key in (
+            ("Target Universe", "target_universe"),
+            ("Execution Delay", "market_delay"),
+            ("Minimum Coverage", "min_required_coverage"),
+        ):
+            value = runtime_environment.get(key)
+            if value is not None:
+                parts.append(f"- {label}: {value}")
 
     if saturation_feedback:
         parts.append(f"\nFACTOR SATURATION CONTEXT:\n{saturation_feedback}")

@@ -46,9 +46,7 @@ def test_system_prompt_compression_and_no_mutation_coercion():
     gen = AlphaGenerator(client=client, catalog=catalog)
     packet = _make_packet()
 
-    sys_prompt = gen._build_system_prompt(
-        packet=packet, prompt_fields=["cashflow_op", "capex"]
-    )
+    sys_prompt = gen.build_system_prompt(packet=packet)
 
     # 1. Must be compressed (< 10,500 characters, down from 11,103 characters)
     assert len(sys_prompt) < 10500, (

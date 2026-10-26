@@ -6,10 +6,8 @@ import re
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
-from brain_research.application.generation.generator import (
-    ABSTRACT_MATH_PRIMITIVES,
-    AlphaGenerator,
-)
+from brain_research.application.generation.generator import AlphaGenerator
+from brain_research.application.generation.taxonomy import ABSTRACT_MATH_PRIMITIVES
 from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
 )
@@ -82,9 +80,7 @@ def test_prompt_hygiene_and_llm_prompt_rules_compliance():
     )
     # Generate prompt context
     # structural_guidance should NOT prescribe "combine components additively or as a controlled difference"
-    sys_prompt = gen._build_system_prompt(
-        packet=packet, prompt_fields=["cashflow_op", "debt"]
-    )
+    sys_prompt = gen.build_system_prompt(packet=packet)
 
     assert (
         "combine components additively or as a controlled difference" not in sys_prompt
@@ -217,9 +213,9 @@ def test_modeler_refinement_prompt_quantitative_diagnostic_packet():
     )
 
     # 1. System prompt must grant sovereignty over smoothing, neutralization, dense variables, and units
-    assert "FASTEXPR" in sys_prompt or "QUANTILE HOMOGENEITY" in sys_prompt
-    assert "QUANTILE HOMOGENEITY" in sys_prompt or "SYNTAX" in sys_prompt
-    assert "Anti-Dilution Guard" in sys_prompt or "smoothing" in sys_prompt.lower()
+    assert "FASTEXPR" in sys_prompt
+    assert "distribution space" in sys_prompt
+    assert "turnover" in sys_prompt.lower()
 
     # 2. User payload must carry quantitative diagnostics
     payload = json.loads(user_prompt)
@@ -380,9 +376,7 @@ def test_pure_grammar_zero_priming_compliance():
         claims=[claim],
         created_at=datetime.now(timezone.utc),
     )
-    gen_sys_prompt = gen._build_system_prompt(
-        packet=packet, prompt_fields=["cashflow_op", "debt"]
-    )
+    gen_sys_prompt = gen.build_system_prompt(packet=packet)
     assert lint_prompt_compliance(gen_sys_prompt) == [], (
         f"AlphaGenerator system prompt has compliance violations: {lint_prompt_compliance(gen_sys_prompt)}"
     )

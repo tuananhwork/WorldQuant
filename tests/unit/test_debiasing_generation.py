@@ -1118,10 +1118,6 @@ def test_cross_dataset_mandate_in_prompt() -> None:
         "CROSS-DATASET & EXPLORATION GUIDANCE:" in user_prompt
         or "CROSS-DATASET & EXPLORATION MANDATE:" in user_prompt
     )
-    assert (
-        "Formulate diverse signals across the batch exploring "
-        "statistical moments, regressions, non-linear transforms, and conditional triggers"
-    ) in user_prompt
     assert "Allowed fields by Category:" in user_prompt
     assert "Allowed operators by Category:" in user_prompt
     assert "ts_regression(y, x, d, lag, rettype)" in user_prompt

@@ -93,6 +93,8 @@ def test_generator_system_prompt_includes_financial_ratio_mandate():
     packet.claims = []
     packet.source_manifest = None
     packet.formula_patterns = []
+    packet.mechanism = ""
+    packet.conditioning = []
     packet.target_field_keywords = []
     packet.target_categories = []
     packet.target_horizon_days = None

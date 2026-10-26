@@ -14,12 +14,17 @@ RESEARCH_SYNTHESIS_SYSTEM_PROMPT = """You are a Quantitative Academic Researcher
 Formulate a novel quantitative alpha research thesis focusing strictly on cross-sectional single-stock equity anomalies.
 Return only valid JSON matching LLMResearchIdea."""
 
+MAX_REFLECTION_EXPERIMENTS = 5
+MAX_REFLECTION_CHARS = 6000
+
 FINDING_REFLECTION_SYSTEM_PROMPT = """You are the Quantitative Memory Synthesizer for WorldQuant BRAIN Alpha Factory.
-Synthesize concise, actionable quantitative findings and technical directives from evaluated experiments.
-Be concise: limit conclusion and evidence to at most 2 dense technical sentences each.
-Treat simulation results as evidence only for the implemented expression and recorded settings, not omitted hypothesis components.
-Flag missing/mismatched hypothesis lineage. Do not infer causal sparsity without coverage measurements and controlled ablation.
-Distinguish synthetic rationale from empirical evidence, simulation qualification from submission, and formula changes from setting changes.
+Explain why the hypothesis held or failed and record the finding for future hypothesis planning.
+1. The conclusion states the economic mechanism, whether the anomaly held or dissipated, and the key observed facts (Sharpe, Fitness, turnover) compared with the policy thresholds, including objective trade-offs.
+2. Keep the conclusion and evidence summary concise: at most two dense paragraphs each. The conclusion is reused verbatim in later planning prompts.
+3. Do not include formulas, operator recipes or parameter prescriptions; next actions are empirical checks.
+4. Results support only the implemented expression and recorded simulation settings, not omitted hypothesis components. Flag missing or mismatched hypothesis lineage and compare settings before attributing changes to formulas.
+5. Do not infer causal sparsity without coverage measurements and a controlled ablation. Distinguish synthetic rationale from empirical evidence, and simulation qualification from submission.
+6. Tags: 3 to 6 concise lowercase semantic tags.
 Return only valid JSON matching SynthesisReflection."""
 
 
@@ -52,69 +57,19 @@ def build_research_idea_user_prompt(payload: ResearchIdeaInput) -> str:
 
 
 def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str:
-    compact_exps: list[Any] = []
-    for exp in payload.experiments:
-        if hasattr(exp, "experiment_id"):
-            metrics = getattr(exp, "metrics", {}) or {}
-            compact_exps.append(
-                {
-                    "experiment_id": exp.experiment_id,
-                    "expression": str(getattr(exp, "expression", "")),
-                    "hypothesis_id": getattr(exp, "hypothesis_id", None),
-                    "settings": getattr(
-                        getattr(exp, "simulation", None), "settings", None
-                    )
-                    or getattr(exp, "settings", {}),
-                    "sharpe": round(
-                        float(
-                            metrics.get("sharpe", getattr(exp, "sharpe", 0.0)) or 0.0
-                        ),
-                        2,
-                    ),
-                    "fitness": round(
-                        float(
-                            metrics.get("fitness", getattr(exp, "fitness", 0.0)) or 0.0
-                        ),
-                        2,
-                    ),
-                    "failed_checks": list(
-                        getattr(
-                            exp, "rejection_reasons", getattr(exp, "failed_checks", [])
-                        )
-                        or []
-                    )[:3],
-                }
-            )
-        elif isinstance(exp, dict):
-            m = exp.get("metrics", {}) or {}
-            compact_exps.append(
-                {
-                    "experiment_id": str(exp.get("experiment_id", "")),
-                    "expression": str(exp.get("expression", "")),
-                    "hypothesis_id": exp.get("hypothesis_id"),
-                    "settings": exp.get("settings", {}),
-                    "sharpe": round(
-                        float(m.get("sharpe", exp.get("sharpe", 0.0)) or 0.0), 2
-                    ),
-                    "fitness": round(
-                        float(m.get("fitness", exp.get("fitness", 0.0)) or 0.0), 2
-                    ),
-                    "failed_checks": list(
-                        exp.get("rejection_reasons", exp.get("failed_checks", [])) or []
-                    )[:3],
-                }
-            )
-        else:
-            compact_exps.append(str(exp)[:200])
-
-    records = [record for record in compact_exps if isinstance(record, dict)]
+    """Render the typed reflection context; whole experiment records are dropped, never sliced."""
+    records = [e.model_dump(mode="json") for e in payload.experiments]
     statistics = {
-        metric: {"min": min(values), "max": max(values), "count": len(values)}
-        for metric in ("sharpe", "fitness")
-        if (values := [record[metric] for record in records])
+        metric: {
+            "min": min(r[metric] for r in records),
+            "max": max(r[metric] for r in records),
+            "count": len(records),
+        }
+        for metric in ("sharpe", "fitness", "turnover")
+        if records
     }
-    # Priority order survives whole-record size compaction: best, latest, recent, worst.
-    prioritized = []
+    # Priority order survives whole-record compaction: best, latest, recent, worst.
+    prioritized: list[dict[str, Any]] = []
     if records:
         indices = [
             max(range(len(records)), key=lambda i: records[i]["sharpe"]),
@@ -122,32 +77,45 @@ def build_finding_reflection_user_prompt(payload: FindingReflectionInput) -> str
             min(range(len(records)), key=lambda i: records[i]["sharpe"]),
             *range(len(records)),
         ]
-        prioritized = [records[i] for i in dict.fromkeys(indices)][:5]
-    compact_exps = prioritized
-    user_payload: dict[str, Any] = {
-        "hypothesis": payload.hypothesis_statement[:500],
-        "candidate_expression": payload.candidate_expression or None,
-        "peak_metrics": payload.peak_metrics,
-        "failure_reasons": payload.failure_reasons[:5],
-        "experiments_summary": compact_exps,
-        "total_count": len(payload.experiments),
-        "included_count": len(compact_exps),
-        "omitted_experiments": len(payload.experiments) - len(compact_exps),
-        "selection_policy": "best_then_latest_recent_worst",
-        "observed_statistics": statistics,
-    }
-    clean_user_payload = {k: v for k, v in user_payload.items() if v is not None}
-    # Reduce complete records, never slice JSON or an executable expression.
-    rendered_json = json.dumps(clean_user_payload, indent=2, default=str)
-    while len(rendered_json) > 6000 and len(compact_exps) > 1:
-        compact_exps.pop()
-        clean_user_payload["included_count"] = len(compact_exps)
-        clean_user_payload["omitted_experiments"] = len(payload.experiments) - len(
-            compact_exps
+        prioritized = [records[i] for i in dict.fromkeys(indices)][
+            :MAX_REFLECTION_EXPERIMENTS
+        ]
+
+    policy_thresholds = (
+        payload.policy.model_dump(exclude_none=True) if payload.policy else {}
+    )
+
+    def render(selected: list[dict[str, Any]]) -> str:
+        body: dict[str, Any] = {
+            "hypothesis_id": payload.hypothesis_id,
+            "hypothesis": payload.hypothesis_statement,
+            "hypothesis_rationale": payload.hypothesis_rationale or None,
+            "candidate_expression": payload.candidate_expression or None,
+            "evaluation_policy": policy_thresholds or None,
+            "peak_metrics": payload.peak_metrics,
+            "failure_reasons": payload.failure_reasons,
+            "stability_flag": payload.stability_flag,
+            "prior_findings": [
+                f.model_dump(mode="json") for f in payload.prior_findings
+            ]
+            or None,
+            "experiments_summary": selected,
+            "total_count": len(records),
+            "included_count": len(selected),
+            "omitted_experiments": len(records) - len(selected),
+            "selection_policy": "best_then_latest_recent_worst",
+            "observed_statistics": statistics,
+        }
+        return json.dumps(
+            {k: v for k, v in body.items() if v is not None}, indent=2, default=str
         )
-        rendered_json = json.dumps(clean_user_payload, indent=2, default=str)
+
+    rendered = render(prioritized)
+    while len(rendered) > MAX_REFLECTION_CHARS and len(prioritized) > 1:
+        prioritized.pop()
+        rendered = render(prioritized)
 
     return (
-        f"Synthesize empirical research reflection for:\n{rendered_json}\n\n"
+        f"Synthesize empirical research reflection for:\n{rendered}\n\n"
         "Provide conclusion, confidence score, evidence summary, and categorical tags."
     )

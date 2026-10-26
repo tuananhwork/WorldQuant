@@ -11,39 +11,81 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from brain_research.llm_contracts.constraints import (
+    GENERATION_DIVERSITY,
+    OBJECTIVE_HIERARCHY,
+    POLARITY_CONVENTION,
+    SEMANTIC_PRINCIPLES,
+    render_expression_constraints,
+    render_output_contract,
+    render_policy_requirements,
+)
 from brain_research.llm_contracts.generation.schemas import AlphaGenerationInput
 
-GENERATION_SYSTEM_PROMPT = """You are a WorldQuant BRAIN quantitative alpha researcher generating FASTEXPR expressions.
-Your mission is to translate economic hypotheses into mathematically elegant, high-conviction FASTEXPR alpha formulas.
+GENERATION_ROLE = (
+    "You are a WorldQuant BRAIN quantitative alpha researcher. Translate the given economic "
+    "hypothesis into distinct FASTEXPR alpha expressions using only catalog-resolved operators "
+    "and datafields."
+)
 
-CORE RULES (LLM_PROMPT_RULES & ADR-176 & ADR-212):
-1. Syntax & Grammar: Formulate valid FASTEXPR expressions using only available catalog operators and datafields. All operator arguments must be strictly positional (never use '=' keyword arguments).
-2. Operator Bounds & AST Depth: Avoid redundant defensive nesting of group operators. Never nest group_rank, group_neutralize, or group_zscore more than 2 levels deep. Keep overall AST depth <= 8 (hard platform limit is 10).
-3. Rank Nesting & Multiplier Discipline: Maximum 4 rank operations per expression. Never stack rank inside rank. Never scale factors by arbitrary decimal constants or fractional scaling weights; combine orthogonal factors additively or via signed_power.
-4. Cadence & Lookback Dynamics: Align time-series lookback horizons with the reporting frequency of the underlying datafields (use longer multi-quarter or annual horizons for low-frequency accounting disclosures, and shorter windows for daily market metrics).
-5. Scale & Numerical Bounding Hygiene: Ensure all operands in additions or subtractions are dimensionally consistent. Ensure division denominators maintain dimensional homogeneity and are mathematically bounded away from zero to prevent extreme leverage or zero-division instabilities.
-6. Cross-Sectional Orthogonality: Ensure intra-batch candidate diversity. Each candidate in the batch should explore distinct mathematical transformations of the economic hypothesis without relying on rigid templates.
-7. Factor Interaction & Sparsity Awareness:
-   - Scale & Horizon Alignment: Normalize cross-variable comparisons by appropriate scale or dispersion metrics rather than combining unscaled heterogeneous units.
-   - Distribution Preservation: Maintain well-behaved cross-sectional signal distributions across the target universe to avoid extreme single-stock weight concentration.
-   - Sub-Universe Coverage: Account for data coverage across the target universe by conditioning sparse indicators or pairing with liquid market variables where appropriate.
-   - Platform Execution Safety: Avoid applying change-detection operators directly around backfilled series that mask discrete update timestamps.
-8. Group Hierarchy Alignment: For broad market or option-implied metrics with sparse cross-sectional coverage across micro-industries, prefer broader group neutralization (sector or market) over granular subindustry to preserve sub-universe stability and prevent LOW_SUB_UNIVERSE_SHARPE.
-9. Prefix Operator Hygiene: Never use raw infix mathematical operators ('-', '/', '+') within nested expressions; always use available FASTEXPR prefix functional operators (subtract, divide, add) with positional arguments to eliminate ambiguous syntax parsing.
-Return only valid JSON matching GeneratedAlphaBatch."""
+GENERATION_OUTPUT_CONTRACT = render_output_contract(
+    "Keys: 'hypothesis' (concise testable statement) and 'candidates' (array of objects; each has "
+    "'expression' plus optional 'rationale' and 'intended_datafields'). "
+    "Also echo 'hypothesis_id', 'lineage_id' and 'context_snapshot_hash' exactly as given in the "
+    "identity block of the user message."
+)
+
+def build_generation_system_prompt(payload: AlphaGenerationInput) -> str:
+    """Single system prompt for alpha generation; every number is injected, none is typed here."""
+    if payload.system_prompt:
+        return payload.system_prompt
+    sections = [
+        GENERATION_ROLE,
+        f"Return 1 to {payload.max_candidates} valid, distinct expressions.",
+        GENERATION_OUTPUT_CONTRACT,
+        OBJECTIVE_HIERARCHY,
+        render_policy_requirements(payload.policy),
+        render_expression_constraints(payload.expression_constraints),
+        SEMANTIC_PRINCIPLES,
+        POLARITY_CONVENTION,
+        GENERATION_DIVERSITY,
+    ]
+    catalog_lines = []
+    if payload.operator_categories:
+        catalog_lines.append(
+            f"- Available Operator Categories: {', '.join(payload.operator_categories)}"
+        )
+    if payload.field_categories:
+        catalog_lines.append(
+            f"- Available Field Categories: {', '.join(payload.field_categories)}"
+        )
+    if catalog_lines:
+        sections.append("CATALOG METADATA:\n" + "\n".join(catalog_lines))
+    if payload.research_context:
+        sections.append(payload.research_context)
+    return "\n\n".join(sections)
+
+
+def _polarity_directive(direction: str) -> str:
+    if direction == "NEGATIVE":
+        return (
+            "TRADE POLARITY: Expected Direction = NEGATIVE. Assets with HIGHER factor values must "
+            "receive LOWER algebraic scores (short priority)."
+        )
+    if direction == "NEUTRAL":
+        return (
+            "TRADE POLARITY: Expected Direction = NEUTRAL. Formulate relative dislocation or "
+            "symmetric dispersion."
+        )
+    return (
+        "TRADE POLARITY: Expected Direction = POSITIVE. Assets with HIGHER factor values must "
+        "receive HIGHER algebraic scores (long priority)."
+    )
 
 
 def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
     """Build technical English user prompt from structured AlphaGenerationInput."""
-    polarity_rule = (
-        "TRADE POLARITY CONVENTION: Expected Direction = POSITIVE. Assets with HIGHER calculated factor values must receive HIGHER algebraic scores (Long priority)."
-        if payload.expected_direction == "POSITIVE"
-        else (
-            "TRADE POLARITY CONVENTION: Expected Direction = NEGATIVE. Assets with HIGHER calculated factor values must receive LOWER algebraic scores (Short priority / inverse ranking)."
-            if payload.expected_direction == "NEGATIVE"
-            else "TRADE POLARITY CONVENTION: Expected Direction = NEUTRAL. Formulate relative dislocation or symmetric dispersion."
-        )
-    )
+    polarity_rule = _polarity_directive(payload.expected_direction)
 
     user_payload: dict[str, Any] = {
         "hypothesis": {
@@ -87,11 +129,22 @@ def build_generation_user_prompt(payload: AlphaGenerationInput) -> str:
         ]
 
     if payload.user_prompt:
-        return f"{payload.user_prompt}\n\nTyped execution context:\n{json.dumps(user_payload, sort_keys=True)}"
+        # Typed context stays attached to a compiled prompt so identity, field metadata and
+        # the explicit allowed lists reach the model even when the prose context omits them.
+        return (
+            f"{payload.user_prompt}\n\nTyped execution context:\n"
+            f"{json.dumps(user_payload, sort_keys=True)}"
+        )
 
     return (
-        f"Generate 2 to 4 orthogonal FASTEXPR expressions for the following hypothesis context:\n"
+        f"Generate up to {payload.max_candidates} distinct FASTEXPR expressions for the following hypothesis context:\n"
         f"{json.dumps(user_payload, indent=2)}\n\n"
         f"{polarity_rule}\n\n"
-        "Return valid JSON matching GeneratedAlphaBatch with expressions strictly adhering to FASTEXPR grammar."
+        "Return the candidates as specified in the output contract."
     )
+
+
+# Default prompt (no policy, no catalog metadata) for linting and documentation.
+GENERATION_SYSTEM_PROMPT = build_generation_system_prompt(
+    AlphaGenerationInput(hypothesis_statement="")
+)

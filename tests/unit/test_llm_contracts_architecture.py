@@ -61,6 +61,8 @@ class DummyClient:
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
         name: str | None = None,
+        **_kwargs: object,
+
     ) -> Any:
         self.last_call = {
             "system": system,
