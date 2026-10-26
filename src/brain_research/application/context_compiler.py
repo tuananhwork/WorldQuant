@@ -1802,74 +1802,12 @@ class _SemanticFieldRetrieval:
         self.regular_inputs_only = regular_inputs_only
 
     def run(self) -> list[str]:
-        self.lineage_id = getattr(self.packet, "lineage_id", None)
-        self.snapshot_hash = getattr(self.packet, "context_snapshot_hash", None)
-        if (
-            self.expected_lineage_id is not None
-            and self.lineage_id != self.expected_lineage_id
-        ):
-            raise ValueError("stale hypothesis lineage context")
-        if (
-            self.expected_context_snapshot_hash is not None
-            and self.snapshot_hash != self.expected_context_snapshot_hash
-        ):
-            raise ValueError("stale hypothesis context snapshot")
-        self.raw_names = getattr(self.catalog, "field_names", ())
-        self.names_value = (
-            self.raw_names() if callable(self.raw_names) else self.raw_names
-        )
-        if not isinstance(self.names_value, (set, list, tuple, frozenset)):
-            return []
-        self.all_names = {str(name) for name in self.names_value if str(name)}
-        if not self.all_names:
-            return []
+        early = self._check_lineage_and_names()
+        if early is not None:
+            return early
+        self._load_field_metadata()
 
-        self.fields = list(getattr(self.catalog, "fields", ()) or ())
-        self.metadata: dict[str, Any] = {}
-        self.known_categories: dict[str, list[str]] = {}
-
-        for self.item in self.fields:
-            name = str(getattr(self.item, "name", getattr(self.item, "field_name", "")))
-            if name not in self.all_names:
-                continue
-            self.raw_category = str(getattr(self.item, "category", "") or "").strip()
-            self.cat_key = (
-                re.sub(r"[^a-z0-9]+", "_", self.raw_category.lower()).strip("_")
-                or "unknown"
-            )
-            self.metadata[name] = self.item
-            if self.cat_key != "unknown":
-                self.known_categories.setdefault(self.cat_key, []).append(name)
-
-        # Fields in all_names without catalog metadata are unknown
-        self.unknown_fields = self.all_names - set(self.metadata.keys())
-        for name in self.unknown_fields:
-            self.metadata[name] = None
-
-        self.raw_requested_categories: list[str] = []
-        if self.target_categories:
-            self.raw_requested_categories.extend(
-                [str(c) for c in self.target_categories if c]
-            )
-        if hasattr(self.packet, "target_categories") and self.packet.target_categories:
-            self.raw_requested_categories.extend(
-                [str(c) for c in self.packet.target_categories if c]
-            )
-
-        # Stage 1: Hard Metadata Scope Gate (Decision 36)
-        self.target_horizon_days: int | None = None
-        if hasattr(self.packet, "horizon") and self.packet.horizon:
-            self.val = getattr(self.packet.horizon, "value", None)
-            if isinstance(self.val, int):
-                self.target_horizon_days = self.val
-        if self.target_horizon_days is None:
-            self.target_horizon_days = getattr(self.packet, "target_horizon_days", None)
-
-        self.short_horizon = is_short_horizon_context(
-            topic=self.topic,
-            target_horizon_days=self.target_horizon_days,
-            packet=self.packet,
-        )
+        self._resolve_request_context()
 
         self.req_intent_set = {
             str(f).lower() for f in (self.required_intent_fields or [])
@@ -1879,101 +1817,7 @@ class _SemanticFieldRetrieval:
         } - self.req_intent_set
         self.available: set[str] = set()
         self.event_fields_excluded: list[str] = []
-        for name in self.all_names:
-            if name.lower() in self.excluded_set:
-                continue
-            self.item = self.metadata.get(name)
-            if self.item is not None:
-                if (
-                    self.regular_inputs_only
-                    and getattr(self.item, "is_event", False) is True
-                ):
-                    self.event_fields_excluded.append(name)
-                    continue
-                # Check license
-                if getattr(self.item, "is_licensed", True) is False:
-                    continue
-                # Check region if specified on field
-                self.f_region = getattr(self.item, "region", None)
-                if self.region and self.f_region:
-                    if str(self.f_region).upper() not in {
-                        str(self.region).upper(),
-                        "GLO",
-                        "GLOBAL",
-                    }:
-                        continue
-                # Check delay if specified on field
-                self.f_delay = getattr(self.item, "delay", None)
-                if self.delay is not None and self.f_delay is not None:
-                    if int(self.f_delay) != int(self.delay):
-                        continue
-                # Check universe if specified on field
-                self.f_universe = getattr(self.item, "universe", None)
-                if self.universe and self.f_universe:
-                    if not _universe_covers(self.f_universe, self.universe):
-                        continue
-                # ADR-132 / ADR-137: Block noisy/sparse Footnote disclosures, metadata flags, and vendor bloat
-                self.f_ds = str(getattr(self.item, "dataset_id", "") or "").lower()
-                self.f_subcat = str(getattr(self.item, "subcategory", "") or "").lower()
-                self.f_desc_low = str(
-                    getattr(self.item, "description", "") or ""
-                ).lower()
-                self.name_low_s1 = name.lower()
-                if (
-                    self.f_ds == "fundamental2"
-                    or "footnote" in self.f_subcat
-                    or self.name_low_s1.startswith(
-                        ("fn_", "fnd6_new", "fnd6_cptnew", "pv13_")
-                    )
-                    or self.name_low_s1.endswith(
-                        (
-                            "_flag",
-                            "_ft",
-                            "_currency",
-                            "_code",
-                            "_person",
-                            "_bk",
-                            "_company_count",
-                        )
-                    )
-                    or "deferred_tax" in self.name_low_s1
-                    or "forecast type" in self.f_desc_low
-                ) and self.name_low_s1 not in self.req_intent_set:
-                    continue
-
-                # ADR-160: Enforce strict frequency and universe coverage tiering for short horizons
-                self.is_pure_liq_stage1 = bool(
-                    (
-                        self.topic
-                        and any(
-                            t in str(self.topic).upper()
-                            for t in ("VOLUME_LIQUIDITY", "INTRADAY")
-                        )
-                    )
-                    or (
-                        hasattr(self.packet, "topic")
-                        and any(
-                            t in str(self.packet.topic or "").upper()
-                            for t in ("VOLUME_LIQUIDITY", "INTRADAY")
-                        )
-                    )
-                )
-                if self.short_horizon and is_field_incompatible_with_short_horizon(
-                    name, self.item, is_pure_liquidity_topic=self.is_pure_liq_stage1
-                ):
-                    continue
-                # Check coverage threshold with ADR-132 canonical fundamental6 calibration
-                self.f_cov = getattr(self.item, "coverage", None)
-                if self.min_coverage is not None and self.f_cov is not None:
-                    self.eff_cov = (
-                        0.90
-                        if self.name_low_s1 in CANONICAL_FUNDAMENTAL_FIELDS
-                        and float(self.f_cov) >= 0.50
-                        else float(self.f_cov)
-                    )
-                    if self.eff_cov < float(self.min_coverage):
-                        continue
-            self.available.add(name)
+        self._collect_available_fields()
 
         self.fallback_path = "none"
         # Never relax the metadata scope to satisfy a field-count preference. A
@@ -1982,151 +1826,17 @@ class _SemanticFieldRetrieval:
         if len(self.available) < self.min_fields:
             self.fallback_path = "insufficient_scoped_fields"
 
-        self.effective_keywords: list[str] = list(self.target_keywords or [])
-        if (
-            hasattr(self.packet, "target_field_keywords")
-            and self.packet.target_field_keywords
-        ):
-            self.effective_keywords.extend(self.packet.target_field_keywords)
-        # SA2 may provide structured proxy concepts before the ResearchPacket schema grows.
-        for self.attr in (
-            "target_proxies",
-            "proxy_concepts",
-            "required_field_concepts",
-        ):
-            self.values = getattr(self.packet, self.attr, None)
-            if self.values:
-                self.effective_keywords.extend(
-                    str(value) for value in self.values if value
-                )
-
-        self.effective_categories: set[str] = set()
-        self.mapped_target_categories: set[str] = set()
-
-        for self.raw_cat in self.raw_requested_categories:
-            self.norm_cat = re.sub(r"[^a-z0-9]+", "_", self.raw_cat.lower()).strip("_")
-            if self.norm_cat:
-                self.effective_categories.add(self.norm_cat)
-                self.mapped_target_categories.add(self.norm_cat)
-
-        # Extract target data descriptions if present
-        self.target_data_descs: list[str] = []
-        if (
-            hasattr(self.packet, "target_data_descriptions")
-            and self.packet.target_data_descriptions
-        ):
-            self.target_data_descs.extend(
-                str(d) for d in self.packet.target_data_descriptions if d
-            )
-
-        # Query self.tokens from hypothesis, mechanism, topic, conditioning, keywords, and data descriptions.
-        self.conditioning_list = list(getattr(self.packet, "conditioning", ()) or [])
-        self.query_parts = [
-            str(getattr(self.packet, "hypothesis", "") or ""),
-            str(getattr(self.packet, "mechanism", "") or ""),
-            self.topic or "",
-            # Raw paper formula patterns are intentionally excluded from retrieval context.
-            " ".join(self.conditioning_list),
-            " ".join(self.effective_keywords),
-            " ".join(self.target_data_descs),
-        ]
-        self.query = (
-            self.tokens(" ".join(self.query_parts))
-            - COMMON_STOPWORDS
-            - DOMAIN_SCAFFOLDING_STOPWORDS
-        )
+        self._build_query_tokens()
 
         # Calculate token document frequency for BM25-like weighting
-        self.documents: dict[str, set[str]] = {}
-        for name, self.meta in self.metadata.items():
-            self.doc_str = name
-            if self.meta:
-                self.desc = str(getattr(self.meta, "description", "") or "")
-                self.cat = str(getattr(self.meta, "category", "") or "")
-                self.data_type = str(getattr(self.meta, "data_type", "") or "")
-                self.doc_str += f" {self.desc} {self.cat} {self.data_type}"
-            self.documents[name] = self.tokens(self.doc_str)
-
-        self.df: dict[str, int] = {}
-        for self.doc_tokens in self.documents.values():
-            for t in self.doc_tokens:
-                self.df[t] = self.df.get(t, 0) + 1
+        self._build_document_index()
 
         # Deterministic semantic projection: expand controlled concept aliases and
         # compare them with field metadata. RRF combines this rank with the
         # lexical/BM25-like rank without adding a model/dependency to retrieval.
-        self.semantic_scores: dict[str, float] = {}
-        for name in self.available:
-            self.meta = self.metadata[name]
-            self.desc = (
-                str(getattr(self.meta, "description", "") or "")
-                if self.meta is not None
-                else ""
-            )
-            self.cat = (
-                str(getattr(self.meta, "category", "") or "")
-                if self.meta is not None
-                else ""
-            )
-            self.field_tokens = self.tokens(f"{name} {self.desc} {self.cat}")
-            self.concept_scores = [
-                len(self.tokens(keyword) & self.field_tokens)
-                / max(1, len(self.tokens(keyword)))
-                for keyword in (self.effective_keywords + self.target_data_descs)
-                if self.tokens(keyword)
-            ]
-            self.category_scores = [
-                len(self.tokens(category) & self.documents[name])
-                / max(1, len(self.tokens(category)))
-                for category in self.effective_categories
-                if self.tokens(category)
-            ]
-            self.semantic_scores[name] = max(
-                self.concept_scores + self.category_scores + [0.0]
-            )
+        self._compute_semantic_scores()
 
-        self.vector_ranks: dict[str, int] = {}
-        self.use_vector_search = True
-        if self.use_vector_search:
-            try:
-                from brain_research.adapters.vector_store import (
-                    search_vector_datafields,
-                )
-
-                self.q_text = " ".join([p for p in self.query_parts if p]).strip()
-                if self.q_text:
-                    self.v_results = search_vector_datafields(
-                        self.q_text, top_k=min(100, len(self.available))
-                    )
-                    self.v_rank_idx = 1
-                    for self.item in self.v_results:
-                        self.f_name = self.item.get("name")
-                        if (
-                            self.f_name
-                            and self.f_name in self.available
-                            and self.f_name not in self.vector_ranks
-                        ):
-                            self.vector_ranks[self.f_name] = self.v_rank_idx
-                            self.v_rank_idx += 1
-            except Exception as exc:
-                logger.warning(
-                    "Vector store retrieval fallback to lexical/semantic scoring: %s",
-                    exc,
-                    exc_info=False,
-                )
-
-        self.lexical_ranked = sorted(
-            self.available, key=lambda n: (-self.lexical_score_field(n), n)
-        )
-        self.semantic_ranked = sorted(
-            self.available, key=lambda n: (-self.semantic_scores[n], n)
-        )
-        self.lexical_ranks = {
-            name: rank for rank, name in enumerate(self.lexical_ranked, start=1)
-        }
-        self.semantic_ranks = {
-            name: rank for rank, name in enumerate(self.semantic_ranked, start=1)
-        }
+        self._rank_by_lexical_and_semantic()
 
         # Field categorization helpers for stratified quotas and unit safety
 
@@ -2134,712 +1844,33 @@ class _SemanticFieldRetrieval:
         # Subindustry (Tier 1) and Industry (Tier 2) are universally supported GICS groupings
         # in WorldQuant Brain for sub-universe risk evaluation. Prioritize them over vendor-specific
         # experimental clusters (Tier 10) to prevent degenerate partitions.
-        self._group_tier = {
-            "subindustry": 1,
-            "industry": 2,
-            "sector": 3,
-            "market": 4,
-            "country": 5,
-            "exchange": 6,
-        }
+        self._partition_fields()
 
-        self.all_group_fields = sorted(
-            [name for name in self.available if self.is_group(name)],
-            key=lambda n: (
-                self._group_tier.get(n.lower(), 10),
-                -self.score_field(n),
-                -len(self.query & self.tokens(n)),
-                n,
-            ),
-        )
-
-        self.all_price_fields = sorted(
-            [name for name in self.available if self.is_price(name)],
-            key=lambda n: (-self.score_field(n), n),
-        )
-
-        self.all_pv_fields = sorted(
-            [name for name in self.available if self.is_price_volume(name)],
-            key=lambda n: (not self.is_price(n), -self.score_field(n), n),
-        )
-
-        self.all_fund_fields = sorted(
-            [name for name in self.available if self.is_fundamental(name)],
-            key=lambda n: (
-                0
-                if n.lower() in CORE_CANONICAL_FUNDAMENTAL_FIELDS
-                else (1 if n.lower() in CANONICAL_FUNDAMENTAL_FIELDS else 2),
-                -self.score_field(n),
-                n,
-            ),
-        )
-
-        self.all_target_fields = sorted(
-            [
-                name
-                for name in self.available
-                if self.is_target_category(name) and not self.is_group(name)
-            ],
-            key=lambda n: (-self.score_field(n), n),
-        )
-
-        self.all_target_alt_fields = sorted(
-            [name for name in self.available if self.is_target_alt(name)],
-            key=lambda n: (-self.score_field(n), n),
-        )
-
-        # Rank non-group fields by semantic score
-        self.candidate_fields = [n for n in self.available if not self.is_group(n)]
-        self.ranked_candidates = sorted(
-            self.candidate_fields,
-            key=lambda n: (-self.score_field(n), n),
-        )
-        self.valid_candidates = [
-            n for n in self.ranked_candidates if self.score_field(n) > -50.0
-        ]
-
-        self.target_count = max(self.min_fields, min(self.max_fields, 64))
-        self.selected: list[str] = []
-        self.seen_stems: set[str] = set()
-        self.stem_to_field: dict[str, str] = {}
-        self.simple_stem_counts: dict[str, int] = {}
-
-        # Essential Group Gate: always preserve at least 1-2 Group fields to avoid AST Unit Gate mismatch
-        self.group_target_min = min(2, len(self.all_group_fields))
-        for self.g in self.all_group_fields:
-            if (
-                sum(1 for f in self.selected if self.is_group(f))
-                >= self.group_target_min
-            ):
-                break
-            self.try_add(self.g)
-
-        # Price fields are mandatory only for explicit price, volume, or flow hypotheses.
-        self.price_intent_tokens = {
-            "price",
-            "volume",
-            "flow",
-            "return",
-            "momentum",
-            "liquidity",
-            "turnover",
-            "volatility",
-        }
-        self.requires_price = bool(self.query & self.price_intent_tokens) or any(
-            any(token in category.lower() for token in self.price_intent_tokens)
-            for category in self.raw_requested_categories
-        )
-        self.price_target_min = (
-            min(2, len(self.all_price_fields))
-            if self.requires_price
-            else min(1, len(self.all_price_fields))
-        )
-        for p in self.all_price_fields:
-            if (
-                sum(1 for f in self.selected if self.is_price(f))
-                >= self.price_target_min
-            ):
-                break
-            self.try_add(p)
+        self._seed_selection()
 
         # Target Keyword / Opportunity Proxy Coverage:
         # Ensure every explicit target keyword (e.g. beta, correlation, cashflow, roic) has its best
         # available clean catalog field included, preventing unmatched proxy starvation and synthetic approximations.
-        self.explicit_target_keywords = list(self.target_keywords or [])
-        if (
-            hasattr(self.packet, "target_field_keywords")
-            and self.packet.target_field_keywords
-        ):
-            for kw in self.packet.target_field_keywords:
-                if kw not in self.explicit_target_keywords:
-                    self.explicit_target_keywords.append(kw)
-
-        if self.explicit_target_keywords:
-            for kw in self.explicit_target_keywords:
-                if len(self.selected) >= self.target_count:
-                    break
-                self.kw_clean = str(kw).strip().lower()
-                if not self.kw_clean or len(self.kw_clean) < 2:
-                    continue
-                self.kw_snake = re.sub(r"[^a-z0-9]+", "_", self.kw_clean).strip("_")
-                self.best_kw_match: tuple[float, str] | None = None
-                for f in self.available:
-                    if f in self.selected or f.lower() in self.excluded_set:
-                        continue
-                    self.f_low = f.lower()
-                    self.meta = self.metadata.get(f)
-                    self.f_desc = (
-                        str(getattr(self.meta, "description", "") or "").lower()
-                        if self.meta
-                        else ""
-                    )
-                    if (
-                        self.kw_clean in self.f_low
-                        or (self.kw_snake and self.kw_snake in self.f_low)
-                        or self.kw_clean in self.f_desc
-                    ):
-                        self.cov = (
-                            float(getattr(self.meta, "coverage", 0.0) or 0.0)
-                            if self.meta
-                            else 0.0
-                        )
-                        if (
-                            self.f_low in CANONICAL_FUNDAMENTAL_FIELDS
-                            and self.cov >= 0.50
-                        ):
-                            self.cov = max(self.cov, 0.90)
-                        self.kw_score = self.cov
-                        if self.f_low == self.kw_clean or (
-                            self.kw_snake and self.f_low == self.kw_snake
-                        ):
-                            self.kw_score += 10.0
-                        elif (
-                            self.f_low.startswith(self.kw_clean + "_")
-                            or self.f_low.endswith("_" + self.kw_clean)
-                            or (
-                                self.kw_snake
-                                and (
-                                    self.f_low.startswith(self.kw_snake + "_")
-                                    or self.f_low.endswith("_" + self.kw_snake)
-                                )
-                            )
-                        ):
-                            self.kw_score += 5.0
-                        elif self.kw_clean in self.f_low or (
-                            self.kw_snake and self.kw_snake in self.f_low
-                        ):
-                            self.kw_score += 3.0
-                        else:
-                            self.kw_score += 1.0
-                        if "guidance" in self.f_low and "guidance" not in self.kw_clean:
-                            self.kw_score -= 10.0
-                        if (
-                            self.f_low.endswith(("_flag", "_ft"))
-                            or "forecast type" in self.f_desc
-                        ):
-                            self.kw_score -= 20.0
-                        if (
-                            self.best_kw_match is None
-                            or self.kw_score > self.best_kw_match[0]
-                        ):
-                            self.best_kw_match = (self.kw_score, f)
-                if self.best_kw_match and self.best_kw_match[0] > 0.0:
-                    self.try_add(self.best_kw_match[1])
+        self._apply_explicit_keywords()
 
         # Determine category characteristics for Category-Adaptive Quotas (Decision 49)
-        self.has_explicit_fundamental = any(
-            any(
-                k in c.upper()
-                for k in ["FUNDAMENTAL", "VALUATION", "RATIO", "QUALITY", "FINANCIAL"]
-            )
-            for c in self.raw_requested_categories
-        )
-
-        self.alt_keywords = [
-            "NEWS",
-            "SENTIMENT",
-            "SOCIAL_MEDIA",
-            "SHORT_INTEREST",
-            "MICROSTRUCTURE",
-            "ANALYST",
-            "OPTION",
-            "ESG",
-            "MODEL",
-        ]
-        self.has_alternative = any(
-            any(k in c.upper() for k in self.alt_keywords)
-            for c in self.raw_requested_categories
-        ) or any(
-            any(k in c.upper() for k in self.alt_keywords)
-            for c in self.mapped_target_categories
-        )
-
-        self.pv_keywords = [
-            "PRICE",
-            "VOLUME",
-            "PV",
-            "MOMENTUM",
-            "REVERSAL",
-            "LIQUIDITY",
-            "VOLATILITY",
-        ]
-        self.is_pure_pv = (
-            bool(self.raw_requested_categories)
-            and not self.has_explicit_fundamental
-            and not self.has_alternative
-            and all(
-                any(k in c.upper() for k in self.pv_keywords)
-                for c in self.raw_requested_categories
-            )
-        )
-
-        self.is_alt_category = (
-            self.has_alternative
-            or (bool(self.raw_requested_categories) and not self.is_pure_pv)
-        ) and not self.has_explicit_fundamental
+        self._classify_category_mode()
 
         # 3. Stratified Quotas (Category-Adaptive Quotas, Decision 49 & Remediation 3)
-        if self.is_alt_category:
-            # Alternative / Short Interest / Sentiment / Analyst (no Fundamental specified):
-            # Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2)
-            self.q_target_alt = max(1, round(0.50 * self.target_count))
-            self.q_pv = max(1, round(0.20 * self.target_count))
-            self.q_group = min(2, max(1, round(0.15 * self.target_count)))
-            self.q_fund = max(2, round(0.15 * self.target_count))
-
-            # 3a. Target Alternative Quota (>=50%)
-            for f in self.all_target_alt_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_target_alt(s))
-                    >= self.q_target_alt
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3b. Price/Volume Quota (>=20%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.q_pv
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Group Quota (>=15%, capped at 2)
-            for f in self.all_group_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3d. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
-            self.canonical_fund_fields = [
-                f
-                for f in self.all_fund_fields
-                if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
-            ]
-            for f in self.canonical_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.q_fund
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-        elif self.is_pure_pv:
-            # Purely Price/Volume (Remediation 3):
-            # Price/Volume >= 60%, Group >= 20% (capped at 2), Fundamental Anchor >= 15% (min 2), Alternative/Other <= 15%
-            self.q_pv = max(1, round(0.60 * self.target_count))
-            self.q_group = min(2, max(1, round(0.20 * self.target_count)))
-            self.q_fund = max(2, round(0.15 * self.target_count))
-            self.q_alt = max(0, round(0.10 * self.target_count))
-
-            # 3a. Price/Volume Quota (>=60%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.q_pv
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3b. Group Quota (>=20%, capped at 2)
-            for f in self.all_group_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
-            self.canonical_fund_fields = [
-                f
-                for f in self.all_fund_fields
-                if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
-            ]
-            for f in self.canonical_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.q_fund
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3d. Alternative / Other Quota
-            for f in self.valid_candidates:
-                if (
-                    not self.is_price_volume(f)
-                    and not self.is_group(f)
-                    and not self.is_fundamental(f)
-                ):
-                    if (
-                        sum(
-                            1
-                            for s in self.selected
-                            if not self.is_price_volume(s) and not self.is_group(s)
-                        )
-                        >= self.q_alt
-                        or len(self.selected) >= self.target_count
-                    ):
-                        break
-                    self.try_add(f)
-
-        elif self.has_explicit_fundamental:
-            # Fundamental dominated or explicitly Fundamental:
-            # Fundamental ~40%, Target ~25%, Price/Volume ~20%, Group ~15% (capped at 2)
-            self.q_fund = max(1, round(0.40 * self.target_count))
-            self.q_target = max(1, round(0.25 * self.target_count))
-            self.q_pv = max(1, round(0.20 * self.target_count))
-            self.q_group = min(2, max(1, round(0.15 * self.target_count)))
-
-            # 3a. Target Category Quota (~25%)
-            for f in self.all_target_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_target_category(s))
-                    >= self.q_target
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3b. Fundamental Control Quota (~40%)
-            for f in self.all_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.q_fund
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Price/Volume Quota (~20%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.q_pv
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3d. Group Quota (~15%, capped at 2)
-            for f in self.all_group_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-        else:
-            # Dynamic Multi-Category Quotas when target_categories is not specified:
-            # Allocate quota across available catalog categories (Analyst, News, Options, Model, etc.)
-            # so that non-price/non-basic fields get ample representation (at least 50% alternative fields).
-            self.min_alt_target = max(1, round(0.50 * self.target_count))
-            self.max_pv_target = max(1, round(0.20 * self.target_count))
-            self.max_fund_target = max(1, round(0.25 * self.target_count))
-
-            # 3a. Alternative Field Quota (>=50%): Analyst, News, Option, ESG, Microstructure, Model, Social Media, Macro
-            self.alt_fields_by_cat: dict[str, list[str]] = {}
-            for f in self.valid_candidates:
-                if not self.is_price_volume(f) and not self.is_group(f):
-                    self.meta = self.metadata.get(f)
-                    self.cat_name = str(
-                        getattr(self.meta, "category", "") or ""
-                    ).upper()
-                    self.c_key = re.sub(r"[^A-Z0-9]+", "_", self.cat_name).strip("_")
-                    self.is_basic_fund = f.lower() in {
-                        "sales",
-                        "equity",
-                        "assets",
-                        "liabilities",
-                        "capex",
-                        "inventory",
-                        "cashflow_op",
-                        "net_income",
-                        "ebitda",
-                        "pe",
-                        "pb",
-                        "ps",
-                        "roe",
-                        "roa",
-                    } or self.c_key in {"FUNDAMENTAL_BASIC"}
-                    if not self.is_basic_fund:
-                        self.alt_fields_by_cat.setdefault(
-                            self.c_key or "ALTERNATIVE", []
-                        ).append(f)
-
-            # Round-robin add alternative candidates across distinct alternative categories
-            if self.alt_fields_by_cat:
-                self.cat_keys = sorted(self.alt_fields_by_cat.keys())
-                self.max_rounds = max(
-                    len(flist) for flist in self.alt_fields_by_cat.values()
-                )
-                self.alt_added = 0
-                for self.round_idx in range(self.max_rounds):
-                    for self.ck in self.cat_keys:
-                        flist = self.alt_fields_by_cat[self.ck]
-                        if self.round_idx < len(flist):
-                            if self.try_add(flist[self.round_idx]):
-                                self.alt_added += 1
-                            if (
-                                self.alt_added >= self.min_alt_target
-                                or len(self.selected) >= self.target_count
-                            ):
-                                break
-                    if (
-                        self.alt_added >= self.min_alt_target
-                        or len(self.selected) >= self.target_count
-                    ):
-                        break
-
-            # 3b. Fundamental Control Quota (up to ~25%)
-            for f in self.all_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.max_fund_target
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Price/Volume Quota (up to ~20%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.max_pv_target
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
+        self._apply_category_quotas()
 
         # 4. Fill remaining slots up to target_count with highest-scoring valid candidates
         # under strict Metric Stem Deduplication (max 1 variant per stem family)
-        if self.is_pure_pv:
-            self.ordered_candidates = (
-                [
-                    f
-                    for f in self.valid_candidates
-                    if self.is_price_volume(f) and f not in self.selected
-                ]
-                + [
-                    f
-                    for f in self.valid_candidates
-                    if not self.is_price_volume(f)
-                    and not self.is_fundamental(f)
-                    and f not in self.selected
-                ]
-                + [
-                    f
-                    for f in self.valid_candidates
-                    if self.is_fundamental(f) and f not in self.selected
-                ]
-            )
-        elif self.is_alt_category:
-            self.ordered_candidates = (
-                [
-                    f
-                    for f in self.valid_candidates
-                    if self.is_target_alt(f) and f not in self.selected
-                ]
-                + [
-                    f
-                    for f in self.valid_candidates
-                    if self.is_price_volume(f) and f not in self.selected
-                ]
-                + [
-                    f
-                    for f in self.valid_candidates
-                    if self.is_group(f) and f not in self.selected
-                ]
-                + [
-                    f
-                    for f in self.valid_candidates
-                    if self.is_fundamental(f) and f not in self.selected
-                ]
-            )
-        else:
-            self.ordered_candidates = [
-                f for f in self.valid_candidates if f not in self.selected
-            ]
-
-        for f in self.ordered_candidates:
-            if len(self.selected) >= self.target_count:
-                break
-            self.try_add(f)
-
-        # Baseline Scale & Normalization Anchors (Decision 75):
-        # Ensure baseline scaling fields (cap, adv20, returns, volume, close, equity) are available for ratio denominators
-        self.scale_anchors = (
-            ["adv20", "volume", "close", "vwap", "cap"]
-            if self.short_horizon
-            else ["cap", "adv20", "returns", "volume", "close", "equity", "sales"]
-        )
-        for self.s_field in self.scale_anchors:
-            if len(self.selected) >= self.target_count:
-                break
-            if (
-                self.s_field in self.available
-                and self.s_field not in self.selected
-                and self.s_field.lower() not in self.excluded_set
-            ):
-                if sum(1 for s in self.selected if s.lower() in self.scale_anchors) < 2:
-                    self.try_add(self.s_field)
+        self._order_and_scale_anchors()
 
         # 5. Fallback only if distinct stems are fewer than min_fields.
         # Allow up to 2 fields per metric stem family and expose the path.
-        if len(self.selected) < self.min_fields:
-            if self.fallback_path == "none":
-                self.fallback_path = "stem_dedup_relaxed"
-            self.stem_counts: dict[str, int] = {}
-            for s in self.selected:
-                self.stem = _metric_stem(s)
-                self.stem_counts[self.stem] = self.stem_counts.get(self.stem, 0) + 1
-            for f in self.ordered_candidates:
-                if len(self.selected) >= self.min_fields:
-                    break
-                if f in self.selected or f.lower() in self.excluded_set:
-                    continue
-                self.stem = _metric_stem(f)
-                if self.stem_counts.get(self.stem, 0) < 2:
-                    self.stem_counts[self.stem] = self.stem_counts.get(self.stem, 0) + 1
-                    self.selected.append(f)
-
-        # 6. Absolute safety fallback to reach min_fields if candidate pool allows
-        if len(self.selected) < self.min_fields and self.available:
-            if self.fallback_path == "none":
-                self.fallback_path = "ranked_candidate_fill"
-            self.stem_counts6: dict[str, int] = {}
-            for s in self.selected:
-                self.st = _metric_stem(s)
-                self.stem_counts6[self.st] = self.stem_counts6.get(self.st, 0) + 1
-            for f in self.ranked_candidates:
-                if f not in self.selected and f.lower() not in self.excluded_set:
-                    self.st = _metric_stem(f)
-                    if self.stem_counts6.get(self.st, 0) < 3:
-                        self.stem_counts6[self.st] = (
-                            self.stem_counts6.get(self.st, 0) + 1
-                        )
-                        self.selected.append(f)
-                if len(self.selected) >= self.min_fields:
-                    break
-            if len(self.selected) < self.min_fields:
-                for f in self.ranked_candidates:
-                    if f not in self.selected and f.lower() not in self.excluded_set:
-                        self.selected.append(f)
-                    if len(self.selected) >= self.min_fields:
-                        break
+        self._fill_to_minimum()
 
         # Keep retrieval relevance order; downstream rendering may group by
         # category, but the list is also consumed as ranked context.
-        self.result = [f for f in self.selected if f.lower() not in self.excluded_set]
-        if self.short_horizon:
-            self.is_pure_liq_final = bool(
-                (
-                    self.topic
-                    and any(
-                        t in str(self.topic).upper()
-                        for t in ("VOLUME_LIQUIDITY", "INTRADAY")
-                    )
-                )
-                or (
-                    hasattr(self.packet, "topic")
-                    and any(
-                        t in str(self.packet.topic or "").upper()
-                        for t in ("VOLUME_LIQUIDITY", "INTRADAY")
-                    )
-                )
-            )
-            self.result = [
-                f
-                for f in self.result
-                if not is_field_incompatible_with_short_horizon(
-                    f,
-                    self.metadata.get(f),
-                    is_pure_liquidity_topic=self.is_pure_liq_final,
-                )
-            ]
-        self.telemetry = compute_semantic_compatibility(
-            target_keywords=list(dict.fromkeys(self.effective_keywords)),
-            target_categories=list(dict.fromkeys(self.raw_requested_categories)),
-            selected_field_names=self.result,
-            catalog=self.catalog,
-        )
-        self.has_opt_risk, self.opt_risk_fields = check_options_coverage_sparsity(
-            self.result, self.catalog
-        )
-        self.telemetry["has_options_sparsity_risk"] = self.has_opt_risk
-        self.telemetry["sparse_options_fields"] = self.opt_risk_fields
-        self.telemetry["options_sparsity_safeguard_required"] = self.has_opt_risk
-        self.telemetry["fallback_path"] = self.fallback_path
-        self.telemetry["regular_inputs_only"] = self.regular_inputs_only
-        self.telemetry["event_fields_excluded"] = sorted(self.event_fields_excluded)
-        self.telemetry["event_fields_excluded_count"] = len(self.event_fields_excluded)
-        self.telemetry["target_count"] = self.target_count
-        self.telemetry["selected_count"] = len(self.result)
-        self.category_counts: dict[str, int] = {}
-        for self.field in self.result:
-            self.meta = self.metadata.get(self.field)
-            category = str(getattr(self.meta, "category", "UNKNOWN") or "UNKNOWN")
-            self.category_counts[category] = self.category_counts.get(category, 0) + 1
-        self.telemetry["category_counts"] = self.category_counts
-
-        # Emit field-level semantic evidence and conditional mandatory-driver status.
-        self.selected_meta = {name: self.metadata.get(name) for name in self.result}
-        self.field_scores: dict[str, dict[str, Any]] = {}
-        for name in self.result:
-            self.meta = self.selected_meta[name]
-            self.desc = (
-                str(getattr(self.meta, "description", "") or "")
-                if self.meta is not None
-                else ""
-            )
-            self.cat = (
-                str(getattr(self.meta, "category", "") or "")
-                if self.meta is not None
-                else ""
-            )
-            self.matches = [
-                kw
-                for kw in self.effective_keywords
-                if _field_matches_concept(name, self.desc, self.cat, kw)
-            ]
-            self.field_scores[name] = {
-                "score": round(self.score_field(name), 4),
-                "matched_proxy": self.matches[0] if self.matches else None,
-                "reason": "proxy_match"
-                if self.matches
-                else (
-                    "category_support"
-                    if self.is_target_category(name)
-                    else "ranked_catalog_candidate"
-                ),
-                "mandatory": bool(self.matches),
-            }
-        self.telemetry["field_scores"] = self.field_scores
-        self.telemetry["quota_counters"] = {
-            "selected": len(self.result),
-            "target": self.target_count,
-            "groups": sum(self.is_group(name) for name in self.result),
-            "price_volume": sum(self.is_price_volume(name) for name in self.result),
-            "target_category": sum(
-                self.is_target_category(name) for name in self.result
-            ),
-        }
-        self.telemetry["mandatory_status"] = {}
-        self.telemetry["rejected_alternatives"] = []
-        self.telemetry["catalog_supported"] = bool(
-            self.telemetry.get("is_supported", False)
-        )
-        return SemanticFieldSelection(self.result, telemetry=self.telemetry)
+        self._apply_short_horizon_filter()
+        return self._build_selection_result()
 
     def tokens(self, value: object) -> set[str]:
         return _expand_concept_tokens(value)
@@ -3366,6 +2397,1046 @@ class _SemanticFieldRetrieval:
             self.simple_stem_counts.get(self.s_stem, 0) + 1
         )
         return True
+
+    def _check_lineage_and_names(self) -> list[str] | None:
+        """Reject stale lineage/snapshot requests and empty catalogs."""
+        self.lineage_id = getattr(self.packet, "lineage_id", None)
+        self.snapshot_hash = getattr(self.packet, "context_snapshot_hash", None)
+        if (
+            self.expected_lineage_id is not None
+            and self.lineage_id != self.expected_lineage_id
+        ):
+            raise ValueError("stale hypothesis lineage context")
+        if (
+            self.expected_context_snapshot_hash is not None
+            and self.snapshot_hash != self.expected_context_snapshot_hash
+        ):
+            raise ValueError("stale hypothesis context snapshot")
+        self.raw_names = getattr(self.catalog, "field_names", ())
+        self.names_value = (
+            self.raw_names() if callable(self.raw_names) else self.raw_names
+        )
+        if not isinstance(self.names_value, (set, list, tuple, frozenset)):
+            return []
+        self.all_names = {str(name) for name in self.names_value if str(name)}
+        if not self.all_names:
+            return []
+
+        return None
+
+    def _load_field_metadata(self) -> None:
+        """Collect field metadata and category index from the catalog."""
+        self.fields = list(getattr(self.catalog, "fields", ()) or ())
+        self.metadata: dict[str, Any] = {}
+        self.known_categories: dict[str, list[str]] = {}
+
+        for self.item in self.fields:
+            name = str(getattr(self.item, "name", getattr(self.item, "field_name", "")))
+            if name not in self.all_names:
+                continue
+            self.raw_category = str(getattr(self.item, "category", "") or "").strip()
+            self.cat_key = (
+                re.sub(r"[^a-z0-9]+", "_", self.raw_category.lower()).strip("_")
+                or "unknown"
+            )
+            self.metadata[name] = self.item
+            if self.cat_key != "unknown":
+                self.known_categories.setdefault(self.cat_key, []).append(name)
+
+        # Fields in all_names without catalog metadata are unknown
+        self.unknown_fields = self.all_names - set(self.metadata.keys())
+        for name in self.unknown_fields:
+            self.metadata[name] = None
+
+    def _resolve_request_context(self) -> None:
+        """Resolve requested categories and the target horizon."""
+        self.raw_requested_categories: list[str] = []
+        if self.target_categories:
+            self.raw_requested_categories.extend(
+                [str(c) for c in self.target_categories if c]
+            )
+        if hasattr(self.packet, "target_categories") and self.packet.target_categories:
+            self.raw_requested_categories.extend(
+                [str(c) for c in self.packet.target_categories if c]
+            )
+
+        # Stage 1: Hard Metadata Scope Gate (Decision 36)
+        self.target_horizon_days: int | None = None
+        if hasattr(self.packet, "horizon") and self.packet.horizon:
+            self.val = getattr(self.packet.horizon, "value", None)
+            if isinstance(self.val, int):
+                self.target_horizon_days = self.val
+        if self.target_horizon_days is None:
+            self.target_horizon_days = getattr(self.packet, "target_horizon_days", None)
+
+        self.short_horizon = is_short_horizon_context(
+            topic=self.topic,
+            target_horizon_days=self.target_horizon_days,
+            packet=self.packet,
+        )
+
+    def _collect_available_fields(self) -> None:
+        """Filter catalog fields by coverage, delay, universe and exclusions."""
+        for name in self.all_names:
+            if name.lower() in self.excluded_set:
+                continue
+            self.item = self.metadata.get(name)
+            if self.item is not None:
+                if (
+                    self.regular_inputs_only
+                    and getattr(self.item, "is_event", False) is True
+                ):
+                    self.event_fields_excluded.append(name)
+                    continue
+                # Check license
+                if getattr(self.item, "is_licensed", True) is False:
+                    continue
+                # Check region if specified on field
+                self.f_region = getattr(self.item, "region", None)
+                if self.region and self.f_region:
+                    if str(self.f_region).upper() not in {
+                        str(self.region).upper(),
+                        "GLO",
+                        "GLOBAL",
+                    }:
+                        continue
+                # Check delay if specified on field
+                self.f_delay = getattr(self.item, "delay", None)
+                if self.delay is not None and self.f_delay is not None:
+                    if int(self.f_delay) != int(self.delay):
+                        continue
+                # Check universe if specified on field
+                self.f_universe = getattr(self.item, "universe", None)
+                if self.universe and self.f_universe:
+                    if not _universe_covers(self.f_universe, self.universe):
+                        continue
+                # ADR-132 / ADR-137: Block noisy/sparse Footnote disclosures, metadata flags, and vendor bloat
+                self.f_ds = str(getattr(self.item, "dataset_id", "") or "").lower()
+                self.f_subcat = str(getattr(self.item, "subcategory", "") or "").lower()
+                self.f_desc_low = str(
+                    getattr(self.item, "description", "") or ""
+                ).lower()
+                self.name_low_s1 = name.lower()
+                if (
+                    self.f_ds == "fundamental2"
+                    or "footnote" in self.f_subcat
+                    or self.name_low_s1.startswith(
+                        ("fn_", "fnd6_new", "fnd6_cptnew", "pv13_")
+                    )
+                    or self.name_low_s1.endswith(
+                        (
+                            "_flag",
+                            "_ft",
+                            "_currency",
+                            "_code",
+                            "_person",
+                            "_bk",
+                            "_company_count",
+                        )
+                    )
+                    or "deferred_tax" in self.name_low_s1
+                    or "forecast type" in self.f_desc_low
+                ) and self.name_low_s1 not in self.req_intent_set:
+                    continue
+
+                # ADR-160: Enforce strict frequency and universe coverage tiering for short horizons
+                self.is_pure_liq_stage1 = bool(
+                    (
+                        self.topic
+                        and any(
+                            t in str(self.topic).upper()
+                            for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                        )
+                    )
+                    or (
+                        hasattr(self.packet, "topic")
+                        and any(
+                            t in str(self.packet.topic or "").upper()
+                            for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                        )
+                    )
+                )
+                if self.short_horizon and is_field_incompatible_with_short_horizon(
+                    name, self.item, is_pure_liquidity_topic=self.is_pure_liq_stage1
+                ):
+                    continue
+                # Check coverage threshold with ADR-132 canonical fundamental6 calibration
+                self.f_cov = getattr(self.item, "coverage", None)
+                if self.min_coverage is not None and self.f_cov is not None:
+                    self.eff_cov = (
+                        0.90
+                        if self.name_low_s1 in CANONICAL_FUNDAMENTAL_FIELDS
+                        and float(self.f_cov) >= 0.50
+                        else float(self.f_cov)
+                    )
+                    if self.eff_cov < float(self.min_coverage):
+                        continue
+            self.available.add(name)
+
+    def _build_query_tokens(self) -> None:
+        """Build the intent/query token set from the packet."""
+        self.effective_keywords: list[str] = list(self.target_keywords or [])
+        if (
+            hasattr(self.packet, "target_field_keywords")
+            and self.packet.target_field_keywords
+        ):
+            self.effective_keywords.extend(self.packet.target_field_keywords)
+        # SA2 may provide structured proxy concepts before the ResearchPacket schema grows.
+        for self.attr in (
+            "target_proxies",
+            "proxy_concepts",
+            "required_field_concepts",
+        ):
+            self.values = getattr(self.packet, self.attr, None)
+            if self.values:
+                self.effective_keywords.extend(
+                    str(value) for value in self.values if value
+                )
+
+        self.effective_categories: set[str] = set()
+        self.mapped_target_categories: set[str] = set()
+
+        for self.raw_cat in self.raw_requested_categories:
+            self.norm_cat = re.sub(r"[^a-z0-9]+", "_", self.raw_cat.lower()).strip("_")
+            if self.norm_cat:
+                self.effective_categories.add(self.norm_cat)
+                self.mapped_target_categories.add(self.norm_cat)
+
+        # Extract target data descriptions if present
+        self.target_data_descs: list[str] = []
+        if (
+            hasattr(self.packet, "target_data_descriptions")
+            and self.packet.target_data_descriptions
+        ):
+            self.target_data_descs.extend(
+                str(d) for d in self.packet.target_data_descriptions if d
+            )
+
+        # Query self.tokens from hypothesis, mechanism, topic, conditioning, keywords, and data descriptions.
+        self.conditioning_list = list(getattr(self.packet, "conditioning", ()) or [])
+        self.query_parts = [
+            str(getattr(self.packet, "hypothesis", "") or ""),
+            str(getattr(self.packet, "mechanism", "") or ""),
+            self.topic or "",
+            # Raw paper formula patterns are intentionally excluded from retrieval context.
+            " ".join(self.conditioning_list),
+            " ".join(self.effective_keywords),
+            " ".join(self.target_data_descs),
+        ]
+        self.query = (
+            self.tokens(" ".join(self.query_parts))
+            - COMMON_STOPWORDS
+            - DOMAIN_SCAFFOLDING_STOPWORDS
+        )
+
+    def _build_document_index(self) -> None:
+        """Index field documents and document frequencies."""
+        self.documents: dict[str, set[str]] = {}
+        for name, self.meta in self.metadata.items():
+            self.doc_str = name
+            if self.meta:
+                self.desc = str(getattr(self.meta, "description", "") or "")
+                self.cat = str(getattr(self.meta, "category", "") or "")
+                self.data_type = str(getattr(self.meta, "data_type", "") or "")
+                self.doc_str += f" {self.desc} {self.cat} {self.data_type}"
+            self.documents[name] = self.tokens(self.doc_str)
+
+        self.df: dict[str, int] = {}
+        for self.doc_tokens in self.documents.values():
+            for t in self.doc_tokens:
+                self.df[t] = self.df.get(t, 0) + 1
+
+    def _compute_semantic_scores(self) -> None:
+        """Compute semantic and vector rank scores for available fields."""
+        self.semantic_scores: dict[str, float] = {}
+        for name in self.available:
+            self.meta = self.metadata[name]
+            self.desc = (
+                str(getattr(self.meta, "description", "") or "")
+                if self.meta is not None
+                else ""
+            )
+            self.cat = (
+                str(getattr(self.meta, "category", "") or "")
+                if self.meta is not None
+                else ""
+            )
+            self.field_tokens = self.tokens(f"{name} {self.desc} {self.cat}")
+            self.concept_scores = [
+                len(self.tokens(keyword) & self.field_tokens)
+                / max(1, len(self.tokens(keyword)))
+                for keyword in (self.effective_keywords + self.target_data_descs)
+                if self.tokens(keyword)
+            ]
+            self.category_scores = [
+                len(self.tokens(category) & self.documents[name])
+                / max(1, len(self.tokens(category)))
+                for category in self.effective_categories
+                if self.tokens(category)
+            ]
+            self.semantic_scores[name] = max(
+                self.concept_scores + self.category_scores + [0.0]
+            )
+
+        self.vector_ranks: dict[str, int] = {}
+        self.use_vector_search = True
+        if self.use_vector_search:
+            try:
+                from brain_research.adapters.vector_store import (
+                    search_vector_datafields,
+                )
+
+                self.q_text = " ".join([p for p in self.query_parts if p]).strip()
+                if self.q_text:
+                    self.v_results = search_vector_datafields(
+                        self.q_text, top_k=min(100, len(self.available))
+                    )
+                    self.v_rank_idx = 1
+                    for self.item in self.v_results:
+                        self.f_name = self.item.get("name")
+                        if (
+                            self.f_name
+                            and self.f_name in self.available
+                            and self.f_name not in self.vector_ranks
+                        ):
+                            self.vector_ranks[self.f_name] = self.v_rank_idx
+                            self.v_rank_idx += 1
+            except Exception as exc:
+                logger.warning(
+                    "Vector store retrieval fallback to lexical/semantic scoring: %s",
+                    exc,
+                    exc_info=False,
+                )
+
+    def _rank_by_lexical_and_semantic(self) -> None:
+        """Rank available fields by lexical and semantic score."""
+        self.lexical_ranked = sorted(
+            self.available, key=lambda n: (-self.lexical_score_field(n), n)
+        )
+        self.semantic_ranked = sorted(
+            self.available, key=lambda n: (-self.semantic_scores[n], n)
+        )
+        self.lexical_ranks = {
+            name: rank for rank, name in enumerate(self.lexical_ranked, start=1)
+        }
+        self.semantic_ranks = {
+            name: rank for rank, name in enumerate(self.semantic_ranked, start=1)
+        }
+
+    def _partition_fields(self) -> None:
+        """Partition available fields into group/price/fundamental/target buckets."""
+        self._group_tier = {
+            "subindustry": 1,
+            "industry": 2,
+            "sector": 3,
+            "market": 4,
+            "country": 5,
+            "exchange": 6,
+        }
+
+        self.all_group_fields = sorted(
+            [name for name in self.available if self.is_group(name)],
+            key=lambda n: (
+                self._group_tier.get(n.lower(), 10),
+                -self.score_field(n),
+                -len(self.query & self.tokens(n)),
+                n,
+            ),
+        )
+
+        self.all_price_fields = sorted(
+            [name for name in self.available if self.is_price(name)],
+            key=lambda n: (-self.score_field(n), n),
+        )
+
+        self.all_pv_fields = sorted(
+            [name for name in self.available if self.is_price_volume(name)],
+            key=lambda n: (not self.is_price(n), -self.score_field(n), n),
+        )
+
+        self.all_fund_fields = sorted(
+            [name for name in self.available if self.is_fundamental(name)],
+            key=lambda n: (
+                0
+                if n.lower() in CORE_CANONICAL_FUNDAMENTAL_FIELDS
+                else (1 if n.lower() in CANONICAL_FUNDAMENTAL_FIELDS else 2),
+                -self.score_field(n),
+                n,
+            ),
+        )
+
+        self.all_target_fields = sorted(
+            [
+                name
+                for name in self.available
+                if self.is_target_category(name) and not self.is_group(name)
+            ],
+            key=lambda n: (-self.score_field(n), n),
+        )
+
+        self.all_target_alt_fields = sorted(
+            [name for name in self.available if self.is_target_alt(name)],
+            key=lambda n: (-self.score_field(n), n),
+        )
+
+        # Rank non-group fields by semantic score
+        self.candidate_fields = [n for n in self.available if not self.is_group(n)]
+        self.ranked_candidates = sorted(
+            self.candidate_fields,
+            key=lambda n: (-self.score_field(n), n),
+        )
+        self.valid_candidates = [
+            n for n in self.ranked_candidates if self.score_field(n) > -50.0
+        ]
+
+    def _seed_selection(self) -> None:
+        """Seed the selection with group and price anchors."""
+        self.target_count = max(self.min_fields, min(self.max_fields, 64))
+        self.selected: list[str] = []
+        self.seen_stems: set[str] = set()
+        self.stem_to_field: dict[str, str] = {}
+        self.simple_stem_counts: dict[str, int] = {}
+
+        # Essential Group Gate: always preserve at least 1-2 Group fields to avoid AST Unit Gate mismatch
+        self.group_target_min = min(2, len(self.all_group_fields))
+        for self.g in self.all_group_fields:
+            if (
+                sum(1 for f in self.selected if self.is_group(f))
+                >= self.group_target_min
+            ):
+                break
+            self.try_add(self.g)
+
+        # Price fields are mandatory only for explicit price, volume, or flow hypotheses.
+        self.price_intent_tokens = {
+            "price",
+            "volume",
+            "flow",
+            "return",
+            "momentum",
+            "liquidity",
+            "turnover",
+            "volatility",
+        }
+        self.requires_price = bool(self.query & self.price_intent_tokens) or any(
+            any(token in category.lower() for token in self.price_intent_tokens)
+            for category in self.raw_requested_categories
+        )
+        self.price_target_min = (
+            min(2, len(self.all_price_fields))
+            if self.requires_price
+            else min(1, len(self.all_price_fields))
+        )
+        for p in self.all_price_fields:
+            if (
+                sum(1 for f in self.selected if self.is_price(f))
+                >= self.price_target_min
+            ):
+                break
+            self.try_add(p)
+
+    def _apply_explicit_keywords(self) -> None:
+        """Select fields matching explicit target keywords first."""
+        self.explicit_target_keywords = list(self.target_keywords or [])
+        if (
+            hasattr(self.packet, "target_field_keywords")
+            and self.packet.target_field_keywords
+        ):
+            for kw in self.packet.target_field_keywords:
+                if kw not in self.explicit_target_keywords:
+                    self.explicit_target_keywords.append(kw)
+
+        if self.explicit_target_keywords:
+            for kw in self.explicit_target_keywords:
+                if len(self.selected) >= self.target_count:
+                    break
+                self.kw_clean = str(kw).strip().lower()
+                if not self.kw_clean or len(self.kw_clean) < 2:
+                    continue
+                self.kw_snake = re.sub(r"[^a-z0-9]+", "_", self.kw_clean).strip("_")
+                self.best_kw_match: tuple[float, str] | None = None
+                for f in self.available:
+                    if f in self.selected or f.lower() in self.excluded_set:
+                        continue
+                    self.f_low = f.lower()
+                    self.meta = self.metadata.get(f)
+                    self.f_desc = (
+                        str(getattr(self.meta, "description", "") or "").lower()
+                        if self.meta
+                        else ""
+                    )
+                    if (
+                        self.kw_clean in self.f_low
+                        or (self.kw_snake and self.kw_snake in self.f_low)
+                        or self.kw_clean in self.f_desc
+                    ):
+                        self.cov = (
+                            float(getattr(self.meta, "coverage", 0.0) or 0.0)
+                            if self.meta
+                            else 0.0
+                        )
+                        if (
+                            self.f_low in CANONICAL_FUNDAMENTAL_FIELDS
+                            and self.cov >= 0.50
+                        ):
+                            self.cov = max(self.cov, 0.90)
+                        self.kw_score = self.cov
+                        if self.f_low == self.kw_clean or (
+                            self.kw_snake and self.f_low == self.kw_snake
+                        ):
+                            self.kw_score += 10.0
+                        elif (
+                            self.f_low.startswith(self.kw_clean + "_")
+                            or self.f_low.endswith("_" + self.kw_clean)
+                            or (
+                                self.kw_snake
+                                and (
+                                    self.f_low.startswith(self.kw_snake + "_")
+                                    or self.f_low.endswith("_" + self.kw_snake)
+                                )
+                            )
+                        ):
+                            self.kw_score += 5.0
+                        elif self.kw_clean in self.f_low or (
+                            self.kw_snake and self.kw_snake in self.f_low
+                        ):
+                            self.kw_score += 3.0
+                        else:
+                            self.kw_score += 1.0
+                        if "guidance" in self.f_low and "guidance" not in self.kw_clean:
+                            self.kw_score -= 10.0
+                        if (
+                            self.f_low.endswith(("_flag", "_ft"))
+                            or "forecast type" in self.f_desc
+                        ):
+                            self.kw_score -= 20.0
+                        if (
+                            self.best_kw_match is None
+                            or self.kw_score > self.best_kw_match[0]
+                        ):
+                            self.best_kw_match = (self.kw_score, f)
+                if self.best_kw_match and self.best_kw_match[0] > 0.0:
+                    self.try_add(self.best_kw_match[1])
+
+    def _classify_category_mode(self) -> None:
+        """Classify the request as alternative, pure price-volume or mixed."""
+        self.has_explicit_fundamental = any(
+            any(
+                k in c.upper()
+                for k in ["FUNDAMENTAL", "VALUATION", "RATIO", "QUALITY", "FINANCIAL"]
+            )
+            for c in self.raw_requested_categories
+        )
+
+        self.alt_keywords = [
+            "NEWS",
+            "SENTIMENT",
+            "SOCIAL_MEDIA",
+            "SHORT_INTEREST",
+            "MICROSTRUCTURE",
+            "ANALYST",
+            "OPTION",
+            "ESG",
+            "MODEL",
+        ]
+        self.has_alternative = any(
+            any(k in c.upper() for k in self.alt_keywords)
+            for c in self.raw_requested_categories
+        ) or any(
+            any(k in c.upper() for k in self.alt_keywords)
+            for c in self.mapped_target_categories
+        )
+
+        self.pv_keywords = [
+            "PRICE",
+            "VOLUME",
+            "PV",
+            "MOMENTUM",
+            "REVERSAL",
+            "LIQUIDITY",
+            "VOLATILITY",
+        ]
+        self.is_pure_pv = (
+            bool(self.raw_requested_categories)
+            and not self.has_explicit_fundamental
+            and not self.has_alternative
+            and all(
+                any(k in c.upper() for k in self.pv_keywords)
+                for c in self.raw_requested_categories
+            )
+        )
+
+        self.is_alt_category = (
+            self.has_alternative
+            or (bool(self.raw_requested_categories) and not self.is_pure_pv)
+        ) and not self.has_explicit_fundamental
+
+    def _apply_category_quotas(self) -> None:
+        """Fill the selection under the category-specific quotas."""
+        if self.is_alt_category:
+            # Alternative / Short Interest / Sentiment / Analyst (no Fundamental specified):
+            # Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2)
+            self.q_target_alt = max(1, round(0.50 * self.target_count))
+            self.q_pv = max(1, round(0.20 * self.target_count))
+            self.q_group = min(2, max(1, round(0.15 * self.target_count)))
+            self.q_fund = max(2, round(0.15 * self.target_count))
+
+            # 3a. Target Alternative Quota (>=50%)
+            for f in self.all_target_alt_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_target_alt(s))
+                    >= self.q_target_alt
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3b. Price/Volume Quota (>=20%)
+            for f in self.all_pv_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_price_volume(s))
+                    >= self.q_pv
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3c. Group Quota (>=15%, capped at 2)
+            for f in self.all_group_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3d. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
+            self.canonical_fund_fields = [
+                f
+                for f in self.all_fund_fields
+                if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
+            ]
+            for f in self.canonical_fund_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_fundamental(s))
+                    >= self.q_fund
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+        elif self.is_pure_pv:
+            # Purely Price/Volume (Remediation 3):
+            # Price/Volume >= 60%, Group >= 20% (capped at 2), Fundamental Anchor >= 15% (min 2), Alternative/Other <= 15%
+            self.q_pv = max(1, round(0.60 * self.target_count))
+            self.q_group = min(2, max(1, round(0.20 * self.target_count)))
+            self.q_fund = max(2, round(0.15 * self.target_count))
+            self.q_alt = max(0, round(0.10 * self.target_count))
+
+            # 3a. Price/Volume Quota (>=60%)
+            for f in self.all_pv_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_price_volume(s))
+                    >= self.q_pv
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3b. Group Quota (>=20%, capped at 2)
+            for f in self.all_group_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3c. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
+            self.canonical_fund_fields = [
+                f
+                for f in self.all_fund_fields
+                if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
+            ]
+            for f in self.canonical_fund_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_fundamental(s))
+                    >= self.q_fund
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3d. Alternative / Other Quota
+            for f in self.valid_candidates:
+                if (
+                    not self.is_price_volume(f)
+                    and not self.is_group(f)
+                    and not self.is_fundamental(f)
+                ):
+                    if (
+                        sum(
+                            1
+                            for s in self.selected
+                            if not self.is_price_volume(s) and not self.is_group(s)
+                        )
+                        >= self.q_alt
+                        or len(self.selected) >= self.target_count
+                    ):
+                        break
+                    self.try_add(f)
+
+        elif self.has_explicit_fundamental:
+            # Fundamental dominated or explicitly Fundamental:
+            # Fundamental ~40%, Target ~25%, Price/Volume ~20%, Group ~15% (capped at 2)
+            self.q_fund = max(1, round(0.40 * self.target_count))
+            self.q_target = max(1, round(0.25 * self.target_count))
+            self.q_pv = max(1, round(0.20 * self.target_count))
+            self.q_group = min(2, max(1, round(0.15 * self.target_count)))
+
+            # 3a. Target Category Quota (~25%)
+            for f in self.all_target_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_target_category(s))
+                    >= self.q_target
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3b. Fundamental Control Quota (~40%)
+            for f in self.all_fund_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_fundamental(s))
+                    >= self.q_fund
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3c. Price/Volume Quota (~20%)
+            for f in self.all_pv_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_price_volume(s))
+                    >= self.q_pv
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3d. Group Quota (~15%, capped at 2)
+            for f in self.all_group_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+        else:
+            # Dynamic Multi-Category Quotas when target_categories is not specified:
+            # Allocate quota across available catalog categories (Analyst, News, Options, Model, etc.)
+            # so that non-price/non-basic fields get ample representation (at least 50% alternative fields).
+            self.min_alt_target = max(1, round(0.50 * self.target_count))
+            self.max_pv_target = max(1, round(0.20 * self.target_count))
+            self.max_fund_target = max(1, round(0.25 * self.target_count))
+
+            # 3a. Alternative Field Quota (>=50%): Analyst, News, Option, ESG, Microstructure, Model, Social Media, Macro
+            self.alt_fields_by_cat: dict[str, list[str]] = {}
+            for f in self.valid_candidates:
+                if not self.is_price_volume(f) and not self.is_group(f):
+                    self.meta = self.metadata.get(f)
+                    self.cat_name = str(
+                        getattr(self.meta, "category", "") or ""
+                    ).upper()
+                    self.c_key = re.sub(r"[^A-Z0-9]+", "_", self.cat_name).strip("_")
+                    self.is_basic_fund = f.lower() in {
+                        "sales",
+                        "equity",
+                        "assets",
+                        "liabilities",
+                        "capex",
+                        "inventory",
+                        "cashflow_op",
+                        "net_income",
+                        "ebitda",
+                        "pe",
+                        "pb",
+                        "ps",
+                        "roe",
+                        "roa",
+                    } or self.c_key in {"FUNDAMENTAL_BASIC"}
+                    if not self.is_basic_fund:
+                        self.alt_fields_by_cat.setdefault(
+                            self.c_key or "ALTERNATIVE", []
+                        ).append(f)
+
+            # Round-robin add alternative candidates across distinct alternative categories
+            if self.alt_fields_by_cat:
+                self.cat_keys = sorted(self.alt_fields_by_cat.keys())
+                self.max_rounds = max(
+                    len(flist) for flist in self.alt_fields_by_cat.values()
+                )
+                self.alt_added = 0
+                for self.round_idx in range(self.max_rounds):
+                    for self.ck in self.cat_keys:
+                        flist = self.alt_fields_by_cat[self.ck]
+                        if self.round_idx < len(flist):
+                            if self.try_add(flist[self.round_idx]):
+                                self.alt_added += 1
+                            if (
+                                self.alt_added >= self.min_alt_target
+                                or len(self.selected) >= self.target_count
+                            ):
+                                break
+                    if (
+                        self.alt_added >= self.min_alt_target
+                        or len(self.selected) >= self.target_count
+                    ):
+                        break
+
+            # 3b. Fundamental Control Quota (up to ~25%)
+            for f in self.all_fund_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_fundamental(s))
+                    >= self.max_fund_target
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+            # 3c. Price/Volume Quota (up to ~20%)
+            for f in self.all_pv_fields:
+                if (
+                    sum(1 for s in self.selected if self.is_price_volume(s))
+                    >= self.max_pv_target
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+    def _order_and_scale_anchors(self) -> None:
+        """Fill remaining slots in policy order and add scale anchors."""
+        if self.is_pure_pv:
+            self.ordered_candidates = (
+                [
+                    f
+                    for f in self.valid_candidates
+                    if self.is_price_volume(f) and f not in self.selected
+                ]
+                + [
+                    f
+                    for f in self.valid_candidates
+                    if not self.is_price_volume(f)
+                    and not self.is_fundamental(f)
+                    and f not in self.selected
+                ]
+                + [
+                    f
+                    for f in self.valid_candidates
+                    if self.is_fundamental(f) and f not in self.selected
+                ]
+            )
+        elif self.is_alt_category:
+            self.ordered_candidates = (
+                [
+                    f
+                    for f in self.valid_candidates
+                    if self.is_target_alt(f) and f not in self.selected
+                ]
+                + [
+                    f
+                    for f in self.valid_candidates
+                    if self.is_price_volume(f) and f not in self.selected
+                ]
+                + [
+                    f
+                    for f in self.valid_candidates
+                    if self.is_group(f) and f not in self.selected
+                ]
+                + [
+                    f
+                    for f in self.valid_candidates
+                    if self.is_fundamental(f) and f not in self.selected
+                ]
+            )
+        else:
+            self.ordered_candidates = [
+                f for f in self.valid_candidates if f not in self.selected
+            ]
+
+        for f in self.ordered_candidates:
+            if len(self.selected) >= self.target_count:
+                break
+            self.try_add(f)
+
+        # Baseline Scale & Normalization Anchors (Decision 75):
+        # Ensure baseline scaling fields (cap, adv20, returns, volume, close, equity) are available for ratio denominators
+        self.scale_anchors = (
+            ["adv20", "volume", "close", "vwap", "cap"]
+            if self.short_horizon
+            else ["cap", "adv20", "returns", "volume", "close", "equity", "sales"]
+        )
+        for self.s_field in self.scale_anchors:
+            if len(self.selected) >= self.target_count:
+                break
+            if (
+                self.s_field in self.available
+                and self.s_field not in self.selected
+                and self.s_field.lower() not in self.excluded_set
+            ):
+                if sum(1 for s in self.selected if s.lower() in self.scale_anchors) < 2:
+                    self.try_add(self.s_field)
+
+    def _fill_to_minimum(self) -> None:
+        """Backfill the selection up to the minimum field count."""
+        if len(self.selected) < self.min_fields:
+            if self.fallback_path == "none":
+                self.fallback_path = "stem_dedup_relaxed"
+            self.stem_counts: dict[str, int] = {}
+            for s in self.selected:
+                self.stem = _metric_stem(s)
+                self.stem_counts[self.stem] = self.stem_counts.get(self.stem, 0) + 1
+            for f in self.ordered_candidates:
+                if len(self.selected) >= self.min_fields:
+                    break
+                if f in self.selected or f.lower() in self.excluded_set:
+                    continue
+                self.stem = _metric_stem(f)
+                if self.stem_counts.get(self.stem, 0) < 2:
+                    self.stem_counts[self.stem] = self.stem_counts.get(self.stem, 0) + 1
+                    self.selected.append(f)
+
+        # 6. Absolute safety fallback to reach min_fields if candidate pool allows
+        if len(self.selected) < self.min_fields and self.available:
+            if self.fallback_path == "none":
+                self.fallback_path = "ranked_candidate_fill"
+            self.stem_counts6: dict[str, int] = {}
+            for s in self.selected:
+                self.st = _metric_stem(s)
+                self.stem_counts6[self.st] = self.stem_counts6.get(self.st, 0) + 1
+            for f in self.ranked_candidates:
+                if f not in self.selected and f.lower() not in self.excluded_set:
+                    self.st = _metric_stem(f)
+                    if self.stem_counts6.get(self.st, 0) < 3:
+                        self.stem_counts6[self.st] = (
+                            self.stem_counts6.get(self.st, 0) + 1
+                        )
+                        self.selected.append(f)
+                if len(self.selected) >= self.min_fields:
+                    break
+            if len(self.selected) < self.min_fields:
+                for f in self.ranked_candidates:
+                    if f not in self.selected and f.lower() not in self.excluded_set:
+                        self.selected.append(f)
+                    if len(self.selected) >= self.min_fields:
+                        break
+
+    def _apply_short_horizon_filter(self) -> None:
+        """Drop fields incompatible with a short horizon."""
+        self.result = [f for f in self.selected if f.lower() not in self.excluded_set]
+        if self.short_horizon:
+            self.is_pure_liq_final = bool(
+                (
+                    self.topic
+                    and any(
+                        t in str(self.topic).upper()
+                        for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                    )
+                )
+                or (
+                    hasattr(self.packet, "topic")
+                    and any(
+                        t in str(self.packet.topic or "").upper()
+                        for t in ("VOLUME_LIQUIDITY", "INTRADAY")
+                    )
+                )
+            )
+            self.result = [
+                f
+                for f in self.result
+                if not is_field_incompatible_with_short_horizon(
+                    f,
+                    self.metadata.get(f),
+                    is_pure_liquidity_topic=self.is_pure_liq_final,
+                )
+            ]
+
+    def _build_selection_result(self) -> list[str]:
+        """Attach compatibility telemetry and per-field scores to the result."""
+        self.telemetry = compute_semantic_compatibility(
+            target_keywords=list(dict.fromkeys(self.effective_keywords)),
+            target_categories=list(dict.fromkeys(self.raw_requested_categories)),
+            selected_field_names=self.result,
+            catalog=self.catalog,
+        )
+        self.has_opt_risk, self.opt_risk_fields = check_options_coverage_sparsity(
+            self.result, self.catalog
+        )
+        self.telemetry["has_options_sparsity_risk"] = self.has_opt_risk
+        self.telemetry["sparse_options_fields"] = self.opt_risk_fields
+        self.telemetry["options_sparsity_safeguard_required"] = self.has_opt_risk
+        self.telemetry["fallback_path"] = self.fallback_path
+        self.telemetry["regular_inputs_only"] = self.regular_inputs_only
+        self.telemetry["event_fields_excluded"] = sorted(self.event_fields_excluded)
+        self.telemetry["event_fields_excluded_count"] = len(self.event_fields_excluded)
+        self.telemetry["target_count"] = self.target_count
+        self.telemetry["selected_count"] = len(self.result)
+        self.category_counts: dict[str, int] = {}
+        for self.field in self.result:
+            self.meta = self.metadata.get(self.field)
+            category = str(getattr(self.meta, "category", "UNKNOWN") or "UNKNOWN")
+            self.category_counts[category] = self.category_counts.get(category, 0) + 1
+        self.telemetry["category_counts"] = self.category_counts
+
+        # Emit field-level semantic evidence and conditional mandatory-driver status.
+        self.selected_meta = {name: self.metadata.get(name) for name in self.result}
+        self.field_scores: dict[str, dict[str, Any]] = {}
+        for name in self.result:
+            self.meta = self.selected_meta[name]
+            self.desc = (
+                str(getattr(self.meta, "description", "") or "")
+                if self.meta is not None
+                else ""
+            )
+            self.cat = (
+                str(getattr(self.meta, "category", "") or "")
+                if self.meta is not None
+                else ""
+            )
+            self.matches = [
+                kw
+                for kw in self.effective_keywords
+                if _field_matches_concept(name, self.desc, self.cat, kw)
+            ]
+            self.field_scores[name] = {
+                "score": round(self.score_field(name), 4),
+                "matched_proxy": self.matches[0] if self.matches else None,
+                "reason": "proxy_match"
+                if self.matches
+                else (
+                    "category_support"
+                    if self.is_target_category(name)
+                    else "ranked_catalog_candidate"
+                ),
+                "mandatory": bool(self.matches),
+            }
+        self.telemetry["field_scores"] = self.field_scores
+        self.telemetry["quota_counters"] = {
+            "selected": len(self.result),
+            "target": self.target_count,
+            "groups": sum(self.is_group(name) for name in self.result),
+            "price_volume": sum(self.is_price_volume(name) for name in self.result),
+            "target_category": sum(
+                self.is_target_category(name) for name in self.result
+            ),
+        }
+        self.telemetry["mandatory_status"] = {}
+        self.telemetry["rejected_alternatives"] = []
+        self.telemetry["catalog_supported"] = bool(
+            self.telemetry.get("is_supported", False)
+        )
+        return SemanticFieldSelection(self.result, telemetry=self.telemetry)
 
 
 def retrieve_semantic_fields(
