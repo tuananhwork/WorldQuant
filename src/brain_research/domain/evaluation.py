@@ -123,7 +123,7 @@ class DiagnosticReport(StrictModel):
         return "\n".join(lines)
 
 
-def _evaluate_metrics_against_policy(
+def _integrity_reasons(
     *,
     finite_metrics: dict[str, float],
     finite_metric_sets: dict[str, dict[str, float]],
@@ -131,8 +131,8 @@ def _evaluate_metrics_against_policy(
     metrics_source: str | None,
     quality_grade: str | None,
     external_checks: list[dict[str, Any]],
-    explicit_holdout: bool = True,
 ) -> list[str]:
+    """Authority, grade, platform-check and required-metric failures."""
     reasons: list[str] = []
     if policy.require_authoritative_metrics and metrics_source != "worldquant_api":
         reasons.append("NON_AUTHORITATIVE_METRICS")
@@ -155,48 +155,56 @@ def _evaluate_metrics_against_policy(
     reasons.extend(f"MISSING_METRIC_SET:{name}" for name in missing_sets)
     missing = sorted(set(policy.require_metrics) - finite_metrics.keys())
     reasons.extend(f"MISSING_METRIC:{name}" for name in missing)
+    return reasons
 
-    def check_threshold(
-        name: str,
-        threshold: float | None,
-        predicate: Callable[[float, float], bool],
-    ) -> None:
+
+def _at_least(value: float, threshold: float) -> bool:
+    return value >= threshold
+
+
+def _at_most(value: float, threshold: float) -> bool:
+    return value <= threshold
+
+
+# (metric name, EvaluationPolicy attribute holding the threshold, predicate that passes)
+_THRESHOLD_RULES: tuple[tuple[str, str, Callable[[float, float], bool]], ...] = (
+    ("sharpe", "min_sharpe", _at_least),
+    ("fitness", "min_fitness", _at_least),
+    ("turnover", "max_turnover", _at_most),
+    ("turnover", "min_turnover", _at_least),
+    ("concentration", "max_concentration", _at_most),
+    ("drawdown", "max_drawdown", _at_most),
+    ("margin", "min_margin", _at_least),
+    ("selfCorrelation", "max_self_correlation", _at_most),
+)
+
+
+def _threshold_reasons(
+    finite_metrics: dict[str, float], policy: EvaluationPolicy
+) -> list[str]:
+    """Missing or failed headline metric thresholds, in rule order."""
+    reasons: list[str] = []
+    for name, policy_attr, predicate in _THRESHOLD_RULES:
+        threshold = getattr(policy, policy_attr)
         if threshold is None:
-            return
+            continue
         value = finite_metrics.get(name)
         if value is None:
             reasons.append(f"MISSING_METRIC:{name}")
         elif not predicate(value, threshold):
             reasons.append(f"THRESHOLD_FAILED:{name}")
+    return reasons
 
-    check_threshold(
-        "sharpe", policy.min_sharpe, lambda value, threshold: value >= threshold
-    )
-    check_threshold(
-        "fitness", policy.min_fitness, lambda value, threshold: value >= threshold
-    )
-    check_threshold(
-        "turnover", policy.max_turnover, lambda value, threshold: value <= threshold
-    )
-    check_threshold(
-        "turnover", policy.min_turnover, lambda value, threshold: value >= threshold
-    )
-    check_threshold(
-        "concentration",
-        policy.max_concentration,
-        lambda value, threshold: value <= threshold,
-    )
-    check_threshold(
-        "drawdown", policy.max_drawdown, lambda value, threshold: value <= threshold
-    )
-    check_threshold(
-        "margin", policy.min_margin, lambda value, threshold: value >= threshold
-    )
-    check_threshold(
-        "selfCorrelation",
-        policy.max_self_correlation,
-        lambda value, threshold: value <= threshold,
-    )
+
+def _holdout_reasons(
+    *,
+    finite_metrics: dict[str, float],
+    finite_metric_sets: dict[str, dict[str, float]],
+    policy: EvaluationPolicy,
+    explicit_holdout: bool,
+) -> list[str]:
+    """Test-partition thresholds and the train/test Sharpe gap."""
+    reasons: list[str] = []
     train_metrics = (
         finite_metric_sets.get("train", {})
         or finite_metric_sets.get("is", {})
@@ -210,25 +218,21 @@ def _evaluate_metrics_against_policy(
     # Never treat train/top-level metrics as empirical holdout evidence.
     # Compatibility normalization may expose a derived test view, but policy
     # thresholds must still observe only an explicit test/os partition.
-    if policy.min_test_sharpe is not None and (
+    holdout_observed = (
         explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)
+    )
+    for metric, minimum in (
+        ("sharpe", policy.min_test_sharpe),
+        ("fitness", policy.min_test_fitness),
     ):
-        value = test_metrics.get("sharpe")
+        if minimum is None or not holdout_observed:
+            continue
+        value = test_metrics.get(metric)
         if value is None:
-            reasons.append("MISSING_METRIC:test.sharpe")
-        elif value < policy.min_test_sharpe:
-            reasons.append("THRESHOLD_FAILED:test.sharpe")
-    if policy.min_test_fitness is not None and (
-        explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)
-    ):
-        value = test_metrics.get("fitness")
-        if value is None:
-            reasons.append("MISSING_METRIC:test.fitness")
-        elif value < policy.min_test_fitness:
-            reasons.append("THRESHOLD_FAILED:test.fitness")
-    if policy.max_train_test_sharpe_gap is not None and (
-        explicit_holdout or "test" in policy.require_metric_sets or bool(test_metrics)
-    ):
+            reasons.append(f"MISSING_METRIC:test.{metric}")
+        elif value < minimum:
+            reasons.append(f"THRESHOLD_FAILED:test.{metric}")
+    if policy.max_train_test_sharpe_gap is not None and holdout_observed:
         train_sharpe = train_metrics.get("sharpe") or finite_metrics.get("sharpe")
         test_sharpe = test_metrics.get("sharpe") or finite_metrics.get("sharpe")
         if train_sharpe is None or test_sharpe is None:
@@ -238,12 +242,405 @@ def _evaluate_metrics_against_policy(
     return reasons
 
 
+def _evaluate_metrics_against_policy(
+    *,
+    finite_metrics: dict[str, float],
+    finite_metric_sets: dict[str, dict[str, float]],
+    policy: EvaluationPolicy,
+    metrics_source: str | None,
+    quality_grade: str | None,
+    external_checks: list[dict[str, Any]],
+    explicit_holdout: bool = True,
+) -> list[str]:
+    return [
+        *_integrity_reasons(
+            finite_metrics=finite_metrics,
+            finite_metric_sets=finite_metric_sets,
+            policy=policy,
+            metrics_source=metrics_source,
+            quality_grade=quality_grade,
+            external_checks=external_checks,
+        ),
+        *_threshold_reasons(finite_metrics, policy),
+        *_holdout_reasons(
+            finite_metrics=finite_metrics,
+            finite_metric_sets=finite_metric_sets,
+            policy=policy,
+            explicit_holdout=explicit_holdout,
+        ),
+    ]
+
+
 def _invert_metrics_dict(m: dict[str, float]) -> dict[str, float]:
     inv = dict(m)
     for key in ("sharpe", "fitness", "pnl", "returns", "annualized_return"):
         if key in inv:
             inv[key] = -inv[key]
     return inv
+
+
+class _SimulationEvaluation:
+    """Method-object form of `evaluate_simulation`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        candidate_id: str,
+        metrics: dict[str, float],
+        metric_sets: dict[str, dict[str, float]] | None,
+        policy: EvaluationPolicy,
+        metrics_source: str | None,
+        quality_grade: str | None,
+        checks: list[dict[str, Any]] | None,
+        expression: str | None,
+        provenance: EvidenceProvenance | None,
+        fitness_mode: FitnessMode | None,
+        train_dataset_id: str | None,
+        test_dataset_id: str | None,
+        holdout_is_derived: bool,
+        activity_status: str | None,
+        activity_reason: str | None,
+        concentration: float | None,
+        concentration_denominator: int | None,
+        motif_fingerprint: str | None,
+        motif_attempts: int | None,
+        motif_peak_metric: float | None,
+    ) -> None:
+        self.candidate_id = candidate_id
+        self.metrics = metrics
+        self.metric_sets = metric_sets
+        self.policy = policy
+        self.metrics_source = metrics_source
+        self.quality_grade = quality_grade
+        self.checks = checks
+        self.expression = expression
+        self.provenance = provenance
+        self.fitness_mode = fitness_mode
+        self.train_dataset_id = train_dataset_id
+        self.test_dataset_id = test_dataset_id
+        self.holdout_is_derived = holdout_is_derived
+        self.activity_status = activity_status
+        self.activity_reason = activity_reason
+        self.concentration = concentration
+        self.concentration_denominator = concentration_denominator
+        self.motif_fingerprint = motif_fingerprint
+        self.motif_attempts = motif_attempts
+        self.motif_peak_metric = motif_peak_metric
+
+    def run(self) -> EvaluationDecision:
+        self._normalize_metric_sets()
+
+        early = self._decide_when_clean()
+        if early is not None:
+            return early
+
+        self.orig_sharpe = self.finite_metrics.get("sharpe")
+        self.threshold_to_invert = (
+            self.policy.min_sharpe if self.policy.min_sharpe is not None else 1.0
+        )
+        self.is_negative_sharpe = self.orig_sharpe is not None and (
+            self.orig_sharpe <= -1.0
+            or self.orig_sharpe <= -1.25
+            or self.orig_sharpe <= -abs(self.threshold_to_invert)
+        )
+
+        if self.is_negative_sharpe and self.policy.allow_auto_inversion:
+            self._evaluate_inverted_signal()
+
+            early = self._decide_inverted_pass()
+            if early is not None:
+                return early
+
+            return self._decide_inversion_failed()
+
+        return EvaluationDecision(
+            candidate_id=self.candidate_id,
+            policy_version=self.policy.version,
+            passed=False,
+            scorecard=self.scorecard,
+            metric_sets=self.finite_metric_sets,
+            provenance=self.provenance
+            or (
+                EvidenceProvenance.AUTHORITATIVE
+                if self.metrics_source == "worldquant_api"
+                else EvidenceProvenance.UNKNOWN
+            ),
+            metrics_source=self.metrics_source or "unknown",
+            fitness_mode=self.fitness_mode
+            or (
+                FitnessMode.EMPIRICAL
+                if (
+                    self.provenance == EvidenceProvenance.AUTHORITATIVE
+                    or self.metrics_source == "worldquant_api"
+                )
+                else FitnessMode.UNKNOWN
+            ),
+            train_dataset_id=self.train_dataset_id,
+            test_dataset_id=self.test_dataset_id,
+            rejection_reasons=sorted(set(self.orig_reasons)),
+            can_invert=False,
+            remediation_variants=self.remediation_variants,
+            activity_status=self.activity_status,
+            activity_reason=self.activity_reason,
+            concentration=self.concentration,
+            concentration_denominator=self.concentration_denominator,
+            motif_fingerprint=self.motif_fingerprint,
+            motif_attempts=self.motif_attempts,
+            motif_peak_metric=self.motif_peak_metric,
+            failure_context=self.failure_context,
+        )
+
+    def _normalize_metric_sets(self) -> None:
+        """Normalize metric sets, derive the holdout and list policy failures."""
+        self.external_checks = self.checks or []
+        self.explicit_holdout = bool(
+            isinstance(self.metric_sets, dict)
+            and (self.metric_sets.get("test") or self.metric_sets.get("os"))
+        )
+        self.finite_metrics, self.finite_metric_sets = normalize_metric_sets(
+            self.metrics, self.metric_sets
+        )
+        if self.holdout_is_derived:
+            # Keep the in-sample compatibility view for diagnostics, but never let
+            # a mirrored partition become an eligible holdout in policy evaluation.
+            self.finite_metric_sets.pop("test", None)
+            self.finite_metric_sets.pop("os", None)
+            self.finite_metric_sets.pop("train_test", None)
+            self.explicit_holdout = False
+        if not self.explicit_holdout and "test" not in self.policy.require_metric_sets:
+            # normalize_metric_sets keeps legacy fixture shape for exploration-only callers.
+            self.finite_metric_sets.pop("test", None)
+            self.finite_metric_sets.pop("os", None)
+            self.finite_metric_sets.pop("train_test", None)
+
+        self.orig_reasons = _evaluate_metrics_against_policy(
+            finite_metrics=self.finite_metrics,
+            finite_metric_sets=self.finite_metric_sets,
+            policy=self.policy,
+            metrics_source=self.metrics_source,
+            quality_grade=self.quality_grade,
+            external_checks=self.external_checks,
+            explicit_holdout=self.explicit_holdout,
+        )
+        if self.holdout_is_derived and (
+            "test" in self.policy.require_metric_sets
+            or self.policy.min_test_sharpe is not None
+            or self.policy.min_test_fitness is not None
+            or self.policy.max_train_test_sharpe_gap is not None
+        ):
+            self.orig_reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+        if self.activity_status in {"NO_ACTIVITY", "FAILED", "UNKNOWN"}:
+            self.orig_reasons.append(self.activity_status)
+
+        self.scorecard = dict(self.finite_metrics)
+        self.scorecard.update(
+            {
+                f"{set_name}.{name}": value
+                for set_name, values in self.finite_metric_sets.items()
+                for name, value in values.items()
+            }
+        )
+
+    def _decide_when_clean(self) -> EvaluationDecision | None:
+        """Return an accepting decision when no policy reason remains."""
+        self.remediation_variants: list[str] = []
+        self.failure_context = FailureContext(
+            candidate_id=self.candidate_id,
+            failure_code=self.orig_reasons[0] if self.orig_reasons else None,
+            observed_metrics=self.finite_metrics,
+            active_policy_thresholds={
+                name: threshold
+                for name, threshold in {
+                    "sharpe": self.policy.min_sharpe,
+                    "fitness": self.policy.min_fitness,
+                    "turnover": self.policy.max_turnover,
+                    "concentration": self.policy.max_concentration,
+                }.items()
+                if threshold is not None
+            },
+            signed_deltas={
+                name: self.finite_metrics[name] - threshold
+                for name, threshold in {
+                    "sharpe": self.policy.min_sharpe,
+                    "fitness": self.policy.min_fitness,
+                    "turnover": self.policy.max_turnover,
+                    "concentration": self.policy.max_concentration,
+                }.items()
+                if threshold is not None and name in self.finite_metrics
+            },
+            quality_flags=("METRICS_EXTRACTION_SUSPECT",)
+            if self.quality_grade == "metrics_extraction_suspect"
+            else (),
+        )
+        if self.expression:
+            self.remediation_variants = []
+
+        if not self.orig_reasons:
+            return EvaluationDecision(
+                candidate_id=self.candidate_id,
+                policy_version=self.policy.version,
+                passed=True,
+                scorecard=self.scorecard,
+                metric_sets=self.finite_metric_sets,
+                provenance=self.provenance
+                or (
+                    EvidenceProvenance.AUTHORITATIVE
+                    if self.metrics_source == "worldquant_api"
+                    else EvidenceProvenance.UNKNOWN
+                ),
+                metrics_source=self.metrics_source or "unknown",
+                fitness_mode=self.fitness_mode
+                or (
+                    FitnessMode.EMPIRICAL
+                    if (
+                        self.provenance == EvidenceProvenance.AUTHORITATIVE
+                        or self.metrics_source == "worldquant_api"
+                    )
+                    else FitnessMode.UNKNOWN
+                ),
+                train_dataset_id=self.train_dataset_id,
+                test_dataset_id=self.test_dataset_id,
+                rejection_reasons=[],
+                can_invert=False,
+                remediation_variants=self.remediation_variants,
+                activity_status=self.activity_status,
+                activity_reason=self.activity_reason,
+                concentration=self.concentration,
+                concentration_denominator=self.concentration_denominator,
+                motif_fingerprint=self.motif_fingerprint,
+                motif_attempts=self.motif_attempts,
+                motif_peak_metric=self.motif_peak_metric,
+            )
+        return None
+
+    def _evaluate_inverted_signal(self) -> None:
+        """Evaluate the sign-inverted metrics against the same policy."""
+        self.inverted_metrics = _invert_metrics_dict(self.finite_metrics)
+        self.inverted_metric_sets = {
+            k: _invert_metrics_dict(v) for k, v in self.finite_metric_sets.items()
+        }
+
+        self.inverted_reasons = _evaluate_metrics_against_policy(
+            finite_metrics=self.inverted_metrics,
+            finite_metric_sets=self.inverted_metric_sets,
+            policy=self.policy,
+            metrics_source=self.metrics_source,
+            quality_grade=self.quality_grade,
+            external_checks=self.external_checks,
+            explicit_holdout=self.explicit_holdout,
+        )
+        if self.holdout_is_derived and (
+            "test" in self.policy.require_metric_sets
+            or self.policy.min_test_sharpe is not None
+            or self.policy.min_test_fitness is not None
+            or self.policy.max_train_test_sharpe_gap is not None
+        ):
+            self.inverted_reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+
+        self.inv_scorecard = dict(self.inverted_metrics)
+        self.inv_scorecard.update(
+            {
+                f"{set_name}.{name}": value
+                for set_name, values in self.inverted_metric_sets.items()
+                for name, value in values.items()
+            }
+        )
+
+        self.inv_expr: str | None = None
+        if self.expression:
+            self.clean_expr = self.expression.strip()
+            if self.clean_expr.startswith("multiply(") and self.clean_expr.endswith(
+                ", -1)"
+            ):
+                self.inv_expr = self.clean_expr[
+                    len("multiply(") : -len(", -1)")
+                ].strip()
+            elif self.clean_expr.startswith("multiply(") and self.clean_expr.endswith(
+                ",-1)"
+            ):
+                self.inv_expr = self.clean_expr[len("multiply(") : -len(",-1)")].strip()
+            else:
+                self.inv_expr = f"multiply({self.clean_expr}, -1)"
+
+    def _decide_inverted_pass(self) -> EvaluationDecision | None:
+        """Return the inversion decision when the inverted signal passes policy."""
+        if not self.inverted_reasons:
+            self.inverted_sharpe = self.inverted_metrics.get("sharpe", 0.0)
+            self.hint = (
+                f"Negative Sharpe detected ({self.orig_sharpe:.2f}); "
+                f"inverted signal yields positive Sharpe ({self.inverted_sharpe:.2f})."
+            )
+            return EvaluationDecision(
+                candidate_id=self.candidate_id,
+                policy_version=self.policy.version,
+                passed=True,
+                scorecard=self.inv_scorecard,
+                metric_sets=self.inverted_metric_sets,
+                provenance=self.provenance
+                or (
+                    EvidenceProvenance.AUTHORITATIVE
+                    if self.metrics_source == "worldquant_api"
+                    else EvidenceProvenance.UNKNOWN
+                ),
+                metrics_source=self.metrics_source or "unknown",
+                fitness_mode=self.fitness_mode
+                or (
+                    FitnessMode.EMPIRICAL
+                    if (
+                        self.provenance == EvidenceProvenance.AUTHORITATIVE
+                        or self.metrics_source == "worldquant_api"
+                    )
+                    else FitnessMode.UNKNOWN
+                ),
+                train_dataset_id=self.train_dataset_id,
+                test_dataset_id=self.test_dataset_id,
+                rejection_reasons=[],
+                can_invert=True,
+                inversion_hint=self.hint,
+                inverted_expression=self.inv_expr,
+                inverted_scorecard=self.inv_scorecard,
+                remediation_variants=self.remediation_variants,
+            )
+        return None
+
+    def _decide_inversion_failed(self) -> EvaluationDecision:
+        """Return the rejection when the inverted signal also fails policy."""
+        self.hint = (
+            "Negative Sharpe detected "
+            f"({self.orig_sharpe:.2f}), but inverted evaluation failed: "
+            f"{', '.join(self.inverted_reasons)}."
+        )
+        return EvaluationDecision(
+            candidate_id=self.candidate_id,
+            policy_version=self.policy.version,
+            passed=False,
+            scorecard=self.scorecard,
+            metric_sets=self.finite_metric_sets,
+            provenance=self.provenance
+            or (
+                EvidenceProvenance.AUTHORITATIVE
+                if self.metrics_source == "worldquant_api"
+                else EvidenceProvenance.UNKNOWN
+            ),
+            metrics_source=self.metrics_source or "unknown",
+            fitness_mode=self.fitness_mode
+            or (
+                FitnessMode.EMPIRICAL
+                if (
+                    self.provenance == EvidenceProvenance.AUTHORITATIVE
+                    or self.metrics_source == "worldquant_api"
+                )
+                else FitnessMode.UNKNOWN
+            ),
+            train_dataset_id=self.train_dataset_id,
+            test_dataset_id=self.test_dataset_id,
+            rejection_reasons=sorted(set(self.orig_reasons)),
+            can_invert=True,
+            inversion_hint=self.hint,
+            inverted_expression=self.inv_expr,
+            inverted_scorecard=self.inv_scorecard,
+            remediation_variants=self.remediation_variants,
+            failure_context=self.failure_context,
+        )
 
 
 def evaluate_simulation(
@@ -270,276 +667,20 @@ def evaluate_simulation(
     motif_peak_metric: float | None = None,
 ) -> EvaluationDecision:
     """Return a deterministic decision and never mutate policy to fit a result."""
-
-    external_checks = checks or []
-    explicit_holdout = bool(
-        isinstance(metric_sets, dict)
-        and (metric_sets.get("test") or metric_sets.get("os"))
-    )
-    finite_metrics, finite_metric_sets = normalize_metric_sets(metrics, metric_sets)
-    if holdout_is_derived:
-        # Keep the in-sample compatibility view for diagnostics, but never let
-        # a mirrored partition become an eligible holdout in policy evaluation.
-        finite_metric_sets.pop("test", None)
-        finite_metric_sets.pop("os", None)
-        finite_metric_sets.pop("train_test", None)
-        explicit_holdout = False
-    if not explicit_holdout and "test" not in policy.require_metric_sets:
-        # normalize_metric_sets keeps legacy fixture shape for exploration-only callers.
-        finite_metric_sets.pop("test", None)
-        finite_metric_sets.pop("os", None)
-        finite_metric_sets.pop("train_test", None)
-
-    orig_reasons = _evaluate_metrics_against_policy(
-        finite_metrics=finite_metrics,
-        finite_metric_sets=finite_metric_sets,
+    return _SimulationEvaluation(
+        candidate_id=candidate_id,
+        metrics=metrics,
+        metric_sets=metric_sets,
         policy=policy,
         metrics_source=metrics_source,
         quality_grade=quality_grade,
-        external_checks=external_checks,
-        explicit_holdout=explicit_holdout,
-    )
-    if holdout_is_derived and (
-        "test" in policy.require_metric_sets
-        or policy.min_test_sharpe is not None
-        or policy.min_test_fitness is not None
-        or policy.max_train_test_sharpe_gap is not None
-    ):
-        orig_reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
-    if activity_status in {"NO_ACTIVITY", "FAILED", "UNKNOWN"}:
-        orig_reasons.append(activity_status)
-
-    scorecard = dict(finite_metrics)
-    scorecard.update(
-        {
-            f"{set_name}.{name}": value
-            for set_name, values in finite_metric_sets.items()
-            for name, value in values.items()
-        }
-    )
-
-    remediation_variants: list[str] = []
-    failure_context = FailureContext(
-        candidate_id=candidate_id,
-        failure_code=orig_reasons[0] if orig_reasons else None,
-        observed_metrics=finite_metrics,
-        active_policy_thresholds={
-            name: threshold
-            for name, threshold in {
-                "sharpe": policy.min_sharpe,
-                "fitness": policy.min_fitness,
-                "turnover": policy.max_turnover,
-                "concentration": policy.max_concentration,
-            }.items()
-            if threshold is not None
-        },
-        signed_deltas={
-            name: finite_metrics[name] - threshold
-            for name, threshold in {
-                "sharpe": policy.min_sharpe,
-                "fitness": policy.min_fitness,
-                "turnover": policy.max_turnover,
-                "concentration": policy.max_concentration,
-            }.items()
-            if threshold is not None and name in finite_metrics
-        },
-        quality_flags=("METRICS_EXTRACTION_SUSPECT",)
-        if quality_grade == "metrics_extraction_suspect"
-        else (),
-    )
-    if expression:
-        remediation_variants = []
-
-    if not orig_reasons:
-        return EvaluationDecision(
-            candidate_id=candidate_id,
-            policy_version=policy.version,
-            passed=True,
-            scorecard=scorecard,
-            metric_sets=finite_metric_sets,
-            provenance=provenance
-            or (
-                EvidenceProvenance.AUTHORITATIVE
-                if metrics_source == "worldquant_api"
-                else EvidenceProvenance.UNKNOWN
-            ),
-            metrics_source=metrics_source or "unknown",
-            fitness_mode=fitness_mode
-            or (
-                FitnessMode.EMPIRICAL
-                if (
-                    provenance == EvidenceProvenance.AUTHORITATIVE
-                    or metrics_source == "worldquant_api"
-                )
-                else FitnessMode.UNKNOWN
-            ),
-            train_dataset_id=train_dataset_id,
-            test_dataset_id=test_dataset_id,
-            rejection_reasons=[],
-            can_invert=False,
-            remediation_variants=remediation_variants,
-            activity_status=activity_status,
-            activity_reason=activity_reason,
-            concentration=concentration,
-            concentration_denominator=concentration_denominator,
-            motif_fingerprint=motif_fingerprint,
-            motif_attempts=motif_attempts,
-            motif_peak_metric=motif_peak_metric,
-        )
-
-    orig_sharpe = finite_metrics.get("sharpe")
-    threshold_to_invert = policy.min_sharpe if policy.min_sharpe is not None else 1.0
-    is_negative_sharpe = orig_sharpe is not None and (
-        orig_sharpe <= -1.0
-        or orig_sharpe <= -1.25
-        or orig_sharpe <= -abs(threshold_to_invert)
-    )
-
-    if is_negative_sharpe and policy.allow_auto_inversion:
-        inverted_metrics = _invert_metrics_dict(finite_metrics)
-        inverted_metric_sets = {
-            k: _invert_metrics_dict(v) for k, v in finite_metric_sets.items()
-        }
-
-        inverted_reasons = _evaluate_metrics_against_policy(
-            finite_metrics=inverted_metrics,
-            finite_metric_sets=inverted_metric_sets,
-            policy=policy,
-            metrics_source=metrics_source,
-            quality_grade=quality_grade,
-            external_checks=external_checks,
-            explicit_holdout=explicit_holdout,
-        )
-        if holdout_is_derived and (
-            "test" in policy.require_metric_sets
-            or policy.min_test_sharpe is not None
-            or policy.min_test_fitness is not None
-            or policy.max_train_test_sharpe_gap is not None
-        ):
-            inverted_reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
-
-        inv_scorecard = dict(inverted_metrics)
-        inv_scorecard.update(
-            {
-                f"{set_name}.{name}": value
-                for set_name, values in inverted_metric_sets.items()
-                for name, value in values.items()
-            }
-        )
-
-        inv_expr: str | None = None
-        if expression:
-            clean_expr = expression.strip()
-            if clean_expr.startswith("multiply(") and clean_expr.endswith(", -1)"):
-                inv_expr = clean_expr[len("multiply(") : -len(", -1)")].strip()
-            elif clean_expr.startswith("multiply(") and clean_expr.endswith(",-1)"):
-                inv_expr = clean_expr[len("multiply(") : -len(",-1)")].strip()
-            else:
-                inv_expr = f"multiply({clean_expr}, -1)"
-
-        if not inverted_reasons:
-            inverted_sharpe = inverted_metrics.get("sharpe", 0.0)
-            hint = (
-                f"Negative Sharpe detected ({orig_sharpe:.2f}); "
-                f"inverted signal yields positive Sharpe ({inverted_sharpe:.2f})."
-            )
-            return EvaluationDecision(
-                candidate_id=candidate_id,
-                policy_version=policy.version,
-                passed=True,
-                scorecard=inv_scorecard,
-                metric_sets=inverted_metric_sets,
-                provenance=provenance
-                or (
-                    EvidenceProvenance.AUTHORITATIVE
-                    if metrics_source == "worldquant_api"
-                    else EvidenceProvenance.UNKNOWN
-                ),
-                metrics_source=metrics_source or "unknown",
-                fitness_mode=fitness_mode
-                or (
-                    FitnessMode.EMPIRICAL
-                    if (
-                        provenance == EvidenceProvenance.AUTHORITATIVE
-                        or metrics_source == "worldquant_api"
-                    )
-                    else FitnessMode.UNKNOWN
-                ),
-                train_dataset_id=train_dataset_id,
-                test_dataset_id=test_dataset_id,
-                rejection_reasons=[],
-                can_invert=True,
-                inversion_hint=hint,
-                inverted_expression=inv_expr,
-                inverted_scorecard=inv_scorecard,
-                remediation_variants=remediation_variants,
-            )
-
-        hint = (
-            "Negative Sharpe detected "
-            f"({orig_sharpe:.2f}), but inverted evaluation failed: "
-            f"{', '.join(inverted_reasons)}."
-        )
-        return EvaluationDecision(
-            candidate_id=candidate_id,
-            policy_version=policy.version,
-            passed=False,
-            scorecard=scorecard,
-            metric_sets=finite_metric_sets,
-            provenance=provenance
-            or (
-                EvidenceProvenance.AUTHORITATIVE
-                if metrics_source == "worldquant_api"
-                else EvidenceProvenance.UNKNOWN
-            ),
-            metrics_source=metrics_source or "unknown",
-            fitness_mode=fitness_mode
-            or (
-                FitnessMode.EMPIRICAL
-                if (
-                    provenance == EvidenceProvenance.AUTHORITATIVE
-                    or metrics_source == "worldquant_api"
-                )
-                else FitnessMode.UNKNOWN
-            ),
-            train_dataset_id=train_dataset_id,
-            test_dataset_id=test_dataset_id,
-            rejection_reasons=sorted(set(orig_reasons)),
-            can_invert=True,
-            inversion_hint=hint,
-            inverted_expression=inv_expr,
-            inverted_scorecard=inv_scorecard,
-            remediation_variants=remediation_variants,
-            failure_context=failure_context,
-        )
-
-    return EvaluationDecision(
-        candidate_id=candidate_id,
-        policy_version=policy.version,
-        passed=False,
-        scorecard=scorecard,
-        metric_sets=finite_metric_sets,
-        provenance=provenance
-        or (
-            EvidenceProvenance.AUTHORITATIVE
-            if metrics_source == "worldquant_api"
-            else EvidenceProvenance.UNKNOWN
-        ),
-        metrics_source=metrics_source or "unknown",
-        fitness_mode=fitness_mode
-        or (
-            FitnessMode.EMPIRICAL
-            if (
-                provenance == EvidenceProvenance.AUTHORITATIVE
-                or metrics_source == "worldquant_api"
-            )
-            else FitnessMode.UNKNOWN
-        ),
+        checks=checks,
+        expression=expression,
+        provenance=provenance,
+        fitness_mode=fitness_mode,
         train_dataset_id=train_dataset_id,
         test_dataset_id=test_dataset_id,
-        rejection_reasons=sorted(set(orig_reasons)),
-        can_invert=False,
-        remediation_variants=remediation_variants,
+        holdout_is_derived=holdout_is_derived,
         activity_status=activity_status,
         activity_reason=activity_reason,
         concentration=concentration,
@@ -547,8 +688,28 @@ def evaluate_simulation(
         motif_fingerprint=motif_fingerprint,
         motif_attempts=motif_attempts,
         motif_peak_metric=motif_peak_metric,
-        failure_context=failure_context,
-    )
+    ).run()
+
+
+def _authoritative_holdout_reasons(
+    simulation: Any, holdout_is_derived: bool, strict_holdout: bool
+) -> list[str]:
+    """Provenance and dataset-identity failures of the simulation's holdout."""
+    reasons: list[str] = []
+    if holdout_is_derived:
+        reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+    if strict_holdout:
+        if getattr(simulation, "metrics_source", None) != "worldquant_api":
+            reasons.append("NON_AUTHORITATIVE_METRICS")
+        if getattr(simulation, "provenance", None) != EvidenceProvenance.AUTHORITATIVE:
+            reasons.append("NON_AUTHORITATIVE_PROVENANCE")
+        if getattr(simulation, "fitness_mode", None) != FitnessMode.EMPIRICAL:
+            reasons.append("NON_EMPIRICAL_FITNESS")
+        train_id = getattr(simulation, "train_dataset_id", None)
+        test_id = getattr(simulation, "test_dataset_id", None)
+        if not train_id or not test_id or train_id == test_id:
+            reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+    return reasons
 
 
 def evaluate_submission_qualification(
@@ -611,19 +772,9 @@ def evaluate_submission_qualification(
 
     # Strict submission mode requires explicit authoritative provenance and holdout.
     holdout_is_derived = bool(getattr(simulation, "holdout_is_derived", False))
-    if holdout_is_derived:
-        reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
-    if strict_holdout:
-        if getattr(simulation, "metrics_source", None) != "worldquant_api":
-            reasons.append("NON_AUTHORITATIVE_METRICS")
-        if getattr(simulation, "provenance", None) != EvidenceProvenance.AUTHORITATIVE:
-            reasons.append("NON_AUTHORITATIVE_PROVENANCE")
-        if getattr(simulation, "fitness_mode", None) != FitnessMode.EMPIRICAL:
-            reasons.append("NON_EMPIRICAL_FITNESS")
-        train_id = getattr(simulation, "train_dataset_id", None)
-        test_id = getattr(simulation, "test_dataset_id", None)
-        if not train_id or not test_id or train_id == test_id:
-            reasons.append("MISSING_AUTHORITATIVE_DISTINCT_HOLDOUT")
+    reasons.extend(
+        _authoritative_holdout_reasons(simulation, holdout_is_derived, strict_holdout)
+    )
 
     # Fail-closed test/holdout metrics check for submission qualification
     raw_metric_sets = getattr(simulation, "metric_sets", {}) or {}
