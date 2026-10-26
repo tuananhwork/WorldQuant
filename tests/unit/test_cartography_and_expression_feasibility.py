@@ -303,7 +303,7 @@ def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None
         from unittest.mock import patch
 
         with patch(
-            "brain_research.application.generation.generator.AlphaGenerationTask",
+            "brain_research.application.generation.generator_pass.AlphaGenerationTask",
             return_value=mock_task,
         ):
             generator.generate(

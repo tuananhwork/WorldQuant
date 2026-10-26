@@ -1,6 +1,8 @@
 """Tests for CONCENTRATED_WEIGHT mitigation via anti-concentration rank shielding (ADR-204)."""
 
-from brain_research.domain.ast.stabilizers import ensure_anti_concentration_bounds
+from brain_research.domain.ast.stabilizers_quantiles import (
+    ensure_anti_concentration_bounds,
+)
 
 
 def test_ensure_anti_concentration_bounds_wraps_raw_quotient() -> None:

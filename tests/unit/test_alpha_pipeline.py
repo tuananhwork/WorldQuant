@@ -16,7 +16,10 @@ from brain_research.domain.alpha_default_catalog import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.evaluation_submission import (
+    EvaluationPolicy,
+    evaluate_simulation,
+)
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 

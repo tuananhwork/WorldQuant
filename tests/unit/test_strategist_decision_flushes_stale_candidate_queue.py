@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

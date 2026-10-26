@@ -9,8 +9,10 @@ from brain_research.application.research import ResearchPacketBuilder
 from brain_research.application.research_packet_build import _research_excerpt
 from brain_research.application.sources import (
     build_research_sources,
-    extract_economic_hypothesis,
     extract_thematic_evidence,
+)
+from brain_research.application.sources_evidence import extract_economic_hypothesis
+from brain_research.application.sources_parsers import (
     parse_arxiv_atom,
     parse_fred_csv,
     parse_sec_facts,

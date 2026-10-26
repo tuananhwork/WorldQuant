@@ -5,7 +5,7 @@ from __future__ import annotations
 from brain_research.application.exploration import (
     calculate_hierarchical_similarity,
 )
-from brain_research.domain.evaluation import (
+from brain_research.domain.evaluation_submission import (
     EvaluationPolicy,
     evaluate_simulation,
 )

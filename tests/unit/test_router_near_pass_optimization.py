@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate, ExperimentDecision
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision

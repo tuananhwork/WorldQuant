@@ -10,7 +10,10 @@ from brain_research.application.tracing import (
 )
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import CatalogField
-from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.evaluation_submission import (
+    EvaluationPolicy,
+    evaluate_simulation,
+)
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.graph.autonomous import (

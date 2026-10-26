@@ -10,7 +10,7 @@ from brain_research.application.generation import (
     build_remediation_feedback,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import (

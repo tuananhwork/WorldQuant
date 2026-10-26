@@ -17,7 +17,7 @@ from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult

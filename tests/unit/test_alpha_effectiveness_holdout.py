@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from brain_research.application.evaluator import Evaluator
-from brain_research.domain.evaluation import (
+from brain_research.domain.evaluation_submission import (
     EvaluationPolicy,
     evaluate_simulation,
     evaluate_submission_qualification,

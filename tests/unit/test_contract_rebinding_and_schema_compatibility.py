@@ -19,7 +19,9 @@ from brain_research.domain.models_research import (
     PipelineV2Mode,
     ResearchHypothesis,
 )
-from brain_research.graph.nodes.common import _bind_candidate_to_current_contract
+from brain_research.graph.nodes.common_contract_binding import (
+    _bind_candidate_to_current_contract,
+)
 from brain_research.graph.state import GraphStateModel
 from brain_research.llm_contracts.cartography.prompts import (
     build_cartography_user_prompt,

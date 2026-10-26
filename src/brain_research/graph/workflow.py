@@ -22,12 +22,12 @@ from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
 )
+from brain_research.graph.workflow_events import _with_event
 from brain_research.graph.workflow_legacy_nodes import (
     _browser_submit,
     _LegacyBrowserSimulateStage,
     _reconcile,
     _submit_preflight,
-    _with_event,
 )
 
 logger = logging.getLogger(__name__)

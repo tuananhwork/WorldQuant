@@ -26,7 +26,7 @@ from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.cartography import FactorCartography
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.memory_items import ContextualPattern
 from brain_research.domain.models import CandidateExperiment, ExperimentDecision

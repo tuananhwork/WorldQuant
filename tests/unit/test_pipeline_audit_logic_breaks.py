@@ -1584,7 +1584,7 @@ def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_hori
         ],
     )
 
-    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
 
     hyp, updated_pkt = _build_hypothesis_from_formulation(
         formulation,
@@ -1602,7 +1602,7 @@ def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_hori
 
 def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
     """hypothesis_nodes must pass evaluation_policy to _build_hypothesis_from_formulation for policy thresholds."""
-    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
     from brain_research.domain.models import (
         HypothesisFormulation,
         ResearchHypothesisBatch,
@@ -1743,7 +1743,7 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
     from unittest.mock import MagicMock
 
     from brain_research.application.optimizer import OptimizationResult
-    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
     from brain_research.domain.models import (
         AlphaCandidate,
         CandidateEvaluation,
@@ -2300,7 +2300,7 @@ def test_trace32_finding_hypothesis_queue_fallback_synchronizes_experiment_plan_
         ResearchHypothesis,
         ResearchPacket,
     )
-    from brain_research.graph.nodes.hypothesis_contract import (
+    from brain_research.graph.nodes.hypothesis_contract_mismatches import (
         _allocation_contract_mismatches,
     )
     from brain_research.graph.nodes.hypothesis_nodes import (

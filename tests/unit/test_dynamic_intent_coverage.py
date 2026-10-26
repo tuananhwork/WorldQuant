@@ -74,7 +74,9 @@ def test_dynamic_catalog_intent_resolution_operating_profitability():
 
 
 def test_bind_candidate_to_current_contract_mutation_inheritance():
-    from brain_research.graph.nodes.common import _bind_candidate_to_current_contract
+    from brain_research.graph.nodes.common_contract_binding import (
+        _bind_candidate_to_current_contract,
+    )
 
     catalog = resolve_active_catalog()
     card = _make_card(

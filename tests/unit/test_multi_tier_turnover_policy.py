@@ -9,7 +9,7 @@ from brain_research.application.dynamic_diagnostic import (
     DiagnosticCategory,
     build_simulation_diagnostics,
 )
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

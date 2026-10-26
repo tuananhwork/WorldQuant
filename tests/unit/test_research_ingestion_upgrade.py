@@ -19,8 +19,8 @@ from brain_research.application.research import (
 from brain_research.application.sources import (
     build_research_sources,
     extract_thematic_evidence,
-    parse_sec_facts,
 )
+from brain_research.application.sources_parsers import parse_sec_facts
 from brain_research.config import Settings
 from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact, SourceSpec

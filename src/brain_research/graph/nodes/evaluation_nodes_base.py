@@ -17,7 +17,7 @@ from brain_research.graph.state import (
 )
 
 if TYPE_CHECKING:
-    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
     from brain_research.domain.models_core import FailureContext
     from brain_research.domain.models_execution import DiagnosticFeedback
 logger = logging.getLogger(__name__)

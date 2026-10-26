@@ -21,7 +21,7 @@ from brain_research.graph.state import (
     bound_list,
     bound_payload,
 )
-from brain_research.graph.workflow_legacy_nodes import _with_event
+from brain_research.graph.workflow_events import _with_event
 
 
 def test_bound_list_utility():

@@ -10,7 +10,7 @@ from brain_research.application.tracing import (
     compute_model_cost,
 )
 from brain_research.config import Settings, load_settings
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.promotion import AlphaPromotionPolicy
 
 

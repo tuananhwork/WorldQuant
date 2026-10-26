@@ -17,10 +17,9 @@ from brain_research.domain.models_research import (
     IntentMapStatus,
     MappingKind,
 )
-from brain_research.graph.nodes.common import (
-    _allocation_candidate_fields,
+from brain_research.graph.nodes.common import _allocation_candidate_fields, _with_event
+from brain_research.graph.nodes.common_contract_binding import (
     _bind_candidate_to_current_contract,
-    _with_event,
 )
 from brain_research.graph.nodes.expression_stage_base import (
     _ExpressionGenerationStageBase,

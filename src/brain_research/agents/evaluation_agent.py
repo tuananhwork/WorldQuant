@@ -5,7 +5,7 @@ from __future__ import annotations
 from brain_research.application.evaluator import Evaluator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 
 

@@ -5,11 +5,9 @@ from brain_research.graph.nodes.common import (
     PersistCallback,
     ResearchProvider,
     _allocation_candidate_fields,
-    _bind_candidate_to_current_contract,
     _candidate_is_noop_for_current_request,
     _ensure_research_memory_loaded,
     _field_intent_map_for_state,
-    _graph_lineage_payload,
     _inject_memory_lessons_into_packet,
     _rank_candidate_variant,
     _rank_stabilization_is_warranted,
@@ -17,6 +15,10 @@ from brain_research.graph.nodes.common import (
     _with_event,
     logger,
     safe_candidate_id,
+)
+from brain_research.graph.nodes.common_contract_binding import (
+    _bind_candidate_to_current_contract,
+    _graph_lineage_payload,
 )
 from brain_research.graph.nodes.decision_nodes import (
     _improve_or_queue,
@@ -49,7 +51,6 @@ from brain_research.graph.nodes.expression_nodes import (
 )
 from brain_research.graph.nodes.hypothesis_contract import (
     _align_hypothesis_to_allocation,
-    _allocation_contract_mismatches,
     _allocation_contract_targets,
     _clean_boundary_truncate,
     _extract_available_catalog_categories,
@@ -60,6 +61,9 @@ from brain_research.graph.nodes.hypothesis_contract import (
     _strip_backtest_numeric_anchors,
     _supply_reflection_next_actions,
     _sync_allocation_contract_with_hypothesis,
+)
+from brain_research.graph.nodes.hypothesis_contract_mismatches import (
+    _allocation_contract_mismatches,
 )
 from brain_research.graph.nodes.hypothesis_formulation import (
     _CATALOG_INTENT_FALLBACKS,

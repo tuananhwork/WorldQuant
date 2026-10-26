@@ -5,16 +5,13 @@ from __future__ import annotations
 from brain_research.application.analysis import ExperimentAnalyzer
 from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
 from brain_research.application.analysis_synthesis import FindingSynthesizer
-from brain_research.domain.evaluation import (
-    EvaluationDecision,
-)
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
     ExperimentType,
 )
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
-from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.transformations import (
     classify_component_role,

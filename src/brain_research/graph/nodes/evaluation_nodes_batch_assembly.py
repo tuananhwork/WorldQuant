@@ -9,9 +9,7 @@ from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
 from brain_research.application.tracing_core import LangfuseTracer
-from brain_research.domain.evaluation import (
-    evaluate_simulation,
-)
+from brain_research.domain.evaluation_submission import evaluate_simulation
 from brain_research.domain.models import CandidateExperiment, ExperimentType
 from brain_research.domain.models_core import CandidateStatus, RunStatus
 from brain_research.domain.models_execution import EvaluationDecision

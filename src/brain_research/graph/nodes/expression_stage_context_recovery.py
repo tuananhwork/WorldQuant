@@ -17,9 +17,11 @@ from brain_research.domain.models_research import (
 )
 from brain_research.graph.nodes.common import (
     _allocation_candidate_fields,
-    _bind_candidate_to_current_contract,
     _research_memory_from_payload,
     _with_event,
+)
+from brain_research.graph.nodes.common_contract_binding import (
+    _bind_candidate_to_current_contract,
 )
 from brain_research.graph.nodes.expression_stage_generation_dispatch import (
     _ExpressionGenerationStageGenerationDispatch,

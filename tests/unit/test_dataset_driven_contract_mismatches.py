@@ -15,7 +15,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
-from brain_research.graph.nodes.hypothesis_contract import (
+from brain_research.graph.nodes.hypothesis_contract_mismatches import (
     _allocation_contract_mismatches,
 )
 from brain_research.graph.state import GraphStateModel, initial_state

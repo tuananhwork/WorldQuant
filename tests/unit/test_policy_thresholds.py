@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from brain_research.config import Settings
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 

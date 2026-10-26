@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (
     ExecutionMode,
@@ -12,10 +12,8 @@ from brain_research.domain.models_core import (
 from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.autonomous import _evaluate
 from brain_research.graph.state import GraphStateModel
-from brain_research.graph.workflow_legacy_nodes import (
-    _simulation_operation_key,
-    _with_event,
-)
+from brain_research.graph.workflow_events import _with_event
+from brain_research.graph.workflow_legacy_nodes import _simulation_operation_key
 
 
 def test_repeated_same_node_events_have_unique_ids_and_chain():

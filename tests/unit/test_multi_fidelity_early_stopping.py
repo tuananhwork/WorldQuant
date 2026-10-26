@@ -18,9 +18,9 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.evaluation import (
+from brain_research.domain.evaluation import ScreeningEvaluationPolicy
+from brain_research.domain.evaluation_submission import (
     EvaluationPolicy,
-    ScreeningEvaluationPolicy,
     evaluate_simulation,
 )
 from brain_research.domain.models_core import (

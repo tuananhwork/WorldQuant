@@ -9,10 +9,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
-from brain_research.application.sources import (
-    build_research_sources,
-    extract_economic_hypothesis,
-)
+from brain_research.application.sources import build_research_sources
+from brain_research.application.sources_evidence import extract_economic_hypothesis
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (

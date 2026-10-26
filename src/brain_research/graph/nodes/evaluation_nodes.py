@@ -16,10 +16,8 @@ from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import (
     default_catalog,
 )
-from brain_research.domain.evaluation import (
-    ScreeningEvaluationPolicy,
-    evaluate_simulation,
-)
+from brain_research.domain.evaluation import ScreeningEvaluationPolicy
+from brain_research.domain.evaluation_submission import evaluate_simulation
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -31,8 +29,8 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.graph.nodes.common import (
-    _with_event,
+from brain_research.graph.nodes.common import _with_event
+from brain_research.graph.nodes.common_quarantine import (
     extract_quarantine_culprits,
     is_quarantine_trigger_failure,
 )

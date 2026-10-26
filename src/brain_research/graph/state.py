@@ -12,7 +12,8 @@ from pydantic import Field, field_validator
 
 from brain_research.application.pipeline_intent_mapper import normalize_pipeline_mode
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
+from brain_research.domain.evaluation import DiagnosticReport
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (

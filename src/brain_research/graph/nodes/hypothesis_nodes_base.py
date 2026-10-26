@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from brain_research.application.pipeline_cards import CardParityResult
     from brain_research.application.pipeline_contracts import ClaimResolutionResult
     from brain_research.config import Settings
-    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
     from brain_research.domain.manager import ResearchAllocation
     from brain_research.domain.memory import ResearchMemory
 

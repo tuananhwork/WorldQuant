@@ -1,6 +1,6 @@
 """Unit tests for pre-simulation decorrelation gating at the dedupe node (ADR-215)."""
 
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus

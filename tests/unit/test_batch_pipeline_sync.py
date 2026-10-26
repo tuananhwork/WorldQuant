@@ -10,7 +10,7 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.graph.nodes.common import extract_quarantine_culprits
+from brain_research.graph.nodes.common_quarantine import extract_quarantine_culprits
 from brain_research.graph.nodes.evaluation_nodes import _analyze
 from brain_research.graph.state import GraphStateModel, initial_state
 

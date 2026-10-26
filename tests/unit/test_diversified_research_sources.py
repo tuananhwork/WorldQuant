@@ -2,11 +2,10 @@
 
 from brain_research.application.sources import (
     build_research_sources,
-    extract_economic_hypothesis,
     extract_thematic_evidence,
-    parse_rss_feed,
-    parse_sec_atom,
 )
+from brain_research.application.sources_evidence import extract_economic_hypothesis
+from brain_research.application.sources_parsers import parse_rss_feed, parse_sec_atom
 
 
 def test_build_thematic_sources_includes_diversified_providers():

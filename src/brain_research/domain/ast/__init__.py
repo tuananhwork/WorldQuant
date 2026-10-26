@@ -39,11 +39,8 @@ from brain_research.domain.ast.stabilizers import (
     ExpressionStabilizer,
     StabilizationResult,
     _is_already_stabilized_denom,
-    auto_align_heterogeneous_quantiles,
     auto_patch_safe_denominators,
-    auto_prune_ast_depth,
     classify_component_role,
-    ensure_anti_concentration_bounds,
     extract_denominator_components,
     find_unconstrained_denominators,
     has_division_operator,
@@ -52,6 +49,11 @@ from brain_research.domain.ast.stabilizers import (
     is_denominator_stabilized,
     smooth_inner_ast_fields,
     stabilize_unstable_denominators,
+)
+from brain_research.domain.ast.stabilizers_prune import auto_prune_ast_depth
+from brain_research.domain.ast.stabilizers_quantiles import (
+    auto_align_heterogeneous_quantiles,
+    ensure_anti_concentration_bounds,
 )
 
 __all__ = [

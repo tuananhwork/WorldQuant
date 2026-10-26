@@ -12,7 +12,10 @@ from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.application.tracing_core import LangfuseTracer
-from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.evaluation_submission import (
+    EvaluationPolicy,
+    evaluate_simulation,
+)
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,

@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

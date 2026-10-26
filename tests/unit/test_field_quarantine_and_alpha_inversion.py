@@ -31,9 +31,7 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchPacket
-from brain_research.graph.nodes.common import (
-    extract_quarantine_culprits,
-)
+from brain_research.graph.nodes.common_quarantine import extract_quarantine_culprits
 from brain_research.graph.nodes.decision_nodes import _research_decision_impl
 from brain_research.graph.state import GraphStateModel, initial_state
 

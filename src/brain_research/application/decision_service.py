@@ -33,8 +33,8 @@ from brain_research.domain.alpha_diagnostics import (
 )
 from brain_research.domain.models import ExperimentDecision
 from brain_research.domain.models_core import CandidateStatus
-from brain_research.graph.nodes.common import (
-    _with_event,
+from brain_research.graph.nodes.common import _with_event
+from brain_research.graph.nodes.common_quarantine import (
     extract_quarantine_culprits,
     is_quarantine_trigger_failure,
 )

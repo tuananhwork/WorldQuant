@@ -13,7 +13,8 @@ from brain_research.application.analysis_synthesis import (
     FindingSynthesizer,
     _build_reflection_prompt,
 )
-from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
+from brain_research.domain.evaluation import DiagnosticReport
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.memory import (
     ResearchMemory,
 )

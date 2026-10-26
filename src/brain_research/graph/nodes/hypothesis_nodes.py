@@ -42,7 +42,6 @@ from brain_research.graph.nodes.common import (
 )
 from brain_research.graph.nodes.hypothesis_contract import (
     _align_hypothesis_to_allocation,
-    _allocation_contract_mismatches,
     _allocation_contract_targets,
     _clean_boundary_truncate,
     _extract_available_catalog_categories,
@@ -53,6 +52,9 @@ from brain_research.graph.nodes.hypothesis_contract import (
     _strip_backtest_numeric_anchors,
     _supply_reflection_next_actions,
     _sync_allocation_contract_with_hypothesis,
+)
+from brain_research.graph.nodes.hypothesis_contract_mismatches import (
+    _allocation_contract_mismatches,
 )
 from brain_research.graph.nodes.hypothesis_formulation import (
     _CATALOG_INTENT_FALLBACKS,

@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from brain_research.domain.alpha import ExpressionCompiler, ExpressionValidation
     from brain_research.domain.alpha_default_catalog import CatalogField
     from brain_research.domain.cartography import FactorCartography
-    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
     from brain_research.domain.memory import ResearchMemory
     from brain_research.domain.models import AlphaCandidate, CandidateExperiment
     from brain_research.domain.models_research import (

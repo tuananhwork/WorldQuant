@@ -27,7 +27,7 @@ from brain_research.application.generation import (
     _select_prompt_fields,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult

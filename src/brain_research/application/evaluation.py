@@ -9,7 +9,10 @@ from brain_research.application.evaluator import (
     Evaluator,
     LocalCorrelationProxy,
 )
-from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.evaluation_submission import (
+    EvaluationPolicy,
+    evaluate_simulation,
+)
 from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
 
 __all__ = [

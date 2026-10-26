@@ -14,7 +14,6 @@ from brain_research.domain.ast.stabilizers import (
     extract_denominator_components,
     has_division_operator,
 )
-from brain_research.domain.evaluation import EvaluationDecision
 from brain_research.domain.memory_items import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -22,7 +21,7 @@ from brain_research.domain.models import (
     ExperimentType,
 )
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
-from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
 
 # ============================================================================

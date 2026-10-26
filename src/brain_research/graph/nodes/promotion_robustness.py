@@ -16,9 +16,7 @@ from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     default_catalog,
 )
-from brain_research.domain.evaluation import (
-    evaluate_simulation,
-)
+from brain_research.domain.evaluation_submission import evaluate_simulation
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationRequest

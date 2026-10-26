@@ -11,7 +11,10 @@ from brain_research.application.analysis import detect_sub_universe_risk
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
+from brain_research.domain.evaluation_submission import (
+    EvaluationPolicy,
+    evaluate_simulation,
+)
 from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.models_execution import EvaluationDecision

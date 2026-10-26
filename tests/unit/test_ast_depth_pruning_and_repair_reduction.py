@@ -1,9 +1,9 @@
 """Tests for AST depth pruning and automatic quantile alignment (ADR-204)."""
 
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.ast.stabilizers import (
+from brain_research.domain.ast.stabilizers_prune import auto_prune_ast_depth
+from brain_research.domain.ast.stabilizers_quantiles import (
     auto_align_heterogeneous_quantiles,
-    auto_prune_ast_depth,
 )
 
 

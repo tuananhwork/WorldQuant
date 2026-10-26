@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 

@@ -26,7 +26,7 @@ from brain_research.graph.autonomous import (
     _scope_hypothesis_to_run,
 )
 from brain_research.graph.state import GraphStateModel, initial_state
-from brain_research.graph.workflow_legacy_nodes import _with_event
+from brain_research.graph.workflow_events import _with_event
 
 
 def test_fixture_initial_state_preserves_shadow_pipeline_mode() -> None:

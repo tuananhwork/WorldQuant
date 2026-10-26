@@ -11,10 +11,8 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from uuid import uuid4
 
-from brain_research.application.sources import (
-    extract_economic_hypothesis,
-    extract_thematic_evidence,
-)
+from brain_research.application.sources import extract_thematic_evidence
+from brain_research.application.sources_evidence import extract_economic_hypothesis
 from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.research import (
     EvidenceQuality,
