@@ -107,8 +107,8 @@ def compute_fitness_mathematical_diagnostic(
         directive = (
             f"QUANTITATIVE DIAGNOSTIC (NEAR PASS SHARPE): Observed Fitness ({fitness:.2f}) meets or exceeds policy requirement "
             f"(>= {target_fitness:.2f}) and Turnover ({safe_to * 100:.1f}%) is optimal. Sharpe ({sharpe:.2f}) is within near-pass "
-            f"range of target ({target_sharpe:.2f}). PRESERVE the core factor formula structure; do NOT restructure. "
-            f"Focus on subtle lookback calibration, noise filtering, or decay adjustments to lift Sharpe to >= {target_sharpe:.2f}."
+            f"range of target ({target_sharpe:.2f}); the Sharpe shortfall is {target_sharpe - sharpe:.2f}. "
+            "PRESERVE the core factor formula structure; do NOT restructure."
         )
     elif safe_to <= 0.18 and ret_deficit > 0:
         # Turnover is already controlled/optimal. Increasing decay further suppresses return magnitude.
@@ -127,8 +127,7 @@ def compute_fitness_mathematical_diagnostic(
             title = "DUAL_RETURN_AND_TURNOVER_DEFICIT"
             directive = (
                 f"QUANTITATIVE DIAGNOSTIC (DUAL DEFICIT): Both Annualized Return ({safe_ret * 100:.1f}%) "
-                f"and Turnover ({safe_to * 100:.1f}% vs maximum {max_to * 100:.1f}%) are sub-optimal. "
-                f"Prioritize signal purity and filter out noisy low-conviction transactions."
+                f"and Turnover ({safe_to * 100:.1f}% vs maximum {max_to * 100:.1f}%) are sub-optimal."
             )
         else:
             b_type = FitnessBottleneckType.TURNOVER_CHURN
@@ -137,16 +136,16 @@ def compute_fitness_mathematical_diagnostic(
                 f"QUANTITATIVE DIAGNOSTIC (TURNOVER CHURN): Observed Annualized Return ({safe_ret * 100:.1f}%) is healthy, "
                 f"but Turnover ({safe_to * 100:.1f}%) excessively dampens Fitness via the square root denominator. "
                 f"Reaching Target Fitness >= {target_fitness:.2f} requires turnover below "
-                f"{max_to * 100:.1f}% at the observed return level; choose how to reduce churn "
-                f"while preserving the economic signal."
+                f"{max_to * 100:.1f}% at the observed return level."
             )
     else:
         b_type = FitnessBottleneckType.BALANCED_NEAR_PASS
         title = "NEAR_PASS_FINE_TUNING"
         directive = (
             f"QUANTITATIVE DIAGNOSTIC (NEAR PASS): Observed Sharpe ({sharpe:.2f}) and Fitness ({fitness:.2f}) "
-            f"are within near-pass tolerances. A slight return enhancement (+{(req_returns - safe_ret) * 100:.1f}%) "
-            f"or minor turnover compression will satisfy criteria."
+            f"are within near-pass tolerances. Required Annualized Return is {req_returns * 100:.1f}% "
+            f"against the observed {safe_ret * 100:.1f}%; the turnover ceiling is {max_to * 100:.1f}% "
+            f"against the observed {safe_to * 100:.1f}%."
         )
 
     return MathematicalDiagnosticContext(

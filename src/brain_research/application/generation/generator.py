@@ -1950,11 +1950,12 @@ class AlphaGenerator:
             f"- Parent Structural Fingerprint: {parent_fingerprint}; token_count={parent_token_count}",
             f"- Performance Metrics: Sharpe={parent_sharpe:.2f}, Turnover={parent_turnover:.2f}, Fitness={parent_fitness:.2f}",
             f"- Targeted Mutation Goals: {', '.join(targets)}",
-            "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax.",
+            "- Mutation Constraint: preserve the core economic mechanism without copying the exact formula syntax.",
         ]
-        if 0.80 <= parent_sharpe < 1.0:
+        hurdle = resolve_policy_thresholds(policy).min_sharpe
+        if parent_sharpe < hurdle:
             parent_telemetry_lines.append(
-                "- Non-Linear Interaction & Structural Transformation Guidance: Candidate Sharpe is approaching the hurdle threshold. Experiment with non-linear scale transformations (such as ratio scaling or time-series standardization) or temporal smoothing to optimize Fitness while preserving core economic intuition."
+                f"- Parent Sharpe ({parent_sharpe:.2f}) is below the policy hurdle ({hurdle:.2f}) by {hurdle - parent_sharpe:.2f}."
             )
         return "\n".join(parent_telemetry_lines)
 

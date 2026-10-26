@@ -93,7 +93,7 @@ def _build_cartography_feedback(
         if high_fail_categories:
             lines.append(
                 f"- Saturated Categories (Observed high failure rate across >= 20 iterations): "
-                f"{', '.join(high_fail_categories)}. Consider testing orthogonal economic mechanisms rather than simple parameter tweaks."
+                f"{', '.join(high_fail_categories)}."
             )
         explored_fields = getattr(cartography, "explored_field_tokens", [])
         if isinstance(explored_fields, list) and explored_fields:

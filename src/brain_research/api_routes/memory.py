@@ -58,10 +58,7 @@ def get_findings(
                         "conclusion": r.conclusion,
                         "confidence": r.confidence,
                         "evidence_summary": r.evidence_summary,
-                        "recommendation": fj.get(
-                            "recommendation",
-                            "Apply smoothing filter to reduce turnover",
-                        ),
+                        "recommendation": fj.get("recommendation"),
                         "created_at": created_str,
                     }
                 )

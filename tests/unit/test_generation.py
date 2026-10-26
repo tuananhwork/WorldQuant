@@ -720,11 +720,10 @@ def test_band2_mutation_directives_neutralized() -> None:
     )
 
     user_prompt = captured_prompts.get("user", "")
-    assert (
-        "- Directed Mutation Directives: Formulate orthogonal structural parameter adjustments, multi-scale smoothing, or outlier demotion while strictly preserving the core economic mechanism without copying exact formula syntax."
-        in user_prompt
-    )
-    assert "optimize ts_decay_linear lookback" not in user_prompt
+    assert "Mutation Constraint" in user_prompt
+    assert "preserve the core economic mechanism" in user_prompt
+    for prescriptive in ("smoothing", "outlier demotion", "ts_decay_linear"):
+        assert prescriptive not in user_prompt
 
 
 def test_core_prompt_fields_deprecated_and_legacy_select_fields() -> None:

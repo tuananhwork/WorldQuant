@@ -858,8 +858,8 @@ class ExperimentPlanner:
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
                     objective=(
-                        "Apply portfolio feedback: the alpha is redundant with the "
-                        "existing portfolio; seek a diversifying formulation"
+                        "Portfolio feedback: the alpha is redundant with the "
+                        "existing portfolio"
                     ),
                     experiment_type=ExperimentType.NEUTRALIZATION,
                     proposed_expression=None,

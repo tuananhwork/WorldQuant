@@ -170,7 +170,7 @@ def summarize_expression_semantic_motif(expr: str) -> str:
     if len(unique_fields) <= 1:
         field_desc = f"field '{unique_fields[0]}'" if unique_fields else "single field"
         ops_desc = f" [{', '.join(unique_ops)}]" if unique_ops else ""
-        return f"Avoid single-variable time-series momentum/stats{ops_desc} on {field_desc}; combine required fields (formula: {expr_str[:80]})"
+        return f"Single-variable motif{ops_desc} on {field_desc} (formula: {expr_str[:80]})"
     else:
         fields_desc = ", ".join(unique_fields[:4])
         ops_desc = f" [{', '.join(unique_ops[:4])}]" if unique_ops else ""
@@ -253,7 +253,7 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
 SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
     "SAFE DENOMINATOR & UNITS CONSISTENCY REQUIREMENT:\n"
     "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Accepted guard forms: max(abs(denom), c) or add(abs(denom), c) with c >= 1e-4; a bare add(denom, c) is rejected.\n"
-    "- STRICT UNITS CONSISTENCY: Strictly avoid dimensionally mismatched denominators such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the identical metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
+    "- STRICT UNITS CONSISTENCY: Comparing dimensional volume or price fields directly with scalar constants in max() comparisons causes WorldQuant Brain UNITS mismatch warnings; ratio denominators must be dimensionally homogeneous with the numerator.\n"
     "- Never generate raw unconstrained divide(num, denom) without denominator protection."
 )
 
@@ -4303,7 +4303,6 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "FASTEXPR GRAMMAR GUIDANCE:\n"
         "- Signals are built from time-series transformations, cross-sectional normalization and "
         "interactions; choose whichever the hypothesis mechanism implies.\n"
-        "- Normalize disparate terms into a common distribution space before combining them.\n"
         "- Temporal smoothing and group neutralization are tools for meeting the policy turnover "
         "and concentration thresholds, not mandatory wrappers.\n"
         "- Ratios must use denominators with a scale comparable to the numerator and bounded away "
@@ -4361,9 +4360,8 @@ def build_dynamic_exploration_guidance(
     # Dynamic: Open exploration guidance derived from catalog metadata without mandatory constraints
     if not alt_in_context:
         return (
-            f"CROSS-DATASET & EXPLORATION GUIDANCE: Formulate diverse signals across the batch exploring "
-            f"statistical moments, regressions, non-linear transforms, and conditional triggers within {core_desc} "
-            f"using the allowed field catalog."
+            f"CROSS-DATASET & EXPLORATION GUIDANCE: Formulate diverse signals across the batch within "
+            f"{core_desc} using the allowed field catalog."
         )
 
     listed_alts = ", ".join(sorted(alt_in_context))
