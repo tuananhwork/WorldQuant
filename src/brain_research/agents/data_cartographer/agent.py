@@ -74,6 +74,616 @@ class CartographyMappingError(RuntimeError):
         )
 
 
+class _CartographyExploration:
+    """Method-object form of `DataCartographerAgent.explore_and_map`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "DataCartographerAgent") -> None:
+        self.owner = owner
+        self.tool_loop_stopped = False
+
+    def run(
+        self,
+        hypothesis: dict[str, Any],
+        allocation_contract: dict[str, Any] | None = None,
+        runtime_environment: dict[str, Any] | None = None,
+        saturation_feedback: str | None = None,
+    ) -> DataCartographyContract:
+        self.hypothesis = hypothesis
+        self.allocation_contract = allocation_contract
+        self.runtime_environment = runtime_environment
+        self.saturation_feedback = saturation_feedback
+        early = self._structured_exploration()
+        if early is not None:
+            return early
+        self.initial_user_prompt = build_data_cartographer_user_prompt(
+            hypothesis=self.hypothesis,
+            allocation_contract=self.allocation_contract,
+            runtime_environment=self.runtime_environment,
+            saturation_feedback=self.saturation_feedback,
+        )
+
+        self.messages = [
+            {"role": "system", "content": DATA_CARTOGRAPHER_SYSTEM_PROMPT},
+            {"role": "user", "content": self.initial_user_prompt},
+        ]
+
+        logger.info(
+            "DataCartographerAgent: starting autonomous exploration for hypothesis: %s",
+            self.hypothesis.get("title"),
+        )
+
+        self.discovered_fields: set[str] = set()
+
+        for self.turn in range(self.owner.max_turns):
+            contract = self._run_tool_turn()
+            if contract is not None:
+                return contract
+            if self.tool_loop_stopped:
+                break
+
+        # Use complete_json if available on llm_client to formulate authoritative DataCartographyContract
+        early = self._complete_json_contract()
+        if early is not None:
+            return early
+
+        # Fallback synthesis
+        logger.info(
+            "DataCartographerAgent: synthesizing DataCartographyContract via deterministic fallback"
+        )
+        return self.owner._sanitize_and_verify_contract(
+            self.owner._synthesize_fallback_contract(
+                self.hypothesis, self.discovered_fields
+            ),
+            self.hypothesis,
+            self.discovered_fields,
+        )
+
+    def _execute_tool_calls(self) -> None:
+        """Execute the requested tool calls and feed their results back."""
+        for self.tc in self.tool_calls:
+            self.fn = self.tc.get("function", {})
+            self.fn_name = self.fn.get("name", "")
+            try:
+                self.fn_args = json.loads(self.fn.get("arguments", "{}"))
+            except Exception:
+                self.fn_args = {}
+
+            logger.info(
+                "DataCartographerAgent [Turn %d]: LLM invoked tool %s with %s",
+                self.turn + 1,
+                self.fn_name,
+                self.fn_args,
+            )
+            self.result = self.owner._execute_tool(self.fn_name, self.fn_args)
+            if self.fn_name == "inspect_field_specs" and isinstance(self.result, list):
+                for self.spec in self.result:
+                    if self.spec.get("is_valid_catalog_field"):
+                        self.discovered_fields.add(self.spec["name"])
+            elif isinstance(self.result, list):
+                for self.item in self.result:
+                    if isinstance(self.item, dict) and "name" in self.item:
+                        self.discovered_fields.add(self.item["name"])
+
+            self.messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": self.tc.get("id", f"call_{self.turn}"),
+                    "content": json.dumps(
+                        self.result[:10]
+                        if isinstance(self.result, list)
+                        else self.result
+                    ),
+                }
+            )
+
+    def _finalize_from_content(self) -> DataCartographyContract | None:
+        """Parse a final contract from the assistant message content."""
+        self.content = str(self.msg.get("content") or "").strip()
+        try:
+            self.clean_json = (
+                self.content.strip().strip("`").removeprefix("json").strip()
+            )
+            self.contract = DataCartographyContract.model_validate_json(self.clean_json)
+            logger.info(
+                "DataCartographerAgent: autonomous exploration finalized contract with %d fields",
+                len(self.contract.final_selected_fields),
+            )
+            return self.owner._sanitize_and_verify_contract(
+                self.contract, self.hypothesis, self.discovered_fields
+            )
+        except Exception:
+            logger.debug(
+                "Suppressed exception in explore_and_map()",
+                exc_info=True,
+            )
+            pass
+        return None
+
+    def _structured_fallback(self) -> DataCartographyContract | None:
+        """Fallback to structured completion parsing of the contract."""
+        if hasattr(self.owner.llm_client, "beta") and hasattr(
+            self.owner.llm_client.beta, "chat"
+        ):
+            self.structured_resp = self.owner.llm_client.beta.chat.completions.parse(
+                model=self.model_name,
+                messages=self.messages,
+                response_format=DataCartographyContract,
+                temperature=0.2,
+            )
+            self.parsed_obj = self.structured_resp.choices[0].message.parsed
+            if (
+                self.parsed_obj
+                and isinstance(self.parsed_obj, DataCartographyContract)
+                and self.parsed_obj.final_selected_fields
+            ):
+                return self.owner._sanitize_and_verify_contract(
+                    cast(DataCartographyContract, self.parsed_obj),
+                    self.hypothesis,
+                    self.discovered_fields,
+                )
+        return None
+
+    def _run_tool_turn(self) -> DataCartographyContract | None:
+        """Run one tool-calling turn; a verified contract ends the exploration."""
+        try:
+            # 1. First try calling LLM with tool definitions if supported by client
+            self.raw_client = getattr(
+                self.owner.llm_client, "_client", self.owner.llm_client
+            )
+            self.model_name = getattr(
+                self.owner.llm_client, "model_name", "gemini-3.8-flash-high"
+            )
+
+            # 1. Native HTTP tool-calling loop (ADR-181)
+            self.req_body = {
+                "model": self.model_name,
+                "messages": self.messages,
+                "tools": TOOL_DEFINITIONS,
+                "tool_choice": "auto",
+                "temperature": 0.2,
+            }
+            self.http_resp = self.raw_client.post(
+                "/chat/completions", json=self.req_body
+            )
+            if self.http_resp.status_code == 200:
+                self.data = self.http_resp.json()
+                self.choice = self.data.get("choices", [{}])[0]
+                self.msg = self.choice.get("message", {})
+                self.tool_calls = self.msg.get("tool_calls")
+
+                if self.tool_calls:
+                    self.messages.append(self.msg)
+                    self._execute_tool_calls()
+                    return None
+                elif self.msg.get("content"):
+                    early = self._finalize_from_content()
+                    if early is not None:
+                        return early
+
+            # 2. Structured completion fallback matching DataCartographyContract
+            early = self._structured_fallback()
+            if early is not None:
+                return early
+        except Exception as loop_exc:
+            logger.warning(
+                "DataCartographerAgent [Turn %d]: error during tool turn (%s)",
+                self.turn + 1,
+                loop_exc,
+            )
+            self.tool_loop_stopped = True
+        return None
+
+    def _run_cartography_task(self) -> None:
+        """Run the data cartography task over the hypothesis and allocation."""
+        self.cartography_input = CartographyInput(
+            hypothesis_statement=str(self.hypothesis.get("statement", "")),
+            anomaly_name=str(
+                self.hypothesis.get("anomaly_name", self.hypothesis.get("title", ""))
+            ),
+            target_concepts=list(
+                self.hypothesis.get("target_atomic_concepts", [])
+                or self.hypothesis.get("target_data_descriptions", [])
+            ),
+            target_categories=list(self.hypothesis.get("target_categories", [])),
+            target_proxies=list(self.hypothesis.get("target_proxies", [])),
+            allocation_contract=dict(self.allocation_contract or {}),
+            saturation_feedback=self.saturation_feedback,
+            **(self.runtime_environment or {}),
+        )
+        self.task = DataCartographyTask(
+            tools=list(self.owner.tool_instances.values()),
+        )
+        try:
+            self.res_contract = self.task.execute(
+                self.owner.llm_client,
+                self.cartography_input,
+                max_turns=self.owner.max_turns,
+            )
+        except Exception as task_exc:
+            raise RuntimeError(
+                "Data cartography failed without a verified mapping"
+            ) from task_exc
+
+    def _collect_suggested_fields(self, mapping_error: CartographyMappingError) -> None:
+        """Collect catalog-verified field suggestions for the failed concepts."""
+        self.suggested_fields: list[str] = []
+        for self.prev_map in self.res_contract.mapped_concepts:
+            for self.prev_fname in self.prev_map.selected_fields:
+                if (
+                    self.prev_fname
+                    and self.prev_fname in self.owner.catalog.field_names
+                    and self.prev_fname not in self.suggested_fields
+                ):
+                    self.suggested_fields.append(self.prev_fname)
+        for self.prev_fname in self.res_contract.final_selected_fields:
+            if (
+                self.prev_fname
+                and self.prev_fname in self.owner.catalog.field_names
+                and self.prev_fname not in self.suggested_fields
+            ):
+                self.suggested_fields.append(self.prev_fname)
+        for self.concept in mapping_error.diagnostic.concepts:
+            try:
+                self.hits = self.owner.tools.find_fields_by_semantic_concept(
+                    self.concept, top_k=8
+                )
+                for self.h in self.hits:
+                    self.fname = self.h.get("name")
+                    if (
+                        self.fname
+                        and self.fname in self.owner.catalog.field_names
+                        and self.fname not in self.suggested_fields
+                    ):
+                        self.suggested_fields.append(self.fname)
+            except Exception:
+                logger.debug("Suppressed exception in explore_and_map()", exc_info=True)
+                pass
+            try:
+                self.exact_hits = self.owner.tools.search_fields_by_exact_terms(
+                    self.concept, limit=8
+                )
+                for self.eh in self.exact_hits:
+                    self.fname = self.eh.get("name")
+                    if (
+                        self.fname
+                        and self.fname in self.owner.catalog.field_names
+                        and self.fname not in self.suggested_fields
+                    ):
+                        self.suggested_fields.append(self.fname)
+            except Exception:
+                logger.debug("Suppressed exception in explore_and_map()", exc_info=True)
+                pass
+
+        self.verified_sample = (
+            sorted(self.suggested_fields[:80])
+            if self.suggested_fields
+            else sorted(list(self.owner.catalog.field_names)[:80])
+        )
+
+    def _request_correction(self, mapping_error: CartographyMappingError) -> None:
+        """Ask the LLM for a corrected contract using the verified suggestions."""
+        self.corrected = self.owner.llm_client.complete_json(
+            system=DATA_CARTOGRAPHER_SYSTEM_PROMPT,
+            user=json.dumps(
+                {
+                    "hypothesis": self.hypothesis,
+                    "previous_mapping": self.res_contract.model_dump(mode="json"),
+                    "diagnostic": mapping_error.diagnostic.model_dump(mode="json"),
+                    "verified_fields": self.verified_sample,
+                    "instruction": (
+                        "The previous mapping used unverified or invalid fields: "
+                        f"{mapping_error.diagnostic.invalid_fields}. "
+                        "Retain all already-verified fields for valid concepts, and replace invalid fields "
+                        "EXCLUSIVELY using the provided verified_fields list above. "
+                        "Every mapped concept MUST use real verified catalog fields. "
+                        "Each required target concept MUST appear as its own mapped concept "
+                        "using its exact concept_name string; do not paraphrase, merge or extend it."
+                    ),
+                }
+            ),
+            response_model=DataCartographyContract,
+            temperature=0.1,
+        )
+        try:
+            self.corrected = DataCartographyContract.model_validate(self.corrected)
+        except ValueError as exc:
+            raise mapping_error from exc
+
+    def _preserve_valid_mappings(self, mapping_error: CartographyMappingError) -> None:
+        """Carry over previously valid mappings into the corrected contract."""
+        self.preserved_mappings = list(self.res_contract.mapped_concepts)
+        if mapping_error.diagnostic.reason == "MISSING_ATOMIC_MEASUREMENTS":
+            # Only concepts named in the hypothesis are binding; a paraphrased
+            # or merged concept name is replaced by the exact required name.
+            self.required_norms = {
+                _norm_concept(c)
+                for c in self.hypothesis.get("target_atomic_concepts") or []
+                if c
+            }
+            self.preserved_mappings = [
+                m
+                for m in self.preserved_mappings
+                if _norm_concept(m.concept_name) in self.required_norms
+            ]
+        self.previous_norm_set = {
+            _norm_concept(m.concept_name)
+            for m in self.preserved_mappings
+            if m.concept_name
+        }
+        self.corrected_norm_set = {
+            _norm_concept(m.concept_name)
+            for m in self.corrected.mapped_concepts
+            if m.concept_name
+        }
+        if not self.previous_norm_set <= self.corrected_norm_set:
+            raise mapping_error
+        for self.previous in self.preserved_mappings:
+            self.prev_norm = _norm_concept(self.previous.concept_name)
+            self.replacement_fields = {
+                field
+                for mapping in self.corrected.mapped_concepts
+                if _norm_concept(mapping.concept_name) == self.prev_norm
+                for field in mapping.selected_fields
+            }
+            self.verified_dependencies = (
+                set(self.previous.selected_fields) & self.owner.catalog.field_names
+            )
+            self.composite_keywords = {
+                "margin",
+                "ratio",
+                "dispersion",
+                "dso",
+                "dpo",
+                "spread",
+            }
+            self.is_composite = any(
+                re.search(rf"\b{k}\b", self.prev_norm, re.IGNORECASE)
+                for k in self.composite_keywords
+            )
+            if (
+                not self.verified_dependencies <= self.replacement_fields
+                or not self.replacement_fields
+                or (
+                    self.is_composite
+                    and len(self.replacement_fields)
+                    < len(set(self.previous.selected_fields))
+                )
+            ):
+                raise mapping_error
+
+    def _structured_exploration(self) -> DataCartographyContract | None:
+        """Try the structured chat turn with verification feedback before manual tool loops."""
+        if hasattr(self.owner.llm_client, "chat_turn") and callable(
+            getattr(self.owner.llm_client, "chat_turn")
+        ):
+            self._run_cartography_task()
+            try:
+                return self.owner._sanitize_and_verify_contract(
+                    self.res_contract, self.hypothesis
+                )
+            except CartographyMappingError as mapping_error:
+                self._collect_suggested_fields(mapping_error)
+
+                self._request_correction(mapping_error)
+                self._preserve_valid_mappings(mapping_error)
+                return self.owner._sanitize_and_verify_contract(
+                    self.corrected, self.hypothesis
+                )
+        return None
+
+    def _complete_json_contract(self) -> DataCartographyContract | None:
+        """Formulate the contract from discovered candidates via complete_json."""
+        if hasattr(self.owner.llm_client, "complete_json"):
+            try:
+                # Pre-discover candidate fields for all atomic concepts using tools
+                self.concepts = self.hypothesis.get(
+                    "target_data_descriptions", []
+                ) or self.hypothesis.get("target_atomic_concepts", [])
+                self.candidate_pool: list[dict[str, Any]] = []
+                for c in self.concepts[:8]:
+                    self.res = self.owner.tools.find_fields_by_semantic_concept(
+                        c, top_k=4
+                    )
+                    for self.r in self.res:
+                        if not any(
+                            cp["name"] == self.r["name"] for cp in self.candidate_pool
+                        ):
+                            self.candidate_pool.append(self.r)
+
+                self.discovery_text = "\n".join(
+                    f"- {c['name']} [category={c.get('category')}, dataset={c.get('dataset_id')}, coverage={c.get('coverage')}, description={c.get('description')}]"
+                    for c in self.candidate_pool[:25]
+                )
+                self.user_msg = (
+                    f"{self.initial_user_prompt}\n\n"
+                    f"DISCOVERED CANDIDATE CATALOG FIELDS FOR MAPPING:\n{self.discovery_text}\n\n"
+                    "Select and map the best verified datafields for each economic concept. "
+                    "Return strictly matching DataCartographyContract."
+                )
+                self.raw_contract = self.owner.llm_client.complete_json(
+                    system=DATA_CARTOGRAPHER_SYSTEM_PROMPT,
+                    user=self.user_msg,
+                    response_model=DataCartographyContract,
+                    temperature=0.2,
+                )
+                self.contract = cast(DataCartographyContract, self.raw_contract)
+                if self.contract and self.contract.final_selected_fields:
+                    logger.info(
+                        "DataCartographerAgent: successfully formulated contract via complete_json with %d fields",
+                        len(self.contract.final_selected_fields),
+                    )
+                    return self.owner._sanitize_and_verify_contract(
+                        self.contract, self.hypothesis, self.discovered_fields
+                    )
+            except Exception as comp_exc:
+                logger.warning(
+                    "DataCartographerAgent: complete_json failed (%s), using deterministic synthesis",
+                    comp_exc,
+                )
+        return None
+
+
+class _ContractSanitizer:
+    """Method-object form of `DataCartographerAgent._sanitize_and_verify_contract`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "DataCartographerAgent") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        contract: DataCartographyContract,
+        hypothesis: dict[str, Any],
+        discovered_fields: set[str] | None = None,
+    ) -> DataCartographyContract:
+        self.contract = contract
+        self.hypothesis = hypothesis
+        self.discovered_fields = discovered_fields
+        early = self._verify_catalog_membership()
+        if early is not None:
+            return early
+
+        self._verify_required_concepts()
+
+        early = self._sanitize_mappings()
+        if early is not None:
+            return early
+
+        self.grouping = self.contract.suggested_grouping_field
+        if self.grouping and self.grouping not in self.catalog_fields:
+            self.grouping = "subindustry"
+
+        self.deduped_final = list(dict.fromkeys(self.valid_final_fields))[:16]
+        if any(
+            not set(mapping.selected_fields) <= set(self.deduped_final)
+            for mapping in self.sanitized_mappings
+        ):
+            raise RuntimeError("Selected field limit would discard mapped concepts")
+        return DataCartographyContract(
+            cartography_status=self.contract.cartography_status,
+            reasoning_summary=self.contract.reasoning_summary,
+            mapped_concepts=self.sanitized_mappings,
+            final_selected_fields=self.deduped_final,
+            field_specifications=self.owner._infer_field_specifications(
+                self.deduped_final
+            ),
+            suggested_grouping_field=self.grouping,
+        )
+
+    def _verify_catalog_membership(self) -> DataCartographyContract | None:
+        """Reject hallucinated fields; pass the contract through without a catalog."""
+        self.catalog_fields = (
+            set(self.owner.catalog.field_names) if self.owner.catalog else set()
+        )
+        if not self.catalog_fields:
+            return self.contract
+
+        self.invalid_fields = sorted(
+            set(self.contract.final_selected_fields) - self.catalog_fields
+            | {
+                name
+                for mapping in self.contract.mapped_concepts
+                for name in mapping.selected_fields
+                if name not in self.catalog_fields
+            }
+        )
+        if self.invalid_fields:
+            raise CartographyMappingError(
+                CartographyDiagnostic(
+                    invalid_fields=self.invalid_fields,
+                    concepts=[
+                        mapping.concept_name
+                        for mapping in self.contract.mapped_concepts
+                        if set(mapping.selected_fields) & set(self.invalid_fields)
+                    ],
+                    catalog_version=self.owner.catalog.catalog_version,
+                )
+            )
+
+        if (
+            not self.contract.mapped_concepts
+            and not self.contract.final_selected_fields
+        ):
+            raise RuntimeError("No verified concept mapping; cartography fails closed")
+        return None
+
+    def _verify_required_concepts(self) -> None:
+        """Require every atomic concept of the hypothesis to be mapped."""
+        self.required_raw = (
+            self.hypothesis.get("target_atomic_concepts")
+            or self.hypothesis.get("target_concepts")
+            or self.hypothesis.get("target_data_descriptions")
+            or []
+        )
+        self.required_norm_map = {
+            _norm_concept(c): c for c in self.required_raw if c and _norm_concept(c)
+        }
+        self.mapped_norm_set = {
+            _norm_concept(mapping.concept_name)
+            for mapping in self.contract.mapped_concepts
+            if mapping.concept_name
+        }
+        self.missing_norm_keys = (
+            set(self.required_norm_map.keys()) - self.mapped_norm_set
+        )
+        if self.missing_norm_keys:
+            self.missing_concepts = sorted(
+                self.required_norm_map[k] for k in self.missing_norm_keys
+            )
+            raise CartographyMappingError(
+                CartographyDiagnostic(
+                    reason="MISSING_ATOMIC_MEASUREMENTS",
+                    invalid_fields=[],
+                    concepts=self.missing_concepts,
+                    catalog_version=self.owner.catalog.catalog_version,
+                )
+            )
+
+    def _sanitize_mappings(self) -> DataCartographyContract | None:
+        """Drop uncatalogued fields from the mappings; fall back when none remain."""
+        self.sanitized_mappings: list[DataCartographyConceptMapping] = []
+        self.all_valid_fields: list[str] = []
+
+        for mapping in self.contract.mapped_concepts:
+            self.valid_concept_fields = [
+                f for f in mapping.selected_fields if f in self.catalog_fields
+            ]
+            if len(self.valid_concept_fields) != len(mapping.selected_fields):
+                raise RuntimeError(
+                    f"Incomplete verified fields for concept: {mapping.concept_name}"
+                )
+
+            self.sanitized_mappings.append(
+                DataCartographyConceptMapping(
+                    concept_name=mapping.concept_name,
+                    selected_fields=self.valid_concept_fields,
+                    rationale=mapping.rationale,
+                )
+            )
+            self.all_valid_fields.extend(self.valid_concept_fields)
+
+        self.valid_final_fields = [
+            f for f in self.contract.final_selected_fields if f in self.catalog_fields
+        ]
+        for f in self.all_valid_fields:
+            if f not in self.valid_final_fields:
+                self.valid_final_fields.append(f)
+
+        if not self.valid_final_fields:
+            return self.owner._synthesize_fallback_contract(
+                self.hypothesis, self.discovered_fields or set()
+            )
+
+        if not self.sanitized_mappings and self.valid_final_fields:
+            self.sanitized_mappings = [
+                DataCartographyConceptMapping(
+                    concept_name="Primary verified datafield mapping",
+                    selected_fields=self.valid_final_fields[:4],
+                    rationale="Extracted from cartography synthesis and catalog verification",
+                )
+            ]
+        return None
+
+
 class DataCartographerAgent:
     """Autonomous agent that explores the catalog using tools and formulates a DataCartographyContract."""
 
@@ -112,372 +722,11 @@ class DataCartographerAgent:
         saturation_feedback: str | None = None,
     ) -> DataCartographyContract:
         """Execute the multi-turn ReAct loop to explore and map datafields."""
-        # Use centralized BaseAgenticTask if client implements chat_turn (ADR-197)
-        if hasattr(self.llm_client, "chat_turn") and callable(
-            getattr(self.llm_client, "chat_turn")
-        ):
-            cartography_input = CartographyInput(
-                hypothesis_statement=str(hypothesis.get("statement", "")),
-                anomaly_name=str(
-                    hypothesis.get("anomaly_name", hypothesis.get("title", ""))
-                ),
-                target_concepts=list(
-                    hypothesis.get("target_atomic_concepts", [])
-                    or hypothesis.get("target_data_descriptions", [])
-                ),
-                target_categories=list(hypothesis.get("target_categories", [])),
-                target_proxies=list(hypothesis.get("target_proxies", [])),
-                allocation_contract=dict(allocation_contract or {}),
-                saturation_feedback=saturation_feedback,
-                **(runtime_environment or {}),
-            )
-            task = DataCartographyTask(
-                tools=list(self.tool_instances.values()),
-            )
-            try:
-                res_contract = task.execute(
-                    self.llm_client, cartography_input, max_turns=self.max_turns
-                )
-            except Exception as task_exc:
-                raise RuntimeError(
-                    "Data cartography failed without a verified mapping"
-                ) from task_exc
-            try:
-                return self._sanitize_and_verify_contract(res_contract, hypothesis)
-            except CartographyMappingError as mapping_error:
-                suggested_fields: list[str] = []
-                for prev_map in res_contract.mapped_concepts:
-                    for prev_fname in prev_map.selected_fields:
-                        if (
-                            prev_fname
-                            and prev_fname in self.catalog.field_names
-                            and prev_fname not in suggested_fields
-                        ):
-                            suggested_fields.append(prev_fname)
-                for prev_fname in res_contract.final_selected_fields:
-                    if (
-                        prev_fname
-                        and prev_fname in self.catalog.field_names
-                        and prev_fname not in suggested_fields
-                    ):
-                        suggested_fields.append(prev_fname)
-                for concept in mapping_error.diagnostic.concepts:
-                    try:
-                        hits = self.tools.find_fields_by_semantic_concept(
-                            concept, top_k=8
-                        )
-                        for h in hits:
-                            fname = h.get("name")
-                            if (
-                                fname
-                                and fname in self.catalog.field_names
-                                and fname not in suggested_fields
-                            ):
-                                suggested_fields.append(fname)
-                    except Exception:
-                        logger.debug(
-                            "Suppressed exception in explore_and_map()", exc_info=True
-                        )
-                        pass
-                    try:
-                        exact_hits = self.tools.search_fields_by_exact_terms(
-                            concept, limit=8
-                        )
-                        for eh in exact_hits:
-                            fname = eh.get("name")
-                            if (
-                                fname
-                                and fname in self.catalog.field_names
-                                and fname not in suggested_fields
-                            ):
-                                suggested_fields.append(fname)
-                    except Exception:
-                        logger.debug(
-                            "Suppressed exception in explore_and_map()", exc_info=True
-                        )
-                        pass
-
-                verified_sample = (
-                    sorted(suggested_fields[:80])
-                    if suggested_fields
-                    else sorted(list(self.catalog.field_names)[:80])
-                )
-
-                corrected = self.llm_client.complete_json(
-                    system=DATA_CARTOGRAPHER_SYSTEM_PROMPT,
-                    user=json.dumps(
-                        {
-                            "hypothesis": hypothesis,
-                            "previous_mapping": res_contract.model_dump(mode="json"),
-                            "diagnostic": mapping_error.diagnostic.model_dump(
-                                mode="json"
-                            ),
-                            "verified_fields": verified_sample,
-                            "instruction": (
-                                "The previous mapping used unverified or invalid fields: "
-                                f"{mapping_error.diagnostic.invalid_fields}. "
-                                "Retain all already-verified fields for valid concepts, and replace invalid fields "
-                                "EXCLUSIVELY using the provided verified_fields list above. "
-                                "Every mapped concept MUST use real verified catalog fields. "
-                                "Each required target concept MUST appear as its own mapped concept "
-                                "using its exact concept_name string; do not paraphrase, merge or extend it."
-                            ),
-                        }
-                    ),
-                    response_model=DataCartographyContract,
-                    temperature=0.1,
-                )
-                try:
-                    corrected = DataCartographyContract.model_validate(corrected)
-                except ValueError as exc:
-                    raise mapping_error from exc
-                preserved_mappings = list(res_contract.mapped_concepts)
-                if mapping_error.diagnostic.reason == "MISSING_ATOMIC_MEASUREMENTS":
-                    # Only concepts named in the hypothesis are binding; a paraphrased
-                    # or merged concept name is replaced by the exact required name.
-                    required_norms = {
-                        _norm_concept(c)
-                        for c in hypothesis.get("target_atomic_concepts") or []
-                        if c
-                    }
-                    preserved_mappings = [
-                        m
-                        for m in preserved_mappings
-                        if _norm_concept(m.concept_name) in required_norms
-                    ]
-                previous_norm_set = {
-                    _norm_concept(m.concept_name)
-                    for m in preserved_mappings
-                    if m.concept_name
-                }
-                corrected_norm_set = {
-                    _norm_concept(m.concept_name)
-                    for m in corrected.mapped_concepts
-                    if m.concept_name
-                }
-                if not previous_norm_set <= corrected_norm_set:
-                    raise mapping_error
-                for previous in preserved_mappings:
-                    prev_norm = _norm_concept(previous.concept_name)
-                    replacement_fields = {
-                        field
-                        for mapping in corrected.mapped_concepts
-                        if _norm_concept(mapping.concept_name) == prev_norm
-                        for field in mapping.selected_fields
-                    }
-                    verified_dependencies = (
-                        set(previous.selected_fields) & self.catalog.field_names
-                    )
-                    composite_keywords = {
-                        "margin",
-                        "ratio",
-                        "dispersion",
-                        "dso",
-                        "dpo",
-                        "spread",
-                    }
-                    is_composite = any(
-                        re.search(rf"\b{k}\b", prev_norm, re.IGNORECASE)
-                        for k in composite_keywords
-                    )
-                    if (
-                        not verified_dependencies <= replacement_fields
-                        or not replacement_fields
-                        or (
-                            is_composite
-                            and len(replacement_fields)
-                            < len(set(previous.selected_fields))
-                        )
-                    ):
-                        raise mapping_error
-                return self._sanitize_and_verify_contract(corrected, hypothesis)
-        initial_user_prompt = build_data_cartographer_user_prompt(
+        return _CartographyExploration(self).run(
             hypothesis=hypothesis,
             allocation_contract=allocation_contract,
             runtime_environment=runtime_environment,
             saturation_feedback=saturation_feedback,
-        )
-
-        messages = [
-            {"role": "system", "content": DATA_CARTOGRAPHER_SYSTEM_PROMPT},
-            {"role": "user", "content": initial_user_prompt},
-        ]
-
-        logger.info(
-            "DataCartographerAgent: starting autonomous exploration for hypothesis: %s",
-            hypothesis.get("title"),
-        )
-
-        discovered_fields: set[str] = set()
-
-        for turn in range(self.max_turns):
-            try:
-                # 1. First try calling LLM with tool definitions if supported by client
-                raw_client = getattr(self.llm_client, "_client", self.llm_client)
-                model_name = getattr(
-                    self.llm_client, "model_name", "gemini-3.8-flash-high"
-                )
-
-                # 1. Native HTTP tool-calling loop (ADR-181)
-                req_body = {
-                    "model": model_name,
-                    "messages": messages,
-                    "tools": TOOL_DEFINITIONS,
-                    "tool_choice": "auto",
-                    "temperature": 0.2,
-                }
-                http_resp = raw_client.post("/chat/completions", json=req_body)
-                if http_resp.status_code == 200:
-                    data = http_resp.json()
-                    choice = data.get("choices", [{}])[0]
-                    msg = choice.get("message", {})
-                    tool_calls = msg.get("tool_calls")
-
-                    if tool_calls:
-                        messages.append(msg)
-                        for tc in tool_calls:
-                            fn = tc.get("function", {})
-                            fn_name = fn.get("name", "")
-                            try:
-                                fn_args = json.loads(fn.get("arguments", "{}"))
-                            except Exception:
-                                fn_args = {}
-
-                            logger.info(
-                                "DataCartographerAgent [Turn %d]: LLM invoked tool %s with %s",
-                                turn + 1,
-                                fn_name,
-                                fn_args,
-                            )
-                            result = self._execute_tool(fn_name, fn_args)
-                            if fn_name == "inspect_field_specs" and isinstance(
-                                result, list
-                            ):
-                                for spec in result:
-                                    if spec.get("is_valid_catalog_field"):
-                                        discovered_fields.add(spec["name"])
-                            elif isinstance(result, list):
-                                for item in result:
-                                    if isinstance(item, dict) and "name" in item:
-                                        discovered_fields.add(item["name"])
-
-                            messages.append(
-                                {
-                                    "role": "tool",
-                                    "tool_call_id": tc.get("id", f"call_{turn}"),
-                                    "content": json.dumps(
-                                        result[:10]
-                                        if isinstance(result, list)
-                                        else result
-                                    ),
-                                }
-                            )
-                        continue
-                    elif msg.get("content"):
-                        content = str(msg.get("content") or "").strip()
-                        try:
-                            clean_json = (
-                                content.strip().strip("`").removeprefix("json").strip()
-                            )
-                            contract = DataCartographyContract.model_validate_json(
-                                clean_json
-                            )
-                            logger.info(
-                                "DataCartographerAgent: autonomous exploration finalized contract with %d fields",
-                                len(contract.final_selected_fields),
-                            )
-                            return self._sanitize_and_verify_contract(
-                                contract, hypothesis, discovered_fields
-                            )
-                        except Exception:
-                            logger.debug(
-                                "Suppressed exception in explore_and_map()",
-                                exc_info=True,
-                            )
-                            pass
-
-                # 2. Structured completion fallback matching DataCartographyContract
-                if hasattr(self.llm_client, "beta") and hasattr(
-                    self.llm_client.beta, "chat"
-                ):
-                    structured_resp = self.llm_client.beta.chat.completions.parse(
-                        model=model_name,
-                        messages=messages,
-                        response_format=DataCartographyContract,
-                        temperature=0.2,
-                    )
-                    parsed_obj = structured_resp.choices[0].message.parsed
-                    if (
-                        parsed_obj
-                        and isinstance(parsed_obj, DataCartographyContract)
-                        and parsed_obj.final_selected_fields
-                    ):
-                        return self._sanitize_and_verify_contract(
-                            cast(DataCartographyContract, parsed_obj),
-                            hypothesis,
-                            discovered_fields,
-                        )
-            except Exception as loop_exc:
-                logger.warning(
-                    "DataCartographerAgent [Turn %d]: error during tool turn (%s)",
-                    turn + 1,
-                    loop_exc,
-                )
-                break
-
-        # Use complete_json if available on llm_client to formulate authoritative DataCartographyContract
-        if hasattr(self.llm_client, "complete_json"):
-            try:
-                # Pre-discover candidate fields for all atomic concepts using tools
-                concepts = hypothesis.get(
-                    "target_data_descriptions", []
-                ) or hypothesis.get("target_atomic_concepts", [])
-                candidate_pool: list[dict[str, Any]] = []
-                for c in concepts[:8]:
-                    res = self.tools.find_fields_by_semantic_concept(c, top_k=4)
-                    for r in res:
-                        if not any(cp["name"] == r["name"] for cp in candidate_pool):
-                            candidate_pool.append(r)
-
-                discovery_text = "\n".join(
-                    f"- {c['name']} [category={c.get('category')}, dataset={c.get('dataset_id')}, coverage={c.get('coverage')}, description={c.get('description')}]"
-                    for c in candidate_pool[:25]
-                )
-                user_msg = (
-                    f"{initial_user_prompt}\n\n"
-                    f"DISCOVERED CANDIDATE CATALOG FIELDS FOR MAPPING:\n{discovery_text}\n\n"
-                    "Select and map the best verified datafields for each economic concept. "
-                    "Return strictly matching DataCartographyContract."
-                )
-                raw_contract = self.llm_client.complete_json(
-                    system=DATA_CARTOGRAPHER_SYSTEM_PROMPT,
-                    user=user_msg,
-                    response_model=DataCartographyContract,
-                    temperature=0.2,
-                )
-                contract = cast(DataCartographyContract, raw_contract)
-                if contract and contract.final_selected_fields:
-                    logger.info(
-                        "DataCartographerAgent: successfully formulated contract via complete_json with %d fields",
-                        len(contract.final_selected_fields),
-                    )
-                    return self._sanitize_and_verify_contract(
-                        contract, hypothesis, discovered_fields
-                    )
-            except Exception as comp_exc:
-                logger.warning(
-                    "DataCartographerAgent: complete_json failed (%s), using deterministic synthesis",
-                    comp_exc,
-                )
-
-        # Fallback synthesis
-        logger.info(
-            "DataCartographerAgent: synthesizing DataCartographyContract via deterministic fallback"
-        )
-        return self._sanitize_and_verify_contract(
-            self._synthesize_fallback_contract(hypothesis, discovered_fields),
-            hypothesis,
-            discovered_fields,
         )
 
     def _sanitize_and_verify_contract(
@@ -487,120 +736,10 @@ class DataCartographerAgent:
         discovered_fields: set[str] | None = None,
     ) -> DataCartographyContract:
         """Filter out hallucinated fields that do not exist in the catalog (ADR-204)."""
-        catalog_fields = set(self.catalog.field_names) if self.catalog else set()
-        if not catalog_fields:
-            return contract
-
-        invalid_fields = sorted(
-            set(contract.final_selected_fields) - catalog_fields
-            | {
-                name
-                for mapping in contract.mapped_concepts
-                for name in mapping.selected_fields
-                if name not in catalog_fields
-            }
-        )
-        if invalid_fields:
-            raise CartographyMappingError(
-                CartographyDiagnostic(
-                    invalid_fields=invalid_fields,
-                    concepts=[
-                        mapping.concept_name
-                        for mapping in contract.mapped_concepts
-                        if set(mapping.selected_fields) & set(invalid_fields)
-                    ],
-                    catalog_version=self.catalog.catalog_version,
-                )
-            )
-
-        if not contract.mapped_concepts and not contract.final_selected_fields:
-            raise RuntimeError("No verified concept mapping; cartography fails closed")
-
-        required_raw = (
-            hypothesis.get("target_atomic_concepts")
-            or hypothesis.get("target_concepts")
-            or hypothesis.get("target_data_descriptions")
-            or []
-        )
-        required_norm_map = {
-            _norm_concept(c): c for c in required_raw if c and _norm_concept(c)
-        }
-        mapped_norm_set = {
-            _norm_concept(mapping.concept_name)
-            for mapping in contract.mapped_concepts
-            if mapping.concept_name
-        }
-        missing_norm_keys = set(required_norm_map.keys()) - mapped_norm_set
-        if missing_norm_keys:
-            missing_concepts = sorted(required_norm_map[k] for k in missing_norm_keys)
-            raise CartographyMappingError(
-                CartographyDiagnostic(
-                    reason="MISSING_ATOMIC_MEASUREMENTS",
-                    invalid_fields=[],
-                    concepts=missing_concepts,
-                    catalog_version=self.catalog.catalog_version,
-                )
-            )
-
-        sanitized_mappings: list[DataCartographyConceptMapping] = []
-        all_valid_fields: list[str] = []
-
-        for mapping in contract.mapped_concepts:
-            valid_concept_fields = [
-                f for f in mapping.selected_fields if f in catalog_fields
-            ]
-            if len(valid_concept_fields) != len(mapping.selected_fields):
-                raise RuntimeError(
-                    f"Incomplete verified fields for concept: {mapping.concept_name}"
-                )
-
-            sanitized_mappings.append(
-                DataCartographyConceptMapping(
-                    concept_name=mapping.concept_name,
-                    selected_fields=valid_concept_fields,
-                    rationale=mapping.rationale,
-                )
-            )
-            all_valid_fields.extend(valid_concept_fields)
-
-        valid_final_fields = [
-            f for f in contract.final_selected_fields if f in catalog_fields
-        ]
-        for f in all_valid_fields:
-            if f not in valid_final_fields:
-                valid_final_fields.append(f)
-
-        if not valid_final_fields:
-            return self._synthesize_fallback_contract(
-                hypothesis, discovered_fields or set()
-            )
-
-        if not sanitized_mappings and valid_final_fields:
-            sanitized_mappings = [
-                DataCartographyConceptMapping(
-                    concept_name="Primary verified datafield mapping",
-                    selected_fields=valid_final_fields[:4],
-                    rationale="Extracted from cartography synthesis and catalog verification",
-                )
-            ]
-
-        grouping = contract.suggested_grouping_field
-        if grouping and grouping not in catalog_fields:
-            grouping = "subindustry"
-
-        deduped_final = list(dict.fromkeys(valid_final_fields))[:16]
-        if any(
-            not set(mapping.selected_fields) <= set(deduped_final)
-            for mapping in sanitized_mappings
-        ):
-            raise RuntimeError("Selected field limit would discard mapped concepts")
-        return DataCartographyContract(
-            cartography_status=contract.cartography_status,
-            reasoning_summary=contract.reasoning_summary,
-            mapped_concepts=sanitized_mappings,
-            final_selected_fields=deduped_final,
-            field_specifications=self._infer_field_specifications(deduped_final),
-            suggested_grouping_field=grouping,
+        return _ContractSanitizer(self).run(
+            contract=contract,
+            hypothesis=hypothesis,
+            discovered_fields=discovered_fields,
         )
 
     def _infer_field_specifications(

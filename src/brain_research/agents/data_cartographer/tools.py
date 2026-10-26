@@ -18,6 +18,75 @@ from brain_research.domain.alpha import BrainCatalog, default_catalog
 logger = logging.getLogger(__name__)
 
 
+_GENERIC_FIELD_TERMS = frozenset(
+    {
+        "equity",
+        "price",
+        "return",
+        "returns",
+        "option",
+        "options",
+        "volume",
+        "day",
+        "days",
+        "trailing",
+        "quarterly",
+        "annual",
+        "rate",
+        "value",
+        "total",
+        "ratio",
+        "share",
+        "shares",
+        "open",
+        "close",
+        "high",
+        "low",
+    }
+)
+
+
+def _lexical_match_score(name_low: str, desc: str, clean_terms: list[str]) -> int:
+    """Score relevance: exact name match > name token match > description match."""
+    match_score = 0
+    is_exact = any(t == name_low for t in clean_terms)
+    if is_exact:
+        if len(clean_terms) >= 2 and name_low in _GENERIC_FIELD_TERMS:
+            match_score += 5
+        else:
+            match_score += 100
+    if all(t in name_low for t in clean_terms):
+        match_score += 50
+    elif not is_exact and any(
+        t in name_low or (len(t) >= 4 and name_low in t) for t in clean_terms
+    ):
+        match_score += 30
+
+    clean_phrase = " ".join(clean_terms)
+    if len(clean_phrase) >= 6 and clean_phrase in desc:
+        match_score += 90
+    elif all(t in desc for t in clean_terms if len(t) >= 4):
+        match_score += 40
+    elif any(t in desc for t in clean_terms if len(t) >= 4):
+        match_score += 10
+    return match_score
+
+
+def _field_record(f_meta: Any) -> dict[str, Any]:
+    """Catalog field summary shared by lexical and semantic search results."""
+    cov = getattr(f_meta, "coverage", None)
+    return {
+        "name": f_meta.name,
+        "category": str(f_meta.category or ""),
+        "dataset_id": str(getattr(f_meta, "dataset_id", "") or ""),
+        "coverage": float(cov) if cov is not None else 1.0,
+        "data_type": str(f_meta.data_type or "matrix"),
+        "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
+        "update_frequency": str(getattr(f_meta, "update_frequency", "") or "daily"),
+        "description": str(f_meta.description or ""),
+    }
+
+
 class DataCartographerTools:
     """Tool execution harness for the DataCartographerAgent."""
 
@@ -89,23 +158,9 @@ class DataCartographerTools:
                     continue
 
                 score = float(item.get("score", 0.0)) if isinstance(item, dict) else 0.0
-                results.append(
-                    {
-                        "name": f_meta.name,
-                        "category": str(f_meta.category or ""),
-                        "dataset_id": str(getattr(f_meta, "dataset_id", "") or ""),
-                        "coverage": float(f_meta.coverage)
-                        if f_meta.coverage is not None
-                        else 1.0,
-                        "data_type": str(f_meta.data_type or "matrix"),
-                        "nature": str(getattr(f_meta, "nature", "") or "MARKET_DAILY"),
-                        "update_frequency": str(
-                            getattr(f_meta, "update_frequency", "") or "daily"
-                        ),
-                        "description": str(f_meta.description or ""),
-                        "similarity_score": round(score, 4),
-                    }
-                )
+                record = _field_record(f_meta)
+                record["similarity_score"] = round(score, 4)
+                results.append(record)
                 if len(results) >= top_k:
                     break
         except Exception as exc:
@@ -173,80 +228,18 @@ class DataCartographerTools:
                 continue
 
             desc = str(getattr(f_meta, "description", "") or "").lower()
-            name_low = name.lower()
-
-            # Score match relevance: exact name match > name token match > description match
-            common_generic_terms = {
-                "equity",
-                "price",
-                "return",
-                "returns",
-                "option",
-                "options",
-                "volume",
-                "day",
-                "days",
-                "trailing",
-                "quarterly",
-                "annual",
-                "rate",
-                "value",
-                "total",
-                "ratio",
-                "share",
-                "shares",
-                "open",
-                "close",
-                "high",
-                "low",
-            }
-            match_score = 0
-            is_exact = any(t == name_low for t in clean_terms)
-            if is_exact:
-                if len(clean_terms) >= 2 and name_low in common_generic_terms:
-                    match_score += 5
-                else:
-                    match_score += 100
-            if all(t in name_low for t in clean_terms):
-                match_score += 50
-            elif not is_exact and any(
-                t in name_low or (len(t) >= 4 and name_low in t) for t in clean_terms
-            ):
-                match_score += 30
-
-            clean_phrase = " ".join(clean_terms)
-            if len(clean_phrase) >= 6 and clean_phrase in desc:
-                match_score += 90
-            elif all(t in desc for t in clean_terms if len(t) >= 4):
-                match_score += 40
-            elif any(t in desc for t in clean_terms if len(t) >= 4):
-                match_score += 10
-
+            match_score = _lexical_match_score(name.lower(), desc, clean_terms)
             if match_score > 0:
-                cov = getattr(f_meta, "coverage", None)
-                matches.append(
-                    (
-                        match_score,
-                        {
-                            "name": f_meta.name,
-                            "category": str(f_meta.category or ""),
-                            "dataset_id": str(getattr(f_meta, "dataset_id", "") or ""),
-                            "coverage": float(cov) if cov is not None else 1.0,
-                            "data_type": str(f_meta.data_type or "matrix"),
-                            "is_event_field": is_ev,
-                            "is_regular_compatible": not is_ev,
-                            "nature": str(
-                                getattr(f_meta, "nature", "") or "MARKET_DAILY"
-                            ),
-                            "update_frequency": str(
-                                getattr(f_meta, "update_frequency", "") or "daily"
-                            ),
-                            "description": str(f_meta.description or ""),
-                            "match_relevance": match_score,
-                            "similarity_score": round(match_score / 100.0, 4),
-                        },
-                    )
+                record = _field_record(f_meta)
+                record.update(
+                    {
+                        "is_event_field": is_ev,
+                        "is_regular_compatible": not is_ev,
+                        "match_relevance": match_score,
+                        "similarity_score": round(match_score / 100.0, 4),
+                    }
                 )
+                matches.append((match_score, record))
 
         matches.sort(key=lambda m: (-m[0], m[1]["name"]))
         return [m[1] for m in matches[:limit]]
