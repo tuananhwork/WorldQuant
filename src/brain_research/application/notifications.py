@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 
 class LocalNotificationSink:
     """Append compact JSONL notifications without persisting sensitive state."""
@@ -49,15 +47,3 @@ class NotificationManager:
     ) -> None:
         self.webhook_url = webhook_url
         self.sink = sink
-
-    def send_webhook(self, payload: dict[str, Any], url: str | None = None) -> bool:
-        """Post notification JSON payload to webhook URL safely."""
-        target_url = url or self.webhook_url
-        if not target_url:
-            return False
-        try:
-            with httpx.Client(timeout=5.0) as client:
-                resp = client.post(target_url, json=payload)
-                return resp.is_success
-        except Exception:
-            return False

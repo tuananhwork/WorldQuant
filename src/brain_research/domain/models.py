@@ -1423,20 +1423,6 @@ class ExperimentPlan(StrictModel):
 ResearchPlan = ExperimentPlan
 
 
-class CandidateGenerationRequest(StrictModel):
-    """Request for generating candidate alphas for a specified region/universe."""
-
-    request_id: str = Field(min_length=1, max_length=128)
-    hypothesis_id: str = Field(min_length=1, max_length=128)
-    plan_id: str | None = None
-    target_region: str = "USA"
-    target_universe: str = "TOP3000"
-    settings: dict[str, str] = Field(default_factory=dict)
-    base_expression: str | None = None
-    experiment_type: str = "INITIAL_ALPHA"
-    created_at: datetime = Field(default_factory=utc_now)
-
-
 class ResearchFinding(StrictModel):
     """Structured knowledge synthesized from completed experiments."""
 

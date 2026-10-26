@@ -17,7 +17,6 @@ import json
 import logging
 import math
 import os
-import random
 from dataclasses import dataclass
 from typing import Any
 
@@ -181,40 +180,6 @@ class DatasetReservoirSampler:
         """
         count = max(0, int(alpha_count))
         return 1.0 / math.sqrt(count + 1)
-
-    def _weighted_sample(
-        self,
-        datasets: list[DatasetMeta],
-        exclude_ids: set[str],
-        rng: random.Random,
-    ) -> DatasetMeta | None:
-        """Sample one dataset with novelty-weighted probability.
-
-        Args:
-            datasets: Pool of datasets to sample from.
-            exclude_ids: Dataset IDs to exclude from sampling.
-            rng: Random number generator for reproducibility.
-
-        Returns:
-            Sampled DatasetMeta, or None if pool is empty.
-        """
-        pool = [d for d in datasets if d.dataset_id not in exclude_ids]
-        if not pool:
-            return None
-        weights = [
-            self.compute_novelty_score(d.dataset_id, d.alpha_count) for d in pool
-        ]
-        total = sum(weights)
-        if total <= 0:
-            return rng.choice(pool)
-        # Weighted sample using cumulative probabilities
-        r = rng.random() * total
-        cumulative = 0.0
-        for dataset, weight in zip(pool, weights):
-            cumulative += weight
-            if r <= cumulative:
-                return dataset
-        return pool[-1]
 
     def get_dataset_capabilities_brief(self, dataset: DatasetMeta) -> str:
         """Generate a concise capability summary for a dataset.

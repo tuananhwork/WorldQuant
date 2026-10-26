@@ -31,7 +31,6 @@ from sqlalchemy.orm import Session
 from brain_research.config import Settings
 from brain_research.domain.ledger import (
     LedgerEntry,
-    LedgerEventType,
 )
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -1844,41 +1843,6 @@ class DomainStateRepository:
                     metadata_json=entry.metadata,
                 )
                 session.add(record)
-
-    def load_ledger_entries(self, run_id: str | None = None) -> list[LedgerEntry]:
-        """Load ledger entries, optionally filtered by run_id."""
-        with Session(self.engine) as session:
-            stmt = select(LedgerRecord).order_by(LedgerRecord.timestamp.asc())
-            if run_id:
-                stmt = stmt.where(LedgerRecord.run_id == run_id)
-            records = session.execute(stmt).scalars().all()
-            entries: list[LedgerEntry] = []
-            for r in records:
-                entries.append(
-                    LedgerEntry(
-                        entry_id=r.entry_id,
-                        run_id=r.run_id,
-                        event_type=LedgerEventType(r.event_type),
-                        timestamp=r.timestamp,
-                        hypothesis_id=r.hypothesis_id,
-                        parent_hypothesis_id=r.parent_hypothesis_id,
-                        candidate_id=r.candidate_id,
-                        parent_candidate_id=r.parent_candidate_id,
-                        expression=r.expression,
-                        fingerprint=r.fingerprint,
-                        factor_family=r.factor_family,
-                        universe=r.universe,
-                        region=r.region,
-                        delay=r.delay,
-                        status=r.status,
-                        parameters=r.parameters or {},
-                        metrics=r.metrics or {},
-                        rejection_reasons=r.rejection_reasons or [],
-                        lineage=r.lineage or [],
-                        metadata=r.metadata_json or {},
-                    )
-                )
-            return entries
 
     def count_orphaned_experiments(self) -> int:
         """Count records in 'experiments' table whose candidate_id does not exist in 'candidates' table."""

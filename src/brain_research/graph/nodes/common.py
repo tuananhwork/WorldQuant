@@ -672,20 +672,6 @@ def _rank_stabilization_is_warranted(current: GraphStateModel) -> bool:
     return True
 
 
-def _extract_metric_number(
-    mapping: dict[str, Any] | None, *keys: str, default: float | None = None
-) -> float | None:
-    if not mapping:
-        return default
-    for k in keys:
-        if k in mapping and mapping[k] is not None:
-            try:
-                return float(mapping[k])
-            except TypeError, ValueError:
-                pass
-    return default
-
-
 _KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset(
     {
         # Price, volume, fundamental basics & grouping identifiers

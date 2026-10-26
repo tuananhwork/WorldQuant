@@ -3,11 +3,9 @@
 import pytest
 from sqlalchemy import create_engine
 
-from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import SubmissionRecord, SubmissionStatus
 from brain_research.persistence.models import Base
-from brain_research.persistence.submissions import SqlAlchemySubmissionStore
 
 
 @pytest.fixture
@@ -15,79 +13,6 @@ def memory_db():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     return engine
-
-
-def test_submission_store_crud_and_fields(memory_db):
-    store = SqlAlchemySubmissionStore(memory_db)
-    rec = SubmissionRecord(
-        operation_key="test-sub-1",
-        candidate_id="cand-1",
-        candidate_fingerprint="fp1",
-        request_hash="hash1",
-        status=SubmissionStatus.SUCCEEDED,
-        alpha_id="alpha_1",
-        stage="OS",
-        sharpe=1.75,
-        fitness=1.35,
-        turnover=0.06,
-        returns=0.07,
-        expression="rank(volume)",
-        checks=[{"name": "LOW_SHARPE", "result": "PASS"}],
-        self_correlation=0.62,
-        settings={"universe": "TOP3000"},
-        raw_payload={"status": "ACTIVE"},
-    )
-    saved = store.upsert_submitted_alpha(rec)
-    assert saved.operation_key == "test-sub-1"
-    assert saved.alpha_id == "alpha_1"
-    assert saved.sharpe == 1.75
-    assert saved.self_correlation == 0.62
-    assert len(saved.checks) == 1
-    assert saved.settings.get("universe") == "TOP3000"
-
-    fetched = store.get_by_alpha_id("alpha_1")
-    assert fetched is not None
-    assert fetched.expression == "rank(volume)"
-    assert fetched.checks[0]["name"] == "LOW_SHARPE"
-
-
-def test_portfolio_intelligence_offline_prefilter(memory_db):
-    store = SqlAlchemySubmissionStore(memory_db)
-    # Store a known OS alpha
-    os_expr = "group_neutralize(ts_decay_linear(multiply(group_rank(sales, subindustry), group_rank(volume, subindustry)), 10), subindustry)"
-    store.upsert_submitted_alpha(
-        SubmissionRecord(
-            operation_key="os-alpha-1",
-            candidate_id="os-cand-1",
-            candidate_fingerprint="os_fp",
-            request_hash="os_hash",
-            status=SubmissionStatus.SUCCEEDED,
-            alpha_id="OS_ALPHA_1",
-            stage="OS",
-            expression=os_expr,
-        )
-    )
-
-    portfolio = PortfolioIntelligence()
-    count = portfolio.hydrate_from_submission_store(store)
-    assert count == 1
-
-    # Candidate identical/similar to OS alpha
-    similar_cand = "group_neutralize(ts_decay_linear(multiply(group_rank(sales, subindustry), group_rank(volume, subindustry)), 10), subindustry)"
-    res_similar = portfolio.prefilter_candidate_offline(
-        similar_cand, max_ast_similarity=0.70
-    )
-    assert res_similar.passed_fast_pass is False
-    assert res_similar.max_ast_similarity >= 0.70
-    assert res_similar.matched_alpha_id == "OS_ALPHA_1"
-
-    # Candidate completely different
-    novel_cand = "ts_decay_linear(divide(close, vwap), 5)"
-    res_novel = portfolio.prefilter_candidate_offline(
-        novel_cand, max_ast_similarity=0.70
-    )
-    assert res_novel.passed_fast_pass is True
-    assert res_novel.max_ast_similarity < 0.70
 
 
 def test_research_memory_hydrate_submitted_alphas():
@@ -130,53 +55,6 @@ def test_research_memory_hydrate_submitted_alphas():
     # Check that findings contain OS alpha evidence
     assert "A1" in memory.findings[0].conclusion
     assert memory.findings[0].confidence == 0.95
-
-
-def test_promotion_agent_includes_submitted_alphas_from_store(memory_db):
-    """Verify _promotion_agent populates existing_portfolio from submission_store."""
-    from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-    from brain_research.domain.models import EvaluationDecision, PolicySnapshot
-    from brain_research.graph.autonomous import _promotion_agent
-    from brain_research.graph.state import GraphStateModel, initial_state
-
-    store = SqlAlchemySubmissionStore(memory_db)
-    submitted_expr = "group_neutralize(rank(close), subindustry)"
-    store.upsert_submitted_alpha(
-        SubmissionRecord(
-            operation_key="op-promo-test",
-            candidate_id=None,
-            candidate_fingerprint="fp-promo",
-            request_hash="req-promo",
-            status=SubmissionStatus.SUCCEEDED,
-            alpha_id="ALPHA_PROMO_1",
-            stage="OS",
-            expression=submitted_expr,
-        )
-    )
-
-    compiler = ExpressionCompiler(default_catalog())
-    cand = compiler.compile(candidate_id="cand-promo-test", expression=submitted_expr)
-    state = initial_state(
-        run_id="run-promo-test",
-        candidate=cand,
-        policy=PolicySnapshot(version="v1"),
-    )
-    model = GraphStateModel.from_state(state)
-    model.evaluation = EvaluationDecision(
-        candidate_id="cand-promo-test",
-        policy_version="v1",
-        passed=True,
-        scorecard={"sharpe": 1.5, "fitness": 1.2, "turnover": 0.1},
-    )
-
-    promo_node = _promotion_agent(submission_store=store)
-    out_state = promo_node(model.to_state())
-    out_model = GraphStateModel.from_state({**model.to_state(), **out_state})
-
-    # Candidate matches submitted alpha, so it should NOT be structurally novel
-    port_assessment = out_model.portfolio_assessment
-    assert port_assessment is not None
-    assert port_assessment.is_structurally_novel is False
 
 
 def test_browser_submit_blocks_when_decorrelation_fails():

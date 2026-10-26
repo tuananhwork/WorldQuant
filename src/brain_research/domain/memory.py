@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -1773,70 +1772,3 @@ class ResearchMemory(StrictModel):
     # =========================================================================
     # Strategic Manager Query Extensions
     # =========================================================================
-
-
-def _finite_metric(metrics: dict[str, object], *names: str) -> float | None:
-    """Return the first finite metric alias, without turning missing data into zero."""
-    for name in names:
-        value = metrics.get(name)
-        if (
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(float(value))
-        ):
-            return float(value)
-    return None
-
-
-def constraint_dominates(left: dict[str, object], right: dict[str, object]) -> bool:
-    """Return whether left constraint-dominates right without inventing evidence.
-
-    Promotion-eligible candidates always outrank incomplete candidates; otherwise
-    all available objective values must be no worse and one strictly better.
-    Missing values are not evidence and cannot make a candidate dominate.
-    """
-    left_eligible = bool(left.get("promotion_eligible", left.get("eligible", False)))
-    right_eligible = bool(right.get("promotion_eligible", right.get("eligible", False)))
-    if left_eligible != right_eligible:
-        return left_eligible
-    left_missing = left.get("missing_metrics", [])
-    right_missing = right.get("missing_metrics", [])
-    if (
-        isinstance(left_missing, list)
-        and isinstance(right_missing, list)
-        and len(left_missing) != len(right_missing)
-    ):
-        return len(left_missing) < len(right_missing)
-    specs = (
-        ("test_sharpe", True),
-        ("test_fitness", True),
-        ("stability", True),
-        ("margin", True),
-        ("turnover", False),
-        ("drawdown", False),
-        ("self_correlation", False),
-        ("complexity", False),
-    )
-    comparisons: list[tuple[float, float, bool]] = []
-    for name, maximize in specs:
-        a, b = left.get(name), right.get(name)
-        if (
-            not isinstance(a, (int, float))
-            or isinstance(a, bool)
-            or not math.isfinite(float(a))
-        ):
-            continue
-        if (
-            not isinstance(b, (int, float))
-            or isinstance(b, bool)
-            or not math.isfinite(float(b))
-        ):
-            continue
-        comparisons.append((float(a), float(b), maximize))
-    if not comparisons:
-        return False
-    no_worse = all(a >= b if maximize else a <= b for a, b, maximize in comparisons)
-    strictly_better = any(
-        a > b if maximize else a < b for a, b, maximize in comparisons
-    )
-    return no_worse and strictly_better
