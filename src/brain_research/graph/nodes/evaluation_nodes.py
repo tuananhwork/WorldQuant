@@ -434,149 +434,403 @@ def _build_evaluation_failure_context(
     )
 
 
-def _evaluate_impl(
-    state: GraphState,
-    evaluation_agent: EvaluationAgent | None = None,
-    browser: Any | None = None,
-) -> GraphState:
-    current = GraphStateModel.from_state(state)
+class _EvaluateStage:
+    """Phase state for one _evaluate_impl pass (method-object form of the former function)."""
 
-    if current.simulation_batch:
-        cand_map = {c.candidate_id: c for c in current.candidate_batch}
-        if current.candidate and current.candidate.candidate_id not in cand_map:
-            cand_map[current.candidate.candidate_id] = current.candidate
+    def __init__(self, evaluation_agent: Any = None, browser: Any = None) -> None:
+        self.evaluation_agent = evaluation_agent
+        self.browser = browser
 
-        hyp_id = (
-            current.current_hypothesis.hypothesis_id
-            if current.current_hypothesis
-            else "default-hypothesis"
-        )
-        matching_exps = [
-            e
-            for e in current.experiments
-            if getattr(e, "hypothesis_id", None) == hyp_id
-        ]
-        parent_exp_id = (
-            current.experiment_plan.parent_experiment_id
-            if current.experiment_plan and current.experiment_plan.parent_experiment_id
-            else (matching_exps[-1].experiment_id if matching_exps else None)
-        )
-        exp_type = (
-            current.experiment_plan.experiment_type
-            if current.experiment_plan
-            else ExperimentType.INITIAL_ALPHA
-        )
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
 
-        from brain_research.application.tracing import (
-            LangfuseTracer,
-            get_active_trace_context,
-        )
+        if self.current.simulation_batch:
+            self.cand_map = {c.candidate_id: c for c in self.current.candidate_batch}
+            if (
+                self.current.candidate
+                and self.current.candidate.candidate_id not in self.cand_map
+            ):
+                self.cand_map[self.current.candidate.candidate_id] = (
+                    self.current.candidate
+                )
 
-        eval_trace_ctx = get_active_trace_context() or state.get("trace_context")
-        batch_evals: list[
-            tuple[
-                AlphaCandidate,
-                SimulationResult,
-                EvaluationDecision,
-                CandidateExperiment,
+            self.hyp_id = (
+                self.current.current_hypothesis.hypothesis_id
+                if self.current.current_hypothesis
+                else "default-hypothesis"
+            )
+            self.matching_exps = [
+                e
+                for e in self.current.experiments
+                if getattr(e, "hypothesis_id", None) == self.hyp_id
             ]
-        ] = []
-        for sim_res in current.simulation_batch:
-            raw_cand = cand_map.get(sim_res.candidate_id) or current.candidate
-            cand_id_str = (
-                raw_cand.candidate_id
-                if raw_cand
+            self.parent_exp_id = (
+                self.current.experiment_plan.parent_experiment_id
+                if self.current.experiment_plan
+                and self.current.experiment_plan.parent_experiment_id
                 else (
-                    current.candidate.candidate_id
-                    if current.candidate
-                    else sim_res.candidate_id
+                    self.matching_exps[-1].experiment_id if self.matching_exps else None
                 )
             )
-            cand_expr_str = (
-                raw_cand.expression
-                if raw_cand
-                else (current.candidate.expression if current.candidate else "")
-            )
-            cand: AlphaCandidate = (
-                raw_cand
-                if raw_cand is not None
-                else AlphaCandidate(
-                    candidate_id=cand_id_str,
-                    expression=cand_expr_str or "UNKNOWN",
-                    fingerprint=hashlib.sha256(
-                        (cand_expr_str or cand_id_str).encode()
-                    ).hexdigest()[:16],
-                )
+            self.exp_type = (
+                self.current.experiment_plan.experiment_type
+                if self.current.experiment_plan
+                else ExperimentType.INITIAL_ALPHA
             )
 
-            with LangfuseTracer.trace_span(
-                name=f"evaluate_alpha:{cand_id_str}",
-                input_data={
-                    "candidate_id": cand_id_str,
-                    "expression": cand_expr_str,
-                    "simulation_status": sim_res.status.value
-                    if hasattr(sim_res.status, "value")
-                    else str(sim_res.status),
-                    "sim_metrics": sim_res.metrics,
-                },
-                metadata={
-                    "candidate_id": cand_id_str,
-                    "operation_key": sim_res.operation_key,
-                },
-                trace_context=eval_trace_ctx,
-            ) as eval_span_obs:
-                if sim_res.status != ExternalOperationStatus.SUCCEEDED:
-                    failure_code = (
-                        sim_res.error_code or f"SIMULATION_{sim_res.status.value}"
+            from brain_research.application.tracing import (
+                LangfuseTracer,
+                get_active_trace_context,
+            )
+
+            self.eval_trace_ctx = get_active_trace_context() or self.state.get(
+                "trace_context"
+            )
+            self.batch_evals: list[
+                tuple[
+                    AlphaCandidate,
+                    SimulationResult,
+                    EvaluationDecision,
+                    CandidateExperiment,
+                ]
+            ] = []
+            for self.sim_res in self.current.simulation_batch:
+                self.raw_cand = (
+                    self.cand_map.get(self.sim_res.candidate_id)
+                    or self.current.candidate
+                )
+                self.cand_id_str = (
+                    self.raw_cand.candidate_id
+                    if self.raw_cand
+                    else (
+                        self.current.candidate.candidate_id
+                        if self.current.candidate
+                        else self.sim_res.candidate_id
                     )
-                    fc = sim_res.failure_context or make_failure_context(
-                        current, failure_code
+                )
+                self.cand_expr_str = (
+                    self.raw_cand.expression
+                    if self.raw_cand
+                    else (
+                        self.current.candidate.expression
+                        if self.current.candidate
+                        else ""
                     )
-                    active_policy = current.evaluation_policy
-                    expr_str = cand.expression
-                    diagnostics = build_simulation_diagnostics(
-                        sim_res.checks,
-                        sim_res.metrics,
-                        expr_str,
-                        policy=active_policy,
+                )
+                self.cand: AlphaCandidate = (
+                    self.raw_cand
+                    if self.raw_cand is not None
+                    else AlphaCandidate(
+                        candidate_id=self.cand_id_str,
+                        expression=self.cand_expr_str or "UNKNOWN",
+                        fingerprint=hashlib.sha256(
+                            (self.cand_expr_str or self.cand_id_str).encode()
+                        ).hexdigest()[:16],
                     )
-                    pol_ver = (
-                        current.policy.version
-                        if (current.policy and current.policy.version)
-                        else "v1"
+                )
+
+                with LangfuseTracer.trace_span(
+                    name=f"evaluate_alpha:{self.cand_id_str}",
+                    input_data={
+                        "candidate_id": self.cand_id_str,
+                        "expression": self.cand_expr_str,
+                        "simulation_status": self.sim_res.status.value
+                        if hasattr(self.sim_res.status, "value")
+                        else str(self.sim_res.status),
+                        "sim_metrics": self.sim_res.metrics,
+                    },
+                    metadata={
+                        "candidate_id": self.cand_id_str,
+                        "operation_key": self.sim_res.operation_key,
+                    },
+                    trace_context=self.eval_trace_ctx,
+                ) as self.eval_span_obs:
+                    if self.sim_res.status != ExternalOperationStatus.SUCCEEDED:
+                        self.failure_code = (
+                            self.sim_res.error_code
+                            or f"SIMULATION_{self.sim_res.status.value}"
+                        )
+                        self.fc = self.sim_res.failure_context or make_failure_context(
+                            self.current, self.failure_code
+                        )
+                        self.active_policy = self.current.evaluation_policy
+                        self.expr_str = self.cand.expression
+                        self.diagnostics = build_simulation_diagnostics(
+                            self.sim_res.checks,
+                            self.sim_res.metrics,
+                            self.expr_str,
+                            policy=self.active_policy,
+                        )
+                        self.pol_ver = (
+                            self.current.policy.version
+                            if (self.current.policy and self.current.policy.version)
+                            else "v1"
+                        )
+                        self.decision = EvaluationDecision(
+                            candidate_id=self.cand_id_str,
+                            policy_version=self.pol_ver,
+                            passed=False,
+                            rejection_reasons=[self.failure_code],
+                            failure_context=self.fc,
+                            diagnostic_feedback=self.diagnostics,
+                        )
+                        self.evaluated_candidate = self.cand.model_copy(
+                            update={"status": CandidateStatus.REJECTED_EARLY}
+                        )
+                        self.exp = CandidateExperiment(
+                            candidate=self.evaluated_candidate,
+                            simulation=self.sim_res,
+                            evaluation=self.decision,
+                            decision=self.decision,
+                            experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                            parent_experiment_id=self.parent_exp_id,
+                            hypothesis_id=self.hyp_id,
+                            experiment_type=self.exp_type,
+                            metrics=dict(self.sim_res.metrics or {}),
+                            rejection_reasons=list(self.decision.rejection_reasons),
+                            lineage=list(self.evaluated_candidate.lineage),
+                        )
+                        self.batch_evals.append(
+                            (
+                                self.evaluated_candidate,
+                                self.sim_res,
+                                self.decision,
+                                self.exp,
+                            )
+                        )
+                        if self.eval_span_obs is not None and hasattr(
+                            self.eval_span_obs, "update"
+                        ):
+                            try:
+                                self.eval_span_obs.update(
+                                    output={
+                                        "passed": False,
+                                        "verdict": "REJECTED",
+                                        "rejection_reasons": self.decision.rejection_reasons,
+                                    }
+                                )
+                            except Exception:
+                                logger.debug(
+                                    "Suppressed exception in _evaluate_impl()",
+                                    exc_info=True,
+                                )
+                                pass
+
+                        self.obs_id = (
+                            getattr(self.eval_span_obs, "id", None)
+                            if self.eval_span_obs is not None
+                            else None
+                        )
+                        self.target_trace_id = None
+                        if isinstance(self.eval_trace_ctx, dict):
+                            self.target_trace_id = self.eval_trace_ctx.get("trace_id")
+                        elif self.eval_trace_ctx is not None:
+                            self.target_trace_id = getattr(
+                                self.eval_trace_ctx, "trace_id", None
+                            )
+                        if not self.target_trace_id and self.eval_span_obs is not None:
+                            self.target_trace_id = getattr(
+                                self.eval_span_obs, "trace_id", None
+                            )
+
+                        LangfuseTracer.record_score(
+                            name="evaluation_passed",
+                            value=False,
+                            data_type="BOOLEAN",
+                            metadata={"candidate_id": self.cand_id_str},
+                            trace_id=self.target_trace_id,
+                            observation_id=self.obs_id,
+                        )
+                        LangfuseTracer.record_score(
+                            name="evaluation_verdict",
+                            value="REJECTED",
+                            data_type="CATEGORICAL",
+                            metadata={"candidate_id": self.cand_id_str},
+                            trace_id=self.target_trace_id,
+                            observation_id=self.obs_id,
+                        )
+                        continue
+
+                    self.metric_quality_issue = _metric_quality_issue(self.sim_res)
+                    self.decision = (
+                        self.evaluation_agent.evaluate(
+                            candidate_id=self.cand.candidate_id,
+                            simulation=self.sim_res,
+                        )
+                        if self.evaluation_agent is not None
+                        else evaluate_simulation(
+                            candidate_id=self.cand.candidate_id,
+                            metrics=self.sim_res.metrics,
+                            metric_sets=self.sim_res.metric_sets,
+                            policy=self.current.evaluation_policy,
+                            metrics_source=self.sim_res.metrics_source,
+                            quality_grade=self.sim_res.quality_grade,
+                            checks=self.sim_res.checks,
+                            provenance=self.sim_res.provenance,
+                            fitness_mode=self.sim_res.fitness_mode,
+                            train_dataset_id=self.sim_res.train_dataset_id,
+                            test_dataset_id=self.sim_res.test_dataset_id,
+                            holdout_is_derived=self.sim_res.holdout_is_derived,
+                        )
                     )
-                    decision = EvaluationDecision(
-                        candidate_id=cand_id_str,
-                        policy_version=pol_ver,
-                        passed=False,
-                        rejection_reasons=[failure_code],
-                        failure_context=fc,
-                        diagnostic_feedback=diagnostics,
+                    self.active_policy = self.current.evaluation_policy
+                    self.diagnostics = build_simulation_diagnostics(
+                        self.sim_res.checks,
+                        self.sim_res.metrics,
+                        self.cand.expression,
+                        policy=self.active_policy,
                     )
-                    evaluated_candidate = cand.model_copy(
-                        update={"status": CandidateStatus.REJECTED_EARLY}
+                    if self.metric_quality_issue:
+                        self.decision = self.decision.model_copy(
+                            update={
+                                "passed": False,
+                                "rejection_reasons": [
+                                    *self.decision.rejection_reasons,
+                                    self.metric_quality_issue,
+                                ],
+                            }
+                        )
+                    if self.diagnostics:
+                        self.decision = self.decision.model_copy(
+                            update={"diagnostic_feedback": self.diagnostics}
+                        )
+                    self.evaluated_candidate = self.cand.model_copy(
+                        update={"status": CandidateStatus.EVALUATED}
                     )
-                    exp = CandidateExperiment(
-                        candidate=evaluated_candidate,
-                        simulation=sim_res,
-                        evaluation=decision,
-                        decision=decision,
+                    self.exp = CandidateExperiment(
+                        candidate=self.evaluated_candidate,
+                        simulation=self.sim_res,
+                        evaluation=self.decision,
+                        decision=self.decision,
                         experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
-                        parent_experiment_id=parent_exp_id,
-                        hypothesis_id=hyp_id,
-                        experiment_type=exp_type,
-                        metrics=dict(sim_res.metrics or {}),
-                        rejection_reasons=list(decision.rejection_reasons),
-                        lineage=list(evaluated_candidate.lineage),
+                        parent_experiment_id=self.parent_exp_id,
+                        hypothesis_id=self.hyp_id,
+                        experiment_type=self.exp_type,
+                        metrics=dict(self.sim_res.metrics),
+                        rejection_reasons=list(self.decision.rejection_reasons),
+                        lineage=list(self.evaluated_candidate.lineage),
                     )
-                    batch_evals.append((evaluated_candidate, sim_res, decision, exp))
-                    if eval_span_obs is not None and hasattr(eval_span_obs, "update"):
+                    self.cand_checks_summary = {
+                        str(c.get("name", "")): str(c.get("result", ""))
+                        for c in (self.sim_res.checks or [])
+                        if isinstance(c, dict) and c.get("name")
+                    }
+                    # ADR-199: Gated Self-Correlation Check for IS-Passed Alphas
+                    self.cand_self_corr_val: float | None = None
+                    if (
+                        self.decision.passed
+                        and self.cand_checks_summary.get("SELF_CORRELATION")
+                        == "PENDING"
+                        and self.sim_res.alpha_id
+                        and self.browser is not None
+                        and hasattr(self.browser, "fetch_alpha_check")
+                    ):
                         try:
-                            eval_span_obs.update(
+                            self.remote_checks = self.browser.fetch_alpha_check(
+                                self.sim_res.alpha_id
+                            )
+                            if "SELF_CORRELATION" in self.remote_checks:
+                                self.sc_chk = self.remote_checks["SELF_CORRELATION"]
+                                self.cand_checks_summary["SELF_CORRELATION"] = str(
+                                    self.sc_chk.get("result", "PENDING")
+                                )
+                                if self.sc_chk.get("value") is not None:
+                                    try:
+                                        self.cand_self_corr_val = float(
+                                            self.sc_chk["value"]
+                                        )
+                                    except ValueError, TypeError:
+                                        pass
+                                self.updated_scorecard = dict(
+                                    self.decision.scorecard or {}
+                                )
+                                if self.cand_self_corr_val is not None:
+                                    self.updated_scorecard["self_correlation"] = (
+                                        self.cand_self_corr_val
+                                    )
+                                if self.sc_chk.get("result") == "FAIL":
+                                    self.decision = self.decision.model_copy(
+                                        update={
+                                            "passed": False,
+                                            "scorecard": self.updated_scorecard,
+                                            "rejection_reasons": [
+                                                *self.decision.rejection_reasons,
+                                                f"WQ_CHECK_FAILED:SELF_CORRELATION (score={self.cand_self_corr_val})",
+                                            ],
+                                        }
+                                    )
+                                elif self.cand_self_corr_val is not None:
+                                    self.decision = self.decision.model_copy(
+                                        update={"scorecard": self.updated_scorecard}
+                                    )
+                        except Exception as exc:
+                            logger.debug(
+                                "Failed gated self-correlation check for alpha %s: %s",
+                                self.sim_res.alpha_id,
+                                exc,
+                            )
+                    self.exp = self.exp.model_copy(
+                        update={
+                            "evaluation": self.decision,
+                            "decision": self.decision,
+                            "rejection_reasons": list(self.decision.rejection_reasons),
+                        }
+                    )
+                    self.batch_evals.append(
+                        (
+                            self.evaluated_candidate,
+                            self.sim_res,
+                            self.decision,
+                            self.exp,
+                        )
+                    )
+                    self.cand_units_msg = next(
+                        (
+                            c.get("message")
+                            for c in (self.sim_res.checks or [])
+                            if isinstance(c, dict)
+                            and c.get("name") == "UNITS"
+                            and c.get("message")
+                        ),
+                        None,
+                    )
+                    self.cand_comp_score = round(
+                        compute_candidate_composite_score(
+                            self.sim_res.metrics or {},
+                            self.sim_res.checks,
+                            self.decision.passed,
+                        ),
+                        4,
+                    )
+                    if self.eval_span_obs is not None and hasattr(
+                        self.eval_span_obs, "update"
+                    ):
+                        try:
+                            self.eval_span_obs.update(
                                 output={
-                                    "passed": False,
-                                    "verdict": "REJECTED",
-                                    "rejection_reasons": decision.rejection_reasons,
+                                    "passed": self.decision.passed,
+                                    "verdict": "PASSED"
+                                    if self.decision.passed
+                                    else "REJECTED",
+                                    "sharpe": (self.sim_res.metrics or {}).get(
+                                        "sharpe"
+                                    ),
+                                    "fitness": (self.sim_res.metrics or {}).get(
+                                        "fitness"
+                                    ),
+                                    "turnover": (self.sim_res.metrics or {}).get(
+                                        "turnover"
+                                    ),
+                                    "returns": (self.sim_res.metrics or {}).get(
+                                        "returns"
+                                    ),
+                                    "pnl": (self.sim_res.metrics or {}).get("pnl"),
+                                    "composite_score": self.cand_comp_score,
+                                    "self_correlation": self.cand_self_corr_val,
+                                    "rejection_reasons": self.decision.rejection_reasons,
+                                    "checks_summary": self.cand_checks_summary,
+                                    "units_warning": self.cand_units_msg,
                                 }
                             )
                         except Exception:
@@ -586,841 +840,724 @@ def _evaluate_impl(
                             )
                             pass
 
-                    obs_id = (
-                        getattr(eval_span_obs, "id", None)
-                        if eval_span_obs is not None
+                    self.obs_id = (
+                        getattr(self.eval_span_obs, "id", None)
+                        if self.eval_span_obs is not None
                         else None
                     )
-                    target_trace_id = None
-                    if isinstance(eval_trace_ctx, dict):
-                        target_trace_id = eval_trace_ctx.get("trace_id")
-                    elif eval_trace_ctx is not None:
-                        target_trace_id = getattr(eval_trace_ctx, "trace_id", None)
-                    if not target_trace_id and eval_span_obs is not None:
-                        target_trace_id = getattr(eval_span_obs, "trace_id", None)
+                    self.target_trace_id = None
+                    if isinstance(self.eval_trace_ctx, dict):
+                        self.target_trace_id = self.eval_trace_ctx.get("trace_id")
+                    elif self.eval_trace_ctx is not None:
+                        self.target_trace_id = getattr(
+                            self.eval_trace_ctx, "trace_id", None
+                        )
+                    if not self.target_trace_id and self.eval_span_obs is not None:
+                        self.target_trace_id = getattr(
+                            self.eval_span_obs, "trace_id", None
+                        )
+
+                    self.sim_m = self.sim_res.metrics or {}
+                    self.sharpe_val = self.sim_m.get("sharpe")
+                    self.fitness_val = self.sim_m.get("fitness")
+                    self.turnover_val = self.sim_m.get("turnover")
+                    self.margin_val = self.sim_m.get("margin")
+                    self.max_dd_val = (
+                        self.sim_m.get("drawdown")
+                        if self.sim_m.get("drawdown") is not None
+                        else self.sim_m.get("draw_down")
+                    )
+                    self.verdict_str = "PASSED" if self.decision.passed else "REJECTED"
 
                     LangfuseTracer.record_score(
                         name="evaluation_passed",
-                        value=False,
+                        value=bool(self.decision.passed),
                         data_type="BOOLEAN",
-                        metadata={"candidate_id": cand_id_str},
-                        trace_id=target_trace_id,
-                        observation_id=obs_id,
+                        metadata={"candidate_id": self.cand_id_str},
+                        trace_id=self.target_trace_id,
+                        observation_id=self.obs_id,
                     )
                     LangfuseTracer.record_score(
                         name="evaluation_verdict",
-                        value="REJECTED",
+                        value=self.verdict_str,
                         data_type="CATEGORICAL",
-                        metadata={"candidate_id": cand_id_str},
-                        trace_id=target_trace_id,
-                        observation_id=obs_id,
+                        metadata={"candidate_id": self.cand_id_str},
+                        trace_id=self.target_trace_id,
+                        observation_id=self.obs_id,
                     )
-                    continue
-
-                metric_quality_issue = _metric_quality_issue(sim_res)
-                decision = (
-                    evaluation_agent.evaluate(
-                        candidate_id=cand.candidate_id,
-                        simulation=sim_res,
-                    )
-                    if evaluation_agent is not None
-                    else evaluate_simulation(
-                        candidate_id=cand.candidate_id,
-                        metrics=sim_res.metrics,
-                        metric_sets=sim_res.metric_sets,
-                        policy=current.evaluation_policy,
-                        metrics_source=sim_res.metrics_source,
-                        quality_grade=sim_res.quality_grade,
-                        checks=sim_res.checks,
-                        provenance=sim_res.provenance,
-                        fitness_mode=sim_res.fitness_mode,
-                        train_dataset_id=sim_res.train_dataset_id,
-                        test_dataset_id=sim_res.test_dataset_id,
-                        holdout_is_derived=sim_res.holdout_is_derived,
-                    )
-                )
-                active_policy = current.evaluation_policy
-                diagnostics = build_simulation_diagnostics(
-                    sim_res.checks,
-                    sim_res.metrics,
-                    cand.expression,
-                    policy=active_policy,
-                )
-                if metric_quality_issue:
-                    decision = decision.model_copy(
-                        update={
-                            "passed": False,
-                            "rejection_reasons": [
-                                *decision.rejection_reasons,
-                                metric_quality_issue,
-                            ],
-                        }
-                    )
-                if diagnostics:
-                    decision = decision.model_copy(
-                        update={"diagnostic_feedback": diagnostics}
-                    )
-                evaluated_candidate = cand.model_copy(
-                    update={"status": CandidateStatus.EVALUATED}
-                )
-                exp = CandidateExperiment(
-                    candidate=evaluated_candidate,
-                    simulation=sim_res,
-                    evaluation=decision,
-                    decision=decision,
-                    experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
-                    parent_experiment_id=parent_exp_id,
-                    hypothesis_id=hyp_id,
-                    experiment_type=exp_type,
-                    metrics=dict(sim_res.metrics),
-                    rejection_reasons=list(decision.rejection_reasons),
-                    lineage=list(evaluated_candidate.lineage),
-                )
-                cand_checks_summary = {
-                    str(c.get("name", "")): str(c.get("result", ""))
-                    for c in (sim_res.checks or [])
-                    if isinstance(c, dict) and c.get("name")
-                }
-                # ADR-199: Gated Self-Correlation Check for IS-Passed Alphas
-                cand_self_corr_val: float | None = None
-                if (
-                    decision.passed
-                    and cand_checks_summary.get("SELF_CORRELATION") == "PENDING"
-                    and sim_res.alpha_id
-                    and browser is not None
-                    and hasattr(browser, "fetch_alpha_check")
-                ):
-                    try:
-                        remote_checks = browser.fetch_alpha_check(sim_res.alpha_id)
-                        if "SELF_CORRELATION" in remote_checks:
-                            sc_chk = remote_checks["SELF_CORRELATION"]
-                            cand_checks_summary["SELF_CORRELATION"] = str(
-                                sc_chk.get("result", "PENDING")
+                    if self.sharpe_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="sharpe_ratio",
+                                value=float(self.sharpe_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
                             )
-                            if sc_chk.get("value") is not None:
-                                try:
-                                    cand_self_corr_val = float(sc_chk["value"])
-                                except ValueError, TypeError:
-                                    pass
-                            updated_scorecard = dict(decision.scorecard or {})
-                            if cand_self_corr_val is not None:
-                                updated_scorecard["self_correlation"] = (
-                                    cand_self_corr_val
-                                )
-                            if sc_chk.get("result") == "FAIL":
-                                decision = decision.model_copy(
-                                    update={
-                                        "passed": False,
-                                        "scorecard": updated_scorecard,
-                                        "rejection_reasons": [
-                                            *decision.rejection_reasons,
-                                            f"WQ_CHECK_FAILED:SELF_CORRELATION (score={cand_self_corr_val})",
-                                        ],
-                                    }
-                                )
-                            elif cand_self_corr_val is not None:
-                                decision = decision.model_copy(
-                                    update={"scorecard": updated_scorecard}
-                                )
-                    except Exception as exc:
-                        logger.debug(
-                            "Failed gated self-correlation check for alpha %s: %s",
-                            sim_res.alpha_id,
-                            exc,
+                        except ValueError, TypeError:
+                            pass
+                    if self.fitness_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="fitness",
+                                value=float(self.fitness_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
+                            )
+                        except ValueError, TypeError:
+                            pass
+                    if self.turnover_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="turnover",
+                                value=float(self.turnover_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
+                            )
+                        except ValueError, TypeError:
+                            pass
+                    if self.margin_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="margin",
+                                value=float(self.margin_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
+                            )
+                        except ValueError, TypeError:
+                            pass
+                    if self.max_dd_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="max_drawdown",
+                                value=float(self.max_dd_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
+                            )
+                        except ValueError, TypeError:
+                            pass
+                    self.returns_val = self.sim_m.get("returns")
+                    if self.returns_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="returns",
+                                value=float(self.returns_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
+                            )
+                        except ValueError, TypeError:
+                            pass
+
+                    LangfuseTracer.record_score(
+                        name="composite_score",
+                        value=self.cand_comp_score,
+                        data_type="NUMERIC",
+                        metadata={"candidate_id": self.cand_id_str},
+                        trace_id=self.target_trace_id,
+                        observation_id=self.obs_id,
+                    )
+
+                    if self.cand_self_corr_val is not None:
+                        try:
+                            LangfuseTracer.record_score(
+                                name="self_correlation",
+                                value=float(self.cand_self_corr_val),
+                                data_type="NUMERIC",
+                                metadata={"candidate_id": self.cand_id_str},
+                                trace_id=self.target_trace_id,
+                                observation_id=self.obs_id,
+                            )
+                        except ValueError, TypeError:
+                            pass
+
+                    if not self.decision.passed and self.decision.rejection_reasons:
+                        self.primary_fail = str(self.decision.rejection_reasons[0])
+                        LangfuseTracer.record_score(
+                            name="primary_failure_reason",
+                            value=self.primary_fail,
+                            data_type="CATEGORICAL",
+                            metadata={"candidate_id": self.cand_id_str},
+                            trace_id=self.target_trace_id,
+                            observation_id=self.obs_id,
                         )
-                exp = exp.model_copy(
-                    update={
-                        "evaluation": decision,
-                        "decision": decision,
-                        "rejection_reasons": list(decision.rejection_reasons),
-                    }
+
+            if not self.batch_evals:
+                self.output = _with_event(
+                    self.current,
+                    "evaluate",
+                    "EVALUATION_SKIPPED",
+                    status="NO_SUCCEEDED_SIMULATIONS",
                 )
-                batch_evals.append((evaluated_candidate, sim_res, decision, exp))
-                cand_units_msg = next(
-                    (
-                        c.get("message")
-                        for c in (sim_res.checks or [])
-                        if isinstance(c, dict)
-                        and c.get("name") == "UNITS"
-                        and c.get("message")
-                    ),
-                    None,
+                if (
+                    not self.current.candidate_queue
+                    and not self.current.next_candidate_queued
+                ):
+                    self.output["status"] = RunStatus.BLOCKED.value
+                return self.output
+
+            self.batch_summary: list[dict[str, Any]] = [
+                {
+                    "candidate_id": item[0].candidate_id,
+                    "passed": item[2].passed,
+                    "sharpe": (item[1].metrics or {}).get("sharpe"),
+                    "fitness": (item[1].metrics or {}).get("fitness"),
+                    "turnover": (item[1].metrics or {}).get("turnover"),
+                    "rejection_reasons": item[2].rejection_reasons,
+                }
+                for item in self.batch_evals
+            ]
+
+            # [POLICY:BATCH_PRIMARY] Passed candidates first, ranked by composite score;
+            # failed candidates are ranked by the same composite score (not raw Sharpe).
+            def _composite_rank(
+                x: tuple[
+                    AlphaCandidate,
+                    SimulationResult,
+                    EvaluationDecision,
+                    CandidateExperiment,
+                ],
+            ) -> float:
+                return compute_candidate_composite_score(
+                    x[1].metrics or {}, x[1].checks, bool(x[2].passed)
                 )
-                cand_comp_score = round(
-                    compute_candidate_composite_score(
-                        sim_res.metrics or {}, sim_res.checks, decision.passed
-                    ),
-                    4,
+
+            self.passing_evals = [item for item in self.batch_evals if item[2].passed]
+            self.ranked_pool = self.passing_evals or self.batch_evals
+            self.best_item = max(self.ranked_pool, key=_composite_rank)
+            self.best_cand, self.best_sim, self.best_dec, self.best_exp = self.best_item
+            self.backlog_passed_ids = {
+                item[0].candidate_id
+                for item in self.passing_evals
+                if item is not self.best_item
+            }
+
+            self.batch_feedback = (
+                build_evaluation_reflection_feedback(
+                    self.best_cand.expression,
+                    self.best_sim.metrics,
+                    self.best_dec.rejection_reasons,
+                    policy=self.current.evaluation_policy,
                 )
-                if eval_span_obs is not None and hasattr(eval_span_obs, "update"):
-                    try:
-                        eval_span_obs.update(
-                            output={
-                                "passed": decision.passed,
-                                "verdict": "PASSED" if decision.passed else "REJECTED",
-                                "sharpe": (sim_res.metrics or {}).get("sharpe"),
-                                "fitness": (sim_res.metrics or {}).get("fitness"),
-                                "turnover": (sim_res.metrics or {}).get("turnover"),
-                                "returns": (sim_res.metrics or {}).get("returns"),
-                                "pnl": (sim_res.metrics or {}).get("pnl"),
-                                "composite_score": cand_comp_score,
-                                "self_correlation": cand_self_corr_val,
-                                "rejection_reasons": decision.rejection_reasons,
-                                "checks_summary": cand_checks_summary,
-                                "units_warning": cand_units_msg,
+                if not self.best_dec.passed
+                else None
+            )
+            self.best_comp_score = round(
+                compute_candidate_composite_score(
+                    self.best_sim.metrics or {},
+                    self.best_sim.checks,
+                    self.best_dec.passed,
+                ),
+                4,
+            )
+            self.output = _with_event(
+                self.current,
+                "evaluate",
+                "EVALUATION_COMPLETED",
+                passed=self.best_dec.passed,
+                rejection_reasons=self.best_dec.rejection_reasons,
+                batch_evaluated=len(self.batch_evals),
+                passing_count=len(self.passing_evals),
+                reflection_feedback=self.batch_feedback,
+                composite_score=self.best_comp_score,
+            )
+            self.output["candidate"] = self.best_cand.model_dump(mode="json")
+            self.output["candidate_id"] = self.best_cand.candidate_id
+            self.output["simulation"] = self.best_sim.model_dump(mode="json")
+            self.output["evaluation"] = self.best_dec.model_dump(mode="json")
+            self.output["rejection_reasons"] = list(self.best_dec.rejection_reasons)
+            self.output["evaluation_status"] = (
+                "PASSED" if self.best_dec.passed else "FAILED"
+            )
+            self.output["reflection_feedback"] = self.batch_feedback
+            self.output["batch_summary"] = self.batch_summary
+            self.output["batch_overview"] = self.batch_summary
+            self.output["best_composite_score"] = self.best_comp_score
+            self.best_sc = getattr(self.best_dec, "scorecard", {}) or {}
+            if self.best_sc.get("self_correlation") is not None:
+                self.output["self_correlation"] = self.best_sc.get("self_correlation")
+            self.output["batch_count"] = len(self.batch_evals)
+            self.output["passing_count"] = len(self.passing_evals)
+            self.batch_quarantined = list(self.current.quarantined_fields or [])
+            for self.b_cand, self.b_sim, self.b_dec, self._ in self.batch_evals:
+                if not self.b_dec.passed:
+                    self.b_checks = (
+                        [
+                            str(chk.get("name", "")).upper()
+                            for chk in (self.b_sim.checks or [])
+                            if chk.get("result") == "FAIL" or chk.get("passed") is False
+                        ]
+                        if self.b_sim and self.b_sim.checks
+                        else []
+                    )
+                    self.b_metrics = self.b_sim.metrics if self.b_sim else {}
+                    self.b_pnl = float(self.b_metrics.get("pnl", 0.0) or 0.0)
+                    self.b_sharpe = (
+                        float(self.b_metrics.get("sharpe", 0.0) or 0.0)
+                        if self.b_sim
+                        else 0.0
+                    )
+                    if (
+                        is_quarantine_trigger_failure(
+                            self.b_dec.rejection_reasons,
+                            self.b_checks,
+                            pnl=self.b_pnl,
+                            sharpe=self.b_sharpe,
+                        )
+                        and self.b_cand
+                    ):
+                        self.b_culprits = extract_quarantine_culprits(
+                            expression=self.b_cand.expression,
+                            fault_culprit=(
+                                getattr(
+                                    self.b_dec.diagnostic_feedback,
+                                    "fault_culprit",
+                                    None,
+                                )
+                                if self.b_dec.diagnostic_feedback
+                                else None
+                            ),
+                            reasons=self.b_dec.rejection_reasons,
+                            failed_checks=self.b_checks,
+                            catalog=self.current.catalog or default_catalog(),
+                        )
+                        for c in self.b_culprits:
+                            if c not in self.batch_quarantined:
+                                self.batch_quarantined.append(c)
+            self.output["quarantined_fields"] = self.batch_quarantined
+            if not self.best_dec.passed:
+                self.best_fc = (
+                    self.best_dec.failure_context
+                    or _build_evaluation_failure_context(
+                        self.current,
+                        self.best_dec.rejection_reasons,
+                        self.best_sim.metrics,
+                        self.best_sim.checks,
+                    )
+                )
+                self.output["failure_context"] = self.best_fc.model_dump(mode="json")
+                self.culprits = list(self.current.diagnostic_culprits or [])
+                for self.r in self.best_dec.rejection_reasons:
+                    if self.r not in self.culprits:
+                        self.culprits.append(self.r)
+                if self.best_dec.diagnostic_feedback and getattr(
+                    self.best_dec.diagnostic_feedback, "fault_culprit", None
+                ):
+                    self.fc_val = getattr(
+                        self.best_dec.diagnostic_feedback, "fault_culprit"
+                    )
+                    if self.fc_val and self.fc_val not in self.culprits:
+                        self.culprits.append(self.fc_val)
+                self.output["diagnostic_culprits"] = self.culprits
+            self.output["current_experiment"] = self.best_exp.model_dump(mode="json")
+            self.output["experiments"] = [
+                *[e.model_dump(mode="json") for e in self.current.experiments],
+                *[item[3].model_dump(mode="json") for item in self.batch_evals],
+            ]
+            # Clean candidate_queue: remove candidates already evaluated in this batch
+            self.batch_evaluated_ids = {
+                item[0].candidate_id for item in self.batch_evals
+            }
+            self.cleaned_queue: list[dict[str, Any]] = [
+                q.model_dump(mode="json")
+                for q in self.current.candidate_queue
+                if q.candidate_id not in self.batch_evaluated_ids
+            ]
+            # Other passed batch members stay at the queue front (pre-evaluated backlog)
+            # so persist_memory can restore them for optimize/robustness/promotion.
+            self.passed_backlog = [
+                item[0].model_dump(mode="json")
+                for item in self.passing_evals
+                if item[0].candidate_id in self.backlog_passed_ids
+            ]
+            self.cleaned_queue = [*self.passed_backlog, *self.cleaned_queue]
+            self.output["candidate_queue"] = self.cleaned_queue
+            # Preserve full candidate_batch and simulation_batch so LLM Strategist can inspect and evaluate all batch candidates
+            self.output["candidate_batch"] = [
+                item[0].model_dump(mode="json") for item in self.batch_evals
+            ]
+            self.output["simulation_batch"] = [
+                item[1].model_dump(mode="json") for item in self.batch_evals
+            ]
+            self.output["status"] = RunStatus.RUNNING.value
+            return self.output
+
+        if self.current.simulation is None:
+            self.output = _with_event(
+                self.current, "evaluate", "EVALUATION_BLOCKED", reason="NO_RESULT"
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        if self.current.candidate is None:
+            self.output = _with_event(
+                self.current,
+                "evaluate",
+                "EVALUATION_BLOCKED",
+                reason="MISSING_CANDIDATE",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        self.active_candidate = self.current.candidate
+        if self.current.simulation.status != ExternalOperationStatus.SUCCEEDED:
+            self.failure_code = (
+                self.current.simulation.error_code
+                or f"SIMULATION_{self.current.simulation.status.value}"
+            )
+            self.fc = self.current.simulation.failure_context or make_failure_context(
+                self.current, self.failure_code
+            )
+            self.active_policy = self.current.evaluation_policy
+            self.expr_str = self.active_candidate.expression
+            self.single_diagnostics = build_simulation_diagnostics(
+                self.current.simulation.checks,
+                self.current.simulation.metrics,
+                self.expr_str,
+                policy=self.active_policy,
+            )
+            self.cand_id = self.active_candidate.candidate_id
+            self.pol_ver = (
+                self.current.policy.version
+                if (self.current.policy and self.current.policy.version)
+                else "v1"
+            )
+            self.decision = EvaluationDecision(
+                candidate_id=self.cand_id,
+                policy_version=self.pol_ver,
+                passed=False,
+                rejection_reasons=[self.failure_code],
+                failure_context=self.fc,
+                diagnostic_feedback=self.single_diagnostics,
+            )
+            self.single_feedback: str | None = build_evaluation_reflection_feedback(
+                self.active_candidate.expression,
+                self.current.simulation.metrics if self.current.simulation else {},
+                self.decision.rejection_reasons,
+                policy=self.current.evaluation_policy,
+            )
+            self.evaluated_candidate = self.active_candidate.model_copy(
+                update={"status": CandidateStatus.REJECTED_EARLY}
+            )
+            self.hyp_id = (
+                self.current.current_hypothesis.hypothesis_id
+                if self.current.current_hypothesis
+                else "default-hypothesis"
+            )
+            self.matching_exps = [
+                e
+                for e in self.current.experiments
+                if getattr(e, "hypothesis_id", None) == self.hyp_id
+            ]
+            self.parent_exp_id = (
+                self.current.experiment_plan.parent_experiment_id
+                if self.current.experiment_plan
+                and self.current.experiment_plan.parent_experiment_id
+                else (
+                    self.matching_exps[-1].experiment_id if self.matching_exps else None
+                )
+            )
+            self.exp_type = (
+                self.current.experiment_plan.experiment_type
+                if self.current.experiment_plan
+                else ExperimentType.INITIAL_ALPHA
+            )
+            self.exp = CandidateExperiment(
+                candidate=self.evaluated_candidate,
+                simulation=self.current.simulation,
+                evaluation=self.decision,
+                decision=self.decision,
+                experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
+                parent_experiment_id=self.parent_exp_id,
+                hypothesis_id=self.hyp_id,
+                experiment_type=self.exp_type,
+                metrics=dict(self.current.simulation.metrics or {}),
+                rejection_reasons=list(self.decision.rejection_reasons),
+                lineage=list(self.evaluated_candidate.lineage),
+            )
+            self.output = _with_event(
+                self.current,
+                "evaluate",
+                "EVALUATION_COMPLETED",
+                passed=False,
+                rejection_reasons=self.decision.rejection_reasons,
+                reflection_feedback=self.single_feedback,
+            )
+            self.output["evaluation"] = self.decision.model_dump(mode="json")
+            self.output["evaluation_status"] = "FAILED"
+            self.output["reflection_feedback"] = self.single_feedback
+            if self.decision.failure_context is not None:
+                self.output["failure_context"] = (
+                    self.decision.failure_context.model_dump(mode="json")
+                )
+            self.output["candidate"] = self.evaluated_candidate.model_dump(mode="json")
+            self.output["current_experiment"] = self.exp.model_dump(mode="json")
+            self.output["experiments"] = [
+                *[e.model_dump(mode="json") for e in self.current.experiments],
+                self.exp.model_dump(mode="json"),
+            ]
+            self.output["status"] = RunStatus.RUNNING.value
+            self.directives = list(self.current.reflection_directives)
+            if self.failure_code not in self.directives:
+                self.directives.append(self.failure_code)
+            self.output["reflection_directives"] = self.directives
+            return self.output
+        self.decision = (
+            self.evaluation_agent.evaluate(
+                candidate_id=self.active_candidate.candidate_id,
+                simulation=self.current.simulation,
+            )
+            if self.evaluation_agent is not None
+            else evaluate_simulation(
+                candidate_id=self.active_candidate.candidate_id,
+                metrics=self.current.simulation.metrics,
+                metric_sets=self.current.simulation.metric_sets,
+                policy=self.current.evaluation_policy,
+                metrics_source=self.current.simulation.metrics_source,
+                quality_grade=self.current.simulation.quality_grade,
+                checks=self.current.simulation.checks,
+                provenance=self.current.simulation.provenance,
+                fitness_mode=self.current.simulation.fitness_mode,
+                train_dataset_id=self.current.simulation.train_dataset_id,
+                test_dataset_id=self.current.simulation.test_dataset_id,
+                holdout_is_derived=self.current.simulation.holdout_is_derived,
+            )
+        )
+        self.metric_quality_issue = _metric_quality_issue(self.current.simulation)
+        if self.metric_quality_issue:
+            self.decision = self.decision.model_copy(
+                update={
+                    "passed": False,
+                    "rejection_reasons": [
+                        *self.decision.rejection_reasons,
+                        self.metric_quality_issue,
+                    ],
+                }
+            )
+        # ADR-199: Gated Self-Correlation Check for Single IS-Passed Candidate
+        self.single_self_corr_val: float | None = None
+        if (
+            self.decision.passed
+            and self.current.simulation
+            and self.current.simulation.alpha_id
+            and self.browser is not None
+            and hasattr(self.browser, "fetch_alpha_check")
+        ):
+            try:
+                self.remote_checks = self.browser.fetch_alpha_check(
+                    self.current.simulation.alpha_id
+                )
+                if "SELF_CORRELATION" in self.remote_checks:
+                    self.sc_chk = self.remote_checks["SELF_CORRELATION"]
+                    if self.sc_chk.get("value") is not None:
+                        try:
+                            self.single_self_corr_val = float(self.sc_chk["value"])
+                        except ValueError, TypeError:
+                            pass
+                    self.updated_sc = dict(self.decision.scorecard or {})
+                    if self.single_self_corr_val is not None:
+                        self.updated_sc["self_correlation"] = self.single_self_corr_val
+                    if self.sc_chk.get("result") == "FAIL":
+                        self.decision = self.decision.model_copy(
+                            update={
+                                "passed": False,
+                                "scorecard": self.updated_sc,
+                                "rejection_reasons": [
+                                    *self.decision.rejection_reasons,
+                                    f"WQ_CHECK_FAILED:SELF_CORRELATION (score={self.single_self_corr_val})",
+                                ],
                             }
                         )
-                    except Exception:
-                        logger.debug(
-                            "Suppressed exception in _evaluate_impl()", exc_info=True
+                    elif self.single_self_corr_val is not None:
+                        self.decision = self.decision.model_copy(
+                            update={"scorecard": self.updated_sc}
                         )
-                        pass
-
-                obs_id = (
-                    getattr(eval_span_obs, "id", None)
-                    if eval_span_obs is not None
-                    else None
-                )
-                target_trace_id = None
-                if isinstance(eval_trace_ctx, dict):
-                    target_trace_id = eval_trace_ctx.get("trace_id")
-                elif eval_trace_ctx is not None:
-                    target_trace_id = getattr(eval_trace_ctx, "trace_id", None)
-                if not target_trace_id and eval_span_obs is not None:
-                    target_trace_id = getattr(eval_span_obs, "trace_id", None)
-
-                sim_m = sim_res.metrics or {}
-                sharpe_val = sim_m.get("sharpe")
-                fitness_val = sim_m.get("fitness")
-                turnover_val = sim_m.get("turnover")
-                margin_val = sim_m.get("margin")
-                max_dd_val = (
-                    sim_m.get("drawdown")
-                    if sim_m.get("drawdown") is not None
-                    else sim_m.get("draw_down")
-                )
-                verdict_str = "PASSED" if decision.passed else "REJECTED"
-
-                LangfuseTracer.record_score(
-                    name="evaluation_passed",
-                    value=bool(decision.passed),
-                    data_type="BOOLEAN",
-                    metadata={"candidate_id": cand_id_str},
-                    trace_id=target_trace_id,
-                    observation_id=obs_id,
-                )
-                LangfuseTracer.record_score(
-                    name="evaluation_verdict",
-                    value=verdict_str,
-                    data_type="CATEGORICAL",
-                    metadata={"candidate_id": cand_id_str},
-                    trace_id=target_trace_id,
-                    observation_id=obs_id,
-                )
-                if sharpe_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="sharpe_ratio",
-                            value=float(sharpe_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-                if fitness_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="fitness",
-                            value=float(fitness_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-                if turnover_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="turnover",
-                            value=float(turnover_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-                if margin_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="margin",
-                            value=float(margin_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-                if max_dd_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="max_drawdown",
-                            value=float(max_dd_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-                returns_val = sim_m.get("returns")
-                if returns_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="returns",
-                            value=float(returns_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-
-                LangfuseTracer.record_score(
-                    name="composite_score",
-                    value=cand_comp_score,
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": cand_id_str},
-                    trace_id=target_trace_id,
-                    observation_id=obs_id,
+            except Exception as exc:
+                logger.debug(
+                    "Failed gated self-correlation check for single alpha %s: %s",
+                    self.current.simulation.alpha_id,
+                    exc,
                 )
 
-                if cand_self_corr_val is not None:
-                    try:
-                        LangfuseTracer.record_score(
-                            name="self_correlation",
-                            value=float(cand_self_corr_val),
-                            data_type="NUMERIC",
-                            metadata={"candidate_id": cand_id_str},
-                            trace_id=target_trace_id,
-                            observation_id=obs_id,
-                        )
-                    except ValueError, TypeError:
-                        pass
-
-                if not decision.passed and decision.rejection_reasons:
-                    primary_fail = str(decision.rejection_reasons[0])
-                    LangfuseTracer.record_score(
-                        name="primary_failure_reason",
-                        value=primary_fail,
-                        data_type="CATEGORICAL",
-                        metadata={"candidate_id": cand_id_str},
-                        trace_id=target_trace_id,
-                        observation_id=obs_id,
-                    )
-
-        if not batch_evals:
-            output = _with_event(
-                current,
-                "evaluate",
-                "EVALUATION_SKIPPED",
-                status="NO_SUCCEEDED_SIMULATIONS",
-            )
-            if not current.candidate_queue and not current.next_candidate_queued:
-                output["status"] = RunStatus.BLOCKED.value
-            return output
-
-        batch_summary: list[dict[str, Any]] = [
-            {
-                "candidate_id": item[0].candidate_id,
-                "passed": item[2].passed,
-                "sharpe": (item[1].metrics or {}).get("sharpe"),
-                "fitness": (item[1].metrics or {}).get("fitness"),
-                "turnover": (item[1].metrics or {}).get("turnover"),
-                "rejection_reasons": item[2].rejection_reasons,
-            }
-            for item in batch_evals
-        ]
-
-        # [POLICY:BATCH_PRIMARY] Passed candidates first, ranked by composite score;
-        # failed candidates are ranked by the same composite score (not raw Sharpe).
-        def _composite_rank(
-            x: tuple[
-                AlphaCandidate,
-                SimulationResult,
-                EvaluationDecision,
-                CandidateExperiment,
-            ],
-        ) -> float:
-            return compute_candidate_composite_score(
-                x[1].metrics or {}, x[1].checks, bool(x[2].passed)
-            )
-
-        passing_evals = [item for item in batch_evals if item[2].passed]
-        ranked_pool = passing_evals or batch_evals
-        best_item = max(ranked_pool, key=_composite_rank)
-        best_cand, best_sim, best_dec, best_exp = best_item
-        backlog_passed_ids = {
-            item[0].candidate_id for item in passing_evals if item is not best_item
-        }
-
-        batch_feedback = (
+        self.single_feedback = (
             build_evaluation_reflection_feedback(
-                best_cand.expression,
-                best_sim.metrics,
-                best_dec.rejection_reasons,
-                policy=current.evaluation_policy,
+                self.active_candidate.expression,
+                self.current.simulation.metrics if self.current.simulation else {},
+                self.decision.rejection_reasons,
+                policy=self.current.evaluation_policy,
             )
-            if not best_dec.passed
+            if not self.decision.passed
             else None
         )
-        best_comp_score = round(
-            compute_candidate_composite_score(
-                best_sim.metrics or {}, best_sim.checks, best_dec.passed
-            ),
-            4,
+        self.active_policy = self.current.evaluation_policy
+        self.single_diagnostics = build_simulation_diagnostics(
+            self.current.simulation.checks,
+            self.current.simulation.metrics,
+            self.active_candidate.expression,
+            policy=self.active_policy,
         )
-        output = _with_event(
-            current,
+        if self.single_diagnostics:
+            self.decision = self.decision.model_copy(
+                update={"diagnostic_feedback": self.single_diagnostics}
+            )
+        if not self.decision.passed and self.decision.failure_context is None:
+            self.fc = _build_evaluation_failure_context(
+                self.current,
+                self.decision.rejection_reasons,
+                self.current.simulation.metrics if self.current.simulation else {},
+                self.current.simulation.checks if self.current.simulation else [],
+            )
+            self.decision = self.decision.model_copy(
+                update={"failure_context": self.fc}
+            )
+        self.output = _with_event(
+            self.current,
             "evaluate",
             "EVALUATION_COMPLETED",
-            passed=best_dec.passed,
-            rejection_reasons=best_dec.rejection_reasons,
-            batch_evaluated=len(batch_evals),
-            passing_count=len(passing_evals),
-            reflection_feedback=batch_feedback,
-            composite_score=best_comp_score,
+            passed=self.decision.passed,
+            rejection_reasons=self.decision.rejection_reasons,
+            reflection_feedback=self.single_feedback,
         )
-        output["candidate"] = best_cand.model_dump(mode="json")
-        output["candidate_id"] = best_cand.candidate_id
-        output["simulation"] = best_sim.model_dump(mode="json")
-        output["evaluation"] = best_dec.model_dump(mode="json")
-        output["rejection_reasons"] = list(best_dec.rejection_reasons)
-        output["evaluation_status"] = "PASSED" if best_dec.passed else "FAILED"
-        output["reflection_feedback"] = batch_feedback
-        output["batch_summary"] = batch_summary
-        output["batch_overview"] = batch_summary
-        output["best_composite_score"] = best_comp_score
-        best_sc = getattr(best_dec, "scorecard", {}) or {}
-        if best_sc.get("self_correlation") is not None:
-            output["self_correlation"] = best_sc.get("self_correlation")
-        output["batch_count"] = len(batch_evals)
-        output["passing_count"] = len(passing_evals)
-        batch_quarantined = list(current.quarantined_fields or [])
-        for b_cand, b_sim, b_dec, _ in batch_evals:
-            if not b_dec.passed:
-                b_checks = (
-                    [
-                        str(chk.get("name", "")).upper()
-                        for chk in (b_sim.checks or [])
-                        if chk.get("result") == "FAIL" or chk.get("passed") is False
-                    ]
-                    if b_sim and b_sim.checks
-                    else []
+        self.output["evaluation"] = self.decision.model_dump(mode="json")
+        self.output["evaluation_status"] = (
+            "PASSED" if self.decision.passed else "FAILED"
+        )
+        self.output["reflection_feedback"] = self.single_feedback
+        self.output["quarantined_fields"] = list(self.current.quarantined_fields or [])
+        if self.single_self_corr_val is not None:
+            self.output["self_correlation"] = self.single_self_corr_val
+        if not self.decision.passed:
+            if self.decision.failure_context is not None:
+                self.output["failure_context"] = (
+                    self.decision.failure_context.model_dump(mode="json")
                 )
-                b_metrics = b_sim.metrics if b_sim else {}
-                b_pnl = float(b_metrics.get("pnl", 0.0) or 0.0)
-                b_sharpe = float(b_metrics.get("sharpe", 0.0) or 0.0) if b_sim else 0.0
-                if (
-                    is_quarantine_trigger_failure(
-                        b_dec.rejection_reasons,
-                        b_checks,
-                        pnl=b_pnl,
-                        sharpe=b_sharpe,
-                    )
-                    and b_cand
-                ):
-                    b_culprits = extract_quarantine_culprits(
-                        expression=b_cand.expression,
-                        fault_culprit=(
-                            getattr(b_dec.diagnostic_feedback, "fault_culprit", None)
-                            if b_dec.diagnostic_feedback
-                            else None
-                        ),
-                        reasons=b_dec.rejection_reasons,
-                        failed_checks=b_checks,
-                        catalog=current.catalog or default_catalog(),
-                    )
-                    for c in b_culprits:
-                        if c not in batch_quarantined:
-                            batch_quarantined.append(c)
-        output["quarantined_fields"] = batch_quarantined
-        if not best_dec.passed:
-            best_fc = best_dec.failure_context or _build_evaluation_failure_context(
-                current, best_dec.rejection_reasons, best_sim.metrics, best_sim.checks
-            )
-            output["failure_context"] = best_fc.model_dump(mode="json")
-            culprits = list(current.diagnostic_culprits or [])
-            for r in best_dec.rejection_reasons:
-                if r not in culprits:
-                    culprits.append(r)
-            if best_dec.diagnostic_feedback and getattr(
-                best_dec.diagnostic_feedback, "fault_culprit", None
+            self.culprits = list(self.current.diagnostic_culprits or [])
+            for self.r in self.decision.rejection_reasons:
+                if self.r not in self.culprits:
+                    self.culprits.append(self.r)
+            if self.decision.diagnostic_feedback and getattr(
+                self.decision.diagnostic_feedback, "fault_culprit", None
             ):
-                fc_val = getattr(best_dec.diagnostic_feedback, "fault_culprit")
-                if fc_val and fc_val not in culprits:
-                    culprits.append(fc_val)
-            output["diagnostic_culprits"] = culprits
-        output["current_experiment"] = best_exp.model_dump(mode="json")
-        output["experiments"] = [
-            *[e.model_dump(mode="json") for e in current.experiments],
-            *[item[3].model_dump(mode="json") for item in batch_evals],
-        ]
-        # Clean candidate_queue: remove candidates already evaluated in this batch
-        batch_evaluated_ids = {item[0].candidate_id for item in batch_evals}
-        cleaned_queue: list[dict[str, Any]] = [
-            q.model_dump(mode="json")
-            for q in current.candidate_queue
-            if q.candidate_id not in batch_evaluated_ids
-        ]
-        # Other passed batch members stay at the queue front (pre-evaluated backlog)
-        # so persist_memory can restore them for optimize/robustness/promotion.
-        passed_backlog = [
-            item[0].model_dump(mode="json")
-            for item in passing_evals
-            if item[0].candidate_id in backlog_passed_ids
-        ]
-        cleaned_queue = [*passed_backlog, *cleaned_queue]
-        output["candidate_queue"] = cleaned_queue
-        # Preserve full candidate_batch and simulation_batch so LLM Strategist can inspect and evaluate all batch candidates
-        output["candidate_batch"] = [
-            item[0].model_dump(mode="json") for item in batch_evals
-        ]
-        output["simulation_batch"] = [
-            item[1].model_dump(mode="json") for item in batch_evals
-        ]
-        output["status"] = RunStatus.RUNNING.value
-        return output
+                self.fc_val = getattr(
+                    self.decision.diagnostic_feedback, "fault_culprit"
+                )
+                if self.fc_val and self.fc_val not in self.culprits:
+                    self.culprits.append(self.fc_val)
+            self.output["diagnostic_culprits"] = self.culprits
 
-    if current.simulation is None:
-        output = _with_event(
-            current, "evaluate", "EVALUATION_BLOCKED", reason="NO_RESULT"
+            self.failed_chks = (
+                [
+                    str(chk.get("name", "")).upper()
+                    for chk in self.current.simulation.checks
+                    if chk.get("result") == "FAIL"
+                ]
+                if self.current.simulation and self.current.simulation.checks
+                else []
+            )
+            self.sim_metrics = (
+                self.current.simulation.metrics if self.current.simulation else {}
+            )
+            self.cand_pnl = float(self.sim_metrics.get("pnl", 0.0) or 0.0)
+            self.cand_sharpe = (
+                float(self.sim_metrics.get("sharpe", 0.0) or 0.0)
+                if self.current.simulation
+                else 0.0
+            )
+            if is_quarantine_trigger_failure(
+                self.decision.rejection_reasons,
+                self.failed_chks,
+                pnl=self.cand_pnl,
+                sharpe=self.cand_sharpe,
+            ):
+                self.q_culprits = extract_quarantine_culprits(
+                    expression=self.active_candidate.expression,
+                    fault_culprit=(
+                        getattr(
+                            self.decision.diagnostic_feedback, "fault_culprit", None
+                        )
+                        if self.decision.diagnostic_feedback
+                        else None
+                    ),
+                    reasons=self.decision.rejection_reasons,
+                    failed_checks=self.failed_chks,
+                    catalog=self.current.catalog or default_catalog(),
+                )
+                if self.q_culprits:
+                    self.existing_q = list(self.current.quarantined_fields or [])
+                    self.new_q = [
+                        c for c in self.q_culprits if c not in self.existing_q
+                    ]
+                    if self.new_q:
+                        self.output["quarantined_fields"] = self.existing_q + self.new_q
+        self.evaluated_candidate = self.active_candidate.model_copy(
+            update={"status": CandidateStatus.EVALUATED}
         )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    if current.candidate is None:
-        output = _with_event(
-            current, "evaluate", "EVALUATION_BLOCKED", reason="MISSING_CANDIDATE"
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-    active_candidate = current.candidate
-    if current.simulation.status != ExternalOperationStatus.SUCCEEDED:
-        failure_code = (
-            current.simulation.error_code
-            or f"SIMULATION_{current.simulation.status.value}"
-        )
-        fc = current.simulation.failure_context or make_failure_context(
-            current, failure_code
-        )
-        active_policy = current.evaluation_policy
-        expr_str = active_candidate.expression
-        single_diagnostics = build_simulation_diagnostics(
-            current.simulation.checks,
-            current.simulation.metrics,
-            expr_str,
-            policy=active_policy,
-        )
-        cand_id = active_candidate.candidate_id
-        pol_ver = (
-            current.policy.version
-            if (current.policy and current.policy.version)
-            else "v1"
-        )
-        decision = EvaluationDecision(
-            candidate_id=cand_id,
-            policy_version=pol_ver,
-            passed=False,
-            rejection_reasons=[failure_code],
-            failure_context=fc,
-            diagnostic_feedback=single_diagnostics,
-        )
-        single_feedback: str | None = build_evaluation_reflection_feedback(
-            active_candidate.expression,
-            current.simulation.metrics if current.simulation else {},
-            decision.rejection_reasons,
-            policy=current.evaluation_policy,
-        )
-        evaluated_candidate = active_candidate.model_copy(
-            update={"status": CandidateStatus.REJECTED_EARLY}
-        )
-        hyp_id = (
-            current.current_hypothesis.hypothesis_id
-            if current.current_hypothesis
+        self.output["candidate"] = self.evaluated_candidate.model_dump(mode="json")
+
+        self.hyp_id = (
+            self.current.current_hypothesis.hypothesis_id
+            if self.current.current_hypothesis
             else "default-hypothesis"
         )
-        matching_exps = [
+        self.matching_exps = [
             e
-            for e in current.experiments
-            if getattr(e, "hypothesis_id", None) == hyp_id
+            for e in self.current.experiments
+            if getattr(e, "hypothesis_id", None) == self.hyp_id
         ]
-        parent_exp_id = (
-            current.experiment_plan.parent_experiment_id
-            if current.experiment_plan and current.experiment_plan.parent_experiment_id
-            else (matching_exps[-1].experiment_id if matching_exps else None)
+        self.parent_exp_id = (
+            self.current.experiment_plan.parent_experiment_id
+            if self.current.experiment_plan
+            and self.current.experiment_plan.parent_experiment_id
+            else (self.matching_exps[-1].experiment_id if self.matching_exps else None)
         )
-        exp_type = (
-            current.experiment_plan.experiment_type
-            if current.experiment_plan
+        self.exp_type = (
+            self.current.experiment_plan.experiment_type
+            if self.current.experiment_plan
             else ExperimentType.INITIAL_ALPHA
         )
-        exp = CandidateExperiment(
-            candidate=evaluated_candidate,
-            simulation=current.simulation,
-            evaluation=decision,
-            decision=decision,
+
+        self.new_experiment = CandidateExperiment(
+            candidate=self.evaluated_candidate,
+            simulation=self.current.simulation,
+            evaluation=self.decision,
+            decision=self.decision,
             experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
-            parent_experiment_id=parent_exp_id,
-            hypothesis_id=hyp_id,
-            experiment_type=exp_type,
-            metrics=dict(current.simulation.metrics or {}),
-            rejection_reasons=list(decision.rejection_reasons),
-            lineage=list(evaluated_candidate.lineage),
+            parent_experiment_id=self.parent_exp_id,
+            hypothesis_id=self.hyp_id,
+            experiment_type=self.exp_type,
+            metrics=dict(self.current.simulation.metrics),
+            rejection_reasons=list(self.decision.rejection_reasons),
+            lineage=list(self.evaluated_candidate.lineage),
         )
-        output = _with_event(
-            current,
-            "evaluate",
-            "EVALUATION_COMPLETED",
-            passed=False,
-            rejection_reasons=decision.rejection_reasons,
-            reflection_feedback=single_feedback,
-        )
-        output["evaluation"] = decision.model_dump(mode="json")
-        output["evaluation_status"] = "FAILED"
-        output["reflection_feedback"] = single_feedback
-        if decision.failure_context is not None:
-            output["failure_context"] = decision.failure_context.model_dump(mode="json")
-        output["candidate"] = evaluated_candidate.model_dump(mode="json")
-        output["current_experiment"] = exp.model_dump(mode="json")
-        output["experiments"] = [
-            *[e.model_dump(mode="json") for e in current.experiments],
-            exp.model_dump(mode="json"),
+
+        self.output["experiments"] = [
+            *[
+                experiment.model_dump(mode="json")
+                for experiment in self.current.experiments
+            ],
+            self.new_experiment.model_dump(mode="json"),
         ]
-        output["status"] = RunStatus.RUNNING.value
-        directives = list(current.reflection_directives)
-        if failure_code not in directives:
-            directives.append(failure_code)
-        output["reflection_directives"] = directives
-        return output
-    decision = (
-        evaluation_agent.evaluate(
-            candidate_id=active_candidate.candidate_id,
-            simulation=current.simulation,
-        )
-        if evaluation_agent is not None
-        else evaluate_simulation(
-            candidate_id=active_candidate.candidate_id,
-            metrics=current.simulation.metrics,
-            metric_sets=current.simulation.metric_sets,
-            policy=current.evaluation_policy,
-            metrics_source=current.simulation.metrics_source,
-            quality_grade=current.simulation.quality_grade,
-            checks=current.simulation.checks,
-            provenance=current.simulation.provenance,
-            fitness_mode=current.simulation.fitness_mode,
-            train_dataset_id=current.simulation.train_dataset_id,
-            test_dataset_id=current.simulation.test_dataset_id,
-            holdout_is_derived=current.simulation.holdout_is_derived,
-        )
-    )
-    metric_quality_issue = _metric_quality_issue(current.simulation)
-    if metric_quality_issue:
-        decision = decision.model_copy(
-            update={
-                "passed": False,
-                "rejection_reasons": [
-                    *decision.rejection_reasons,
-                    metric_quality_issue,
-                ],
-            }
-        )
-    # ADR-199: Gated Self-Correlation Check for Single IS-Passed Candidate
-    single_self_corr_val: float | None = None
-    if (
-        decision.passed
-        and current.simulation
-        and current.simulation.alpha_id
-        and browser is not None
-        and hasattr(browser, "fetch_alpha_check")
-    ):
-        try:
-            remote_checks = browser.fetch_alpha_check(current.simulation.alpha_id)
-            if "SELF_CORRELATION" in remote_checks:
-                sc_chk = remote_checks["SELF_CORRELATION"]
-                if sc_chk.get("value") is not None:
-                    try:
-                        single_self_corr_val = float(sc_chk["value"])
-                    except ValueError, TypeError:
-                        pass
-                updated_sc = dict(decision.scorecard or {})
-                if single_self_corr_val is not None:
-                    updated_sc["self_correlation"] = single_self_corr_val
-                if sc_chk.get("result") == "FAIL":
-                    decision = decision.model_copy(
-                        update={
-                            "passed": False,
-                            "scorecard": updated_sc,
-                            "rejection_reasons": [
-                                *decision.rejection_reasons,
-                                f"WQ_CHECK_FAILED:SELF_CORRELATION (score={single_self_corr_val})",
-                            ],
-                        }
-                    )
-                elif single_self_corr_val is not None:
-                    decision = decision.model_copy(update={"scorecard": updated_sc})
-        except Exception as exc:
-            logger.debug(
-                "Failed gated self-correlation check for single alpha %s: %s",
-                current.simulation.alpha_id,
-                exc,
-            )
+        self.output["current_experiment"] = self.new_experiment.model_dump(mode="json")
+        self.output["candidate_batch"] = []
+        self.output["simulation_batch"] = []
+        self.output["status"] = RunStatus.RUNNING.value
+        return self.output
 
-    single_feedback = (
-        build_evaluation_reflection_feedback(
-            active_candidate.expression,
-            current.simulation.metrics if current.simulation else {},
-            decision.rejection_reasons,
-            policy=current.evaluation_policy,
-        )
-        if not decision.passed
-        else None
-    )
-    active_policy = current.evaluation_policy
-    single_diagnostics = build_simulation_diagnostics(
-        current.simulation.checks,
-        current.simulation.metrics,
-        active_candidate.expression,
-        policy=active_policy,
-    )
-    if single_diagnostics:
-        decision = decision.model_copy(
-            update={"diagnostic_feedback": single_diagnostics}
-        )
-    if not decision.passed and decision.failure_context is None:
-        fc = _build_evaluation_failure_context(
-            current,
-            decision.rejection_reasons,
-            current.simulation.metrics if current.simulation else {},
-            current.simulation.checks if current.simulation else [],
-        )
-        decision = decision.model_copy(update={"failure_context": fc})
-    output = _with_event(
-        current,
-        "evaluate",
-        "EVALUATION_COMPLETED",
-        passed=decision.passed,
-        rejection_reasons=decision.rejection_reasons,
-        reflection_feedback=single_feedback,
-    )
-    output["evaluation"] = decision.model_dump(mode="json")
-    output["evaluation_status"] = "PASSED" if decision.passed else "FAILED"
-    output["reflection_feedback"] = single_feedback
-    output["quarantined_fields"] = list(current.quarantined_fields or [])
-    if single_self_corr_val is not None:
-        output["self_correlation"] = single_self_corr_val
-    if not decision.passed:
-        if decision.failure_context is not None:
-            output["failure_context"] = decision.failure_context.model_dump(mode="json")
-        culprits = list(current.diagnostic_culprits or [])
-        for r in decision.rejection_reasons:
-            if r not in culprits:
-                culprits.append(r)
-        if decision.diagnostic_feedback and getattr(
-            decision.diagnostic_feedback, "fault_culprit", None
-        ):
-            fc_val = getattr(decision.diagnostic_feedback, "fault_culprit")
-            if fc_val and fc_val not in culprits:
-                culprits.append(fc_val)
-        output["diagnostic_culprits"] = culprits
 
-        failed_chks = (
-            [
-                str(chk.get("name", "")).upper()
-                for chk in current.simulation.checks
-                if chk.get("result") == "FAIL"
-            ]
-            if current.simulation and current.simulation.checks
-            else []
-        )
-        sim_metrics = current.simulation.metrics if current.simulation else {}
-        cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
-        cand_sharpe = (
-            float(sim_metrics.get("sharpe", 0.0) or 0.0) if current.simulation else 0.0
-        )
-        if is_quarantine_trigger_failure(
-            decision.rejection_reasons,
-            failed_chks,
-            pnl=cand_pnl,
-            sharpe=cand_sharpe,
-        ):
-            q_culprits = extract_quarantine_culprits(
-                expression=active_candidate.expression,
-                fault_culprit=(
-                    getattr(decision.diagnostic_feedback, "fault_culprit", None)
-                    if decision.diagnostic_feedback
-                    else None
-                ),
-                reasons=decision.rejection_reasons,
-                failed_checks=failed_chks,
-                catalog=current.catalog or default_catalog(),
-            )
-            if q_culprits:
-                existing_q = list(current.quarantined_fields or [])
-                new_q = [c for c in q_culprits if c not in existing_q]
-                if new_q:
-                    output["quarantined_fields"] = existing_q + new_q
-    evaluated_candidate = active_candidate.model_copy(
-        update={"status": CandidateStatus.EVALUATED}
-    )
-    output["candidate"] = evaluated_candidate.model_dump(mode="json")
-
-    hyp_id = (
-        current.current_hypothesis.hypothesis_id
-        if current.current_hypothesis
-        else "default-hypothesis"
-    )
-    matching_exps = [
-        e for e in current.experiments if getattr(e, "hypothesis_id", None) == hyp_id
-    ]
-    parent_exp_id = (
-        current.experiment_plan.parent_experiment_id
-        if current.experiment_plan and current.experiment_plan.parent_experiment_id
-        else (matching_exps[-1].experiment_id if matching_exps else None)
-    )
-    exp_type = (
-        current.experiment_plan.experiment_type
-        if current.experiment_plan
-        else ExperimentType.INITIAL_ALPHA
-    )
-
-    new_experiment = CandidateExperiment(
-        candidate=evaluated_candidate,
-        simulation=current.simulation,
-        evaluation=decision,
-        decision=decision,
-        experiment_id=f"exp-{uuid.uuid4().hex[:12]}",
-        parent_experiment_id=parent_exp_id,
-        hypothesis_id=hyp_id,
-        experiment_type=exp_type,
-        metrics=dict(current.simulation.metrics),
-        rejection_reasons=list(decision.rejection_reasons),
-        lineage=list(evaluated_candidate.lineage),
-    )
-
-    output["experiments"] = [
-        *[experiment.model_dump(mode="json") for experiment in current.experiments],
-        new_experiment.model_dump(mode="json"),
-    ]
-    output["current_experiment"] = new_experiment.model_dump(mode="json")
-    output["candidate_batch"] = []
-    output["simulation_batch"] = []
-    output["status"] = RunStatus.RUNNING.value
-    return output
+def _evaluate_impl(
+    state: GraphState,
+    evaluation_agent: EvaluationAgent | None = None,
+    browser: Any | None = None,
+) -> GraphState:
+    return _EvaluateStage(evaluation_agent, browser).run(state)
 
 
 def _evaluate(
@@ -1435,283 +1572,372 @@ def _evaluate(
     return output
 
 
-def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> GraphState:
-    current = GraphStateModel.from_state(state)
-    if _run_budget_expired(current):
-        output = _with_event(
-            current,
-            "analyze",
-            "BUDGET_EXCEEDED",
-            budget="duration",
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        output["errors"] = bound_errors(
-            [*current.errors, "run duration budget exceeded during analysis"]
-        )
-        return output
-    if not current.experiments:
-        return _with_event(
-            current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
-        )
+class _AnalyzeStage:
+    """Phase state for one _analyze pass (method-object form of the former function)."""
 
-    target_exp = None
-    if current.current_experiment is not None:
-        target_exp = current.current_experiment
-    elif current.candidate is not None:
-        matching_exps = [
+    def __init__(self, generator: Any = None) -> None:
+        self.generator = generator
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        if _run_budget_expired(self.current):
+            self.output = _with_event(
+                self.current,
+                "analyze",
+                "BUDGET_EXCEEDED",
+                budget="duration",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            self.output["errors"] = bound_errors(
+                [*self.current.errors, "run duration budget exceeded during analysis"]
+            )
+            return self.output
+        if not self.current.experiments:
+            return _with_event(
+                self.current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
+            )
+
+        self.target_exp = None
+        if self.current.current_experiment is not None:
+            self.target_exp = self.current.current_experiment
+        elif self.current.candidate is not None:
+            self.matching_exps = [
+                e
+                for e in self.current.experiments
+                if e.candidate
+                and e.candidate.candidate_id == self.current.candidate.candidate_id
+            ]
+            if self.matching_exps:
+                self.target_exp = self.matching_exps[-1]
+        if self.target_exp is None:
+            self.target_exp = self.current.experiments[-1]
+
+        self.latest_exp = self.target_exp
+        self.prior_exps = [
             e
-            for e in current.experiments
-            if e.candidate
-            and e.candidate.candidate_id == current.candidate.candidate_id
+            for e in self.current.experiments
+            if e.experiment_id != self.latest_exp.experiment_id
         ]
-        if matching_exps:
-            target_exp = matching_exps[-1]
-    if target_exp is None:
-        target_exp = current.experiments[-1]
-
-    latest_exp = target_exp
-    prior_exps = [
-        e for e in current.experiments if e.experiment_id != latest_exp.experiment_id
-    ]
-    analyzer = ExperimentAnalyzer()
-    analysis_res = analyzer.analyze(
-        latest_exp,
-        prior_experiments=prior_exps,
-        hypothesis=current.current_hypothesis,
-        policy=current.evaluation_policy,
-    )
-
-    findings = list(current.findings)
-    synthesizer: FindingSynthesizer | None = None
-    new_finding: ResearchFinding | None = None
-    if current.current_hypothesis:
-        active_policy = getattr(current, "policy", None) or getattr(
-            current, "evaluation_policy", None
+        self.analyzer = ExperimentAnalyzer()
+        self.analysis_res = self.analyzer.analyze(
+            self.latest_exp,
+            prior_experiments=self.prior_exps,
+            hypothesis=self.current.current_hypothesis,
+            policy=self.current.evaluation_policy,
         )
-        synthesizer = FindingSynthesizer(generator=generator, policy=active_policy)
-        new_finding = synthesizer.synthesize(
-            hypothesis=current.current_hypothesis,
-            experiments=current.experiments,
-            prior_findings=findings,
-            policy=active_policy,
-            trace_metadata={
-                "run_id": current.run_id,
-                "iteration_id": current.iteration_id,
-            },
-        )
-        if new_finding:
-            existing_idx = next(
-                (
-                    i
-                    for i, f in enumerate(findings)
-                    if f.hypothesis_id == new_finding.hypothesis_id
-                ),
-                None,
+
+        self.findings = list(self.current.findings)
+        self.synthesizer: FindingSynthesizer | None = None
+        self.new_finding: ResearchFinding | None = None
+        if self.current.current_hypothesis:
+            self.active_policy = getattr(self.current, "policy", None) or getattr(
+                self.current, "evaluation_policy", None
             )
-            if existing_idx is not None:
-                findings[existing_idx] = new_finding
-            else:
-                findings.append(new_finding)
-
-    # Extract reflection directives and diagnostic culprits to close the feedback loop
-    curr_hyp_id = (
-        current.current_hypothesis.hypothesis_id if current.current_hypothesis else None
-    )
-    exp_hyp_id = getattr(latest_exp, "hypothesis_id", None)
-    if curr_hyp_id and exp_hyp_id and curr_hyp_id != exp_hyp_id:
-        updated_directives = []
-        updated_culprits = []
-    else:
-        updated_directives = list(current.reflection_directives)
-        updated_culprits = list(current.diagnostic_culprits)
-
-    extracted_directives: list[str] = []
-    if synthesizer is not None and synthesizer.last_reflection is not None:
-        extracted_directives = list(synthesizer.last_reflection.next_actions)
-        fallback_actions = {
-            "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator.",
-            "Do not select candidates with incomplete or suspect metrics for further mutation.",
-            "Change the signal family and verify cross-sectional dispersion before another simulation.",
-            "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family.",
-            "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology.",
-            "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
-            "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
-        }
-        is_empty_or_fallback = (not extracted_directives) or set(
-            extracted_directives
-        ).issubset(fallback_actions)
-        if is_empty_or_fallback:
-            conclusion_directives: list[str] = []
-            for text_source in (
-                synthesizer.last_reflection.conclusion,
-                synthesizer.last_reflection.evidence_summary,
-            ):
-                if not text_source:
-                    continue
-                sentences = re.split(r"(?<=[.!?])\s+|\n+", str(text_source).strip())
-                for s in sentences:
-                    clean = s.strip("- *•\t\r\n")
-                    if len(clean) > 10 and clean not in conclusion_directives:
-                        conclusion_directives.append(clean)
-            if conclusion_directives:
-                extracted_directives = conclusion_directives
-            elif (
-                not extracted_directives
-                and new_finding is not None
-                and new_finding.recommended_next_actions
-            ):
-                extracted_directives = list(new_finding.recommended_next_actions)
-    elif new_finding is not None and new_finding.recommended_next_actions:
-        extracted_directives = list(new_finding.recommended_next_actions)
-
-    for directive in extracted_directives:
-        d_clean = str(directive).strip()
-        if d_clean and d_clean not in updated_directives:
-            updated_directives.append(d_clean)
-    if len(updated_directives) > 4:
-        updated_directives = updated_directives[-4:]
-
-    extracted_culprit: str | None = None
-    if (
-        analysis_res.diagnostic_report is not None
-        and analysis_res.diagnostic_report.fault_culprit
-    ):
-        extracted_culprit = analysis_res.diagnostic_report.fault_culprit
-    elif (
-        synthesizer is not None
-        and synthesizer.last_diagnostic_report is not None
-        and synthesizer.last_diagnostic_report.fault_culprit
-    ):
-        extracted_culprit = synthesizer.last_diagnostic_report.fault_culprit
-
-    if extracted_culprit:
-        c_clean = str(extracted_culprit).strip()
-        if c_clean and c_clean not in updated_culprits:
-            updated_culprits.append(c_clean)
-
-    # Evaluation failure and offending unnormalized fields identification
-    eval_passed: bool = True
-    if current.evaluation is not None:
-        eval_passed = bool(current.evaluation.passed)
-    elif latest_exp.passed is not None:
-        eval_passed = bool(latest_exp.passed)
-    elif analysis_res.passed is not None:
-        eval_passed = bool(analysis_res.passed)
-
-    failure_indicators: list[str] = []
-    if current.evaluation and current.evaluation.rejection_reasons:
-        failure_indicators.extend(current.evaluation.rejection_reasons)
-    if latest_exp.rejection_reasons:
-        failure_indicators.extend(latest_exp.rejection_reasons)
-    if analysis_res.failure_modes:
-        failure_indicators.extend(analysis_res.failure_modes)
-    if analysis_res.diagnostic_report is not None:
-        if analysis_res.diagnostic_report.stability_flag:
-            failure_indicators.append(analysis_res.diagnostic_report.stability_flag)
-        if analysis_res.diagnostic_report.root_cause_attribution:
-            failure_indicators.append(
-                analysis_res.diagnostic_report.root_cause_attribution
+            self.synthesizer = FindingSynthesizer(
+                generator=self.generator, policy=self.active_policy
             )
-
-    has_concentrated_weight = any(
-        "CONCENTRATED_WEIGHT" in str(r).upper() for r in failure_indicators
-    )
-
-    eval_metrics: dict[str, float] = {}
-    if latest_exp.metrics:
-        eval_metrics.update(latest_exp.metrics)
-    elif analysis_res.metrics:
-        eval_metrics.update(analysis_res.metrics)
-    if current.simulation and current.simulation.metrics:
-        eval_metrics.update(current.simulation.metrics)
-    if current.evaluation and getattr(current.evaluation, "scorecard", None):
-        eval_metrics.update(current.evaluation.scorecard)
-
-    sharpe_metric = eval_metrics.get(
-        "sharpe",
-        eval_metrics.get("test_sharpe", eval_metrics.get("train_sharpe")),
-    )
-    has_severe_negative = False
-    if sharpe_metric is not None:
-        try:
-            has_severe_negative = float(sharpe_metric) <= -0.50
-        except TypeError, ValueError:
-            pass
-
-    evaluation_failed = (
-        (not eval_passed) or has_concentrated_weight or has_severe_negative
-    )
-
-    updated_excluded_fields = list(getattr(current, "excluded_field_names", []) or [])
-    offending_fields: list[str] = []
-
-    if evaluation_failed:
-        active_catalog = current.catalog or default_catalog()
-        catalog_field_names_lower = (
-            {f.name.lower(): f.name for f in active_catalog.fields}
-            if active_catalog
-            else {}
-        )
-        unnormalized_accounting_fields = {
-            "ebit",
-            "sales",
-            "debt",
-            "assets",
-            "cashflow",
-            "cashflow_op",
-            "net_income",
-            "capex",
-            "revenue",
-            "operating_income",
-            "gross_profit",
-            "inventory",
-            "liabilities",
-            "retained_earnings",
-            "total_debt",
-            "enterprise_value",
-            "market_cap",
-            "free_cash_flow",
-            "fcf",
-            "ebitda",
-            "book_value",
-            "working_capital",
-        }
-        all_target_field_names = (
-            set(catalog_field_names_lower.keys()) | unnormalized_accounting_fields
-        )
-
-        offending_fields = []
-
-        # 1. From synthesizer.last_reflection.tags
-        if synthesizer is not None and synthesizer.last_reflection is not None:
-            for tag in synthesizer.last_reflection.tags:
-                tag_clean = str(tag).strip().lower()
-                if tag_clean in all_target_field_names:
-                    canonical_name = catalog_field_names_lower.get(tag_clean, tag_clean)
-                    if canonical_name not in offending_fields:
-                        offending_fields.append(canonical_name)
-
-        # 2. From analysis_res.diagnostic_report.fault_culprit
-        fault_culprit = (
-            analysis_res.diagnostic_report.fault_culprit
-            if analysis_res.diagnostic_report
-            else (
-                synthesizer.last_diagnostic_report.fault_culprit
-                if synthesizer and synthesizer.last_diagnostic_report
-                else None
+            self.new_finding = self.synthesizer.synthesize(
+                hypothesis=self.current.current_hypothesis,
+                experiments=self.current.experiments,
+                prior_findings=self.findings,
+                policy=self.active_policy,
+                trace_metadata={
+                    "run_id": self.current.run_id,
+                    "iteration_id": self.current.iteration_id,
+                },
             )
-        )
-        if fault_culprit:
-            culprit_str = str(fault_culprit).strip()
-            culprit_lower = culprit_str.lower()
-            if culprit_lower in all_target_field_names:
-                canonical_name = catalog_field_names_lower.get(
-                    culprit_lower, culprit_lower
+            if self.new_finding:
+                self.existing_idx = next(
+                    (
+                        i
+                        for i, f in enumerate(self.findings)
+                        if f.hypothesis_id == self.new_finding.hypothesis_id
+                    ),
+                    None,
                 )
-                if canonical_name not in offending_fields:
-                    offending_fields.append(canonical_name)
-            else:
-                _protected_group_and_market_fields = {
+                if self.existing_idx is not None:
+                    self.findings[self.existing_idx] = self.new_finding
+                else:
+                    self.findings.append(self.new_finding)
+
+        # Extract reflection directives and diagnostic culprits to close the feedback loop
+        self.curr_hyp_id = (
+            self.current.current_hypothesis.hypothesis_id
+            if self.current.current_hypothesis
+            else None
+        )
+        self.exp_hyp_id = getattr(self.latest_exp, "hypothesis_id", None)
+        if self.curr_hyp_id and self.exp_hyp_id and self.curr_hyp_id != self.exp_hyp_id:
+            self.updated_directives = []
+            self.updated_culprits = []
+        else:
+            self.updated_directives = list(self.current.reflection_directives)
+            self.updated_culprits = list(self.current.diagnostic_culprits)
+
+        self.extracted_directives: list[str] = []
+        if (
+            self.synthesizer is not None
+            and self.synthesizer.last_reflection is not None
+        ):
+            self.extracted_directives = list(
+                self.synthesizer.last_reflection.next_actions
+            )
+            self.fallback_actions = {
+                "Reject scalar max/min clamps on normalized signals and use a catalog-valid temporal operator.",
+                "Do not select candidates with incomplete or suspect metrics for further mutation.",
+                "Change the signal family and verify cross-sectional dispersion before another simulation.",
+                "Use a horizon-aligned persistence mechanism and verify turnover before retaining the family.",
+                "Pivot to an orthogonal field family aligned with the hypothesis instead of repeating the failed topology.",
+                "Test an orthogonal catalog-supported field family aligned with the economic hypothesis.",
+                "Verify metric completeness and cross-sectional dispersion before continuing the loop.",
+            }
+            self.is_empty_or_fallback = (not self.extracted_directives) or set(
+                self.extracted_directives
+            ).issubset(self.fallback_actions)
+            if self.is_empty_or_fallback:
+                self.conclusion_directives: list[str] = []
+                for self.text_source in (
+                    self.synthesizer.last_reflection.conclusion,
+                    self.synthesizer.last_reflection.evidence_summary,
+                ):
+                    if not self.text_source:
+                        continue
+                    self.sentences = re.split(
+                        r"(?<=[.!?])\s+|\n+", str(self.text_source).strip()
+                    )
+                    for self.s in self.sentences:
+                        self.clean = self.s.strip("- *•\t\r\n")
+                        if (
+                            len(self.clean) > 10
+                            and self.clean not in self.conclusion_directives
+                        ):
+                            self.conclusion_directives.append(self.clean)
+                if self.conclusion_directives:
+                    self.extracted_directives = self.conclusion_directives
+                elif (
+                    not self.extracted_directives
+                    and self.new_finding is not None
+                    and self.new_finding.recommended_next_actions
+                ):
+                    self.extracted_directives = list(
+                        self.new_finding.recommended_next_actions
+                    )
+        elif self.new_finding is not None and self.new_finding.recommended_next_actions:
+            self.extracted_directives = list(self.new_finding.recommended_next_actions)
+
+        for self.directive in self.extracted_directives:
+            self.d_clean = str(self.directive).strip()
+            if self.d_clean and self.d_clean not in self.updated_directives:
+                self.updated_directives.append(self.d_clean)
+        if len(self.updated_directives) > 4:
+            self.updated_directives = self.updated_directives[-4:]
+
+        self.extracted_culprit: str | None = None
+        if (
+            self.analysis_res.diagnostic_report is not None
+            and self.analysis_res.diagnostic_report.fault_culprit
+        ):
+            self.extracted_culprit = self.analysis_res.diagnostic_report.fault_culprit
+        elif (
+            self.synthesizer is not None
+            and self.synthesizer.last_diagnostic_report is not None
+            and self.synthesizer.last_diagnostic_report.fault_culprit
+        ):
+            self.extracted_culprit = (
+                self.synthesizer.last_diagnostic_report.fault_culprit
+            )
+
+        if self.extracted_culprit:
+            self.c_clean = str(self.extracted_culprit).strip()
+            if self.c_clean and self.c_clean not in self.updated_culprits:
+                self.updated_culprits.append(self.c_clean)
+
+        # Evaluation failure and offending unnormalized fields identification
+        self.eval_passed: bool = True
+        if self.current.evaluation is not None:
+            self.eval_passed = bool(self.current.evaluation.passed)
+        elif self.latest_exp.passed is not None:
+            self.eval_passed = bool(self.latest_exp.passed)
+        elif self.analysis_res.passed is not None:
+            self.eval_passed = bool(self.analysis_res.passed)
+
+        self.failure_indicators: list[str] = []
+        if self.current.evaluation and self.current.evaluation.rejection_reasons:
+            self.failure_indicators.extend(self.current.evaluation.rejection_reasons)
+        if self.latest_exp.rejection_reasons:
+            self.failure_indicators.extend(self.latest_exp.rejection_reasons)
+        if self.analysis_res.failure_modes:
+            self.failure_indicators.extend(self.analysis_res.failure_modes)
+        if self.analysis_res.diagnostic_report is not None:
+            if self.analysis_res.diagnostic_report.stability_flag:
+                self.failure_indicators.append(
+                    self.analysis_res.diagnostic_report.stability_flag
+                )
+            if self.analysis_res.diagnostic_report.root_cause_attribution:
+                self.failure_indicators.append(
+                    self.analysis_res.diagnostic_report.root_cause_attribution
+                )
+
+        self.has_concentrated_weight = any(
+            "CONCENTRATED_WEIGHT" in str(r).upper() for r in self.failure_indicators
+        )
+
+        self.eval_metrics: dict[str, float] = {}
+        if self.latest_exp.metrics:
+            self.eval_metrics.update(self.latest_exp.metrics)
+        elif self.analysis_res.metrics:
+            self.eval_metrics.update(self.analysis_res.metrics)
+        if self.current.simulation and self.current.simulation.metrics:
+            self.eval_metrics.update(self.current.simulation.metrics)
+        if self.current.evaluation and getattr(
+            self.current.evaluation, "scorecard", None
+        ):
+            self.eval_metrics.update(self.current.evaluation.scorecard)
+
+        self.sharpe_metric = self.eval_metrics.get(
+            "sharpe",
+            self.eval_metrics.get("test_sharpe", self.eval_metrics.get("train_sharpe")),
+        )
+        self.has_severe_negative = False
+        if self.sharpe_metric is not None:
+            try:
+                self.has_severe_negative = float(self.sharpe_metric) <= -0.50
+            except TypeError, ValueError:
+                pass
+
+        self.evaluation_failed = (
+            (not self.eval_passed)
+            or self.has_concentrated_weight
+            or self.has_severe_negative
+        )
+
+        self.updated_excluded_fields = list(
+            getattr(self.current, "excluded_field_names", []) or []
+        )
+        self.offending_fields: list[str] = []
+
+        if self.evaluation_failed:
+            self.active_catalog = self.current.catalog or default_catalog()
+            self.catalog_field_names_lower = (
+                {f.name.lower(): f.name for f in self.active_catalog.fields}
+                if self.active_catalog
+                else {}
+            )
+            self.unnormalized_accounting_fields = {
+                "ebit",
+                "sales",
+                "debt",
+                "assets",
+                "cashflow",
+                "cashflow_op",
+                "net_income",
+                "capex",
+                "revenue",
+                "operating_income",
+                "gross_profit",
+                "inventory",
+                "liabilities",
+                "retained_earnings",
+                "total_debt",
+                "enterprise_value",
+                "market_cap",
+                "free_cash_flow",
+                "fcf",
+                "ebitda",
+                "book_value",
+                "working_capital",
+            }
+            self.all_target_field_names = (
+                set(self.catalog_field_names_lower.keys())
+                | self.unnormalized_accounting_fields
+            )
+
+            self.offending_fields = []
+
+            # 1. From synthesizer.last_reflection.tags
+            if (
+                self.synthesizer is not None
+                and self.synthesizer.last_reflection is not None
+            ):
+                for self.tag in self.synthesizer.last_reflection.tags:
+                    self.tag_clean = str(self.tag).strip().lower()
+                    if self.tag_clean in self.all_target_field_names:
+                        self.canonical_name = self.catalog_field_names_lower.get(
+                            self.tag_clean, self.tag_clean
+                        )
+                        if self.canonical_name not in self.offending_fields:
+                            self.offending_fields.append(self.canonical_name)
+
+            # 2. From analysis_res.diagnostic_report.fault_culprit
+            self.fault_culprit = (
+                self.analysis_res.diagnostic_report.fault_culprit
+                if self.analysis_res.diagnostic_report
+                else (
+                    self.synthesizer.last_diagnostic_report.fault_culprit
+                    if self.synthesizer and self.synthesizer.last_diagnostic_report
+                    else None
+                )
+            )
+            if self.fault_culprit:
+                self.culprit_str = str(self.fault_culprit).strip()
+                self.culprit_lower = self.culprit_str.lower()
+                if self.culprit_lower in self.all_target_field_names:
+                    self.canonical_name = self.catalog_field_names_lower.get(
+                        self.culprit_lower, self.culprit_lower
+                    )
+                    if self.canonical_name not in self.offending_fields:
+                        self.offending_fields.append(self.canonical_name)
+                else:
+                    self._protected_group_and_market_fields = {
+                        "subindustry",
+                        "industry",
+                        "sector",
+                        "market",
+                        "exchange",
+                        "country",
+                        "currency",
+                        "close",
+                        "open",
+                        "high",
+                        "low",
+                        "volume",
+                        "vwap",
+                        "returns",
+                        "adv20",
+                        "cap",
+                        "sharesout",
+                    }
+                    self.culprit_tokens = re.findall(
+                        r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.culprit_str
+                    )
+                    for self.tok in self.culprit_tokens:
+                        self.tok_lower = self.tok.lower()
+                        if (
+                            self.tok_lower in self.all_target_field_names
+                            and self.tok_lower
+                            not in self._protected_group_and_market_fields
+                        ):
+                            self.canonical_name = self.catalog_field_names_lower.get(
+                                self.tok_lower, self.tok_lower
+                            )
+                            if self.canonical_name not in self.offending_fields:
+                                self.offending_fields.append(self.canonical_name)
+
+            # 3. From current candidate expression tokens if expression contains raw unnormalized fields
+            self.cand_expr = (
+                self.current.candidate.expression
+                if self.current.candidate and self.current.candidate.expression
+                else (
+                    self.latest_exp.candidate.expression
+                    if self.latest_exp.candidate
+                    else ""
+                )
+            )
+            if self.cand_expr and (
+                self.has_concentrated_weight or self.has_severe_negative
+            ):
+                self._protected_group_and_market_fields = {
                     "subindustry",
                     "industry",
                     "sector",
@@ -1730,201 +1956,193 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
                     "cap",
                     "sharesout",
                 }
-                culprit_tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", culprit_str)
-                for tok in culprit_tokens:
-                    tok_lower = tok.lower()
+                self.is_scale_normalized = has_division_operator(self.cand_expr)
+                self.tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.cand_expr)
+                for self.tok in self.tokens:
+                    self.tok_lower = self.tok.lower()
                     if (
-                        tok_lower in all_target_field_names
-                        and tok_lower not in _protected_group_and_market_fields
-                    ):
-                        canonical_name = catalog_field_names_lower.get(
-                            tok_lower, tok_lower
+                        self.tok_lower in self.unnormalized_accounting_fields
+                        or (
+                            not self.is_scale_normalized
+                            and self.tok_lower in self.all_target_field_names
                         )
-                        if canonical_name not in offending_fields:
-                            offending_fields.append(canonical_name)
+                    ) and self.tok_lower not in self._protected_group_and_market_fields:
+                        self.canonical_name = self.catalog_field_names_lower.get(
+                            self.tok_lower, self.tok_lower
+                        )
+                        if self.canonical_name not in self.offending_fields:
+                            self.offending_fields.append(self.canonical_name)
 
-        # 3. From current candidate expression tokens if expression contains raw unnormalized fields
-        cand_expr = (
-            current.candidate.expression
-            if current.candidate and current.candidate.expression
-            else (latest_exp.candidate.expression if latest_exp.candidate else "")
-        )
-        if cand_expr and (has_concentrated_weight or has_severe_negative):
-            _protected_group_and_market_fields = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "exchange",
-                "country",
-                "currency",
-                "close",
-                "open",
-                "high",
-                "low",
-                "volume",
-                "vwap",
-                "returns",
-                "adv20",
-                "cap",
-                "sharesout",
-            }
-            is_scale_normalized = has_division_operator(cand_expr)
-            tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", cand_expr)
-            for tok in tokens:
-                tok_lower = tok.lower()
+            for f in self.offending_fields:
+                self.f_clean = str(f).strip()
+                self._protected_fields_lower = {
+                    "subindustry",
+                    "industry",
+                    "sector",
+                    "market",
+                    "exchange",
+                    "country",
+                    "currency",
+                    "close",
+                    "open",
+                    "high",
+                    "low",
+                    "volume",
+                    "vwap",
+                    "returns",
+                    "adv20",
+                    "cap",
+                    "sharesout",
+                }
                 if (
-                    tok_lower in unnormalized_accounting_fields
-                    or (not is_scale_normalized and tok_lower in all_target_field_names)
-                ) and tok_lower not in _protected_group_and_market_fields:
-                    canonical_name = catalog_field_names_lower.get(tok_lower, tok_lower)
-                    if canonical_name not in offending_fields:
-                        offending_fields.append(canonical_name)
+                    self.f_clean
+                    and self.f_clean.lower() not in self._protected_fields_lower
+                ):
+                    if self.f_clean not in self.updated_excluded_fields:
+                        self.updated_excluded_fields.append(self.f_clean)
+                if self.f_clean and self.f_clean not in self.updated_culprits:
+                    self.updated_culprits.append(self.f_clean)
 
-        for f in offending_fields:
-            f_clean = str(f).strip()
-            _protected_fields_lower = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "exchange",
-                "country",
-                "currency",
-                "close",
-                "open",
-                "high",
-                "low",
-                "volume",
-                "vwap",
-                "returns",
-                "adv20",
-                "cap",
-                "sharesout",
-            }
-            if f_clean and f_clean.lower() not in _protected_fields_lower:
-                if f_clean not in updated_excluded_fields:
-                    updated_excluded_fields.append(f_clean)
-            if f_clean and f_clean not in updated_culprits:
-                updated_culprits.append(f_clean)
-
-    output = _with_event(
-        current,
-        "analyze",
-        "EXPERIMENT_ANALYZED",
-        experiment_id=latest_exp.experiment_id,
-        analysis=analysis_res.analysis_summary,
-        trend=analysis_res.trend_vs_parent,
-        fault_culprit=analysis_res.diagnostic_report.fault_culprit
-        if analysis_res.diagnostic_report
-        else None,
-        stability_flag=analysis_res.diagnostic_report.stability_flag
-        if analysis_res.diagnostic_report
-        else None,
-    )
-    updated_exp = latest_exp.model_copy(
-        update={"analysis": analysis_res.analysis_summary}
-    )
-    output["experiments"] = [
-        (
-            updated_exp.model_dump(mode="json")
-            if e.experiment_id == latest_exp.experiment_id
-            else e.model_dump(mode="json")
+        self.output = _with_event(
+            self.current,
+            "analyze",
+            "EXPERIMENT_ANALYZED",
+            experiment_id=self.latest_exp.experiment_id,
+            analysis=self.analysis_res.analysis_summary,
+            trend=self.analysis_res.trend_vs_parent,
+            fault_culprit=self.analysis_res.diagnostic_report.fault_culprit
+            if self.analysis_res.diagnostic_report
+            else None,
+            stability_flag=self.analysis_res.diagnostic_report.stability_flag
+            if self.analysis_res.diagnostic_report
+            else None,
         )
-        for e in current.experiments
-    ]
-    output["candidate"] = (
-        current.candidate.model_dump(mode="json") if current.candidate else None
-    )
-    if current.evaluation is not None:
-        output["evaluation"] = current.evaluation.model_dump(mode="json")
-    output["current_experiment"] = updated_exp.model_dump(mode="json")
-    output["findings"] = [f.model_dump(mode="json") for f in findings]
-    if analysis_res.diagnostic_report is not None:
-        output["diagnostic_report"] = analysis_res.diagnostic_report.model_dump(
-            mode="json"
+        self.updated_exp = self.latest_exp.model_copy(
+            update={"analysis": self.analysis_res.analysis_summary}
         )
-    output["reflection_directives"] = updated_directives
-    output["diagnostic_culprits"] = updated_culprits
-    output["excluded_field_names"] = updated_excluded_fields
-
-    suspect_quarantine = [
-        f
-        for f in offending_fields
-        if any(
-            pat in f.lower()
-            for pat in ("_derivative", "_diff", "_change", "revision_rank", "sparse")
-        )
-    ]
-    if suspect_quarantine:
-        output["quarantined_fields"] = list(
-            dict.fromkeys((current.quarantined_fields or []) + suspect_quarantine)
-        )
-    else:
-        output["quarantined_fields"] = list(current.quarantined_fields or [])
-
-    if (
-        current.data_cartography_contract is not None
-        and current.current_hypothesis is not None
-    ):
-        from brain_research.application.cartography_context import (
-            cartography_context_identity,
-        )
-        from brain_research.domain.alpha import resolve_active_catalog
-
-        active_cat = resolve_active_catalog(current.catalog)
-        all_restricted = [
-            *updated_excluded_fields,
-            *output["quarantined_fields"],
+        self.output["experiments"] = [
+            (
+                self.updated_exp.model_dump(mode="json")
+                if e.experiment_id == self.latest_exp.experiment_id
+                else e.model_dump(mode="json")
+            )
+            for e in self.current.experiments
         ]
-        restricted_lower = {str(f).casefold() for f in all_restricted if f}
-        rem_fields = [
+        self.output["candidate"] = (
+            self.current.candidate.model_dump(mode="json")
+            if self.current.candidate
+            else None
+        )
+        if self.current.evaluation is not None:
+            self.output["evaluation"] = self.current.evaluation.model_dump(mode="json")
+        self.output["current_experiment"] = self.updated_exp.model_dump(mode="json")
+        self.output["findings"] = [f.model_dump(mode="json") for f in self.findings]
+        if self.analysis_res.diagnostic_report is not None:
+            self.output["diagnostic_report"] = (
+                self.analysis_res.diagnostic_report.model_dump(mode="json")
+            )
+        self.output["reflection_directives"] = self.updated_directives
+        self.output["diagnostic_culprits"] = self.updated_culprits
+        self.output["excluded_field_names"] = self.updated_excluded_fields
+
+        self.suspect_quarantine = [
             f
-            for f in current.data_cartography_contract.final_selected_fields
-            if f in active_cat.field_names and f.casefold() not in restricted_lower
+            for f in self.offending_fields
+            if any(
+                pat in f.lower()
+                for pat in (
+                    "_derivative",
+                    "_diff",
+                    "_change",
+                    "revision_rank",
+                    "sparse",
+                )
+            )
         ]
-        updated_mappings = [
-            m.model_copy(
-                update={
-                    "selected_fields": [f for f in m.selected_fields if f in rem_fields]
-                }
+        if self.suspect_quarantine:
+            self.output["quarantined_fields"] = list(
+                dict.fromkeys(
+                    (self.current.quarantined_fields or []) + self.suspect_quarantine
+                )
             )
-            for m in current.data_cartography_contract.mapped_concepts
-        ]
-        if rem_fields and all(m.selected_fields for m in updated_mappings):
-            updated_contract = current.data_cartography_contract.model_copy(
-                update={
-                    "final_selected_fields": rem_fields,
-                    "mapped_concepts": updated_mappings,
-                    "field_specifications": {
-                        k: v
-                        for k, v in current.data_cartography_contract.field_specifications.items()
-                        if k in rem_fields
-                    },
-                }
-            )
-            output["data_cartography_contract"] = updated_contract.model_dump(
-                mode="json"
-            )
-            output["selected_prompt_fields"] = list(rem_fields)
-            output["cartography_context_hash"] = cartography_context_identity(
-                current.current_hypothesis,
-                current.hypothesis_card,
-                active_cat,
-                current.simulation_settings,
-                all_restricted,
+        else:
+            self.output["quarantined_fields"] = list(
+                self.current.quarantined_fields or []
             )
 
-    if eval_passed and not evaluation_failed:
-        output["workflow_mode"] = "exploitation"
-        parent_cand = latest_exp.candidate or current.candidate
-        if parent_cand:
-            output["parent_candidate"] = (
-                parent_cand.model_dump(mode="json")
-                if hasattr(parent_cand, "model_dump")
-                else cast(dict[str, Any], parent_cand)
+        if (
+            self.current.data_cartography_contract is not None
+            and self.current.current_hypothesis is not None
+        ):
+            from brain_research.application.cartography_context import (
+                cartography_context_identity,
             )
-    return output
+            from brain_research.domain.alpha import resolve_active_catalog
+
+            self.active_cat = resolve_active_catalog(self.current.catalog)
+            self.all_restricted = [
+                *self.updated_excluded_fields,
+                *self.output["quarantined_fields"],
+            ]
+            self.restricted_lower = {
+                str(f).casefold() for f in self.all_restricted if f
+            }
+            self.rem_fields = [
+                f
+                for f in self.current.data_cartography_contract.final_selected_fields
+                if f in self.active_cat.field_names
+                and f.casefold() not in self.restricted_lower
+            ]
+            self.updated_mappings = [
+                m.model_copy(
+                    update={
+                        "selected_fields": [
+                            f for f in m.selected_fields if f in self.rem_fields
+                        ]
+                    }
+                )
+                for m in self.current.data_cartography_contract.mapped_concepts
+            ]
+            if self.rem_fields and all(
+                m.selected_fields for m in self.updated_mappings
+            ):
+                self.updated_contract = self.current.data_cartography_contract.model_copy(
+                    update={
+                        "final_selected_fields": self.rem_fields,
+                        "mapped_concepts": self.updated_mappings,
+                        "field_specifications": {
+                            k: v
+                            for k, v in self.current.data_cartography_contract.field_specifications.items()
+                            if k in self.rem_fields
+                        },
+                    }
+                )
+                self.output["data_cartography_contract"] = (
+                    self.updated_contract.model_dump(mode="json")
+                )
+                self.output["selected_prompt_fields"] = list(self.rem_fields)
+                self.output["cartography_context_hash"] = cartography_context_identity(
+                    self.current.current_hypothesis,
+                    self.current.hypothesis_card,
+                    self.active_cat,
+                    self.current.simulation_settings,
+                    self.all_restricted,
+                )
+
+        if self.eval_passed and not self.evaluation_failed:
+            self.output["workflow_mode"] = "exploitation"
+            self.parent_cand = self.latest_exp.candidate or self.current.candidate
+            if self.parent_cand:
+                self.output["parent_candidate"] = (
+                    self.parent_cand.model_dump(mode="json")
+                    if hasattr(self.parent_cand, "model_dump")
+                    else cast(dict[str, Any], self.parent_cand)
+                )
+        return self.output
+
+
+def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> GraphState:
+    return _AnalyzeStage(generator).run(state)
 
 
 def _analyze_node(
