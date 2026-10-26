@@ -319,7 +319,7 @@ def test_agentic_provider_turn_records_actual_messages_tools_and_usage(
     import httpx
 
     from brain_research.application.llm import OpenAICompatibleClient
-    from brain_research.application.tracing import LangfuseTracer
+    from brain_research.application.tracing_core import LangfuseTracer
     from brain_research.config import Settings
 
     observations = []

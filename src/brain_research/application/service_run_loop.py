@@ -10,7 +10,7 @@ from uuid import uuid4
 from brain_research.application.planner import (
     select_optimal_universe,
 )
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import RunStatus
 from brain_research.graph.state import GraphStateModel

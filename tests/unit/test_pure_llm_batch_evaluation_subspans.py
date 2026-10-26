@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate, CandidateSimulation
 from brain_research.domain.models_core import ExternalOperationStatus

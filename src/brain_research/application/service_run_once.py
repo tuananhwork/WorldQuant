@@ -22,7 +22,7 @@ from brain_research.application.planner import (
     select_optimal_universe,
 )
 from brain_research.application.promotion import PromotionService
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.evaluation import EvaluationPolicy

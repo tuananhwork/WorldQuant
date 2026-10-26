@@ -3,12 +3,12 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from brain_research.application.tracing import (
-    LangfuseTracer,
     compute_model_cost,
-    trace_context_for_state,
     traced_graph_node,
     traced_graph_route,
 )
+from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_generation import trace_context_for_state
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import RunStatus
@@ -40,7 +40,7 @@ def test_trace_context_for_state_extraction():
 
 
 def test_trace_context_fallback_when_parent_span_inactive_or_missing():
-    from brain_research.application.tracing import _observation_trace_context
+    from brain_research.application.tracing_generation import _observation_trace_context
 
     # Dict without parent_span_id should safely return TraceContext with trace_id only
     ctx = _observation_trace_context({"trace_id": "trace-999"})

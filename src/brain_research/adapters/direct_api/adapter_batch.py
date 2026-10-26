@@ -19,7 +19,8 @@ from brain_research.application.contracts import (
     BrowserContractError,
     BrowserOperationTimeoutError,
 )
-from brain_research.application.tracing import LangfuseTracer, get_active_trace_context
+from brain_research.application.tracing import get_active_trace_context
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,

@@ -91,7 +91,7 @@ def test_traced_node_logs_full_input_and_merged_output(monkeypatch, tmp_path) ->
 def test_trace_iteration_logs_without_langfuse(monkeypatch, tmp_path) -> None:
     monkeypatch.setenv("RUN_FILE_LOGGING_ENABLED", "true")
     import brain_research.application.run_logging as logging_module
-    from brain_research.application.tracing import LangfuseTracer
+    from brain_research.application.tracing_core import LangfuseTracer
 
     monkeypatch.setattr(
         logging_module.Path,

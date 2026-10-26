@@ -11,7 +11,7 @@ from brain_research.application.contracts import (
 from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     default_catalog,

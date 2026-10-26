@@ -13,7 +13,7 @@ from pydantic import SecretStr
 
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.agents.browser_agent import BrowserAgent
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationRequest, SimulationResult

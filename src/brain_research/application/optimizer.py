@@ -17,7 +17,7 @@ from brain_research.application.optimizer_support import (
 )
 from brain_research.application.optimizer_variants import _OptimizeRunVariants
 from brain_research.application.routing_policy import only_wq_checks_failed
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,

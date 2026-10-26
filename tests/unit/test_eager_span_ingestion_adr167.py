@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock
 
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 
 

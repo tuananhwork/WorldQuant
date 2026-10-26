@@ -6,11 +6,13 @@ from typing import Any
 from unittest.mock import MagicMock, call, patch
 
 from brain_research.application.tracing import (
-    _ACTIVE_TRACE_CONTEXT,
-    LangfuseTracer,
     _extract_node_input_summary,
     _extract_node_output_summary,
     traced_graph_node,
+)
+from brain_research.application.tracing_core import (
+    _ACTIVE_TRACE_CONTEXT,
+    LangfuseTracer,
 )
 from brain_research.graph.state import GraphState
 

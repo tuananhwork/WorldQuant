@@ -14,7 +14,8 @@ from typing import Any, Generic, TypeVar
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from brain_research.application.tracing import LangfuseTracer, compute_model_cost
+from brain_research.application.tracing import compute_model_cost
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.llm_contracts.base import StepResult
 

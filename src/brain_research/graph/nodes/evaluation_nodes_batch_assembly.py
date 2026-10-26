@@ -8,9 +8,7 @@ import uuid
 from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
-from brain_research.application.tracing import (
-    LangfuseTracer,
-)
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.evaluation import (
     evaluate_simulation,
 )

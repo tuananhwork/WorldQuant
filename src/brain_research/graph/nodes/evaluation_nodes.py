@@ -11,10 +11,8 @@ from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.generation import (
     AlphaGenerator,
 )
-from brain_research.application.tracing import (
-    LangfuseTracer,
-    get_active_trace_context,
-)
+from brain_research.application.tracing import get_active_trace_context
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import (
     default_catalog,
 )

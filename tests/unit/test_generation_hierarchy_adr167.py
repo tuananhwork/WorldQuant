@@ -2,11 +2,11 @@ import io
 from contextlib import redirect_stdout
 from unittest.mock import MagicMock
 
-from brain_research.application.tracing import (
+from brain_research.application.tracing_core import (
     _ACTIVE_GENERATION_MANAGER,
-    GenerationSpanManager,
     LangfuseTracer,
 )
+from brain_research.application.tracing_generation import GenerationSpanManager
 from brain_research.config import Settings
 from scripts.observe_trace import print_summary
 

@@ -111,14 +111,12 @@ from brain_research.application.promotion import PromotionService as PromotionSe
 from brain_research.application.robustness import RobustnessService as RobustnessService
 from brain_research.application.submission import SubmissionService as SubmissionService
 from brain_research.application.tracing import (
-    LangfuseTracer as LangfuseTracer,
-)
-from brain_research.application.tracing import (
     traced_graph_node as traced_graph_node,
 )
 from brain_research.application.tracing import (
     traced_graph_route as traced_graph_route,
 )
+from brain_research.application.tracing_core import LangfuseTracer as LangfuseTracer
 from brain_research.config import Settings as Settings
 from brain_research.domain.alpha import (
     BrainCatalog as BrainCatalog,

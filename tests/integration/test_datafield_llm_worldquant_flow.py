@@ -15,7 +15,7 @@ from brain_research.application.contracts import BrowserContractError
 from brain_research.application.evaluation import EvaluationPolicy
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.alpha import (
     BrainCatalog,

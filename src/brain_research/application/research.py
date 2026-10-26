@@ -25,7 +25,7 @@ from brain_research.application.sources import (
     extract_economic_hypothesis,
     extract_thematic_evidence,
 )
-from brain_research.application.tracing import LangfuseTracer
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.research import (

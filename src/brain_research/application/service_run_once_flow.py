@@ -18,7 +18,8 @@ from brain_research.application.service_base import _AutonomousRunServiceBase
 from brain_research.application.service_run_once import (
     _RunOnceExecution,
 )
-from brain_research.application.tracing import LangfuseTracer, trace_context_for_state
+from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_generation import trace_context_for_state
 from brain_research.domain.ledger import LedgerEntry, LedgerEventType
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import (

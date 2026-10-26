@@ -5,9 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, cast
 
-from brain_research.application.tracing import (
-    LangfuseTracer,
-)
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import load_settings
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import CandidateExperiment, ExperimentDecision

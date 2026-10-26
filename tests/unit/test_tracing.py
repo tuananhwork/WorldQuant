@@ -7,11 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from brain_research.application.tracing import (
-    LangfuseTracer,
-    traced_graph_node,
-    traced_graph_route,
-)
+from brain_research.application.tracing import traced_graph_node, traced_graph_route
+from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.graph.state import GraphState, initial_state
 
