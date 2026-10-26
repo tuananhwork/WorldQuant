@@ -16,6 +16,7 @@ from brain_research.application.routing_policy import (
 from brain_research.application.tracing import (
     LangfuseTracer,
 )
+from brain_research.config import load_settings
 from brain_research.domain.manager import (
     ResearchAction,
 )
@@ -987,7 +988,8 @@ class _PersistMemoryStage:
                 )
                 or (
                     self.current.submission.self_correlation is not None
-                    and self.current.submission.self_correlation >= 0.70
+                    and self.current.submission.self_correlation
+                    >= load_settings().evaluation_max_correlation
                 )
             )
             if self.is_self_corr:

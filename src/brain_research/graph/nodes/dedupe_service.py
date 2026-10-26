@@ -20,6 +20,7 @@ from typing import Any
 
 from brain_research.application.context_compiler import bound_excluded_expressions
 from brain_research.application.pipeline_contracts import semantic_signature
+from brain_research.config import load_settings
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
@@ -255,7 +256,7 @@ class CandidateDeduper:
             check_in_memory_decorrelation,
         )
 
-        max_jaccard = 0.60
+        max_jaccard = load_settings().presim_max_jaccard_overlap
         if self.current.evaluation_policy:
             pol_jaccard = getattr(
                 self.current.evaluation_policy, "max_self_correlation", None
@@ -322,7 +323,7 @@ class CandidateDeduper:
         is_decorr, corr_id, sim_val = self._check_submitted_decorrelation(cand)
         if not is_decorr:
             logger.info(
-                "Pre-simulation decorrelation rejected candidate %s: Jaccard=%.2f > 0.60 with submitted alpha %s",
+                "Pre-simulation decorrelation rejected candidate %s: Jaccard=%.2f exceeds the pre-simulation overlap limit with submitted alpha %s",
                 cand.candidate_id,
                 sim_val,
                 corr_id,

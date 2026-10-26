@@ -25,6 +25,7 @@ from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
 from brain_research.application.tracing import LangfuseTracer
+from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
     default_catalog,
@@ -534,6 +535,7 @@ class _RobustnessStage:
     def __init__(self, browser: Any, service: Any) -> None:
         self.browser = browser
         self.service = service
+        self.settings = load_settings()
         self.base_sharpe: float = 0.0
         self.early_stopped = False
         self.current_passed = False
@@ -662,13 +664,14 @@ class _RobustnessStage:
             return True
 
         # ADR-196: Adaptive Robustness Early-Stopping
-        # When mathematical threshold (pass_rate >= 60%) is no longer reachable,
-        # stop early to avoid wasting WorldQuant API simulations.
+        # When mathematical threshold (pass rate below Settings.robustness_min_pass_rate) is no longer reachable,
+        # stop early to avoid wasting WorldQuant API simulations (min_pass_rate from Settings).
         self.failed_tests = sum(
             1 for e in self.experiments if e.evaluation and not e.evaluation.passed
         )
         self.max_allowed_fails = math.floor(
-            len(self.robustness_variants) * (1.0 - 0.60)
+            len(self.robustness_variants)
+            * (1.0 - self.settings.robustness_min_pass_rate)
         )
         if (
             len(self.robustness_variants) >= 4
@@ -690,8 +693,11 @@ class _RobustnessStage:
         if self.current.evaluation_policy and self.base_sharpe > 0:
             self.rob_eval_policy = self.current.evaluation_policy.model_copy(
                 update={
-                    "min_sharpe": max(0.60, self.base_sharpe * (1.0 - 0.30)),
-                    "min_fitness": 0.50,
+                    "min_sharpe": max(
+                        self.settings.robustness_min_sharpe_floor,
+                        self.base_sharpe * self.settings.robustness_sharpe_retention,
+                    ),
+                    "min_fitness": self.settings.robustness_min_fitness,
                 }
             )
         self.eval_dec = evaluate_simulation(
@@ -1047,9 +1053,6 @@ def _promotion_agent(
     return node
 
 
-_KNOWN_CORRELATION_THRESHOLD = 0.70
-
-
 def _known_correlation_block(
     current: GraphStateModel, candidate: AlphaCandidate
 ) -> GraphState | None:
@@ -1058,7 +1061,7 @@ def _known_correlation_block(
         return None
     memory = _research_memory_from_payload(current.research_memory)
     is_corr, max_corr, corr_id = memory.is_known_correlated(
-        candidate.expression, threshold=_KNOWN_CORRELATION_THRESHOLD
+        candidate.expression, threshold=load_settings().evaluation_max_correlation
     )
     if not is_corr:
         return None
@@ -1384,7 +1387,7 @@ class _BrowserSubmitStage:
                 self.max_jaccard = (
                     float(self.raw_jaccard)
                     if isinstance(self.raw_jaccard, (int, float))
-                    else 0.70
+                    else load_settings().evaluation_max_correlation
                 )
                 self.decorr = check_in_memory_decorrelation(
                     self.cand_fields,
@@ -1427,7 +1430,7 @@ class _BrowserSubmitStage:
                 self.max_corr_threshold = (
                     float(self.raw_max_corr)
                     if isinstance(self.raw_max_corr, (int, float))
-                    else 0.70
+                    else load_settings().evaluation_max_correlation
                 )
                 self.is_pnl_decorr, self.max_pnl_corr, self.corr_alpha_id = (
                     self.browser.check_candidate_decorrelation(
