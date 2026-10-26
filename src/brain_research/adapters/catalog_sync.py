@@ -283,6 +283,201 @@ def _map_recommended_operators(data_type: str, category: str) -> list[str]:
     return []
 
 
+class _CatalogDeltaCheck:
+    """Method-object form of `check_catalog_delta`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        http_client: httpx.Client | None,
+        auth_session: BrainAuthSession | None,
+        check_operators: bool,
+    ) -> None:
+        self.settings = settings
+        self.http_client = http_client
+        self.auth_session = auth_session
+        self.check_operators = check_operators
+
+    def run(self) -> CatalogDelta:
+        self.catalog_path = self.settings.artifact_root / "catalog_snapshot.json"
+        if not self.catalog_path.is_file():
+            self.alt_cat = (
+                self.settings.artifact_root / "fields" / "catalog_snapshot.json"
+            )
+            if self.alt_cat.is_file():
+                self.catalog_path = self.alt_cat
+        self._load_local_snapshot()
+
+        self.auth = self.auth_session or BrainAuthSession(self.settings)
+        self.client = self.http_client or httpx.Client(
+            timeout=self.settings.wqb_request_timeout_seconds
+        )
+        self.should_close_client = self.http_client is None
+
+        try:
+            self._fetch_summary()
+            self._collect_live_ids()
+
+            self.new_fields = sorted(self.live_ids - self.local_ids)
+            self.removed_fields = sorted(self.local_ids - self.live_ids)
+            self.now_iso = datetime.now(timezone.utc).isoformat()
+
+            # Optional operator delta check
+            self._diff_operators()
+
+            self._classify_delta()
+
+            return CatalogDelta(
+                status=self.status,
+                local_count=len(self.local_ids),
+                live_count=len(self.live_ids),
+                new_fields=self.new_fields,
+                removed_fields=self.removed_fields,
+                observed_at=self.now_iso,
+                local_operators_count=len(self.local_op_names),
+                live_operators_count=len(self.live_op_names)
+                if self.check_operators
+                else 0,
+                new_operators=self.new_operators,
+                removed_operators=self.removed_operators,
+            )
+        finally:
+            if self.should_close_client:
+                self.client.close()
+
+    def _load_local_snapshot(self) -> None:
+        """Load field and operator names from the local catalog snapshot."""
+        self.local_ids: set[str] = set()
+        self.local_op_names: set[str] = set()
+
+        if self.catalog_path.is_file():
+            try:
+                self.local_cat = BrainCatalog.model_validate_json(
+                    self.catalog_path.read_text(encoding="utf-8")
+                )
+                self.local_ids = {f.name for f in self.local_cat.fields}
+                self.local_op_names = {op.name for op in self.local_cat.operators}
+            except Exception as exc:
+                logger.warning(
+                    "Failed to parse local catalog snapshot for delta check: %s", exc
+                )
+
+        # Also inspect operators snapshot if present
+        self.cached_ops = load_operators_snapshot(self.settings, ttl_seconds=None)
+        if self.cached_ops is not None:
+            self.local_op_names.update(op.name for op in self.cached_ops[0])
+
+    def _fetch_summary(self) -> None:
+        """Fetch the live data-fields summary with auth renewal and rate-limit retries."""
+        self.cookie_header = self.auth.get_cookie_header(client=self.client)
+        self.headers = {
+            "Cookie": self.cookie_header,
+            "Accept": "application/json",
+            "User-Agent": "WorldQuantBrainResearch/0.2",
+        }
+        self.base = self.settings.wqb_api_base_url.rstrip("/")
+        self.url = self.base + "/data-fields/summary"
+        self.resp = None
+        for self.attempt in range(3):
+            self.resp = self.client.get(self.url, headers=self.headers)
+            if self.resp.status_code in {401, 403} and self.attempt == 0:
+                self.has_creds = bool(
+                    self.settings.wqb_email
+                    and self.settings.wqb_password
+                    and self.settings.wqb_email.get_secret_value().strip()
+                    and self.settings.wqb_password.get_secret_value().strip()
+                )
+                if self.has_creds:
+                    self.headers["Cookie"] = self.auth.get_cookie_header(
+                        force_refresh=True, client=self.client
+                    )
+                    continue
+            if self.resp.status_code == 429 and self.attempt < 2:
+                time.sleep(_rate_limit_delay(self.resp, 3.0 * (self.attempt + 1)))
+                continue
+            break
+
+        if self.resp is None:
+            raise BrowserContractError("No response received from /data-fields/summary")
+        if self.resp.status_code in {401, 403}:
+            raise BrowserAuthenticationRequiredError(
+                f"WorldQuant BRAIN authentication failed (HTTP {self.resp.status_code})"
+            )
+        if self.resp.status_code != 200:
+            raise BrowserContractError(
+                f"Failed to fetch /data-fields/summary (HTTP {self.resp.status_code}): {self.resp.text[:200]}"
+            )
+
+        self.summary_data = self.resp.json()
+
+    def _collect_live_ids(self) -> None:
+        """Collect live field ids from the summary payload."""
+        self.live_ids: set[str] = set()
+        if isinstance(self.summary_data, list):
+            for self.item in self.summary_data:
+                if (
+                    isinstance(self.item, dict)
+                    and "id" in self.item
+                    and isinstance(self.item["id"], str)
+                ):
+                    self.live_ids.add(self.item["id"].strip())
+                elif isinstance(self.item, str):
+                    self.live_ids.add(self.item.strip())
+        elif isinstance(self.summary_data, dict):
+            self.dict_items = (
+                self.summary_data.get("results") or self.summary_data.get("data") or []
+            )
+            if isinstance(self.dict_items, list):
+                for self.item in self.dict_items:
+                    if isinstance(self.item, dict) and "id" in self.item:
+                        self.live_ids.add(str(self.item["id"]).strip())
+
+    def _diff_operators(self) -> None:
+        """Diff the live operator names against the local ones."""
+        self.live_op_names: set[str] = set()
+        self.new_operators: list[str] = []
+        self.removed_operators: list[str] = []
+
+        if self.check_operators:
+            try:
+                self.resp_ops = self.client.get(
+                    f"{self.base}/operators", headers=self.headers
+                )
+                if self.resp_ops.status_code == 200:
+                    self.ops_raw = self.resp_ops.json()
+                    if isinstance(self.ops_raw, list):
+                        for self.item in self.ops_raw:
+                            if isinstance(self.item, dict) and "name" in self.item:
+                                self.live_op_names.add(str(self.item["name"]).strip())
+                            elif isinstance(self.item, str):
+                                self.live_op_names.add(self.item.strip())
+                    self.new_operators = sorted(
+                        self.live_op_names - self.local_op_names
+                    )
+                    self.removed_operators = sorted(
+                        self.local_op_names - self.live_op_names
+                    )
+            except Exception as exc:
+                logger.warning("Failed to check operators delta: %s", exc)
+
+    def _classify_delta(self) -> None:
+        """Classify the catalog delta status."""
+        self.status: Literal[
+            "UP_TO_DATE",
+            "NEW_FIELDS_AVAILABLE",
+            "LOCAL_ONLY",
+            "NEW_OPERATORS_AVAILABLE",
+        ]
+        if not self.live_ids and self.local_ids:
+            self.status = "LOCAL_ONLY"
+        elif self.new_fields:
+            self.status = "NEW_FIELDS_AVAILABLE"
+        elif self.new_operators:
+            self.status = "NEW_OPERATORS_AVAILABLE"
+        else:
+            self.status = "UP_TO_DATE"
+
+
 def check_catalog_delta(
     settings: Settings,
     *,
@@ -291,149 +486,269 @@ def check_catalog_delta(
     check_operators: bool = False,
 ) -> CatalogDelta:
     """Inspect whether the live WorldQuant platform exposes new fields without paging."""
-    catalog_path = settings.artifact_root / "catalog_snapshot.json"
-    if not catalog_path.is_file():
-        alt_cat = settings.artifact_root / "fields" / "catalog_snapshot.json"
-        if alt_cat.is_file():
-            catalog_path = alt_cat
-    local_ids: set[str] = set()
-    local_op_names: set[str] = set()
+    return _CatalogDeltaCheck(
+        settings=settings,
+        http_client=http_client,
+        auth_session=auth_session,
+        check_operators=check_operators,
+    ).run()
 
-    if catalog_path.is_file():
+
+class _RichCatalogSync:
+    """Method-object form of `sync_rich_catalog`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        http_client: httpx.Client | None,
+        auth_session: BrainAuthSession | None,
+        delay_seconds: float,
+        max_retries: int,
+        force_refresh_operators: bool,
+        progress_callback: Callable[[int, int, int], None] | None,
+    ) -> None:
+        self.settings = settings
+        self.http_client = http_client
+        self.auth_session = auth_session
+        self.delay_seconds = delay_seconds
+        self.max_retries = max_retries
+        self.force_refresh_operators = force_refresh_operators
+        self.progress_callback = progress_callback
+
+    def run(self) -> BrainCatalog:
+        self.auth = self.auth_session or BrainAuthSession(self.settings)
+        self.client = self.http_client or httpx.Client(
+            timeout=self.settings.wqb_request_timeout_seconds
+        )
+        self.should_close_client = self.http_client is None
+
         try:
-            local_cat = BrainCatalog.model_validate_json(
-                catalog_path.read_text(encoding="utf-8")
+            self.cookie_header = self.auth.get_cookie_header(client=self.client)
+            self.headers = {
+                "Cookie": self.cookie_header,
+                "Accept": "application/json",
+                "User-Agent": "WorldQuantBrainResearch/0.2",
+            }
+            self.base = self.settings.wqb_api_base_url.rstrip("/")
+
+            # 1. Fetch operators (local-first via sync_operators with TTL/force refresh)
+            self.operators = sync_operators(
+                self.settings,
+                http_client=self.client,
+                auth_session=self.auth,
+                force_refresh=self.force_refresh_operators,
             )
-            local_ids = {f.name for f in local_cat.fields}
-            local_op_names = {op.name for op in local_cat.operators}
-        except Exception as exc:
-            logger.warning(
-                "Failed to parse local catalog snapshot for delta check: %s", exc
-            )
 
-    # Also inspect operators snapshot if present
-    cached_ops = load_operators_snapshot(settings, ttl_seconds=None)
-    if cached_ops is not None:
-        local_op_names.update(op.name for op in cached_ops[0])
+            # 2. Paged fetch of rich data fields
+            self.page_limit = 50
+            self.offset = 0
+            self.total_count = None
+            self.all_fields_dict: dict[str, CatalogField] = {}
+            self.page_num = 0
 
-    auth = auth_session or BrainAuthSession(settings)
-    client = http_client or httpx.Client(timeout=settings.wqb_request_timeout_seconds)
-    should_close_client = http_client is None
-
-    try:
-        cookie_header = auth.get_cookie_header(client=client)
-        headers = {
-            "Cookie": cookie_header,
-            "Accept": "application/json",
-            "User-Agent": "WorldQuantBrainResearch/0.2",
-        }
-        base = settings.wqb_api_base_url.rstrip("/")
-        url = base + "/data-fields/summary"
-        resp = None
-        for attempt in range(3):
-            resp = client.get(url, headers=headers)
-            if resp.status_code in {401, 403} and attempt == 0:
-                has_creds = bool(
-                    settings.wqb_email
-                    and settings.wqb_password
-                    and settings.wqb_email.get_secret_value().strip()
-                    and settings.wqb_password.get_secret_value().strip()
+            while self.total_count is None or self.offset < self.total_count:
+                self.page_num += 1
+                self.url: str = (
+                    f"{self.base}/data-fields?"
+                    f"delay=1&instrumentType=EQUITY&limit={self.page_limit}&offset={self.offset}"
+                    f"&region=USA&universe=TOP3000"
                 )
-                if has_creds:
-                    headers["Cookie"] = auth.get_cookie_header(
-                        force_refresh=True, client=client
+
+                # Retry loop for rate limits
+                self._request_page()
+
+                if self.total_count is None:
+                    self.total_count = self.data.get("count", 0)
+
+                self.results = self.data.get("results", [])
+                if not self.results:
+                    break
+
+                for self.item in self.results:
+                    if self._ingest_item():
+                        break
+
+                self.offset += len(self.results)
+                if self.progress_callback:
+                    self.progress_callback(
+                        len(self.all_fields_dict),
+                        self.total_count or len(self.all_fields_dict),
+                        self.page_num,
                     )
-                    continue
-            if resp.status_code == 429 and attempt < 2:
-                time.sleep(_rate_limit_delay(resp, 3.0 * (attempt + 1)))
+
+                # Polite pacing between pages
+                if self.offset < (self.total_count or 0):
+                    time.sleep(self.delay_seconds)
+
+            if not self.all_fields_dict:
+                raise BrowserContractError("No fields were fetched from /data-fields")
+
+            self.rich_fields = [
+                self.all_fields_dict[k] for k in sorted(self.all_fields_dict)
+            ]
+            self.catalog = BrainCatalog(
+                catalog_version=f"live-rich-{datetime.now(timezone.utc).date().isoformat()}",
+                fields=self.rich_fields,
+                operators=self.operators,
+                settings={"language": "FASTEXPR"},
+            )
+
+            # Atomic write to catalog snapshot
+            self._persist_catalog()
+
+            logger.info(
+                "Successfully synced rich catalog: %d fields, %d operators saved to %s",
+                len(self.rich_fields),
+                len(self.operators),
+                self.cache_path,
+            )
+            return self.catalog
+        finally:
+            if self.should_close_client:
+                self.client.close()
+
+    def _ingest_item(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        self.name = str(self.item.get("id", "")).strip()
+        if not self.name:
+            return False
+
+        self.desc = str(self.item.get("description", "")).strip()[:256]
+        self.cat_raw = self.item.get("category")
+        if isinstance(self.cat_raw, dict):
+            self.cat_name = str(self.cat_raw.get("name", "unknown")).strip()
+        elif isinstance(self.cat_raw, str):
+            self.cat_name = self.cat_raw.strip()
+        else:
+            self.cat_name = "unknown"
+
+        self.dtype_raw = str(self.item.get("type", "unknown")).strip()
+        self.data_type = self.dtype_raw.lower() if self.dtype_raw else "unknown"
+        self.ops = _map_recommended_operators(self.data_type, self.cat_name)
+
+        self.raw_ds = self.item.get("dataset")
+        self.dataset_name = (
+            str(self.raw_ds.get("name", "")).strip()
+            if isinstance(self.raw_ds, dict)
+            else str(self.item.get("dataset_name", "")).strip()
+        )
+        self.ds_id = (
+            self.raw_ds.get("id")
+            if isinstance(self.raw_ds, dict)
+            else self.item.get("dataset_id")
+        )
+        self.raw_sub = self.item.get("subcategory")
+        self.sub_id = (
+            (self.raw_sub.get("name") or self.raw_sub.get("id"))
+            if isinstance(self.raw_sub, dict)
+            else self.item.get("subcategory")
+        )
+        self.region_val = self.item.get("region")
+        self.univ_val = self.item.get("universe")
+        self.delay_val = None
+        if self.item.get("delay") is not None:
+            try:
+                self.delay_val = int(self.item["delay"])
+            except ValueError, TypeError:
+                self.delay_val = None
+        self.cov_val = None
+        if self.item.get("coverage") is not None:
+            try:
+                self.cov_val = float(self.item["coverage"])
+            except ValueError, TypeError:
+                self.cov_val = None
+        self.dcov_val = None
+        self.raw_dcov = self.item.get("dateCoverage") or self.item.get("date_coverage")
+        if self.raw_dcov is not None:
+            try:
+                self.dcov_val = float(self.raw_dcov)
+            except ValueError, TypeError:
+                self.dcov_val = None
+        self.raw_licensed = self.item.get(
+            "isLicensed", self.item.get("is_licensed", True)
+        )
+        self.licensed = (
+            self.raw_licensed
+            if isinstance(self.raw_licensed, bool)
+            else str(self.raw_licensed).lower() not in {"0", "false", "no"}
+        )
+
+        self.all_fields_dict[self.name] = CatalogField(
+            name=self.name,
+            field_name=self.name,
+            category=self.cat_name or "unknown",
+            description=self.desc,
+            data_type=self.data_type or "unknown",
+            recommended_operators=self.ops,
+            dataset_id=str(self.ds_id) if self.ds_id else None,
+            subcategory=str(self.sub_id) if self.sub_id else None,
+            region=str(self.region_val) if self.region_val else None,
+            universe=str(self.univ_val) if self.univ_val else None,
+            delay=self.delay_val,
+            coverage=self.cov_val,
+            date_coverage=self.dcov_val,
+            is_event=_is_event_like_metadata(
+                self.data_type,
+                category=self.cat_name,
+                dataset=self.dataset_name,
+            ),
+            metadata_status="authoritative",
+            is_licensed=self.licensed,
+        )
+        return False
+
+    def _request_page(self) -> None:
+        """Request one data-fields page with rate-limit and 5xx retries."""
+        self.resp = None
+        for self.attempt in range(self.max_retries):
+            try:
+                self.resp = self.client.get(self.url, headers=self.headers)
+            except httpx.RequestError as exc:
+                if self.attempt == self.max_retries - 1:
+                    raise BrowserContractError(
+                        f"Network error fetching data-fields offset {self.offset}: {exc}"
+                    ) from exc
+                time.sleep(2.0 * (self.attempt + 1))
                 continue
+
+            if self.resp.status_code == 429:
+                self.backoff = _rate_limit_delay(self.resp, 5.0 * (self.attempt + 1))
+                logger.warning(
+                    "Rate limit (429) hit on page %d (offset %d). Sleeping %.1fs...",
+                    self.page_num,
+                    self.offset,
+                    self.backoff,
+                )
+                time.sleep(self.backoff)
+                continue
+
+            if self.resp.status_code in {500, 502, 503, 504}:
+                time.sleep(2.0 * (self.attempt + 1))
+                continue
+
             break
 
-        if resp is None:
-            raise BrowserContractError("No response received from /data-fields/summary")
-        if resp.status_code in {401, 403}:
-            raise BrowserAuthenticationRequiredError(
-                f"WorldQuant BRAIN authentication failed (HTTP {resp.status_code})"
-            )
-        if resp.status_code != 200:
+        if self.resp is None or self.resp.status_code != 200:
+            self.code = self.resp.status_code if self.resp else "NO_RESPONSE"
             raise BrowserContractError(
-                f"Failed to fetch /data-fields/summary (HTTP {resp.status_code}): {resp.text[:200]}"
+                f"Failed to fetch data fields page {self.page_num} (HTTP {self.code})"
             )
+        self.data = self.resp.json()
 
-        summary_data = resp.json()
-        live_ids: set[str] = set()
-        if isinstance(summary_data, list):
-            for item in summary_data:
-                if (
-                    isinstance(item, dict)
-                    and "id" in item
-                    and isinstance(item["id"], str)
-                ):
-                    live_ids.add(item["id"].strip())
-                elif isinstance(item, str):
-                    live_ids.add(item.strip())
-        elif isinstance(summary_data, dict):
-            dict_items = summary_data.get("results") or summary_data.get("data") or []
-            if isinstance(dict_items, list):
-                for item in dict_items:
-                    if isinstance(item, dict) and "id" in item:
-                        live_ids.add(str(item["id"]).strip())
-
-        new_fields = sorted(live_ids - local_ids)
-        removed_fields = sorted(local_ids - live_ids)
-        now_iso = datetime.now(timezone.utc).isoformat()
-
-        # Optional operator delta check
-        live_op_names: set[str] = set()
-        new_operators: list[str] = []
-        removed_operators: list[str] = []
-
-        if check_operators:
-            try:
-                resp_ops = client.get(f"{base}/operators", headers=headers)
-                if resp_ops.status_code == 200:
-                    ops_raw = resp_ops.json()
-                    if isinstance(ops_raw, list):
-                        for item in ops_raw:
-                            if isinstance(item, dict) and "name" in item:
-                                live_op_names.add(str(item["name"]).strip())
-                            elif isinstance(item, str):
-                                live_op_names.add(item.strip())
-                    new_operators = sorted(live_op_names - local_op_names)
-                    removed_operators = sorted(local_op_names - live_op_names)
-            except Exception as exc:
-                logger.warning("Failed to check operators delta: %s", exc)
-
-        status: Literal[
-            "UP_TO_DATE",
-            "NEW_FIELDS_AVAILABLE",
-            "LOCAL_ONLY",
-            "NEW_OPERATORS_AVAILABLE",
-        ]
-        if not live_ids and local_ids:
-            status = "LOCAL_ONLY"
-        elif new_fields:
-            status = "NEW_FIELDS_AVAILABLE"
-        elif new_operators:
-            status = "NEW_OPERATORS_AVAILABLE"
-        else:
-            status = "UP_TO_DATE"
-
-        return CatalogDelta(
-            status=status,
-            local_count=len(local_ids),
-            live_count=len(live_ids),
-            new_fields=new_fields,
-            removed_fields=removed_fields,
-            observed_at=now_iso,
-            local_operators_count=len(local_op_names),
-            live_operators_count=len(live_op_names) if check_operators else 0,
-            new_operators=new_operators,
-            removed_operators=removed_operators,
-        )
-    finally:
-        if should_close_client:
-            client.close()
+    def _persist_catalog(self) -> None:
+        """Atomically persist the catalog snapshot and prune stale field dumps."""
+        self.cat_json = self.catalog.model_dump_json()
+        self.cache_path = self.settings.artifact_root / "catalog_snapshot.json"
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self.tmp_path = self.cache_path.with_suffix(".json.tmp")
+        self.tmp_path.write_text(self.cat_json, encoding="utf-8")
+        self.tmp_path.replace(self.cache_path)
+        self.fields_dir = self.settings.artifact_root / "fields"
+        if self.fields_dir.is_dir():
+            self.sub_cache = self.fields_dir / "catalog_snapshot.json"
+            self.sub_tmp = self.sub_cache.with_suffix(".json.tmp")
+            self.sub_tmp.write_text(self.cat_json, encoding="utf-8")
+            self.sub_tmp.replace(self.sub_cache)
 
 
 def sync_rich_catalog(
@@ -447,214 +762,12 @@ def sync_rich_catalog(
     progress_callback: Callable[[int, int, int], None] | None = None,
 ) -> BrainCatalog:
     """Manually page through WorldQuant /data-fields to build a comprehensive rich snapshot."""
-    auth = auth_session or BrainAuthSession(settings)
-    client = http_client or httpx.Client(timeout=settings.wqb_request_timeout_seconds)
-    should_close_client = http_client is None
-
-    try:
-        cookie_header = auth.get_cookie_header(client=client)
-        headers = {
-            "Cookie": cookie_header,
-            "Accept": "application/json",
-            "User-Agent": "WorldQuantBrainResearch/0.2",
-        }
-        base = settings.wqb_api_base_url.rstrip("/")
-
-        # 1. Fetch operators (local-first via sync_operators with TTL/force refresh)
-        operators = sync_operators(
-            settings,
-            http_client=client,
-            auth_session=auth,
-            force_refresh=force_refresh_operators,
-        )
-
-        # 2. Paged fetch of rich data fields
-        page_limit = 50
-        offset = 0
-        total_count = None
-        all_fields_dict: dict[str, CatalogField] = {}
-        page_num = 0
-
-        while total_count is None or offset < total_count:
-            page_num += 1
-            url = (
-                f"{base}/data-fields?"
-                f"delay=1&instrumentType=EQUITY&limit={page_limit}&offset={offset}"
-                f"&region=USA&universe=TOP3000"
-            )
-
-            # Retry loop for rate limits
-            resp = None
-            for attempt in range(max_retries):
-                try:
-                    resp = client.get(url, headers=headers)
-                except httpx.RequestError as exc:
-                    if attempt == max_retries - 1:
-                        raise BrowserContractError(
-                            f"Network error fetching data-fields offset {offset}: {exc}"
-                        ) from exc
-                    time.sleep(2.0 * (attempt + 1))
-                    continue
-
-                if resp.status_code == 429:
-                    backoff = _rate_limit_delay(resp, 5.0 * (attempt + 1))
-                    logger.warning(
-                        "Rate limit (429) hit on page %d (offset %d). Sleeping %.1fs...",
-                        page_num,
-                        offset,
-                        backoff,
-                    )
-                    time.sleep(backoff)
-                    continue
-
-                if resp.status_code in {500, 502, 503, 504}:
-                    time.sleep(2.0 * (attempt + 1))
-                    continue
-
-                break
-
-            if resp is None or resp.status_code != 200:
-                code = resp.status_code if resp else "NO_RESPONSE"
-                raise BrowserContractError(
-                    f"Failed to fetch data fields page {page_num} (HTTP {code})"
-                )
-
-            data = resp.json()
-            if total_count is None:
-                total_count = data.get("count", 0)
-
-            results = data.get("results", [])
-            if not results:
-                break
-
-            for item in results:
-                name = str(item.get("id", "")).strip()
-                if not name:
-                    continue
-
-                desc = str(item.get("description", "")).strip()[:256]
-                cat_raw = item.get("category")
-                if isinstance(cat_raw, dict):
-                    cat_name = str(cat_raw.get("name", "unknown")).strip()
-                elif isinstance(cat_raw, str):
-                    cat_name = cat_raw.strip()
-                else:
-                    cat_name = "unknown"
-
-                dtype_raw = str(item.get("type", "unknown")).strip()
-                data_type = dtype_raw.lower() if dtype_raw else "unknown"
-                ops = _map_recommended_operators(data_type, cat_name)
-
-                raw_ds = item.get("dataset")
-                dataset_name = (
-                    str(raw_ds.get("name", "")).strip()
-                    if isinstance(raw_ds, dict)
-                    else str(item.get("dataset_name", "")).strip()
-                )
-                ds_id = (
-                    raw_ds.get("id")
-                    if isinstance(raw_ds, dict)
-                    else item.get("dataset_id")
-                )
-                raw_sub = item.get("subcategory")
-                sub_id = (
-                    (raw_sub.get("name") or raw_sub.get("id"))
-                    if isinstance(raw_sub, dict)
-                    else item.get("subcategory")
-                )
-                region_val = item.get("region")
-                univ_val = item.get("universe")
-                delay_val = None
-                if item.get("delay") is not None:
-                    try:
-                        delay_val = int(item["delay"])
-                    except ValueError, TypeError:
-                        delay_val = None
-                cov_val = None
-                if item.get("coverage") is not None:
-                    try:
-                        cov_val = float(item["coverage"])
-                    except ValueError, TypeError:
-                        cov_val = None
-                dcov_val = None
-                raw_dcov = item.get("dateCoverage") or item.get("date_coverage")
-                if raw_dcov is not None:
-                    try:
-                        dcov_val = float(raw_dcov)
-                    except ValueError, TypeError:
-                        dcov_val = None
-                raw_licensed = item.get("isLicensed", item.get("is_licensed", True))
-                licensed = (
-                    raw_licensed
-                    if isinstance(raw_licensed, bool)
-                    else str(raw_licensed).lower() not in {"0", "false", "no"}
-                )
-
-                all_fields_dict[name] = CatalogField(
-                    name=name,
-                    field_name=name,
-                    category=cat_name or "unknown",
-                    description=desc,
-                    data_type=data_type or "unknown",
-                    recommended_operators=ops,
-                    dataset_id=str(ds_id) if ds_id else None,
-                    subcategory=str(sub_id) if sub_id else None,
-                    region=str(region_val) if region_val else None,
-                    universe=str(univ_val) if univ_val else None,
-                    delay=delay_val,
-                    coverage=cov_val,
-                    date_coverage=dcov_val,
-                    is_event=_is_event_like_metadata(
-                        data_type,
-                        category=cat_name,
-                        dataset=dataset_name,
-                    ),
-                    metadata_status="authoritative",
-                    is_licensed=licensed,
-                )
-
-            offset += len(results)
-            if progress_callback:
-                progress_callback(
-                    len(all_fields_dict), total_count or len(all_fields_dict), page_num
-                )
-
-            # Polite pacing between pages
-            if offset < (total_count or 0):
-                time.sleep(delay_seconds)
-
-        if not all_fields_dict:
-            raise BrowserContractError("No fields were fetched from /data-fields")
-
-        rich_fields = [all_fields_dict[k] for k in sorted(all_fields_dict)]
-        catalog = BrainCatalog(
-            catalog_version=f"live-rich-{datetime.now(timezone.utc).date().isoformat()}",
-            fields=rich_fields,
-            operators=operators,
-            settings={"language": "FASTEXPR"},
-        )
-
-        # Atomic write to catalog snapshot
-        cat_json = catalog.model_dump_json()
-        cache_path = settings.artifact_root / "catalog_snapshot.json"
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = cache_path.with_suffix(".json.tmp")
-        tmp_path.write_text(cat_json, encoding="utf-8")
-        tmp_path.replace(cache_path)
-        fields_dir = settings.artifact_root / "fields"
-        if fields_dir.is_dir():
-            sub_cache = fields_dir / "catalog_snapshot.json"
-            sub_tmp = sub_cache.with_suffix(".json.tmp")
-            sub_tmp.write_text(cat_json, encoding="utf-8")
-            sub_tmp.replace(sub_cache)
-
-        logger.info(
-            "Successfully synced rich catalog: %d fields, %d operators saved to %s",
-            len(rich_fields),
-            len(operators),
-            cache_path,
-        )
-        return catalog
-    finally:
-        if should_close_client:
-            client.close()
+    return _RichCatalogSync(
+        settings=settings,
+        http_client=http_client,
+        auth_session=auth_session,
+        delay_seconds=delay_seconds,
+        max_retries=max_retries,
+        force_refresh_operators=force_refresh_operators,
+        progress_callback=progress_callback,
+    ).run()
