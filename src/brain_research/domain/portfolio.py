@@ -887,6 +887,258 @@ def compute_ast_similarity(expr1: str, expr2: str) -> float:
     return ASTDistanceCalculator.compute_similarity(expr1, expr2)
 
 
+class _DecorrelationCheck:
+    """Method-object form of `PortfolioManager.check_decorrelation`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "PortfolioManager") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        candidate: AlphaCandidate | str,
+        portfolio: Sequence[AlphaCandidate | str]
+        | dict[str, Sequence[float]]
+        | Sequence[dict[str, Any]]
+        | None = None,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        max_ast_similarity: float | None = None,
+        max_correlation_threshold: float | None = None,
+        signal_memory: SignalCorrelationMemory | None = None,
+    ) -> DecorrelationCheckResult:
+        self.candidate = candidate
+        self.portfolio = portfolio
+        self.candidate_returns = candidate_returns
+        self.existing_returns_map = existing_returns_map
+        self.max_ast_similarity = max_ast_similarity
+        self.max_correlation_threshold = max_correlation_threshold
+        self.signal_memory = signal_memory
+        self._resolve_candidate_and_thresholds()
+
+        self._collect_portfolio_items()
+
+        # --- Step 1 (Fast Pass) ---
+        early = self._check_ast_similarity()
+        if early is not None:
+            return early
+
+        # --- Step 2 (Detailed Pass) ---
+        self._measure_return_correlation()
+
+        early = self._reject_when_correlated()
+        if early is not None:
+            return early
+
+        return DecorrelationCheckResult(
+            candidate_id=self.cand_id,
+            is_decorrelated=True,
+            fast_pass_rejected=False,
+            max_ast_similarity=round(self.max_ast_sim, 4),
+            max_correlation=self.max_corr,
+            correlated_alpha_id=self.corr_alpha_id
+            if self.max_corr is not None
+            else self.fast_pass_matched_id,
+            reason="DECORRELATED",
+        )
+
+    def _resolve_candidate_and_thresholds(self) -> None:
+        """Resolve candidate identity, thresholds and the signal memory."""
+        self.cand_id = (
+            getattr(self.candidate, "candidate_id", "candidate")
+            if not isinstance(self.candidate, str)
+            else "candidate"
+        )
+        self.cand_expr = (
+            self.candidate.expression
+            if hasattr(self.candidate, "expression")
+            else str(self.candidate)
+        )
+
+        self.eff_ast_thresh = (
+            self.max_ast_similarity
+            if self.max_ast_similarity is not None
+            else self.owner.max_ast_similarity
+        )
+        self.eff_corr_thresh = (
+            self.max_correlation_threshold
+            if self.max_correlation_threshold is not None
+            else self.owner.max_correlation_threshold
+        )
+        self.mem = self.signal_memory or self.owner.signal_memory
+
+    def _collect_portfolio_items(self) -> None:
+        """Collect portfolio expressions and returns plus memorized signal vectors."""
+        self.port_items: list[tuple[str, str, Any]] = []
+        if isinstance(self.portfolio, dict):
+            for self.k, v in self.portfolio.items():
+                self.port_items.append((self.k, str(self.k), v))
+        elif self.portfolio is not None:
+            for self.i, self.item in enumerate(self.portfolio):
+                if isinstance(self.item, str):
+                    self.aid = f"port_alpha_{self.i}"
+                    self.expr = self.item
+                    self.rets = (
+                        (
+                            self.existing_returns_map.get(self.expr)
+                            or self.owner._returns_cache.get(self.expr)
+                        )
+                        if self.existing_returns_map
+                        else self.owner._returns_cache.get(self.expr)
+                    )
+                elif hasattr(self.item, "expression"):
+                    self.aid = getattr(
+                        self.item, "candidate_id", f"port_alpha_{self.i}"
+                    )
+                    self.expr = getattr(self.item, "expression")
+                    self.rets = getattr(self.item, "returns", None) or (
+                        self.existing_returns_map.get(self.expr)
+                        or self.existing_returns_map.get(self.aid)
+                        if self.existing_returns_map
+                        else self.owner._returns_cache.get(self.aid)
+                        or self.owner._returns_cache.get(self.expr)
+                    )
+                elif isinstance(self.item, dict):
+                    self.aid = str(
+                        self.item.get("candidate_id", f"port_alpha_{self.i}")
+                    )
+                    self.expr = str(self.item.get("expression", ""))
+                    self.rets = self.item.get("returns") or (
+                        self.existing_returns_map.get(self.expr)
+                        or self.existing_returns_map.get(self.aid)
+                        if self.existing_returns_map
+                        else self.owner._returns_cache.get(self.aid)
+                        or self.owner._returns_cache.get(self.expr)
+                    )
+                else:
+                    self.aid = f"port_alpha_{self.i}"
+                    self.expr = str(self.item)
+                    self.rets = None
+                self.port_items.append((self.aid, self.expr, self.rets))
+
+        if self.mem:
+            for self.vec in self.mem.get_all_vectors():
+                if self.vec.expression and not any(
+                    p[0] == self.vec.alpha_id for p in self.port_items
+                ):
+                    self.port_items.append(
+                        (
+                            self.vec.alpha_id,
+                            self.vec.expression,
+                            self.vec.returns_series,
+                        )
+                    )
+
+    def _check_ast_similarity(self) -> DecorrelationCheckResult | None:
+        """Reject candidates structurally too close to a portfolio member."""
+        self.max_ast_sim = 0.0
+        self.fast_pass_matched_id: str | None = None
+        for self.aid, self.expr, self._ in self.port_items:
+            if not self.expr:
+                continue
+            self.sim = compute_ast_similarity(self.cand_expr, self.expr)
+            if self.sim > self.max_ast_sim:
+                self.max_ast_sim = self.sim
+                self.fast_pass_matched_id = self.aid
+            if self.sim > self.eff_ast_thresh:
+                return DecorrelationCheckResult(
+                    candidate_id=self.cand_id,
+                    is_decorrelated=False,
+                    fast_pass_rejected=True,
+                    max_ast_similarity=round(self.sim, 4),
+                    correlated_alpha_id=self.aid,
+                    reason=f"FAST_PASS_AST_SIMILARITY_EXCEEDS_THRESHOLD:sim={self.sim:.4f}>{self.eff_ast_thresh:.4f}",
+                )
+        return None
+
+    def _measure_return_correlation(self) -> None:
+        """Measure the maximum return correlation against portfolio and memory."""
+        self.cand_rets: Any = self.candidate_returns
+        if self.cand_rets is None and hasattr(self.candidate, "returns"):
+            self.cand_rets = getattr(self.candidate, "returns")
+        if self.cand_rets is None:
+            self.cand_rets = self.owner._returns_cache.get(
+                self.cand_id
+            ) or self.owner._returns_cache.get(self.cand_expr)
+
+        self.max_corr: float | None = None
+        self.corr_alpha_id: str | None = None
+
+        if self.cand_rets is not None:
+            self.cand_arr = (
+                self.cand_rets
+                if isinstance(self.cand_rets, np.ndarray)
+                else np.array(
+                    [
+                        np.nan if x is None or math.isnan(float(x)) else float(x)
+                        for x in self.cand_rets
+                    ],
+                    dtype=np.float64,
+                )
+            )
+
+            for self.aid, self.expr, self.rets in self.port_items:
+                self.p_rets: Any = self.rets
+                if self.p_rets is None and self.existing_returns_map:
+                    self.p_rets = self.existing_returns_map.get(
+                        self.expr
+                    ) or self.existing_returns_map.get(self.aid)
+                if self.p_rets is None:
+                    self.p_rets = self.owner._returns_cache.get(
+                        self.aid
+                    ) or self.owner._returns_cache.get(self.expr)
+
+                if self.p_rets is not None and len(self.p_rets) > 0:
+                    self.r, self._, self._ = self.owner.compute_vectorized_pearson(
+                        self.cand_arr,
+                        self.p_rets,
+                        min_obs=min(self.owner.min_observations, len(self.cand_rets)),
+                    )
+                    if self.r is None or math.isnan(self.r):
+                        self.r = compute_pnl_correlation(
+                            self.cand_rets,
+                            self.p_rets,
+                            method="spearman",
+                            min_obs=self.owner.min_observations,
+                        )
+                    if self.r is not None and not math.isnan(self.r):
+                        if self.max_corr is None or self.r > self.max_corr:
+                            self.max_corr = self.r
+                            self.corr_alpha_id = self.aid
+
+            if self.mem and len(self.mem) > 0:
+                self.sig_res = check_signal_correlation(
+                    candidate_returns=self.cand_rets,
+                    memory=self.mem,
+                    threshold=self.eff_corr_thresh,
+                    candidate_id=self.cand_id,
+                )
+                if self.sig_res.correlation_score > (self.max_corr or 0.0):
+                    self.max_corr = self.sig_res.correlation_score
+                    self.corr_alpha_id = self.sig_res.matched_alpha_id
+
+    def _reject_when_correlated(self) -> DecorrelationCheckResult | None:
+        """Reject candidates whose return correlation exceeds the threshold."""
+        if self.max_corr is not None and self.max_corr > self.eff_corr_thresh:
+            self.is_sig_mem = self.mem is not None and self.corr_alpha_id in [
+                v.alpha_id for v in self.mem.get_all_vectors()
+            ]
+            self.reason_str = (
+                f"SIGNAL_SELF_CORRELATION_EXCEEDED: correlation {self.max_corr:.4f} > {self.eff_corr_thresh:.4f} against alpha {self.corr_alpha_id}"
+                if self.is_sig_mem
+                else f"DETAILED_CORRELATION_EXCEEDS_THRESHOLD:corr={self.max_corr:.4f}>{self.eff_corr_thresh:.4f}"
+            )
+            return DecorrelationCheckResult(
+                candidate_id=self.cand_id,
+                is_decorrelated=False,
+                fast_pass_rejected=False,
+                max_ast_similarity=round(self.max_ast_sim, 4),
+                max_correlation=self.max_corr,
+                correlated_alpha_id=self.corr_alpha_id,
+                reason=self.reason_str,
+            )
+        return None
+
+
 class PortfolioManager:
     """Manages portfolio decorrelation checks with AST Pre-filtering (Fast Pass)
     and vectorized time-series correlation analysis (Detailed Pass).
@@ -1119,189 +1371,14 @@ class PortfolioManager:
         signal_memory: SignalCorrelationMemory | None = None,
     ) -> DecorrelationCheckResult:
         """Run 2-stage decorrelation check: Fast Pass (AST) -> Detailed Pass (Time-series)."""
-        cand_id = (
-            getattr(candidate, "candidate_id", "candidate")
-            if not isinstance(candidate, str)
-            else "candidate"
-        )
-        cand_expr = (
-            candidate.expression if hasattr(candidate, "expression") else str(candidate)
-        )
-
-        eff_ast_thresh = (
-            max_ast_similarity
-            if max_ast_similarity is not None
-            else self.max_ast_similarity
-        )
-        eff_corr_thresh = (
-            max_correlation_threshold
-            if max_correlation_threshold is not None
-            else self.max_correlation_threshold
-        )
-        mem = signal_memory or self.signal_memory
-
-        port_items: list[tuple[str, str, Any]] = []
-        if isinstance(portfolio, dict):
-            for k, v in portfolio.items():
-                port_items.append((k, str(k), v))
-        elif portfolio is not None:
-            for i, item in enumerate(portfolio):
-                if isinstance(item, str):
-                    aid = f"port_alpha_{i}"
-                    expr = item
-                    rets = (
-                        (
-                            existing_returns_map.get(expr)
-                            or self._returns_cache.get(expr)
-                        )
-                        if existing_returns_map
-                        else self._returns_cache.get(expr)
-                    )
-                elif hasattr(item, "expression"):
-                    aid = getattr(item, "candidate_id", f"port_alpha_{i}")
-                    expr = getattr(item, "expression")
-                    rets = getattr(item, "returns", None) or (
-                        existing_returns_map.get(expr) or existing_returns_map.get(aid)
-                        if existing_returns_map
-                        else self._returns_cache.get(aid)
-                        or self._returns_cache.get(expr)
-                    )
-                elif isinstance(item, dict):
-                    aid = str(item.get("candidate_id", f"port_alpha_{i}"))
-                    expr = str(item.get("expression", ""))
-                    rets = item.get("returns") or (
-                        existing_returns_map.get(expr) or existing_returns_map.get(aid)
-                        if existing_returns_map
-                        else self._returns_cache.get(aid)
-                        or self._returns_cache.get(expr)
-                    )
-                else:
-                    aid = f"port_alpha_{i}"
-                    expr = str(item)
-                    rets = None
-                port_items.append((aid, expr, rets))
-
-        if mem:
-            for vec in mem.get_all_vectors():
-                if vec.expression and not any(p[0] == vec.alpha_id for p in port_items):
-                    port_items.append(
-                        (vec.alpha_id, vec.expression, vec.returns_series)
-                    )
-
-        # --- Step 1 (Fast Pass) ---
-        max_ast_sim = 0.0
-        fast_pass_matched_id: str | None = None
-        for aid, expr, _ in port_items:
-            if not expr:
-                continue
-            sim = compute_ast_similarity(cand_expr, expr)
-            if sim > max_ast_sim:
-                max_ast_sim = sim
-                fast_pass_matched_id = aid
-            if sim > eff_ast_thresh:
-                return DecorrelationCheckResult(
-                    candidate_id=cand_id,
-                    is_decorrelated=False,
-                    fast_pass_rejected=True,
-                    max_ast_similarity=round(sim, 4),
-                    correlated_alpha_id=aid,
-                    reason=f"FAST_PASS_AST_SIMILARITY_EXCEEDS_THRESHOLD:sim={sim:.4f}>{eff_ast_thresh:.4f}",
-                )
-
-        # --- Step 2 (Detailed Pass) ---
-        cand_rets: Any = candidate_returns
-        if cand_rets is None and hasattr(candidate, "returns"):
-            cand_rets = getattr(candidate, "returns")
-        if cand_rets is None:
-            cand_rets = self._returns_cache.get(cand_id) or self._returns_cache.get(
-                cand_expr
-            )
-
-        max_corr: float | None = None
-        corr_alpha_id: str | None = None
-
-        if cand_rets is not None:
-            cand_arr = (
-                cand_rets
-                if isinstance(cand_rets, np.ndarray)
-                else np.array(
-                    [
-                        np.nan if x is None or math.isnan(float(x)) else float(x)
-                        for x in cand_rets
-                    ],
-                    dtype=np.float64,
-                )
-            )
-
-            for aid, expr, rets in port_items:
-                p_rets: Any = rets
-                if p_rets is None and existing_returns_map:
-                    p_rets = existing_returns_map.get(expr) or existing_returns_map.get(
-                        aid
-                    )
-                if p_rets is None:
-                    p_rets = self._returns_cache.get(aid) or self._returns_cache.get(
-                        expr
-                    )
-
-                if p_rets is not None and len(p_rets) > 0:
-                    r, _, _ = self.compute_vectorized_pearson(
-                        cand_arr,
-                        p_rets,
-                        min_obs=min(self.min_observations, len(cand_rets)),
-                    )
-                    if r is None or math.isnan(r):
-                        r = compute_pnl_correlation(
-                            cand_rets,
-                            p_rets,
-                            method="spearman",
-                            min_obs=self.min_observations,
-                        )
-                    if r is not None and not math.isnan(r):
-                        if max_corr is None or r > max_corr:
-                            max_corr = r
-                            corr_alpha_id = aid
-
-            if mem and len(mem) > 0:
-                sig_res = check_signal_correlation(
-                    candidate_returns=cand_rets,
-                    memory=mem,
-                    threshold=eff_corr_thresh,
-                    candidate_id=cand_id,
-                )
-                if sig_res.correlation_score > (max_corr or 0.0):
-                    max_corr = sig_res.correlation_score
-                    corr_alpha_id = sig_res.matched_alpha_id
-
-        if max_corr is not None and max_corr > eff_corr_thresh:
-            is_sig_mem = mem is not None and corr_alpha_id in [
-                v.alpha_id for v in mem.get_all_vectors()
-            ]
-            reason_str = (
-                f"SIGNAL_SELF_CORRELATION_EXCEEDED: correlation {max_corr:.4f} > {eff_corr_thresh:.4f} against alpha {corr_alpha_id}"
-                if is_sig_mem
-                else f"DETAILED_CORRELATION_EXCEEDS_THRESHOLD:corr={max_corr:.4f}>{eff_corr_thresh:.4f}"
-            )
-            return DecorrelationCheckResult(
-                candidate_id=cand_id,
-                is_decorrelated=False,
-                fast_pass_rejected=False,
-                max_ast_similarity=round(max_ast_sim, 4),
-                max_correlation=max_corr,
-                correlated_alpha_id=corr_alpha_id,
-                reason=reason_str,
-            )
-
-        return DecorrelationCheckResult(
-            candidate_id=cand_id,
-            is_decorrelated=True,
-            fast_pass_rejected=False,
-            max_ast_similarity=round(max_ast_sim, 4),
-            max_correlation=max_corr,
-            correlated_alpha_id=corr_alpha_id
-            if max_corr is not None
-            else fast_pass_matched_id,
-            reason="DECORRELATED",
+        return _DecorrelationCheck(self).run(
+            candidate=candidate,
+            portfolio=portfolio,
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            max_ast_similarity=max_ast_similarity,
+            max_correlation_threshold=max_correlation_threshold,
+            signal_memory=signal_memory,
         )
 
     def is_decorrelated(
@@ -1557,6 +1634,384 @@ class PortfolioMatrixEngine:
         )
 
 
+class _PortfolioFitAssessment:
+    """Method-object form of `LocalPortfolioNoveltyHook.assess_portfolio_fit`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "LocalPortfolioNoveltyHook") -> None:
+        self.owner = owner
+        self.corr_matrix: PortfolioCorrelationMatrix | None = None
+
+    def run(
+        self,
+        candidate: AlphaCandidate,
+        existing_expressions: Sequence[str],
+        candidate_sharpe: float = 0.0,
+        candidate_returns: Sequence[float] | None = None,
+        existing_returns_map: dict[str, Sequence[float]] | None = None,
+        cartography: Any | None = None,
+    ) -> PortfolioAssessment:
+        self.candidate = candidate
+        self.existing_expressions = existing_expressions
+        self.candidate_sharpe = candidate_sharpe
+        self.candidate_returns = candidate_returns
+        self.existing_returns_map = existing_returns_map
+        self.cartography = cartography
+        self._assess_structural_novelty()
+
+        # Extract Return Series if available
+        self._build_correlation_matrix()
+
+        self._summarize_correlation()
+
+        # Factor Diversification Assessment
+        self._assess_diversification()
+
+        self._build_marginal_contribution()
+
+        # Evaluate Policy Outcome
+        self._check_observation_sufficiency()
+
+        self._resolve_policy_outcome()
+
+        self._check_marginal_gain()
+
+        if self.owner.remote_correlation_connected:
+            self.corr_status = CapabilityStatus.REMOTE_AVAILABLE
+        elif self.returns_status == CapabilityStatus.AVAILABLE:
+            self.corr_status = CapabilityStatus.LOCAL_APPROXIMATION
+        else:
+            self.corr_status = CapabilityStatus.UNAVAILABLE
+
+        self.source_label = (
+            "REAL_SIMULATION_PNL"
+            if self.returns_status == CapabilityStatus.AVAILABLE
+            else "AST_SIMILARITY_FALLBACK"
+        )
+        self.summary = (
+            f"Novelty={self.nov_check.structural_novelty_score:.2f}, "
+            f"MaxAbsCorr={self.max_abs_corr:.2f}, MarginalSharpe={self.marginal_gain:+.2f}, "
+            f"DiversificationRatio={self.div_ratio:.2f}, PolicyOutcome={self.policy_outcome.value} ({self.source_label})."
+        )
+
+        return PortfolioAssessment(
+            candidate_id=self.candidate.candidate_id,
+            expression=self.candidate.expression,
+            structural_novelty_score=self.nov_check.structural_novelty_score,
+            is_structurally_novel=self.nov_check.is_novel,
+            structural_novelty_status=CapabilityStatus.AVAILABLE,
+            semantic_novelty_score=self.semantic_novelty,
+            correlation_status=self.corr_status,
+            max_correlation=self.max_corr,
+            max_absolute_correlation=self.max_abs_corr,
+            avg_correlation=self.avg_corr,
+            correlated_alpha_id=self.correlated_id,
+            marginal_sharpe_gain=self.marginal_gain,
+            combined_portfolio_sharpe=self.comb_sharpe,
+            diversification_ratio=self.div_ratio,
+            redundancy_penalty=self.redundancy_penalty,
+            exposure_overlap_status=CapabilityStatus.UNAVAILABLE,
+            incremental_portfolio_value=round(
+                max(0.0, min(1.0, (self.marginal_gain + 0.5))), 3
+            ),
+            is_portfolio_ready=self.is_portfolio_ready,
+            policy_outcome=self.policy_outcome,
+            correlation_matrix=self.corr_matrix,
+            marginal_contribution=self.marginal_contrib,
+            diversification_assessment=self.div_assessment,
+            rejection_reasons=self.rejection_reasons,
+            assessment_summary=self.summary,
+        )
+
+    def _assess_structural_novelty(self) -> None:
+        """Check structural novelty and semantic similarity against the portfolio."""
+        self.nov_check = self.owner.check_novelty(
+            self.candidate, self.existing_expressions
+        )
+        self.rejection_reasons: list[str] = []
+
+        if not self.nov_check.is_novel:
+            self.rejection_reasons.append(self.nov_check.reason)
+
+        self.cand_vec = FactorVectorExtractor.extract_vector(self.candidate.expression)
+        self.sem_similarities = [
+            FactorVectorExtractor.compute_cosine_similarity(
+                self.cand_vec, FactorVectorExtractor.extract_vector(e)
+            )
+            for e in self.existing_expressions
+        ]
+        self.max_sem_sim = max(self.sem_similarities) if self.sem_similarities else 0.0
+        self.semantic_novelty = round(1.0 - self.max_sem_sim, 4)
+
+    def _build_correlation_matrix(self) -> None:
+        """Build return series and the correlation matrix against the portfolio."""
+        self.cand_series = AlphaReturnSeries(
+            alpha_id=self.candidate.candidate_id,
+            expression=self.candidate.expression,
+            returns=list(self.candidate_returns)
+            if self.candidate_returns is not None
+            else [],
+            source=(
+                CapabilityStatus.AVAILABLE
+                if self.candidate_returns is not None
+                else CapabilityStatus.LOCAL_APPROXIMATION
+            ),
+        )
+
+        self.port_series_map: dict[str, AlphaReturnSeries] = {}
+        self.sim_map: dict[str, float] = {}
+        for self.i, self.expr in enumerate(self.existing_expressions):
+            self.aid = f"port_alpha_{self.i}"
+            self.rets = (
+                self.existing_returns_map.get(self.expr, [])
+                if self.existing_returns_map
+                else []
+            )
+            self.port_series_map[self.aid] = AlphaReturnSeries(
+                alpha_id=self.aid,
+                expression=self.expr,
+                returns=list(self.rets),
+                source=(
+                    CapabilityStatus.AVAILABLE
+                    if self.rets
+                    else CapabilityStatus.LOCAL_APPROXIMATION
+                ),
+            )
+            self.sim_map[self.aid] = ASTDistanceCalculator.compute_similarity(
+                self.candidate.expression, self.expr
+            )
+
+        # Compute Correlation Matrix using provider if candidate_returns provided
+        if (
+            self.candidate_returns is not None
+            and self.existing_returns_map
+            and all(e in self.existing_returns_map for e in self.existing_expressions)
+        ):
+            self.corr_matrix = self.owner.provider.compute_matrix(
+                self.cand_series, self.port_series_map, similarity_map=self.sim_map
+            )
+        else:
+            self.corr_matrix = None
+
+    def _summarize_correlation(self) -> None:
+        """Summarize marginal gain, correlation, regime sensitivity and redundancy."""
+        (
+            self.marginal_gain,
+            self.comb_sharpe,
+            self.max_abs_corr,
+            self.div_ratio,
+            self.returns_status,
+        ) = PortfolioMatrixEngine.calculate_marginal_contribution(
+            candidate_expr=self.candidate.expression,
+            candidate_sharpe=self.candidate_sharpe,
+            existing_expressions=self.existing_expressions,
+            candidate_returns=self.candidate_returns,
+            existing_returns_map=self.existing_returns_map,
+        )
+
+        self.regime_sensitive = False
+        if self.corr_matrix:
+            if self.corr_matrix.max_absolute_correlation is not None:
+                self.max_abs_corr = self.corr_matrix.max_absolute_correlation
+            self.correlated_id = self.corr_matrix.max_correlated_alpha_id
+            self.max_corr = self.corr_matrix.max_correlation
+            self.avg_corr = self.corr_matrix.avg_correlation
+            self.regime_sensitive = any(
+                pw.is_regime_sensitive
+                for pw in self.corr_matrix.pairwise_correlations.values()
+            )
+        else:
+            self.max_corr = self.max_abs_corr
+            self.avg_corr = self.max_corr
+            self.correlated_id = self.nov_check.correlated_alpha_id
+
+        if self.regime_sensitive:
+            if "UNSTABLE_REGIME_SENSITIVE_CORRELATION" not in self.rejection_reasons:
+                self.rejection_reasons.append("UNSTABLE_REGIME_SENSITIVE_CORRELATION")
+
+        # Redundancy penalty takes into account maximum absolute correlation and AST similarity
+        self.max_sim = self.nov_check.similarity_score
+        self.redundancy_penalty = round(
+            max(0.0, min(1.0, self.max_abs_corr * 0.6 + self.max_sim * 0.4)), 4
+        )
+
+    def _assess_diversification(self) -> None:
+        """Assess the factor category, archetype and saturation."""
+        self.primary_category = None
+        self.sub_category = None
+        self.archetype = None
+        self.is_saturated = False
+        self.sat_score = 0.0
+        self.rec = "Category underexplored; favorable for portfolio entry."
+
+        if self.cartography is not None:
+            if hasattr(self.cartography, "get_archetype"):
+                self.archetype = self.cartography.get_archetype(
+                    self.candidate.expression
+                )
+            if hasattr(self.cartography, "get_sub_category"):
+                self.sub_category = self.cartography.get_sub_category(
+                    self.candidate.expression
+                )
+            if hasattr(self.cartography, "infer_category"):
+                self.primary_category = self.cartography.infer_category(
+                    self.candidate.expression
+                )
+            if self.primary_category and hasattr(
+                self.cartography, "get_category_saturation_score"
+            ):
+                self.sat_score = self.cartography.get_category_saturation_score(
+                    self.primary_category
+                )
+                self.is_saturated = self.cartography.is_category_saturated(
+                    self.primary_category
+                )
+                if self.is_saturated:
+                    self.rec = (
+                        f"Primary category '{self.primary_category}' is saturated in portfolio. "
+                        "Diversifying transformation advised."
+                    )
+
+        self.div_assessment = PortfolioDiversificationAssessment(
+            primary_category=self.primary_category,
+            sub_category=self.sub_category,
+            archetype=self.archetype,
+            category_saturation_score=self.sat_score,
+            is_category_saturated=self.is_saturated,
+            diversification_recommendation=self.rec,
+            status=CapabilityStatus.AVAILABLE,
+        )
+
+    def _build_marginal_contribution(self) -> None:
+        """Express the candidate's marginal portfolio contribution."""
+        self.ortho_score = round(max(0.0, 1.0 - self.max_abs_corr), 4)
+        self.marginal_contrib = MarginalPortfolioContribution(
+            candidate_id=self.candidate.candidate_id,
+            prior_portfolio_sharpe=round(self.comb_sharpe - self.marginal_gain, 4),
+            combined_portfolio_sharpe=self.comb_sharpe,
+            marginal_sharpe_gain=self.marginal_gain,
+            orthogonality_score=self.ortho_score,
+            diversification_ratio=self.div_ratio,
+            hedging_score=self.corr_matrix.hedging_score if self.corr_matrix else 0.0,
+            redundancy_penalty=self.redundancy_penalty,
+            marginal_value_score=round(
+                max(
+                    0.0,
+                    min(
+                        1.0,
+                        0.5
+                        + 0.3 * self.marginal_gain
+                        + 0.3 * self.div_ratio
+                        - 0.4 * self.redundancy_penalty,
+                    ),
+                ),
+                4,
+            ),
+            approximation_type="EQUAL_RISK_VOL_NORMALIZED_APPROXIMATION",
+            status=self.returns_status,
+        )
+
+    def _check_observation_sufficiency(self) -> None:
+        """Require enough return observations and bound portfolio correlation."""
+        self.policy_min_sharpe = resolve_policy_thresholds().min_sharpe
+        self.has_sufficient_obs = True
+        if self.candidate_returns is not None:
+            self.valid_len = len(
+                [
+                    r
+                    for r in self.candidate_returns
+                    if r is not None and not math.isnan(r)
+                ]
+            )
+            if self.valid_len < 10:
+                self.has_sufficient_obs = False
+
+        if self.max_abs_corr > self.owner.max_portfolio_correlation and not any(
+            "PORTFOLIO_CORRELATION_TOO_HIGH" in r for r in self.rejection_reasons
+        ):
+            self.rejection_reasons.append(
+                f"PORTFOLIO_CORRELATION_TOO_HIGH:{self.max_abs_corr:.2f}>{self.owner.max_portfolio_correlation:.2f}"
+            )
+
+    def _resolve_policy_outcome(self) -> None:
+        """Resolve the portfolio policy outcome from the novelty and correlation checks."""
+        if not self.has_sufficient_obs:
+            self.policy_outcome = PortfolioPolicyOutcome.INSUFFICIENT_DATA
+            if "INSUFFICIENT_TIME_SERIES_OBSERVATIONS" not in self.rejection_reasons:
+                self.rejection_reasons.append("INSUFFICIENT_TIME_SERIES_OBSERVATIONS")
+        elif (
+            not self.nov_check.is_novel
+            or self.max_abs_corr > self.owner.max_portfolio_correlation
+        ):
+            self.policy_outcome = (
+                PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+            )
+        elif self.regime_sensitive:
+            self.policy_outcome = (
+                PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+            )
+        elif self.is_saturated:
+            if self.candidate_sharpe < 1.4:
+                self.policy_outcome = (
+                    PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
+                )
+                if not any(
+                    "FACTOR_CATEGORY_SATURATED" in r for r in self.rejection_reasons
+                ):
+                    self.rejection_reasons.append(
+                        f"FACTOR_CATEGORY_SATURATED:{self.primary_category}"
+                    )
+            else:
+                self.policy_outcome = (
+                    PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
+                )
+        elif (
+            self.candidate_sharpe >= self.policy_min_sharpe
+            and self.max_abs_corr <= self.owner.max_portfolio_correlation
+            and self.marginal_gain >= 0.0
+        ):
+            self.policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
+        elif (
+            0.80 <= self.candidate_sharpe < self.policy_min_sharpe
+            and self.max_abs_corr <= 0.30
+            and self.div_ratio >= 0.60
+            and self.marginal_gain >= 0.0
+        ):
+            self.policy_outcome = (
+                PortfolioPolicyOutcome.INDIVIDUALLY_MODERATE_BUT_HIGHLY_DIVERSIFYING
+            )
+        elif self.candidate_sharpe < 1.0:
+            self.policy_outcome = PortfolioPolicyOutcome.REJECTED_WEAK
+            if self.existing_expressions and self.marginal_gain < 0.0:
+                if not any(
+                    "NEGATIVE_MARGINAL_SHARPE_GAIN" in r for r in self.rejection_reasons
+                ):
+                    self.rejection_reasons.append(
+                        f"NEGATIVE_MARGINAL_SHARPE_GAIN:{self.marginal_gain:.3f}<0.0"
+                    )
+        else:
+            self.policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
+
+    def _check_marginal_gain(self) -> None:
+        """Reject negative marginal Sharpe gain and compute portfolio readiness."""
+        if (
+            self.existing_expressions
+            and self.marginal_gain < 0.0
+            and not any(
+                "NEGATIVE_MARGINAL_SHARPE_GAIN" in r for r in self.rejection_reasons
+            )
+        ):
+            self.rejection_reasons.append(
+                f"NEGATIVE_MARGINAL_SHARPE_GAIN:{self.marginal_gain:.3f}<0.0"
+            )
+
+        self.is_portfolio_ready = len(
+            self.rejection_reasons
+        ) == 0 and self.policy_outcome in {
+            PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING,
+            PortfolioPolicyOutcome.INDIVIDUALLY_MODERATE_BUT_HIGHLY_DIVERSIFYING,
+        }
+
+
 class LocalPortfolioNoveltyHook:
     """Honest local novelty, factor diversification, and portfolio correlation evaluator."""
 
@@ -1637,284 +2092,11 @@ class LocalPortfolioNoveltyHook:
         existing_returns_map: dict[str, Sequence[float]] | None = None,
         cartography: Any | None = None,
     ) -> PortfolioAssessment:
-        nov_check = self.check_novelty(candidate, existing_expressions)
-        rejection_reasons: list[str] = []
-
-        if not nov_check.is_novel:
-            rejection_reasons.append(nov_check.reason)
-
-        cand_vec = FactorVectorExtractor.extract_vector(candidate.expression)
-        sem_similarities = [
-            FactorVectorExtractor.compute_cosine_similarity(
-                cand_vec, FactorVectorExtractor.extract_vector(e)
-            )
-            for e in existing_expressions
-        ]
-        max_sem_sim = max(sem_similarities) if sem_similarities else 0.0
-        semantic_novelty = round(1.0 - max_sem_sim, 4)
-
-        # Extract Return Series if available
-        cand_series = AlphaReturnSeries(
-            alpha_id=candidate.candidate_id,
-            expression=candidate.expression,
-            returns=list(candidate_returns) if candidate_returns is not None else [],
-            source=(
-                CapabilityStatus.AVAILABLE
-                if candidate_returns is not None
-                else CapabilityStatus.LOCAL_APPROXIMATION
-            ),
-        )
-
-        port_series_map: dict[str, AlphaReturnSeries] = {}
-        sim_map: dict[str, float] = {}
-        for i, expr in enumerate(existing_expressions):
-            aid = f"port_alpha_{i}"
-            rets = existing_returns_map.get(expr, []) if existing_returns_map else []
-            port_series_map[aid] = AlphaReturnSeries(
-                alpha_id=aid,
-                expression=expr,
-                returns=list(rets),
-                source=(
-                    CapabilityStatus.AVAILABLE
-                    if rets
-                    else CapabilityStatus.LOCAL_APPROXIMATION
-                ),
-            )
-            sim_map[aid] = ASTDistanceCalculator.compute_similarity(
-                candidate.expression, expr
-            )
-
-        # Compute Correlation Matrix using provider if candidate_returns provided
-        if (
-            candidate_returns is not None
-            and existing_returns_map
-            and all(e in existing_returns_map for e in existing_expressions)
-        ):
-            corr_matrix = self.provider.compute_matrix(
-                cand_series, port_series_map, similarity_map=sim_map
-            )
-        else:
-            corr_matrix = None
-
-        marginal_gain, comb_sharpe, max_abs_corr, div_ratio, returns_status = (
-            PortfolioMatrixEngine.calculate_marginal_contribution(
-                candidate_expr=candidate.expression,
-                candidate_sharpe=candidate_sharpe,
-                existing_expressions=existing_expressions,
-                candidate_returns=candidate_returns,
-                existing_returns_map=existing_returns_map,
-            )
-        )
-
-        regime_sensitive = False
-        if corr_matrix:
-            if corr_matrix.max_absolute_correlation is not None:
-                max_abs_corr = corr_matrix.max_absolute_correlation
-            correlated_id = corr_matrix.max_correlated_alpha_id
-            max_corr = corr_matrix.max_correlation
-            avg_corr = corr_matrix.avg_correlation
-            regime_sensitive = any(
-                pw.is_regime_sensitive
-                for pw in corr_matrix.pairwise_correlations.values()
-            )
-        else:
-            max_corr = max_abs_corr
-            avg_corr = max_corr
-            correlated_id = nov_check.correlated_alpha_id
-
-        if regime_sensitive:
-            if "UNSTABLE_REGIME_SENSITIVE_CORRELATION" not in rejection_reasons:
-                rejection_reasons.append("UNSTABLE_REGIME_SENSITIVE_CORRELATION")
-
-        # Redundancy penalty takes into account maximum absolute correlation and AST similarity
-        max_sim = nov_check.similarity_score
-        redundancy_penalty = round(
-            max(0.0, min(1.0, max_abs_corr * 0.6 + max_sim * 0.4)), 4
-        )
-
-        # Factor Diversification Assessment
-        primary_category = None
-        sub_category = None
-        archetype = None
-        is_saturated = False
-        sat_score = 0.0
-        rec = "Category underexplored; favorable for portfolio entry."
-
-        if cartography is not None:
-            if hasattr(cartography, "get_archetype"):
-                archetype = cartography.get_archetype(candidate.expression)
-            if hasattr(cartography, "get_sub_category"):
-                sub_category = cartography.get_sub_category(candidate.expression)
-            if hasattr(cartography, "infer_category"):
-                primary_category = cartography.infer_category(candidate.expression)
-            if primary_category and hasattr(
-                cartography, "get_category_saturation_score"
-            ):
-                sat_score = cartography.get_category_saturation_score(primary_category)
-                is_saturated = cartography.is_category_saturated(primary_category)
-                if is_saturated:
-                    rec = (
-                        f"Primary category '{primary_category}' is saturated in portfolio. "
-                        "Diversifying transformation advised."
-                    )
-
-        div_assessment = PortfolioDiversificationAssessment(
-            primary_category=primary_category,
-            sub_category=sub_category,
-            archetype=archetype,
-            category_saturation_score=sat_score,
-            is_category_saturated=is_saturated,
-            diversification_recommendation=rec,
-            status=CapabilityStatus.AVAILABLE,
-        )
-
-        ortho_score = round(max(0.0, 1.0 - max_abs_corr), 4)
-        marginal_contrib = MarginalPortfolioContribution(
-            candidate_id=candidate.candidate_id,
-            prior_portfolio_sharpe=round(comb_sharpe - marginal_gain, 4),
-            combined_portfolio_sharpe=comb_sharpe,
-            marginal_sharpe_gain=marginal_gain,
-            orthogonality_score=ortho_score,
-            diversification_ratio=div_ratio,
-            hedging_score=corr_matrix.hedging_score if corr_matrix else 0.0,
-            redundancy_penalty=redundancy_penalty,
-            marginal_value_score=round(
-                max(
-                    0.0,
-                    min(
-                        1.0,
-                        0.5
-                        + 0.3 * marginal_gain
-                        + 0.3 * div_ratio
-                        - 0.4 * redundancy_penalty,
-                    ),
-                ),
-                4,
-            ),
-            approximation_type="EQUAL_RISK_VOL_NORMALIZED_APPROXIMATION",
-            status=returns_status,
-        )
-
-        # Evaluate Policy Outcome
-        policy_min_sharpe = resolve_policy_thresholds().min_sharpe
-        has_sufficient_obs = True
-        if candidate_returns is not None:
-            valid_len = len(
-                [r for r in candidate_returns if r is not None and not math.isnan(r)]
-            )
-            if valid_len < 10:
-                has_sufficient_obs = False
-
-        if max_abs_corr > self.max_portfolio_correlation and not any(
-            "PORTFOLIO_CORRELATION_TOO_HIGH" in r for r in rejection_reasons
-        ):
-            rejection_reasons.append(
-                f"PORTFOLIO_CORRELATION_TOO_HIGH:{max_abs_corr:.2f}>{self.max_portfolio_correlation:.2f}"
-            )
-
-        if not has_sufficient_obs:
-            policy_outcome = PortfolioPolicyOutcome.INSUFFICIENT_DATA
-            if "INSUFFICIENT_TIME_SERIES_OBSERVATIONS" not in rejection_reasons:
-                rejection_reasons.append("INSUFFICIENT_TIME_SERIES_OBSERVATIONS")
-        elif not nov_check.is_novel or max_abs_corr > self.max_portfolio_correlation:
-            policy_outcome = PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
-        elif regime_sensitive:
-            policy_outcome = PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
-        elif is_saturated:
-            if candidate_sharpe < 1.4:
-                policy_outcome = (
-                    PortfolioPolicyOutcome.INDIVIDUALLY_STRONG_BUT_REDUNDANT
-                )
-                if not any("FACTOR_CATEGORY_SATURATED" in r for r in rejection_reasons):
-                    rejection_reasons.append(
-                        f"FACTOR_CATEGORY_SATURATED:{primary_category}"
-                    )
-            else:
-                policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
-        elif (
-            candidate_sharpe >= policy_min_sharpe
-            and max_abs_corr <= self.max_portfolio_correlation
-            and marginal_gain >= 0.0
-        ):
-            policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
-        elif (
-            0.80 <= candidate_sharpe < policy_min_sharpe
-            and max_abs_corr <= 0.30
-            and div_ratio >= 0.60
-            and marginal_gain >= 0.0
-        ):
-            policy_outcome = (
-                PortfolioPolicyOutcome.INDIVIDUALLY_MODERATE_BUT_HIGHLY_DIVERSIFYING
-            )
-        elif candidate_sharpe < 1.0:
-            policy_outcome = PortfolioPolicyOutcome.REJECTED_WEAK
-            if existing_expressions and marginal_gain < 0.0:
-                if not any(
-                    "NEGATIVE_MARGINAL_SHARPE_GAIN" in r for r in rejection_reasons
-                ):
-                    rejection_reasons.append(
-                        f"NEGATIVE_MARGINAL_SHARPE_GAIN:{marginal_gain:.3f}<0.0"
-                    )
-        else:
-            policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
-
-        if (
-            existing_expressions
-            and marginal_gain < 0.0
-            and not any("NEGATIVE_MARGINAL_SHARPE_GAIN" in r for r in rejection_reasons)
-        ):
-            rejection_reasons.append(
-                f"NEGATIVE_MARGINAL_SHARPE_GAIN:{marginal_gain:.3f}<0.0"
-            )
-
-        is_portfolio_ready = len(rejection_reasons) == 0 and policy_outcome in {
-            PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING,
-            PortfolioPolicyOutcome.INDIVIDUALLY_MODERATE_BUT_HIGHLY_DIVERSIFYING,
-        }
-
-        if self.remote_correlation_connected:
-            corr_status = CapabilityStatus.REMOTE_AVAILABLE
-        elif returns_status == CapabilityStatus.AVAILABLE:
-            corr_status = CapabilityStatus.LOCAL_APPROXIMATION
-        else:
-            corr_status = CapabilityStatus.UNAVAILABLE
-
-        source_label = (
-            "REAL_SIMULATION_PNL"
-            if returns_status == CapabilityStatus.AVAILABLE
-            else "AST_SIMILARITY_FALLBACK"
-        )
-        summary = (
-            f"Novelty={nov_check.structural_novelty_score:.2f}, "
-            f"MaxAbsCorr={max_abs_corr:.2f}, MarginalSharpe={marginal_gain:+.2f}, "
-            f"DiversificationRatio={div_ratio:.2f}, PolicyOutcome={policy_outcome.value} ({source_label})."
-        )
-
-        return PortfolioAssessment(
-            candidate_id=candidate.candidate_id,
-            expression=candidate.expression,
-            structural_novelty_score=nov_check.structural_novelty_score,
-            is_structurally_novel=nov_check.is_novel,
-            structural_novelty_status=CapabilityStatus.AVAILABLE,
-            semantic_novelty_score=semantic_novelty,
-            correlation_status=corr_status,
-            max_correlation=max_corr,
-            max_absolute_correlation=max_abs_corr,
-            avg_correlation=avg_corr,
-            correlated_alpha_id=correlated_id,
-            marginal_sharpe_gain=marginal_gain,
-            combined_portfolio_sharpe=comb_sharpe,
-            diversification_ratio=div_ratio,
-            redundancy_penalty=redundancy_penalty,
-            exposure_overlap_status=CapabilityStatus.UNAVAILABLE,
-            incremental_portfolio_value=round(
-                max(0.0, min(1.0, (marginal_gain + 0.5))), 3
-            ),
-            is_portfolio_ready=is_portfolio_ready,
-            policy_outcome=policy_outcome,
-            correlation_matrix=corr_matrix,
-            marginal_contribution=marginal_contrib,
-            diversification_assessment=div_assessment,
-            rejection_reasons=rejection_reasons,
-            assessment_summary=summary,
+        return _PortfolioFitAssessment(self).run(
+            candidate=candidate,
+            existing_expressions=existing_expressions,
+            candidate_sharpe=candidate_sharpe,
+            candidate_returns=candidate_returns,
+            existing_returns_map=existing_returns_map,
+            cartography=cartography,
         )
