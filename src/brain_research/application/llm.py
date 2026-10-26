@@ -9,7 +9,7 @@ import random
 import re
 import time
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Generic, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -34,6 +34,296 @@ def _system_with_schema(system: str, schema: dict[str, Any]) -> str:
 
 class LLMContractError(Exception):
     """Raised when the provider response violates the structured contract."""
+
+
+class _JsonCompletion(Generic[ModelT]):
+    """One structured completion: request building, retrying transport and parsing."""
+
+    def __init__(
+        self,
+        client: "OpenAICompatibleClient",
+        *,
+        system: str,
+        user: str,
+        response_model: type[ModelT],
+        temperature: float,
+        max_tokens: int | None,
+        metadata: dict[str, Any] | None,
+        strict_schema: bool,
+        name: str | None,
+        max_retries: int | None,
+    ) -> None:
+        self.client = client
+        self.response_model = response_model
+        self.strict_schema = strict_schema
+        schema = response_model.model_json_schema()
+        # json_object mode does not transport the schema, so the prompt must carry it.
+        self.json_object_system = _system_with_schema(system, schema)
+        self.body: dict[str, Any] = {
+            "model": client.model_name,
+            "temperature": temperature,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": system if strict_schema else self.json_object_system,
+                },
+                {"role": "user", "content": user},
+            ],
+            "response_format": (
+                {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": response_model.__name__,
+                        "strict": True,
+                        "schema": schema,
+                    },
+                }
+                if strict_schema
+                else {"type": "json_object"}
+            ),
+        }
+        if max_tokens is not None:
+            self.body["max_tokens"] = max_tokens
+        self.effective_name = name or f"llm:{response_model.__name__}"
+        self.generation_metadata = self._generation_metadata(
+            temperature, max_tokens, metadata
+        )
+        self.attempts = (
+            max_retries if max_retries is not None else client.settings.llm_max_retries
+        ) + 1
+        self.last_failure = "unknown transient provider failure"
+        self.current_body = dict(self.body)
+        self.fallback_used = False
+        self.response_status: int | None = None
+        self.response_id: str | None = None
+        self.attempt = 0
+        self.generation_obs: Any = None
+        self.response: httpx.Response
+        self.run_log: Any = None
+
+    def _generation_metadata(
+        self,
+        temperature: float,
+        max_tokens: int | None,
+        metadata: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """Trace metadata describing the request and the configured provider."""
+        settings = self.client.settings
+        generation_metadata: dict[str, Any] = {
+            "response_model": self.response_model.__name__,
+            "temperature": temperature,
+            **(metadata or {}),
+        }
+        if max_tokens is not None:
+            generation_metadata["max_tokens"] = max_tokens
+        generation_metadata.update(
+            {
+                "configured_model": settings.llm_model_name,
+                "resolved_model": self.client.current_model_name,
+                "strict_schema": self.strict_schema,
+                "provider_base_url": settings.llm_base_url.rstrip("/"),
+            }
+        )
+        generation_metadata["operation_name"] = self.effective_name
+        return generation_metadata
+
+    def run(self) -> ModelT:
+        from brain_research.application.run_logging import active_run_log
+
+        self.run_log = active_run_log()
+        if self.run_log is not None:
+            self.run_log.write(
+                "llm_request",
+                name=self.effective_name,
+                model=self.client.model_name,
+                messages=self.body["messages"],
+                request_body=self.body,
+                metadata=self.generation_metadata,
+            )
+        with LangfuseTracer.trace_generation(
+            name=self.effective_name,
+            model=self.client.model_name,
+            input_messages=self.body["messages"],
+            metadata=self.generation_metadata,
+        ) as self.generation_obs:
+            for self.attempt in range(self.attempts):
+                self.generation_metadata["retry_attempt"] = self.attempt
+                result = self._attempt()
+                if result is not None:
+                    return result
+            raise LLMContractError(
+                f"LLM provider request did not complete after {self.attempts} attempts ({self.last_failure})"
+            )
+
+    def _is_last_attempt(self) -> bool:
+        return self.attempt == self.attempts - 1
+
+    def _post(self) -> bool:
+        """POST the current body; False means a transient transport failure to retry."""
+        try:
+            self.response = self.client._client.post(
+                "/chat/completions", json=self.current_body
+            )
+        except httpx.HTTPError as exc:
+            self.last_failure = f"{type(exc).__name__}: {exc}"
+            if self._is_last_attempt():
+                raise LLMContractError(
+                    f"LLM provider request failed ({self.last_failure})"
+                ) from exc
+            self.client._sleep_backoff(self.attempt)
+            return False
+        return True
+
+    def _attempt(self) -> ModelT | None:
+        """Run one request attempt; None means the attempt failed transiently."""
+        if not self._post():
+            return None
+        self.response_status = self.response.status_code
+        if (
+            self.strict_schema
+            and self.response.status_code in {400, 422}
+            and not self.fallback_used
+        ):
+            # Some providers reject json_schema mode; retry once in json_object mode.
+            self.current_body = {
+                **self.body,
+                "messages": [
+                    {"role": "system", "content": self.json_object_system},
+                    self.body["messages"][1],
+                ],
+                "response_format": {"type": "json_object"},
+            }
+            self.fallback_used = True
+            if not self._post():
+                return None
+            self.response_status = self.response.status_code
+        if self._retry_on_unavailable():
+            return None
+        self._raise_on_error_status()
+        self._read_payload()
+        return self._parse_result()
+
+    def _preview(self) -> str:
+        """HTTP status plus a bounded body preview for failure messages."""
+        body_preview = self.response.text.strip().replace("\n", " ")[:256]
+        detail = f"HTTP {self.response.status_code}"
+        return f"{detail}: {body_preview}" if body_preview else detail
+
+    def _retry_on_unavailable(self) -> bool:
+        """True after backing off on 429/5xx; raises once retries are exhausted."""
+        if self.response.status_code not in {429, *range(500, 600)}:
+            return False
+        self.last_failure = self._preview()
+        if self._is_last_attempt():
+            raise LLMContractError(
+                f"LLM provider remained unavailable ({self.last_failure})"
+            )
+        self.client._sleep_backoff(self.attempt)
+        return True
+
+    def _raise_on_error_status(self) -> None:
+        try:
+            self.response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LLMContractError(
+                f"LLM provider returned error ({self._preview()})"
+            ) from exc
+
+    def _read_payload(self) -> None:
+        """Decode the response JSON, log it and record provider usage."""
+        self.payload = self.response.json()
+        if self.run_log is not None:
+            self.run_log.write(
+                "llm_response_raw",
+                name=self.effective_name,
+                attempt=self.attempt,
+                status_code=self.response.status_code,
+                response=self.payload,
+            )
+        raw_response_id = (
+            self.payload.get("id") if isinstance(self.payload, dict) else None
+        )
+        self.response_id = str(raw_response_id) if raw_response_id is not None else None
+        self.client._record_usage(self.payload)
+
+    def _parse_result(self) -> ModelT | None:
+        """Validate the completion content; None means the content must be retried."""
+        try:
+            content = self.payload["choices"][0]["message"]["content"]
+            result = self.response_model.model_validate(_parse_json_content(content))
+            self._record_success(result)
+        except (
+            KeyError,
+            IndexError,
+            TypeError,
+            json.JSONDecodeError,
+            ValidationError,
+        ) as exc:
+            self.last_failure = f"{type(exc).__name__}: {exc}"
+            if self._is_last_attempt():
+                raise LLMContractError(
+                    f"structured completion did not match {self.response_model.__name__} after {self.attempts} attempts ({self.last_failure})"
+                ) from exc
+            self.client._sleep_backoff(self.attempt)
+            return None
+        return result
+
+    def _record_success(self, result: ModelT) -> None:
+        """Log the parsed output and attach usage and cost to the trace generation."""
+        usage = self.client._last_usage
+        if self.run_log is not None:
+            self.run_log.write(
+                "llm_output_parsed",
+                name=self.effective_name,
+                output=result.model_dump(mode="json"),
+                response_id=self.response_id,
+                response_status=self.response_status,
+                usage=usage,
+                attempt=self.attempt,
+            )
+        if self.generation_obs is None or not hasattr(self.generation_obs, "update"):
+            return
+        try:
+            prompt_tok = int(usage.get("prompt_tokens", 0))
+            completion_tok = int(usage.get("completion_tokens", 0))
+            usage_details = {
+                "input": prompt_tok,
+                "output": completion_tok,
+                "total": prompt_tok + completion_tok,
+            }
+            cost_details = {
+                key: float(usage[key])
+                for key in ("cost", "total_cost", "cost_usd")
+                if key in usage
+            }
+            if not cost_details and (prompt_tok > 0 or completion_tok > 0):
+                cost_details = compute_model_cost(
+                    self.client.model_name or self.client.settings.llm_model_name,
+                    prompt_tokens=prompt_tok,
+                    completion_tokens=completion_tok,
+                )
+            update_kwargs: dict[str, Any] = {
+                "output": result.model_dump(mode="json"),
+                "usage_details": usage_details,
+                "metadata": {
+                    **self.generation_metadata,
+                    "response_status": self.response_status,
+                    "response_id": self.response_id,
+                    "fallback_json_mode": self.fallback_used,
+                    "usage_present": bool(usage),
+                    "totalCost": cost_details.get("total", 0.0)
+                    if cost_details
+                    else 0.0,
+                    "usageDetails": usage_details,
+                    "retries_exhausted": False,
+                    "total_attempts": self.attempt + 1,
+                },
+            }
+            if cost_details:
+                update_kwargs["cost_details"] = cost_details
+            self.generation_obs.update(**update_kwargs)
+        except Exception:
+            logger.debug("Suppressed exception in complete_json()", exc_info=True)
 
 
 class OpenAICompatibleClient:
@@ -133,247 +423,18 @@ class OpenAICompatibleClient:
         name: str | None = None,
         max_retries: int | None = None,
     ) -> ModelT:
-        schema = response_model.model_json_schema()
-        # json_object mode does not transport the schema, so the prompt must carry it.
-        json_object_system = _system_with_schema(system, schema)
-        body: dict[str, Any] = {
-            "model": self.model_name,
-            "temperature": temperature,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": system if strict_schema else json_object_system,
-                },
-                {"role": "user", "content": user},
-            ],
-            "response_format": (
-                {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": response_model.__name__,
-                        "strict": True,
-                        "schema": schema,
-                    },
-                }
-                if strict_schema
-                else {"type": "json_object"}
-            ),
-        }
-        if max_tokens is not None:
-            body["max_tokens"] = max_tokens
-
-        generation_metadata: dict[str, Any] = {
-            "response_model": response_model.__name__,
-            "temperature": temperature,
-            **(metadata or {}),
-        }
-        if max_tokens is not None:
-            generation_metadata["max_tokens"] = max_tokens
-        generation_metadata.update(
-            {
-                "configured_model": self.settings.llm_model_name,
-                "resolved_model": self.current_model_name,
-                "strict_schema": strict_schema,
-                "provider_base_url": self.settings.llm_base_url.rstrip("/"),
-            }
-        )
-
-        effective_name = name or f"llm:{response_model.__name__}"
-        generation_metadata["operation_name"] = effective_name
-
-        attempts = (
-            max_retries if max_retries is not None else self.settings.llm_max_retries
-        ) + 1
-        last_failure = "unknown transient provider failure"
-        current_body = dict(body)
-        fallback_used = False
-        response_status: int | None = None
-        response_id: str | None = None
-
-        from brain_research.application.run_logging import active_run_log
-
-        run_log = active_run_log()
-        if run_log is not None:
-            run_log.write(
-                "llm_request",
-                name=effective_name,
-                model=self.model_name,
-                messages=body["messages"],
-                request_body=body,
-                metadata=generation_metadata,
-            )
-
-        with LangfuseTracer.trace_generation(
-            name=effective_name,
-            model=self.model_name,
-            input_messages=body["messages"],
-            metadata=generation_metadata,
-        ) as generation_obs:
-            for attempt in range(attempts):
-                generation_metadata["retry_attempt"] = attempt
-                try:
-                    response = self._client.post("/chat/completions", json=current_body)
-                except httpx.HTTPError as exc:
-                    last_failure = f"{type(exc).__name__}: {exc}"
-                    if attempt == attempts - 1:
-                        raise LLMContractError(
-                            f"LLM provider request failed ({last_failure})"
-                        ) from exc
-                    self._sleep_backoff(attempt)
-                    continue
-
-                response_status = response.status_code
-                if (
-                    strict_schema
-                    and response.status_code in {400, 422}
-                    and not fallback_used
-                ):
-                    fallback_body = {
-                        **body,
-                        "messages": [
-                            {"role": "system", "content": json_object_system},
-                            body["messages"][1],
-                        ],
-                        "response_format": {"type": "json_object"},
-                    }
-                    fallback_used = True
-                    current_body = fallback_body
-                    try:
-                        response = self._client.post(
-                            "/chat/completions", json=current_body
-                        )
-                    except httpx.HTTPError as exc:
-                        last_failure = f"{type(exc).__name__}: {exc}"
-                        if attempt == attempts - 1:
-                            raise LLMContractError(
-                                f"LLM provider request failed ({last_failure})"
-                            ) from exc
-                        self._sleep_backoff(attempt)
-                        continue
-                    response_status = response.status_code
-
-                if response.status_code in {429, *range(500, 600)}:
-                    body_preview = response.text.strip().replace("\n", " ")[:256]
-                    last_failure = f"HTTP {response.status_code}"
-                    if body_preview:
-                        last_failure += f": {body_preview}"
-                    if attempt == attempts - 1:
-                        raise LLMContractError(
-                            f"LLM provider remained unavailable ({last_failure})"
-                        )
-                    self._sleep_backoff(attempt)
-                    continue
-
-                try:
-                    response.raise_for_status()
-                except httpx.HTTPError as exc:
-                    body_preview = response.text.strip().replace("\n", " ")[:256]
-                    detail = f"HTTP {response.status_code}"
-                    if body_preview:
-                        detail += f": {body_preview}"
-                    raise LLMContractError(
-                        f"LLM provider returned error ({detail})"
-                    ) from exc
-
-                payload = response.json()
-                if run_log is not None:
-                    run_log.write(
-                        "llm_response_raw",
-                        name=effective_name,
-                        attempt=attempt,
-                        status_code=response.status_code,
-                        response=payload,
-                    )
-                raw_response_id = (
-                    payload.get("id") if isinstance(payload, dict) else None
-                )
-                response_id = (
-                    str(raw_response_id) if raw_response_id is not None else None
-                )
-                self._record_usage(payload)
-                try:
-                    content = payload["choices"][0]["message"]["content"]
-                    parsed = _parse_json_content(content)
-                    result = response_model.model_validate(parsed)
-                    if run_log is not None:
-                        run_log.write(
-                            "llm_output_parsed",
-                            name=effective_name,
-                            output=result.model_dump(mode="json"),
-                            response_id=response_id,
-                            response_status=response_status,
-                            usage=self._last_usage,
-                            attempt=attempt,
-                        )
-                    if generation_obs is not None and hasattr(generation_obs, "update"):
-                        try:
-                            prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
-                            completion_tok = int(
-                                self._last_usage.get("completion_tokens", 0)
-                            )
-                            usage_details = {
-                                "input": prompt_tok,
-                                "output": completion_tok,
-                                "total": prompt_tok + completion_tok,
-                            }
-                            cost_details = {
-                                key: float(self._last_usage[key])
-                                for key in ("cost", "total_cost", "cost_usd")
-                                if key in self._last_usage
-                            }
-                            if not cost_details and (
-                                prompt_tok > 0 or completion_tok > 0
-                            ):
-                                cost_details = compute_model_cost(
-                                    self.model_name or self.settings.llm_model_name,
-                                    prompt_tokens=prompt_tok,
-                                    completion_tokens=completion_tok,
-                                )
-                            total_cost = (
-                                cost_details.get("total", 0.0) if cost_details else 0.0
-                            )
-                            update_kwargs: dict[str, Any] = {
-                                "output": result.model_dump(mode="json"),
-                                "usage_details": usage_details,
-                                "metadata": {
-                                    **generation_metadata,
-                                    "response_status": response_status,
-                                    "response_id": response_id,
-                                    "fallback_json_mode": fallback_used,
-                                    "usage_present": bool(self._last_usage),
-                                    "totalCost": total_cost,
-                                    "usageDetails": usage_details,
-                                    "retries_exhausted": False,
-                                    "total_attempts": attempt + 1,
-                                },
-                            }
-                            if cost_details:
-                                update_kwargs["cost_details"] = cost_details
-                            generation_obs.update(**update_kwargs)
-                        except Exception:
-                            logger.debug(
-                                "Suppressed exception in complete_json()", exc_info=True
-                            )
-                            pass
-                    return result
-                except (
-                    KeyError,
-                    IndexError,
-                    TypeError,
-                    json.JSONDecodeError,
-                    ValidationError,
-                ) as exc:
-                    last_failure = f"{type(exc).__name__}: {exc}"
-                    if attempt == attempts - 1:
-                        raise LLMContractError(
-                            f"structured completion did not match {response_model.__name__} after {attempts} attempts ({last_failure})"
-                        ) from exc
-                    self._sleep_backoff(attempt)
-                    continue
-
-            raise LLMContractError(
-                f"LLM provider request did not complete after {attempts} attempts ({last_failure})"
-            )
+        return _JsonCompletion(
+            self,
+            system=system,
+            user=user,
+            response_model=response_model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            metadata=metadata,
+            strict_schema=strict_schema,
+            name=name,
+            max_retries=max_retries,
+        ).run()
 
     def chat_turn(
         self,
