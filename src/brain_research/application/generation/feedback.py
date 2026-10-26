@@ -1015,25 +1015,33 @@ class FieldClusterAnalysis:
     elite_sharpe_threshold: float = 1.00
 
 
-def analyze_field_cluster_exhaustion(
-    prior_experiments: Sequence[Any] | None,
-    active_fields: Sequence[str] | None = None,
-    min_saturation_attempts: int = 3,
-    saturation_sharpe_ceiling: float = 0.40,
-    elite_sharpe_threshold: float = 1.00,
-) -> FieldClusterAnalysis:
-    """Analyze prior simulation history to identify saturated factor combinations and elite anchors."""
-    if not prior_experiments:
-        clean_active = [
-            str(f).strip()
-            for f in (active_fields or [])
-            if str(f).strip() and str(f).lower() not in _EXCLUDED_GROUP_TOKENS
-        ]
-        return FieldClusterAnalysis(unexplored_fields=sorted(set(clean_active)))
+def _experiment_headline_metrics(exp: Any, sim: Any) -> tuple[float, float, Any, Any]:
+    """Sharpe, fitness, returns and margin from a simulation or a metrics dict."""
+    if sim is not None:
+        metrics = getattr(sim, "metrics", {}) or {}
+        return (
+            float(metrics.get("sharpe", 0.0) or 0.0),
+            float(metrics.get("fitness", 0.0) or 0.0),
+            metrics.get("returns", metrics.get("annualized_return")),
+            metrics.get("margin"),
+        )
+    if isinstance(exp, dict) and "metrics" in exp:
+        metrics = exp.get("metrics") or {}
+        return (
+            float(metrics.get("sharpe", 0.0) or 0.0),
+            float(metrics.get("fitness", 0.0) or 0.0),
+            metrics.get("returns"),
+            metrics.get("margin"),
+        )
+    return 0.0, 0.0, None, None
 
+
+def _tally_field_clusters(
+    prior_experiments: Sequence[Any],
+) -> tuple[dict[tuple[str, ...], dict[str, Any]], set[str]]:
+    """Per field-combination attempt counts and best metrics, plus every explored field."""
     cluster_stats: dict[tuple[str, ...], dict[str, Any]] = {}
     globally_explored_fields: set[str] = set()
-
     for exp in prior_experiments:
         expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
         if not expr:
@@ -1042,23 +1050,7 @@ def analyze_field_cluster_exhaustion(
         if not fields:
             continue
         globally_explored_fields.update(fields)
-
-        sharpe = 0.0
-        fitness = 0.0
-        returns = None
-        margin = None
-        if sim is not None:
-            metrics = getattr(sim, "metrics", {}) or {}
-            sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
-            fitness = float(metrics.get("fitness", 0.0) or 0.0)
-            returns = metrics.get("returns", metrics.get("annualized_return"))
-            margin = metrics.get("margin")
-        elif isinstance(exp, dict) and "metrics" in exp:
-            metrics = exp.get("metrics") or {}
-            sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
-            fitness = float(metrics.get("fitness", 0.0) or 0.0)
-            returns = metrics.get("returns")
-            margin = metrics.get("margin")
+        sharpe, fitness, returns, margin = _experiment_headline_metrics(exp, sim)
 
         if fields not in cluster_stats:
             cluster_stats[fields] = {
@@ -1075,6 +1067,43 @@ def analyze_field_cluster_exhaustion(
             c["best_fitness"] = fitness
             c["best_return"] = float(returns) if returns is not None else None
             c["best_margin"] = float(margin) if margin is not None else None
+    return cluster_stats, globally_explored_fields
+
+
+def _unexplored_fields(
+    active_fields: Sequence[str] | None, explored: set[str]
+) -> list[str]:
+    """Active fields never used in a prior experiment, excluding group tokens."""
+    unexplored: list[str] = []
+    for f in active_fields or []:
+        f_str = str(f).strip()
+        if (
+            f_str
+            and f_str not in explored
+            and f_str.lower() not in _EXCLUDED_GROUP_TOKENS
+            and not f_str.lower().startswith("pv13_")
+        ):
+            unexplored.append(f_str)
+    return unexplored
+
+
+def analyze_field_cluster_exhaustion(
+    prior_experiments: Sequence[Any] | None,
+    active_fields: Sequence[str] | None = None,
+    min_saturation_attempts: int = 3,
+    saturation_sharpe_ceiling: float = 0.40,
+    elite_sharpe_threshold: float = 1.00,
+) -> FieldClusterAnalysis:
+    """Analyze prior simulation history to identify saturated factor combinations and elite anchors."""
+    if not prior_experiments:
+        clean_active = [
+            str(f).strip()
+            for f in (active_fields or [])
+            if str(f).strip() and str(f).lower() not in _EXCLUDED_GROUP_TOKENS
+        ]
+        return FieldClusterAnalysis(unexplored_fields=sorted(set(clean_active)))
+
+    cluster_stats, globally_explored_fields = _tally_field_clusters(prior_experiments)
 
     saturated_list: list[FieldClusterItem] = []
     elite_list: list[FieldClusterItem] = []
@@ -1099,16 +1128,7 @@ def analyze_field_cluster_exhaustion(
     saturated_list.sort(key=lambda x: (x.attempts, x.best_sharpe), reverse=True)
     elite_list.sort(key=lambda x: x.best_sharpe, reverse=True)
 
-    unexplored: list[str] = []
-    for f in active_fields or []:
-        f_str = str(f).strip()
-        if (
-            f_str
-            and f_str not in globally_explored_fields
-            and f_str.lower() not in _EXCLUDED_GROUP_TOKENS
-            and not f_str.lower().startswith("pv13_")
-        ):
-            unexplored.append(f_str)
+    unexplored = _unexplored_fields(active_fields, globally_explored_fields)
 
     return FieldClusterAnalysis(
         saturated_clusters=saturated_list,
