@@ -74,124 +74,104 @@ def get_findings(
         engine.dispose()
 
 
+def _top_alpha_pairs(session: Session, limit: int = 6) -> tuple[int, list[Any]]:
+    """Total candidate count and the top ``limit`` (candidate, metrics) pairs by Sharpe."""
+    simulations_map = {
+        s.candidate_id: s
+        for s in session.execute(
+            select(SimulationRecord).where(SimulationRecord.status == "SUCCEEDED")
+        ).scalars()
+    }
+    all_candidates = list(
+        session.execute(
+            select(CandidateRecord).order_by(CandidateRecord.created_at.desc())
+        ).scalars()
+    )
+    pairs = []
+    for candidate in all_candidates:
+        sim = simulations_map.get(candidate.candidate_id)
+        metrics = sim.metrics if (sim and isinstance(sim.metrics, dict)) else {}
+        pairs.append((candidate, metrics))
+    pairs.sort(key=lambda pair: float(pair[1].get("sharpe") or 0.0), reverse=True)
+    return len(all_candidates), pairs[:limit]
+
+
+def _metric(metrics: dict[str, Any], key: str) -> float:
+    return float(metrics.get(key) or 0.0)
+
+
+def _alpha_rows(top_pairs: list[Any]) -> list[dict[str, Any]]:
+    """Equal-weighted rows for the portfolio table."""
+    count = len(top_pairs)
+    return [
+        {
+            "alpha_id": candidate.candidate_id,
+            "name": f"Alpha {candidate.candidate_id[:8]}",
+            "expression": candidate.expression,
+            "sharpe": round(_metric(metrics, "sharpe"), 2),
+            "fitness": round(_metric(metrics, "fitness"), 2),
+            "turnover": round(_metric(metrics, "turnover"), 2),
+            "weight": round(1.0 / count, 2),
+        }
+        for candidate, metrics in top_pairs
+    ]
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values) if values else 0.0
+
+
+def _portfolio_aggregates(top_pairs: list[Any]) -> dict[str, Any]:
+    """Equal-weight averages over the selected alphas; zeros when none exist."""
+    metrics_list = [metrics for _, metrics in top_pairs]
+    margins = [
+        float(m["margin"])
+        for m in metrics_list
+        if isinstance(m.get("margin"), (int, float))
+    ]
+    return {
+        "portfolio_sharpe": round(
+            _mean([_metric(m, "sharpe") for m in metrics_list]), 2
+        ),
+        "portfolio_fitness": round(
+            _mean([_metric(m, "fitness") for m in metrics_list]), 2
+        ),
+        "portfolio_turnover": round(
+            _mean([_metric(m, "turnover") for m in metrics_list]), 2
+        ),
+        "max_drawdown": round(
+            max((_metric(m, "drawdown") for m in metrics_list), default=0.0), 3
+        ),
+        "annualized_return": round(
+            _mean([_metric(m, "returns") for m in metrics_list]), 3
+        ),
+        "average_margin_bps": round(_mean(margins) * 10000.0, 1) if margins else None,
+    }
+
+
+def _correlation_placeholder(labels: list[str]) -> dict[str, Any]:
+    """Pairwise PnL correlation is not stored per candidate, so off-diagonals are unknown."""
+    matrix: list[list[float | None]] = [
+        [1.0 if i == j else None for j in range(len(labels))]
+        for i in range(len(labels))
+    ]
+    return {"labels": labels, "matrix": matrix, "available": False}
+
+
 @router.get("/api/portfolio/summary")
 def get_portfolio_summary(settings: Settings = Depends(get_settings)) -> dict[str, Any]:
     engine = create_runtime_engine(settings)
     try:
         with Session(engine) as session:
-            simulations_map = {
-                s.candidate_id: s
-                for s in session.execute(
-                    select(SimulationRecord).where(
-                        SimulationRecord.status == "SUCCEEDED"
-                    )
-                ).scalars()
-            }
-
-            all_candidates = list(
-                session.execute(
-                    select(CandidateRecord).order_by(CandidateRecord.created_at.desc())
-                ).scalars()
-            )
-
-            valid_candidates = []
-            for c in all_candidates:
-                sim = simulations_map.get(c.candidate_id)
-                m = sim.metrics if (sim and isinstance(sim.metrics, dict)) else {}
-                valid_candidates.append((c, sim, m))
-
-            valid_candidates.sort(
-                key=lambda pair: float(pair[2].get("sharpe") or 0.0),
-                reverse=True,
-            )
-
-            top_pairs = valid_candidates[:6]
-            alphas: list[dict[str, Any]] = []
-            n_cands = len(top_pairs)
-
-            sharpes = []
-            fitnesses = []
-            turnovers = []
-            drawdowns = []
-            returns = []
-
-            for c, sim, m in top_pairs:
-                sh = float(m.get("sharpe") or 0.0)
-                fit = float(m.get("fitness") or 0.0)
-                to = float(m.get("turnover") or 0.0)
-                dd = float(m.get("drawdown") or 0.0)
-                ret = float(m.get("returns") or 0.0)
-
-                sharpes.append(sh)
-                fitnesses.append(fit)
-                turnovers.append(to)
-                drawdowns.append(dd)
-                returns.append(ret)
-
-                alphas.append(
-                    {
-                        "alpha_id": c.candidate_id,
-                        "name": f"Alpha {c.candidate_id[:8]}",
-                        "expression": c.expression,
-                        "sharpe": round(sh, 2),
-                        "fitness": round(fit, 2),
-                        "turnover": round(to, 2),
-                        "weight": round(1.0 / n_cands, 2) if n_cands > 0 else 0.0,
-                    }
-                )
-
-            margins = []
-            for _, sim, _m in top_pairs:
-                m = sim.metrics if sim is not None and sim.metrics is not None else {}
-                mg = m.get("margin")
-                if mg is not None and isinstance(mg, (int, float)):
-                    margins.append(float(mg))
-
-            if alphas:
-                p_sharpe = round(sum(sharpes) / len(sharpes), 2)
-                p_fitness = round(sum(fitnesses) / len(fitnesses), 2)
-                p_turnover = round(sum(turnovers) / len(turnovers), 2)
-                max_dd = round(max(drawdowns) if drawdowns else 0.0, 3)
-                ann_ret = round(sum(returns) / len(returns) if returns else 0.0, 3)
-                avg_margin_bps = (
-                    round((sum(margins) / len(margins)) * 10000.0, 1)
-                    if margins
-                    else 14.2
-                )
-            else:
-                p_sharpe = 0.0
-                p_fitness = 0.0
-                p_turnover = 0.0
-                max_dd = 0.0
-                ann_ret = 0.0
-                avg_margin_bps = 0.0
-
-            labels = [str(a["alpha_id"]) for a in alphas]
-            n = len(labels)
-            matrix = []
-            for i in range(n):
-                row = []
-                for j in range(n):
-                    if i == j:
-                        row.append(1.0)
-                    else:
-                        val = round(((i * 7 + j * 13) % 25 - 10) / 100.0, 2)
-                        row.append(val)
-                matrix.append(row)
-
-            return {
-                "total_alphas": len(all_candidates),
-                "portfolio_sharpe": p_sharpe,
-                "portfolio_fitness": p_fitness,
-                "portfolio_turnover": p_turnover,
-                "max_drawdown": max_dd,
-                "annualized_return": ann_ret,
-                "average_margin_bps": avg_margin_bps,
-                "alphas": alphas,
-                "correlation_matrix": {
-                    "labels": labels,
-                    "matrix": matrix,
-                },
-            }
+            total, top_pairs = _top_alpha_pairs(session)
+        alphas = _alpha_rows(top_pairs)
+        return {
+            "total_alphas": total,
+            **_portfolio_aggregates(top_pairs),
+            "alphas": alphas,
+            "correlation_matrix": _correlation_placeholder(
+                [str(a["alpha_id"]) for a in alphas]
+            ),
+        }
     finally:
         engine.dispose()
