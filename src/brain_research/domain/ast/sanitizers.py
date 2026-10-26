@@ -23,42 +23,45 @@ from brain_research.domain.ast.parser import (
 logger = logging.getLogger(__name__)
 
 
-def sanitize_ast_root_wrappers(
-    expression: str,
-    settings: dict[str, Any] | None = None,
-) -> tuple[str, dict[str, Any]]:
-    """Sanitize redundant AST wrappers matching simulation settings across root and subtrees.
+# Normalize single-arity operators (winsorize, scale) throughout the AST tree without
+# unwrapping any internal mathematical or time-series operators (e.g. ts_decay_linear).
+def _normalize_single_arity_operators(node: ASTNode) -> tuple[ASTNode, bool]:
+    children = node.children or node.args
+    if not children:
+        return node.clone(), False
 
-    Rules:
-    1. If any node in the walk is group_neutralize(X, G) and G.upper() == settings['neutralization']
-       (case-insensitive, defaulting to "SUBINDUSTRY" if omitted):
-       Strip wrapper -> X, keeping inner expression intact.
-    2. If any node in the walk is ts_decay_linear(X, W):
-       Strip wrapper -> X, update settings['decay'] = int(W).
-    3. Traverses root wrappers as well as binary / unary operations combining alpha terms
-       (e.g. (rank(close) + rank(volume)) * group_neutralize(returns, subindustry)).
-    4. Subtree operators inside factor-conditioning functions (e.g. divide(group_neutralize(...), ...))
-       remain strictly untouched.
-    5. Fallback safely if expression is invalid or empty.
-    6. Respect immutability of settings.
+    any_modified = False
+    new_children: list[ASTNode] = []
+    for child in children:
+        new_child, child_modified = _normalize_single_arity_operators(child)
+        if child_modified:
+            any_modified = True
+        new_children.append(new_child)
+
+    effective_val = node.value or node.name
+    effective_kind = node.kind
+    if effective_val in ("winsorize", "scale") and len(new_children) > 1:
+        new_children = [new_children[0]]
+        any_modified = True
+
+    return ASTNode(
+        kind=effective_kind,
+        value=effective_val,
+        children=new_children,
+        name=effective_val,
+        args=new_children,
+        node_type=node.node_type,
+    ), any_modified
+
+
+def _unwrap_root_spine(
+    root: ASTNode, clean_settings: dict[str, Any]
+) -> tuple[ASTNode, bool]:
+    """Strip group_neutralize/ts_decay_linear wrappers on the outermost root chain only.
+
+    Never recurses into child branches of mathematical operations (multiply, divide,
+    add, subtract, group_rank, etc.); matching wrappers move into ``clean_settings``.
     """
-    clean_settings: dict[str, Any] = (
-        copy.deepcopy(settings) if settings is not None else {}
-    )
-
-    if not isinstance(expression, str) or not expression.strip():
-        return expression or "", clean_settings
-
-    try:
-        root = parse_fast_expr(expression.strip())
-    except Exception:
-        return expression, clean_settings
-
-    had_outer_parens = _has_outer_matching_parens(expression)
-
-    # 1. Root-spine unwrapping: strictly unwrap group_neutralize and ts_decay_linear
-    # only at the outermost root wrapper chain. Never recurse into child branches of
-    # mathematical operations (multiply, divide, add, subtract, group_rank, etc.).
     current = root
     root_unwrapped = False
 
@@ -106,37 +109,45 @@ def sanitize_ast_root_wrappers(
                 except ValueError, TypeError:
                     pass
 
-        break
+        return current, root_unwrapped
 
-    # 2. Normalize single-arity operators (winsorize, scale) throughout the AST tree without
-    # unwrapping any internal mathematical or time-series operators (e.g. ts_decay_linear).
-    def _normalize_single_arity_operators(node: ASTNode) -> tuple[ASTNode, bool]:
-        children = node.children or node.args
-        if not children:
-            return node.clone(), False
 
-        any_modified = False
-        new_children: list[ASTNode] = []
-        for child in children:
-            new_child, child_modified = _normalize_single_arity_operators(child)
-            if child_modified:
-                any_modified = True
-            new_children.append(new_child)
+def sanitize_ast_root_wrappers(
+    expression: str,
+    settings: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Sanitize redundant AST wrappers matching simulation settings across root and subtrees.
 
-        effective_val = node.value or node.name
-        effective_kind = node.kind
-        if effective_val in ("winsorize", "scale") and len(new_children) > 1:
-            new_children = [new_children[0]]
-            any_modified = True
+    Rules:
+    1. If any node in the walk is group_neutralize(X, G) and G.upper() == settings['neutralization']
+       (case-insensitive, defaulting to "SUBINDUSTRY" if omitted):
+       Strip wrapper -> X, keeping inner expression intact.
+    2. If any node in the walk is ts_decay_linear(X, W):
+       Strip wrapper -> X, update settings['decay'] = int(W).
+    3. Traverses root wrappers as well as binary / unary operations combining alpha terms
+       (e.g. (rank(close) + rank(volume)) * group_neutralize(returns, subindustry)).
+    4. Subtree operators inside factor-conditioning functions (e.g. divide(group_neutralize(...), ...))
+       remain strictly untouched.
+    5. Fallback safely if expression is invalid or empty.
+    6. Respect immutability of settings.
+    """
+    clean_settings: dict[str, Any] = (
+        copy.deepcopy(settings) if settings is not None else {}
+    )
 
-        return ASTNode(
-            kind=effective_kind,
-            value=effective_val,
-            children=new_children,
-            name=effective_val,
-            args=new_children,
-            node_type=node.node_type,
-        ), any_modified
+    if not isinstance(expression, str) or not expression.strip():
+        return expression or "", clean_settings
+
+    try:
+        root = parse_fast_expr(expression.strip())
+    except Exception:
+        return expression, clean_settings
+
+    had_outer_parens = _has_outer_matching_parens(expression)
+
+    # 1. Root-spine unwrapping: strictly unwrap group_neutralize and ts_decay_linear
+    # only at the outermost root wrapper chain.
+    current, root_unwrapped = _unwrap_root_spine(root, clean_settings)
 
     new_root, arity_modified = _normalize_single_arity_operators(current)
     unwrapped = root_unwrapped or arity_modified
