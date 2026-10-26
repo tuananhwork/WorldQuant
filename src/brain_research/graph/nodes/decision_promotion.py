@@ -42,8 +42,10 @@ from brain_research.domain.evaluation import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
     CandidateExperiment,
     CandidateStatus,
+    EvaluationDecision,
     ExternalOperation,
     ExternalOperationStatus,
     RunStatus,
@@ -114,6 +116,327 @@ def _optimized_ids(result: Any, input_id: str) -> list[str]:
     return ids
 
 
+class _OptimizeStage:
+    """Phase state for one `node` pass of `_optimize_agent` (method-object form)."""
+
+    def __init__(self, browser: Any, engine: Any, settings: Any) -> None:
+        self.browser = browser
+        self.engine = engine
+        self.settings = settings
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        early = self._guard_optimization()
+        if early is not None:
+            return early
+
+        self._build_optimizer_settings()
+
+        self.deadline_at = self.current.started_at + timedelta(
+            seconds=self.current.policy.limits.max_duration_seconds
+        )
+        self.opt_initial_variants = (
+            list(self.current.candidate_batch)
+            if self.current.candidate_batch
+            else list(self.current.candidate_queue)
+            if self.current.candidate_queue
+            else None
+        )
+        try:
+            self.result = self.engine.optimize(
+                candidate=self.current.candidate,
+                initial_evaluation=self.current.evaluation,
+                initial_simulation=self.current.simulation,
+                browser=self.browser,
+                evaluation_policy=self.current.evaluation_policy,
+                base_settings=self.opt_settings,
+                run_id=self.current.run_id,
+                iteration_id=self.current.iteration_id,
+                max_simulations=self.remaining_budget,
+                candidate_gate=lambda candidate: _bind_candidate_to_current_contract(
+                    self.current, candidate
+                ),
+                deadline_at=self.deadline_at,
+                parallel_workers=self.settings.optimizer_parallel_simulations,
+                hypothesis=(
+                    getattr(self.current, "current_hypothesis", None)
+                    or (
+                        self.current.hypotheses[0]
+                        if getattr(self.current, "hypotheses", None)
+                        else None
+                    )
+                ),
+                packet=getattr(self.current, "seed_packet", None),
+                initial_variants=self.opt_initial_variants,
+            )
+        except BrowserOperationTimeoutError as exc:
+            logger.warning(
+                "[Optimizer] Simulation timed out: %s; proceeding with base candidate",
+                exc,
+            )
+            self.output = _with_event(
+                self.current,
+                "optimize_agent",
+                "EXTERNAL_RESULT_TIMEOUT_SKIPPED",
+                reason="BROWSER_TIMEOUT",
+                operation_key=exc.operation_key,
+            )
+            self.output.update(
+                {
+                    "optimization_report": None,
+                    "status": RunStatus.RUNNING.value,
+                }
+            )
+            return self.output
+        except Exception as exc:
+            logger.warning(
+                "[Optimizer] Unexpected error during optimization: %s; proceeding with current state",
+                exc,
+            )
+            self.output = _with_event(
+                self.current,
+                "optimize_agent",
+                "OPTIMIZATION_ERROR_SKIPPED",
+                reason=str(exc)[:500],
+            )
+            self.output.update(
+                {
+                    "optimization_report": None,
+                    "status": RunStatus.RUNNING.value,
+                }
+            )
+            return self.output
+
+        early = self._deadline_exceeded_output()
+        if early is not None:
+            return early
+
+        return self._optimized_output()
+
+    def _report_with_ids(self, res: Any, cur: GraphStateModel) -> dict[str, Any]:
+        self.report = cast(dict[str, Any], res.model_dump(mode="json"))
+        self.input_id = cur.candidate.candidate_id if cur.candidate is not None else ""
+        self.report["candidate_id"] = self.input_id
+        self.report["optimized_candidate_ids"] = _optimized_ids(res, self.input_id)
+        return self.report
+
+    def _apply_improved_candidate(self, out: Any) -> None:
+        if not self.result.improved or self.result.best_candidate is None:
+            return
+        from brain_research.domain.models import (
+            CandidateExperiment,
+            CandidateStatus,
+        )
+
+        self.eval_status = (
+            CandidateStatus.EVALUATED
+            if self.result.best_evaluation is not None
+            else getattr(
+                self.result.best_candidate, "status", CandidateStatus.STATIC_VALID
+            )
+        )
+        self.best_cand = self.result.best_candidate.model_copy(
+            update={"status": self.eval_status}
+        )
+        out["candidate"] = self.best_cand.model_dump(mode="json")
+        out["candidate_id"] = self.best_cand.candidate_id
+        if self.result.best_simulation is not None:
+            out["simulation"] = self.result.best_simulation.model_dump(mode="json")
+        if self.result.best_evaluation is not None:
+            out["evaluation"] = self.result.best_evaluation.model_dump(mode="json")
+
+        self.opt_exp = CandidateExperiment(
+            candidate=self.best_cand,
+            simulation=self.result.best_simulation,
+            evaluation=self.result.best_evaluation,
+        )
+        self.existing_exps = list(self.current.experiments or [])
+        self.exps_list: list[dict[str, Any]] = [
+            e.model_dump(mode="json")
+            if hasattr(e, "model_dump")
+            else cast(dict[str, Any], e)
+            for e in self.existing_exps
+        ]
+        self.exps_list.append(self.opt_exp.model_dump(mode="json"))
+        out["experiments"] = self.exps_list
+
+    def _guard_optimization(self) -> GraphState | None:
+        """Skip optimization when the budget, routing or inputs rule it out."""
+        self.configured_budget = (
+            self.current.research_budget.max_total_experiments
+            if self.current.research_budget
+            else 5
+        )
+        # Optimization evaluates multiple variants per step; reserve the
+        # run-wide budget rather than allowing an unbounded direct browser loop.
+        self.remaining_budget = max(
+            0, self.configured_budget - self.current.simulation_count
+        )
+        if self.remaining_budget <= 0:
+            return _skip_optimization(self.current, "SKIPPED_NO_BUDGET")
+        self.eval_metrics_map = (
+            self.current.simulation.metrics if self.current.simulation else {}
+        )
+        self.cand_pnl = float(self.eval_metrics_map.get("pnl", 0.0) or 0.0)
+        self.cand_turnover = float(self.eval_metrics_map.get("turnover", 1.0) or 1.0)
+        self.eval_sharpe = (
+            float(self.current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
+            if self.current.evaluation
+            else 0.0
+        )
+
+        # [GUARD:OPTIMIZER_ROUTE] Single shared viability policy (passed or policy-relative
+        # near-pass, never optimized before). No absolute PnL shortcuts.
+        if self.current.candidate is None or self.current.evaluation is None:
+            return _skip_optimization(self.current, "SKIPPED_MISSING_DATA")
+        if routing_policy.optimizer_route(self.current, self.settings) is None:
+            return _skip_optimization(self.current, "SKIPPED_NOT_VIABLE")
+        if self.current.simulation is None:
+            return _skip_optimization(self.current, "SKIPPED_MISSING_DATA")
+        return None
+
+    def _build_optimizer_settings(self) -> None:
+        """Derive the optimizer simulation settings from the policy and settings."""
+        self.opt_settings = dict(
+            self.current.simulation_settings or DEFAULT_SIMULATION_SETTINGS
+        )
+        if self.current.simulation and self.current.simulation.settings:
+            self.opt_settings.update(dict(self.current.simulation.settings))
+        elif self.current.candidate:
+            self.cand_settings = getattr(
+                self.current.candidate, "simulation_settings", None
+            )
+            if isinstance(self.cand_settings, dict):
+                self.opt_settings.update(dict(self.cand_settings))
+
+        # [GUARD:PRESERVE_SIMULATION_SETTINGS] Preserve candidate's verified universe and decay!
+        # Do not override candidate's universe (e.g. TOP200, TOP1000) with settings.optimized_universe (TOP3000),
+        # as cross-universe transfer dilutes factor effectiveness and breaks targeted anomalies.
+        if (
+            self.eval_sharpe
+            >= resolve_policy_thresholds(None, self.settings).min_sharpe
+            or self.cand_pnl > self.settings.elite_alpha_pnl_threshold
+            or self.cand_pnl > self.settings.viable_alpha_pnl_threshold
+            or (
+                self.cand_pnl > self.settings.elite_alpha_pnl_threshold
+                and self.cand_turnover < self.settings.churn_turnover_tier2_threshold
+            )
+        ):
+            if not self.opt_settings.get("universe"):
+                self.opt_settings["universe"] = self.settings.optimized_universe
+            if "decay" not in self.opt_settings:
+                self.opt_settings["decay"] = self.settings.optimized_decay
+            if self.settings.optimized_truncation:
+                self.opt_settings["truncation"] = str(
+                    self.settings.optimized_truncation
+                )
+            self.opt_settings["pasteurization"] = "ON"
+            self.opt_settings["nan_handling"] = "OFF"
+            self.opt_settings["nanHandling"] = "OFF"
+            if self.settings.optimized_neutralization and not self.opt_settings.get(
+                "neutralization"
+            ):
+                self.opt_settings["neutralization"] = (
+                    self.settings.optimized_neutralization
+                )
+
+    def _deadline_exceeded_output(self) -> GraphState | None:
+        """Build the output for an optimizer run that hit its deadline."""
+        if self.result.deadline_exceeded:
+            self.output = _with_event(
+                self.current,
+                "optimize_agent",
+                "OPTIMIZATION_DEADLINE_EXCEEDED",
+                deadline_at=self.deadline_at.isoformat(),
+                simulations_run=self.result.simulations_run,
+                variants_skipped=self.result.variants_skipped,
+                queue_remaining=len(self.current.candidate_queue),
+            )
+            self.output["optimization_report"] = self._report_with_ids(
+                self.result, self.current
+            )
+            self.output["simulation_count"] = self.current.simulation_count + max(
+                0, self.result.simulations_run
+            )
+            self._apply_improved_candidate(self.output)
+            self.best_eval = (
+                self.result.best_evaluation
+                if self.result.improved and self.result.best_evaluation is not None
+                else self.current.evaluation
+            )
+            if self.best_eval is not None and self.best_eval.passed:
+                # Passed best candidate: keep going to robustness/promotion.
+                self.output["status"] = RunStatus.RUNNING.value
+                return self.output
+            self.output["graph_status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            self.output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            self.output["errors"] = bound_errors(
+                [*self.current.errors, "OPTIMIZER_DEADLINE_EXCEEDED"]
+            )
+            self.output["terminal_summary"] = make_terminal_summary(
+                self.current,
+                terminal_gate="optimize_agent",
+                terminal_reason="OPTIMIZER_DEADLINE_EXCEEDED",
+                simulation_attempted=True,
+                submission_attempted=False,
+                submission_status="NOT_SUBMITTED",
+                queue_remaining=len(self.current.candidate_queue),
+                resumable=bool(self.current.candidate_queue),
+            ).model_dump(mode="json")
+            return self.output
+        return None
+
+    def _optimized_output(self) -> GraphState:
+        """Build the output for a completed optimizer run."""
+        self.output = _with_event(
+            self.current,
+            "optimize_agent",
+            "ALPHA_OPTIMIZED",
+            improved=self.result.improved,
+            initial_score=self.result.initial_score,
+            best_score=self.result.best_score,
+            initial_sharpe=self.result.initial_metrics.get("sharpe", 0.0),
+            best_sharpe=self.result.best_metrics.get("sharpe", 0.0),
+            iterations_run=self.result.iterations_run,
+            simulations_run=self.result.simulations_run,
+        )
+
+        self.output["optimization_report"] = self._report_with_ids(
+            self.result, self.current
+        )
+        self.output["simulation_count"] = self.current.simulation_count + max(
+            0, self.result.simulations_run
+        )
+        self.passed_backlog_ids = {
+            e.candidate.candidate_id
+            for e in (self.current.experiments or [])
+            if getattr(e, "evaluation", None) is not None
+            and e.evaluation is not None
+            and e.evaluation.passed
+        }
+        self.consumed_variant_ids = {
+            getattr(v, "candidate_id", None)
+            or (v.get("candidate_id") if isinstance(v, dict) else None)
+            for v in (self.opt_initial_variants or [])
+        }
+        self.output["candidate_batch"] = []
+        self.output["candidate_queue"] = [
+            q.model_dump(mode="json")
+            if hasattr(q, "model_dump")
+            else cast(dict[str, Any], q)
+            for q in (self.current.candidate_queue or [])
+            if (
+                getattr(q, "candidate_id", None)
+                or (q.get("candidate_id") if isinstance(q, dict) else None)
+            )
+            not in (self.consumed_variant_ids - self.passed_backlog_ids)
+        ]
+        self._apply_improved_candidate(self.output)
+        self.output["status"] = RunStatus.RUNNING.value
+        return self.output
+
+
 def _optimize_agent(
     browser: BrowserAdapter,
     optimizer_engine: AlphaOptimizerEngine | None = None,
@@ -155,276 +478,460 @@ def _optimize_agent(
         engine.modeler = active_modeler
 
     def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
-        configured_budget = (
-            current.research_budget.max_total_experiments
-            if current.research_budget
-            else 5
-        )
-        # Optimization evaluates multiple variants per step; reserve the
-        # run-wide budget rather than allowing an unbounded direct browser loop.
-        remaining_budget = max(0, configured_budget - current.simulation_count)
-        if remaining_budget <= 0:
-            return _skip_optimization(current, "SKIPPED_NO_BUDGET")
-        eval_metrics_map = current.simulation.metrics if current.simulation else {}
-        cand_pnl = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
-        cand_turnover = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
-        eval_sharpe = (
-            float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
-            if current.evaluation
-            else 0.0
-        )
-
-        # [GUARD:OPTIMIZER_ROUTE] Single shared viability policy (passed or policy-relative
-        # near-pass, never optimized before). No absolute PnL shortcuts.
-        if current.candidate is None or current.evaluation is None:
-            return _skip_optimization(current, "SKIPPED_MISSING_DATA")
-        if routing_policy.optimizer_route(current, settings) is None:
-            return _skip_optimization(current, "SKIPPED_NOT_VIABLE")
-        if current.simulation is None:
-            return _skip_optimization(current, "SKIPPED_MISSING_DATA")
-
-        opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
-        if current.simulation and current.simulation.settings:
-            opt_settings.update(dict(current.simulation.settings))
-        elif current.candidate:
-            cand_settings = getattr(current.candidate, "simulation_settings", None)
-            if isinstance(cand_settings, dict):
-                opt_settings.update(dict(cand_settings))
-
-        # [GUARD:PRESERVE_SIMULATION_SETTINGS] Preserve candidate's verified universe and decay!
-        # Do not override candidate's universe (e.g. TOP200, TOP1000) with settings.optimized_universe (TOP3000),
-        # as cross-universe transfer dilutes factor effectiveness and breaks targeted anomalies.
-        if (
-            eval_sharpe >= resolve_policy_thresholds(None, settings).min_sharpe
-            or cand_pnl > settings.elite_alpha_pnl_threshold
-            or cand_pnl > settings.viable_alpha_pnl_threshold
-            or (
-                cand_pnl > settings.elite_alpha_pnl_threshold
-                and cand_turnover < settings.churn_turnover_tier2_threshold
-            )
-        ):
-            if not opt_settings.get("universe"):
-                opt_settings["universe"] = settings.optimized_universe
-            if "decay" not in opt_settings:
-                opt_settings["decay"] = settings.optimized_decay
-            if settings.optimized_truncation:
-                opt_settings["truncation"] = str(settings.optimized_truncation)
-            opt_settings["pasteurization"] = "ON"
-            opt_settings["nan_handling"] = "OFF"
-            opt_settings["nanHandling"] = "OFF"
-            if settings.optimized_neutralization and not opt_settings.get(
-                "neutralization"
-            ):
-                opt_settings["neutralization"] = settings.optimized_neutralization
-
-        deadline_at = current.started_at + timedelta(
-            seconds=current.policy.limits.max_duration_seconds
-        )
-        opt_initial_variants = (
-            list(current.candidate_batch)
-            if current.candidate_batch
-            else list(current.candidate_queue)
-            if current.candidate_queue
-            else None
-        )
-        try:
-            result = engine.optimize(
-                candidate=current.candidate,
-                initial_evaluation=current.evaluation,
-                initial_simulation=current.simulation,
-                browser=browser,
-                evaluation_policy=current.evaluation_policy,
-                base_settings=opt_settings,
-                run_id=current.run_id,
-                iteration_id=current.iteration_id,
-                max_simulations=remaining_budget,
-                candidate_gate=lambda candidate: _bind_candidate_to_current_contract(
-                    current, candidate
-                ),
-                deadline_at=deadline_at,
-                parallel_workers=settings.optimizer_parallel_simulations,
-                hypothesis=(
-                    getattr(current, "current_hypothesis", None)
-                    or (
-                        current.hypotheses[0]
-                        if getattr(current, "hypotheses", None)
-                        else None
-                    )
-                ),
-                packet=getattr(current, "seed_packet", None),
-                initial_variants=opt_initial_variants,
-            )
-        except BrowserOperationTimeoutError as exc:
-            logger.warning(
-                "[Optimizer] Simulation timed out: %s; proceeding with base candidate",
-                exc,
-            )
-            output = _with_event(
-                current,
-                "optimize_agent",
-                "EXTERNAL_RESULT_TIMEOUT_SKIPPED",
-                reason="BROWSER_TIMEOUT",
-                operation_key=exc.operation_key,
-            )
-            output.update(
-                {
-                    "optimization_report": None,
-                    "status": RunStatus.RUNNING.value,
-                }
-            )
-            return output
-        except Exception as exc:
-            logger.warning(
-                "[Optimizer] Unexpected error during optimization: %s; proceeding with current state",
-                exc,
-            )
-            output = _with_event(
-                current,
-                "optimize_agent",
-                "OPTIMIZATION_ERROR_SKIPPED",
-                reason=str(exc)[:500],
-            )
-            output.update(
-                {
-                    "optimization_report": None,
-                    "status": RunStatus.RUNNING.value,
-                }
-            )
-            return output
-
-        def _report_with_ids(res: Any, cur: GraphStateModel) -> dict[str, Any]:
-            report = cast(dict[str, Any], res.model_dump(mode="json"))
-            input_id = cur.candidate.candidate_id if cur.candidate is not None else ""
-            report["candidate_id"] = input_id
-            report["optimized_candidate_ids"] = _optimized_ids(res, input_id)
-            return report
-
-        def _apply_improved_candidate(out: Any) -> None:
-            if not result.improved or result.best_candidate is None:
-                return
-            from brain_research.domain.models import (
-                CandidateExperiment,
-                CandidateStatus,
-            )
-
-            eval_status = (
-                CandidateStatus.EVALUATED
-                if result.best_evaluation is not None
-                else getattr(
-                    result.best_candidate, "status", CandidateStatus.STATIC_VALID
-                )
-            )
-            best_cand = result.best_candidate.model_copy(update={"status": eval_status})
-            out["candidate"] = best_cand.model_dump(mode="json")
-            out["candidate_id"] = best_cand.candidate_id
-            if result.best_simulation is not None:
-                out["simulation"] = result.best_simulation.model_dump(mode="json")
-            if result.best_evaluation is not None:
-                out["evaluation"] = result.best_evaluation.model_dump(mode="json")
-
-            opt_exp = CandidateExperiment(
-                candidate=best_cand,
-                simulation=result.best_simulation,
-                evaluation=result.best_evaluation,
-            )
-            existing_exps = list(current.experiments or [])
-            exps_list: list[dict[str, Any]] = [
-                e.model_dump(mode="json")
-                if hasattr(e, "model_dump")
-                else cast(dict[str, Any], e)
-                for e in existing_exps
-            ]
-            exps_list.append(opt_exp.model_dump(mode="json"))
-            out["experiments"] = exps_list
-
-        if result.deadline_exceeded:
-            output = _with_event(
-                current,
-                "optimize_agent",
-                "OPTIMIZATION_DEADLINE_EXCEEDED",
-                deadline_at=deadline_at.isoformat(),
-                simulations_run=result.simulations_run,
-                variants_skipped=result.variants_skipped,
-                queue_remaining=len(current.candidate_queue),
-            )
-            output["optimization_report"] = _report_with_ids(result, current)
-            output["simulation_count"] = current.simulation_count + max(
-                0, result.simulations_run
-            )
-            _apply_improved_candidate(output)
-            best_eval = (
-                result.best_evaluation
-                if result.improved and result.best_evaluation is not None
-                else current.evaluation
-            )
-            if best_eval is not None and best_eval.passed:
-                # Passed best candidate: keep going to robustness/promotion.
-                output["status"] = RunStatus.RUNNING.value
-                return output
-            output["graph_status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-            output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-            output["errors"] = bound_errors(
-                [*current.errors, "OPTIMIZER_DEADLINE_EXCEEDED"]
-            )
-            output["terminal_summary"] = make_terminal_summary(
-                current,
-                terminal_gate="optimize_agent",
-                terminal_reason="OPTIMIZER_DEADLINE_EXCEEDED",
-                simulation_attempted=True,
-                submission_attempted=False,
-                submission_status="NOT_SUBMITTED",
-                queue_remaining=len(current.candidate_queue),
-                resumable=bool(current.candidate_queue),
-            ).model_dump(mode="json")
-            return output
-
-        output = _with_event(
-            current,
-            "optimize_agent",
-            "ALPHA_OPTIMIZED",
-            improved=result.improved,
-            initial_score=result.initial_score,
-            best_score=result.best_score,
-            initial_sharpe=result.initial_metrics.get("sharpe", 0.0),
-            best_sharpe=result.best_metrics.get("sharpe", 0.0),
-            iterations_run=result.iterations_run,
-            simulations_run=result.simulations_run,
-        )
-
-        output["optimization_report"] = _report_with_ids(result, current)
-        output["simulation_count"] = current.simulation_count + max(
-            0, result.simulations_run
-        )
-        passed_backlog_ids = {
-            e.candidate.candidate_id
-            for e in (current.experiments or [])
-            if getattr(e, "evaluation", None) is not None
-            and e.evaluation is not None
-            and e.evaluation.passed
-        }
-        consumed_variant_ids = {
-            getattr(v, "candidate_id", None)
-            or (v.get("candidate_id") if isinstance(v, dict) else None)
-            for v in (opt_initial_variants or [])
-        }
-        output["candidate_batch"] = []
-        output["candidate_queue"] = [
-            q.model_dump(mode="json")
-            if hasattr(q, "model_dump")
-            else cast(dict[str, Any], q)
-            for q in (current.candidate_queue or [])
-            if (
-                getattr(q, "candidate_id", None)
-                or (q.get("candidate_id") if isinstance(q, dict) else None)
-            )
-            not in (consumed_variant_ids - passed_backlog_ids)
-        ]
-        _apply_improved_candidate(output)
-        output["status"] = RunStatus.RUNNING.value
-        return output
+        return _OptimizeStage(browser, engine, settings).run(state)
 
     return node
+
+
+def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:
+    if not exp.simulation or not exp.simulation.checks:
+        return True
+    for c in exp.simulation.checks:
+        if isinstance(c, dict):
+            if c.get("result") not in ("PASS", None):
+                return False
+        elif hasattr(c, "result"):
+            if getattr(c, "result") not in ("PASS", None):
+                return False
+    return True
+
+
+def _candidate_rank_key(
+    exp: CandidateExperiment,
+) -> tuple[int, float, float, float]:
+    m: dict[str, float] = {}
+    if exp.simulation and exp.simulation.metrics:
+        m.update(
+            {
+                k: float(v)
+                for k, v in exp.simulation.metrics.items()
+                if isinstance(v, (int, float))
+            }
+        )
+    if exp.evaluation and exp.evaluation.scorecard:
+        m.update(
+            {
+                k: float(v)
+                for k, v in exp.evaluation.scorecard.items()
+                if isinstance(v, (int, float))
+            }
+        )
+    s = float(m.get("sharpe", 0.0))
+    f = float(m.get("fitness", 0.0))
+    t = float(m.get("turnover", 0.0))
+    try:
+        comp = calculate_composite_fitness_score(m)
+    except Exception:
+        comp = (s * (max(0.0, f) ** 0.5)) / (1.0 + 0.5 * max(0.0, t))
+    wq_ok = 1 if _all_wq_checks_passed(exp) else 0
+    return (wq_ok, comp, s, f)
+
+
+class _RobustnessStage:
+    """Phase state for one `node` pass of `_robustness_agent` (method-object form)."""
+
+    def __init__(self, browser: Any, service: Any) -> None:
+        self.browser = browser
+        self.service = service
+        self.base_sharpe: float = 0.0
+        self.early_stopped = False
+        self.current_passed = False
+        self.idx = 0
+        self.variant: AlphaCandidate
+        self.eval_dec: EvaluationDecision
+        self.active_candidate: AlphaCandidate
+        self.rob_experiments: list[CandidateExperiment] = []
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        early = self._guard_robustness()
+        if early is not None:
+            return early
+        self._collect_trial_statistics()
+        self._resolve_robustness_settings()
+        if self.use_progressive:
+            self.report, self.rob_experiments = self.service.run_progressive_suite(
+                candidate=self.active_candidate,
+                browser=self.browser,
+                base_sharpe=self.base_sharpe,
+                base_settings=self.effective_base_settings,
+                evaluation_policy=self.current.evaluation_policy,
+                run_id=self.current.run_id,
+                iteration_id=self.current.iteration_id,
+                trial_sharpes=self.trial_sharpes if self.trial_sharpes else None,
+                max_simulations=self.remaining_simulations,
+            )
+        else:
+            self._run_full_suite()
+            if self.early_stopped:
+                self.report.details["early_stopped"] = True
+
+        self._build_robustness_output()
+
+        # ADR-111: If base candidate already passed, preserve it unconditionally (100% Formula Sovereignty).
+        # Only update candidate to a passing variant if base candidate did NOT pass evaluation.
+        if not self.current_passed and self.passing_variants:
+            self.best_variant = max(self.passing_variants, key=_candidate_rank_key)
+            self.output["candidate"] = self.best_variant.candidate.model_dump(
+                mode="json"
+            )
+            self.output["candidate_id"] = self.best_variant.candidate.candidate_id
+            if self.best_variant.simulation is not None:
+                self.output["simulation"] = self.best_variant.simulation.model_dump(
+                    mode="json"
+                )
+            if self.best_variant.evaluation is not None:
+                self.output["evaluation"] = self.best_variant.evaluation.model_dump(
+                    mode="json"
+                )
+
+        self.output["status"] = RunStatus.RUNNING.value
+        return self.output
+
+    def _run_robustness_variant(self) -> bool:
+        """Simulate and score one robustness variant; True stops the suite early."""
+        self.clean_var_expr, self.clean_var_settings = (
+            self.variant.expression,
+            dict(self.effective_base_settings),
+        )
+        if expression_validation_errors(
+            self.clean_var_expr, self.current.catalog or default_catalog()
+        ):
+            return False
+        self.req = SimulationRequest(
+            operation_key=_simulation_operation_key(
+                self.current.run_id,
+                self.current.iteration_id,
+                self.variant.candidate_id,
+            ),
+            candidate_id=self.variant.candidate_id,
+            expression=self.clean_var_expr,
+            settings=self.clean_var_settings,
+        )
+        # ADR-191: Emit compact, informative sub-span for each robustness configuration
+        with LangfuseTracer.trace_span(
+            f"robustness:test:{self.idx}_{self.variant.candidate_id}",
+            input_data={
+                "test_index": self.idx,
+                "total_tests": len(self.robustness_variants),
+                "configuration": self.variant.candidate_id,
+                "expression": self.variant.expression,
+                "settings": self.current.simulation_settings,
+            },
+            metadata={
+                "run_id": self.current.run_id,
+                "iteration_id": self.current.iteration_id,
+                "test_index": self.idx,
+                "candidate_id": self.active_candidate.candidate_id,
+                "variant_id": self.variant.candidate_id,
+            },
+        ) as self.rob_test_obs:
+            try:
+                self.sim_res = self.browser.simulate(self.req)
+            except BrowserOperationTimeoutError as exc:
+                logger.warning(
+                    "[Robustness] Simulation timed out for variant %s: %s; early stopping robustness testing",
+                    self.variant.candidate_id,
+                    exc,
+                )
+                self.early_stopped = True
+                if self.rob_test_obs is not None and hasattr(
+                    self.rob_test_obs, "update"
+                ):
+                    try:
+                        self.rob_test_obs.update(
+                            output={"status": "TIMEOUT", "error": str(exc)}
+                        )
+                    except Exception:
+                        logger.debug("Suppressed exception in node()", exc_info=True)
+                        pass
+                return True
+            self._score_robustness_variant()
+            self._close_robustness_span()
+        self._record_robustness_experiment()
+        if (
+            self.current.research_budget
+            and self.current.simulation_count
+            >= self.current.research_budget.max_total_experiments
+        ):
+            return True
+        if self.service.early_stop_on_first_failure and not self.eval_dec.passed:
+            self.early_stopped = True
+            return True
+
+        # ADR-196: Adaptive Robustness Early-Stopping
+        # When mathematical threshold (pass_rate >= 60%) is no longer reachable,
+        # stop early to avoid wasting WorldQuant API simulations.
+        self.failed_tests = sum(
+            1 for e in self.experiments if e.evaluation and not e.evaluation.passed
+        )
+        self.max_allowed_fails = math.floor(
+            len(self.robustness_variants) * (1.0 - 0.60)
+        )
+        if (
+            len(self.robustness_variants) >= 4
+            and self.failed_tests > self.max_allowed_fails
+        ):
+            logger.info(
+                "[Robustness] Mathematical failure reached (%d failures > max allowed %d/%d). Early stopping.",
+                self.failed_tests,
+                self.max_allowed_fails,
+                len(self.robustness_variants),
+            )
+            self.early_stopped = True
+            return True
+        return False
+
+    def _score_robustness_variant(self) -> None:
+        """Evaluate the robustness variant simulation against the policy."""
+        self.rob_eval_policy = self.current.evaluation_policy
+        if self.current.evaluation_policy and self.base_sharpe > 0:
+            self.rob_eval_policy = self.current.evaluation_policy.model_copy(
+                update={
+                    "min_sharpe": max(0.60, self.base_sharpe * (1.0 - 0.30)),
+                    "min_fitness": 0.50,
+                }
+            )
+        self.eval_dec = evaluate_simulation(
+            policy=self.rob_eval_policy,
+            metrics=self.sim_res.metrics,
+            metric_sets=self.sim_res.metric_sets,
+            metrics_source=self.sim_res.metrics_source,
+            quality_grade=self.sim_res.quality_grade,
+            checks=self.sim_res.checks,
+            candidate_id=self.variant.candidate_id,
+            provenance=self.sim_res.provenance,
+            fitness_mode=self.sim_res.fitness_mode,
+            train_dataset_id=self.sim_res.train_dataset_id,
+            test_dataset_id=self.sim_res.test_dataset_id,
+        )
+
+    def _close_robustness_span(self) -> None:
+        """Update the robustness trace span with the variant verdict."""
+        if self.rob_test_obs is not None and hasattr(self.rob_test_obs, "update"):
+            try:
+                self.rob_test_obs.update(
+                    output={
+                        "status": (
+                            self.sim_res.status.value
+                            if hasattr(self.sim_res.status, "value")
+                            else str(self.sim_res.status)
+                        ),
+                        "passed": self.eval_dec.passed,
+                        "sharpe": (self.sim_res.metrics or {}).get("sharpe"),
+                        "fitness": (self.sim_res.metrics or {}).get("fitness"),
+                        "turnover": (self.sim_res.metrics or {}).get("turnover"),
+                        "returns": (self.sim_res.metrics or {}).get("returns"),
+                        "rejection_reasons": self.eval_dec.rejection_reasons,
+                    }
+                )
+            except Exception:
+                logger.debug("Suppressed exception in node()", exc_info=True)
+                pass
+
+    def _record_robustness_experiment(self) -> None:
+        """Record the variant experiment and consume budget."""
+        exp = CandidateExperiment(
+            candidate=self.variant,
+            simulation=self.sim_res,
+            evaluation=self.eval_dec,
+            experiment_id=f"rob-{self.variant.candidate_id}",
+            experiment_config={
+                "configuration_name": self.variant.candidate_id,
+                "variant_type": "robustness",
+            },
+        )
+        self.experiments.append(exp)
+        self.current = self.current.model_copy(
+            update={"simulation_count": self.current.simulation_count + 1}
+        )
+
+    def _guard_robustness(self) -> GraphState | None:
+        """Block robustness without a concrete candidate or remaining budget."""
+        self.cand_expr = (
+            getattr(self.current.candidate, "expression", None)
+            if self.current.candidate
+            else None
+        )
+        if (
+            self.current.candidate is None
+            or not self.cand_expr
+            or self.cand_expr == "PENDING_GENERATION"
+        ):
+            self.output = _with_event(
+                self.current,
+                "robustness_agent",
+                "ROBUSTNESS_SKIPPED",
+                reason="NO_VALID_CANDIDATE",
+            )
+            self.output["status"] = RunStatus.RUNNING.value
+            self.output["robustness_report"] = None
+            return self.output
+        self.consumed_simulations = max(
+            self.current.simulation_count,
+            self.current.research_budget.experiments_consumed
+            if self.current.research_budget
+            else 0,
+        )
+        self.max_total_sims = (
+            self.current.research_budget.max_total_experiments
+            if self.current.research_budget
+            else getattr(
+                getattr(self.current.policy, "limits", None), "max_simulations", 20
+            )
+        )
+        self.remaining_simulations = max(
+            0, self.max_total_sims - self.consumed_simulations
+        )
+        if self.current.research_budget and self.remaining_simulations <= 0:
+            self.output = _with_event(
+                self.current,
+                "robustness_agent",
+                "FAIL_FAST",
+                reason="SIMULATION_INVOCATION_BOUND",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        return None
+
+    def _collect_trial_statistics(self) -> None:
+        """Collect prior trial Sharpes and the base Sharpe."""
+        self.trial_sharpes: list[float] = []
+        for self.exp_model in self.current.experiments:
+            if self.exp_model.metrics and "sharpe" in self.exp_model.metrics:
+                self.trial_sharpes.append(float(self.exp_model.metrics["sharpe"]))
+        if self.current.research_memory:
+            self.mem = _research_memory_from_payload(self.current.research_memory)
+            for self.m_exp in self.mem.experiments:
+                if self.m_exp.metrics and "sharpe" in self.m_exp.metrics:
+                    self.trial_sharpes.append(float(self.m_exp.metrics["sharpe"]))
+
+        self.base_sharpe = resolve_policy_thresholds(
+            self.current.evaluation_policy
+        ).min_sharpe
+        if (
+            self.current.evaluation
+            and self.current.evaluation.scorecard.get("sharpe") is not None
+        ):
+            self.base_sharpe = float(self.current.evaluation.scorecard["sharpe"])
+        elif (
+            self.current.simulation
+            and self.current.simulation.metrics.get("sharpe") is not None
+        ):
+            self.base_sharpe = float(self.current.simulation.metrics["sharpe"])
+
+        # ADR-192: Synchronize Robustness Simulation Settings with Candidate / Optimizer
+        # Prefer the candidate's actual simulation settings (decay=0, truncation=0.05) over stale defaults
+
+    def _resolve_robustness_settings(self) -> None:
+        """Resolve base simulation settings and suite mode."""
+        self.effective_base_settings = dict(
+            self.current.simulation_settings or DEFAULT_SIMULATION_SETTINGS
+        )
+        if self.current.simulation and self.current.simulation.settings:
+            self.effective_base_settings.update(dict(self.current.simulation.settings))
+        elif self.current.candidate:
+            self.cand_settings = getattr(
+                self.current.candidate, "simulation_settings", None
+            )
+            if self.cand_settings:
+                self.effective_base_settings.update(dict(self.cand_settings))
+
+        assert self.current.candidate is not None
+        self.active_candidate = self.current.candidate
+        self.use_progressive = (
+            getattr(self.service, "include_universe_test", False)
+            or self.current.workflow_mode in ("multi_fidelity", "screening")
+            or getattr(self.current.policy, "enable_screening", False)
+            or bool(self.state.get("enable_screening", False))
+        )
+
+    def _run_full_suite(self) -> None:
+        """Simulate the full robustness suite variant by variant."""
+        self.variants = self.service.generate_full_suite(
+            self.active_candidate,
+            windows=(3, 5, 10, 20),
+            groups=("subindustry", "sector"),
+        )
+        if not self.variants:
+            self.variants = self.service.generate_decay_suite(
+                self.active_candidate, windows=(3, 5, 10, 20)
+            ) + self.service.generate_neutralization_suite(
+                self.active_candidate, groups=("subindustry", "sector")
+            )
+        self.robustness_variants = self.variants[: self.remaining_simulations]
+        self.experiments: list[CandidateExperiment] = []
+        self.early_stopped = False
+        for self.idx, self.variant in enumerate(self.robustness_variants, 1):
+            if self._run_robustness_variant():
+                break
+
+        self.test_type = (
+            RobustnessTestType.PARAMETER_PERTURBATION
+            if any("p-" in v.candidate_id for v in self.variants)
+            else RobustnessTestType.DECAY
+        )
+        self.rob_experiments = self.experiments
+        self.report = self.service.evaluate_results(
+            candidate_id=self.active_candidate.candidate_id,
+            base_expression=self.active_candidate.expression,
+            test_type=self.test_type,
+            experiments=self.experiments,
+            total_trials=max(len(self.trial_sharpes), len(self.experiments)),
+            all_trial_sharpes=self.trial_sharpes if self.trial_sharpes else None,
+            base_sharpe=self.base_sharpe,
+        )
+
+    def _build_robustness_output(self) -> None:
+        """Build the robustness output and carry the base candidate over."""
+        self.output = _with_event(
+            self.current,
+            "robustness_agent",
+            "ROBUSTNESS_EVALUATED",
+            status=self.report.status.value,
+            passed=self.report.passed,
+            pass_rate=self.report.pass_rate,
+            dsr=self.report.deflated_sharpe_ratio,
+            cliff_detected=self.report.parameter_cliff_detected,
+            early_stopped=self.report.details.get("early_stopped", False),
+        )
+        self.output["robustness_report"] = self.report.model_dump(mode="json")
+        self.output["simulation_count"] = max(
+            self.current.simulation_count,
+            self.current.research_budget.experiments_consumed
+            if self.current.research_budget
+            else 0,
+        )
+        if self.current.research_budget:
+            self.output["research_budget"] = self.current.research_budget.model_copy(
+                update={
+                    "experiments_consumed": self.current.research_budget.experiments_consumed
+                    + len(self.rob_experiments)
+                }
+            ).model_dump(mode="json")
+
+        # Synchronize winning robust candidate to state when robustness passed or passing variants exist
+        self.passing_variants: list[CandidateExperiment] = [
+            exp
+            for exp in self.rob_experiments
+            if exp.evaluation and exp.evaluation.passed
+        ]
+
+        self.current_passed = bool(
+            self.current.evaluation and self.current.evaluation.passed
+        )
+        if self.current.candidate is not None:
+            self.output["candidate"] = self.current.candidate.model_dump(mode="json")
+            self.output["candidate_id"] = self.current.candidate.candidate_id
+            if self.current.simulation is not None:
+                self.output["simulation"] = self.current.simulation.model_dump(
+                    mode="json"
+                )
+            if self.current.evaluation is not None:
+                self.output["evaluation"] = self.current.evaluation.model_dump(
+                    mode="json"
+                )
 
 
 def _robustness_agent(
@@ -439,368 +946,7 @@ def _robustness_agent(
     )
 
     def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
-        cand_expr = (
-            getattr(current.candidate, "expression", None)
-            if current.candidate
-            else None
-        )
-        if (
-            current.candidate is None
-            or not cand_expr
-            or cand_expr == "PENDING_GENERATION"
-        ):
-            output = _with_event(
-                current,
-                "robustness_agent",
-                "ROBUSTNESS_SKIPPED",
-                reason="NO_VALID_CANDIDATE",
-            )
-            output["status"] = RunStatus.RUNNING.value
-            output["robustness_report"] = None
-            return output
-        consumed_simulations = max(
-            current.simulation_count,
-            current.research_budget.experiments_consumed
-            if current.research_budget
-            else 0,
-        )
-        max_total_sims = (
-            current.research_budget.max_total_experiments
-            if current.research_budget
-            else getattr(getattr(current.policy, "limits", None), "max_simulations", 20)
-        )
-        remaining_simulations = max(0, max_total_sims - consumed_simulations)
-        if current.research_budget and remaining_simulations <= 0:
-            output = _with_event(
-                current,
-                "robustness_agent",
-                "FAIL_FAST",
-                reason="SIMULATION_INVOCATION_BOUND",
-            )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        rob_experiments: list[CandidateExperiment] = []
-        trial_sharpes: list[float] = []
-        for exp_model in current.experiments:
-            if exp_model.metrics and "sharpe" in exp_model.metrics:
-                trial_sharpes.append(float(exp_model.metrics["sharpe"]))
-        if current.research_memory:
-            mem = _research_memory_from_payload(current.research_memory)
-            for m_exp in mem.experiments:
-                if m_exp.metrics and "sharpe" in m_exp.metrics:
-                    trial_sharpes.append(float(m_exp.metrics["sharpe"]))
-
-        base_sharpe = 1.25
-        if (
-            current.evaluation
-            and current.evaluation.scorecard.get("sharpe") is not None
-        ):
-            base_sharpe = float(current.evaluation.scorecard["sharpe"])
-        elif (
-            current.simulation and current.simulation.metrics.get("sharpe") is not None
-        ):
-            base_sharpe = float(current.simulation.metrics["sharpe"])
-
-        # ADR-192: Synchronize Robustness Simulation Settings with Candidate / Optimizer
-        # Prefer the candidate's actual simulation settings (decay=0, truncation=0.05) over stale defaults
-        effective_base_settings = dict(
-            current.simulation_settings or DEFAULT_SIMULATION_SETTINGS
-        )
-        if current.simulation and current.simulation.settings:
-            effective_base_settings.update(dict(current.simulation.settings))
-        elif current.candidate:
-            cand_settings = getattr(current.candidate, "simulation_settings", None)
-            if cand_settings:
-                effective_base_settings.update(dict(cand_settings))
-
-        active_candidate = current.candidate
-        use_progressive = (
-            getattr(service, "include_universe_test", False)
-            or current.workflow_mode in ("multi_fidelity", "screening")
-            or getattr(current.policy, "enable_screening", False)
-            or bool(state.get("enable_screening", False))
-        )
-        if use_progressive:
-            report, rob_experiments = service.run_progressive_suite(
-                candidate=active_candidate,
-                browser=browser,
-                base_sharpe=base_sharpe,
-                base_settings=effective_base_settings,
-                evaluation_policy=current.evaluation_policy,
-                run_id=current.run_id,
-                iteration_id=current.iteration_id,
-                trial_sharpes=trial_sharpes if trial_sharpes else None,
-                max_simulations=remaining_simulations,
-            )
-        else:
-            variants = service.generate_full_suite(
-                active_candidate,
-                windows=(3, 5, 10, 20),
-                groups=("subindustry", "sector"),
-            )
-            if not variants:
-                variants = service.generate_decay_suite(
-                    active_candidate, windows=(3, 5, 10, 20)
-                ) + service.generate_neutralization_suite(
-                    active_candidate, groups=("subindustry", "sector")
-                )
-            robustness_variants = variants[:remaining_simulations]
-            experiments: list[CandidateExperiment] = []
-            early_stopped = False
-            for idx, variant in enumerate(robustness_variants, 1):
-                clean_var_expr, clean_var_settings = (
-                    variant.expression,
-                    dict(effective_base_settings),
-                )
-                if expression_validation_errors(
-                    clean_var_expr, current.catalog or default_catalog()
-                ):
-                    continue
-                req = SimulationRequest(
-                    operation_key=_simulation_operation_key(
-                        current.run_id, current.iteration_id, variant.candidate_id
-                    ),
-                    candidate_id=variant.candidate_id,
-                    expression=clean_var_expr,
-                    settings=clean_var_settings,
-                )
-                # ADR-191: Emit compact, informative sub-span for each robustness configuration
-                with LangfuseTracer.trace_span(
-                    f"robustness:test:{idx}_{variant.candidate_id}",
-                    input_data={
-                        "test_index": idx,
-                        "total_tests": len(robustness_variants),
-                        "configuration": variant.candidate_id,
-                        "expression": variant.expression,
-                        "settings": current.simulation_settings,
-                    },
-                    metadata={
-                        "run_id": current.run_id,
-                        "iteration_id": current.iteration_id,
-                        "test_index": idx,
-                        "candidate_id": active_candidate.candidate_id,
-                        "variant_id": variant.candidate_id,
-                    },
-                ) as rob_test_obs:
-                    try:
-                        sim_res = browser.simulate(req)
-                    except BrowserOperationTimeoutError as exc:
-                        logger.warning(
-                            "[Robustness] Simulation timed out for variant %s: %s; early stopping robustness testing",
-                            variant.candidate_id,
-                            exc,
-                        )
-                        early_stopped = True
-                        if rob_test_obs is not None and hasattr(rob_test_obs, "update"):
-                            try:
-                                rob_test_obs.update(
-                                    output={"status": "TIMEOUT", "error": str(exc)}
-                                )
-                            except Exception:
-                                logger.debug(
-                                    "Suppressed exception in node()", exc_info=True
-                                )
-                                pass
-                        break
-                    rob_eval_policy = current.evaluation_policy
-                    if current.evaluation_policy and base_sharpe > 0:
-                        rob_eval_policy = current.evaluation_policy.model_copy(
-                            update={
-                                "min_sharpe": max(0.60, base_sharpe * (1.0 - 0.30)),
-                                "min_fitness": 0.50,
-                            }
-                        )
-                    eval_dec = evaluate_simulation(
-                        policy=rob_eval_policy,
-                        metrics=sim_res.metrics,
-                        metric_sets=sim_res.metric_sets,
-                        metrics_source=sim_res.metrics_source,
-                        quality_grade=sim_res.quality_grade,
-                        checks=sim_res.checks,
-                        candidate_id=variant.candidate_id,
-                        provenance=sim_res.provenance,
-                        fitness_mode=sim_res.fitness_mode,
-                        train_dataset_id=sim_res.train_dataset_id,
-                        test_dataset_id=sim_res.test_dataset_id,
-                    )
-                    if rob_test_obs is not None and hasattr(rob_test_obs, "update"):
-                        try:
-                            rob_test_obs.update(
-                                output={
-                                    "status": (
-                                        sim_res.status.value
-                                        if hasattr(sim_res.status, "value")
-                                        else str(sim_res.status)
-                                    ),
-                                    "passed": eval_dec.passed,
-                                    "sharpe": (sim_res.metrics or {}).get("sharpe"),
-                                    "fitness": (sim_res.metrics or {}).get("fitness"),
-                                    "turnover": (sim_res.metrics or {}).get("turnover"),
-                                    "returns": (sim_res.metrics or {}).get("returns"),
-                                    "rejection_reasons": eval_dec.rejection_reasons,
-                                }
-                            )
-                        except Exception:
-                            logger.debug(
-                                "Suppressed exception in node()", exc_info=True
-                            )
-                            pass
-                exp = CandidateExperiment(
-                    candidate=variant,
-                    simulation=sim_res,
-                    evaluation=eval_dec,
-                    experiment_id=f"rob-{variant.candidate_id}",
-                    experiment_config={
-                        "configuration_name": variant.candidate_id,
-                        "variant_type": "robustness",
-                    },
-                )
-                experiments.append(exp)
-                current = current.model_copy(
-                    update={"simulation_count": current.simulation_count + 1}
-                )
-                if (
-                    current.research_budget
-                    and current.simulation_count
-                    >= current.research_budget.max_total_experiments
-                ):
-                    break
-                if service.early_stop_on_first_failure and not eval_dec.passed:
-                    early_stopped = True
-                    break
-
-                # ADR-196: Adaptive Robustness Early-Stopping
-                # When mathematical threshold (pass_rate >= 60%) is no longer reachable,
-                # stop early to avoid wasting WorldQuant API simulations.
-                failed_tests = sum(
-                    1 for e in experiments if e.evaluation and not e.evaluation.passed
-                )
-                max_allowed_fails = math.floor(len(robustness_variants) * (1.0 - 0.60))
-                if len(robustness_variants) >= 4 and failed_tests > max_allowed_fails:
-                    logger.info(
-                        "[Robustness] Mathematical failure reached (%d failures > max allowed %d/%d). Early stopping.",
-                        failed_tests,
-                        max_allowed_fails,
-                        len(robustness_variants),
-                    )
-                    early_stopped = True
-                    break
-
-            test_type = (
-                RobustnessTestType.PARAMETER_PERTURBATION
-                if any("p-" in v.candidate_id for v in variants)
-                else RobustnessTestType.DECAY
-            )
-            rob_experiments = experiments
-            report = service.evaluate_results(
-                candidate_id=active_candidate.candidate_id,
-                base_expression=active_candidate.expression,
-                test_type=test_type,
-                experiments=experiments,
-                total_trials=max(len(trial_sharpes), len(experiments)),
-                all_trial_sharpes=trial_sharpes if trial_sharpes else None,
-                base_sharpe=base_sharpe,
-            )
-            if early_stopped:
-                report.details["early_stopped"] = True
-
-        output = _with_event(
-            current,
-            "robustness_agent",
-            "ROBUSTNESS_EVALUATED",
-            status=report.status.value,
-            passed=report.passed,
-            pass_rate=report.pass_rate,
-            dsr=report.deflated_sharpe_ratio,
-            cliff_detected=report.parameter_cliff_detected,
-            early_stopped=report.details.get("early_stopped", False),
-        )
-        output["robustness_report"] = report.model_dump(mode="json")
-        output["simulation_count"] = max(
-            current.simulation_count,
-            current.research_budget.experiments_consumed
-            if current.research_budget
-            else 0,
-        )
-        if current.research_budget:
-            output["research_budget"] = current.research_budget.model_copy(
-                update={
-                    "experiments_consumed": current.research_budget.experiments_consumed
-                    + len(rob_experiments)
-                }
-            ).model_dump(mode="json")
-
-        # Synchronize winning robust candidate to state when robustness passed or passing variants exist
-        passing_variants: list[CandidateExperiment] = [
-            exp for exp in rob_experiments if exp.evaluation and exp.evaluation.passed
-        ]
-
-        current_passed = bool(current.evaluation and current.evaluation.passed)
-        if current.candidate is not None:
-            output["candidate"] = current.candidate.model_dump(mode="json")
-            output["candidate_id"] = current.candidate.candidate_id
-            if current.simulation is not None:
-                output["simulation"] = current.simulation.model_dump(mode="json")
-            if current.evaluation is not None:
-                output["evaluation"] = current.evaluation.model_dump(mode="json")
-
-        # ADR-111: If base candidate already passed, preserve it unconditionally (100% Formula Sovereignty).
-        # Only update candidate to a passing variant if base candidate did NOT pass evaluation.
-        if not current_passed and passing_variants:
-
-            def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:
-                if not exp.simulation or not exp.simulation.checks:
-                    return True
-                for c in exp.simulation.checks:
-                    if isinstance(c, dict):
-                        if c.get("result") not in ("PASS", None):
-                            return False
-                    elif hasattr(c, "result"):
-                        if getattr(c, "result") not in ("PASS", None):
-                            return False
-                return True
-
-            def _candidate_rank_key(
-                exp: CandidateExperiment,
-            ) -> tuple[int, float, float, float]:
-                m: dict[str, float] = {}
-                if exp.simulation and exp.simulation.metrics:
-                    m.update(
-                        {
-                            k: float(v)
-                            for k, v in exp.simulation.metrics.items()
-                            if isinstance(v, (int, float))
-                        }
-                    )
-                if exp.evaluation and exp.evaluation.scorecard:
-                    m.update(
-                        {
-                            k: float(v)
-                            for k, v in exp.evaluation.scorecard.items()
-                            if isinstance(v, (int, float))
-                        }
-                    )
-                s = float(m.get("sharpe", 0.0))
-                f = float(m.get("fitness", 0.0))
-                t = float(m.get("turnover", 0.0))
-                try:
-                    comp = calculate_composite_fitness_score(m)
-                except Exception:
-                    comp = (s * (max(0.0, f) ** 0.5)) / (1.0 + 0.5 * max(0.0, t))
-                wq_ok = 1 if _all_wq_checks_passed(exp) else 0
-                return (wq_ok, comp, s, f)
-
-            best_variant = max(passing_variants, key=_candidate_rank_key)
-            output["candidate"] = best_variant.candidate.model_dump(mode="json")
-            output["candidate_id"] = best_variant.candidate.candidate_id
-            if best_variant.simulation is not None:
-                output["simulation"] = best_variant.simulation.model_dump(mode="json")
-            if best_variant.evaluation is not None:
-                output["evaluation"] = best_variant.evaluation.model_dump(mode="json")
-
-        output["status"] = RunStatus.RUNNING.value
-        return output
+        return _RobustnessStage(browser, service).run(state)
 
     return node
 
