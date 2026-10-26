@@ -6,7 +6,6 @@ targeted experiment design based on evidence, failure patterns, and memory.
 
 from __future__ import annotations
 
-import hashlib
 import re
 import uuid
 from typing import Any
@@ -79,63 +78,6 @@ def detect_stagnation(
     net_gain = recent_sharpes[-1] - recent_sharpes[0]
     total_spread = max(recent_sharpes) - min(recent_sharpes)
     return (net_gain < min_improvement) or (total_spread < min_improvement)
-
-
-def _is_overly_nested(expr: str | None, max_ops: int = 3) -> bool:
-    """Return True if expression has excessive nested rank/multiply operations."""
-    if not expr:
-        return False
-    low = expr.lower()
-    rank_count = low.count("rank(") + low.count("rank ")
-    multiply_count = low.count("multiply(") + low.count("multiply ")
-    group_rank_count = low.count("group_rank")
-    ts_rank_count = low.count("ts_rank")
-    pure_rank_count = max(0, rank_count - group_rank_count - ts_rank_count)
-    return (pure_rank_count + multiply_count) >= max_ops
-
-
-def _select_decay_window(
-    hypothesis: ResearchHypothesis | None = None,
-    target_expr: str | None = None,
-    is_high_turnover: bool = False,
-) -> int:
-    """Select dynamic decay window d based on signal horizon and failure feedback."""
-    curr_w: int | None = None
-    if target_expr:
-        match = re.search(
-            r"(?:ts_decay_linear|ts_mean|ts_decay_exp_window)\((.+?),\s*(\d+)",
-            target_expr,
-        )
-        if match:
-            curr_w = int(match.group(2))
-
-    if curr_w is not None:
-        higher = [w for w in [3, 5, 8, 10, 15, 20] if w > curr_w]
-        if higher:
-            return higher[0]
-        return 20
-
-    if hypothesis is not None:
-        text = (
-            f"{hypothesis.statement} {hypothesis.title} {hypothesis.rationale}"
-        ).lower()
-        if any(
-            kw in text
-            for kw in ["intraday", "reversal", "fast", "short-term", "high-frequency"]
-        ):
-            return 3 if "fast" in text else 5
-        elif any(
-            kw in text
-            for kw in ["slow", "trend", "fundamental", "multi-day", "low-turnover"]
-        ):
-            return 15 if "trend" in text else 20
-        elif "momentum" in text:
-            return 8
-
-    if is_high_turnover:
-        return 5
-
-    return 10
 
 
 class PlannerConfig(StrictModel):
@@ -733,54 +675,22 @@ class ExperimentPlanner:
                     )
                 )
 
-                smoothing_ops = self._get_catalog_smoothing_operators()
-                has_smoothing = any(op in target_expr for op in smoothing_ops)
-                if has_turnover_failure and not has_smoothing:
-                    smooth_ops = self._get_catalog_smoothing_operators()
-                    h_seed = int(
-                        hashlib.md5(
-                            f"{target_expr}_{hypothesis.hypothesis_id}".encode()
-                        ).hexdigest(),
-                        16,
-                    )
-                    start_idx = h_seed % len(smooth_ops)
-                    ordered_smooth = smooth_ops[start_idx:] + smooth_ops[:start_idx]
-                    chosen_op = ordered_smooth[0]
-                    prop = None
-                    for op in ordered_smooth:
-                        if op.startswith("group_"):
-                            continue
-                        cand = f"{op}({target_expr}, 5)"
-                        val = self.compiler.validate(cand)
-                        if val.valid:
-                            chosen_op = op
-                            prop = val.normalized_expression
-                            break
-                    if prop is None:
-                        chosen_op = next(
-                            (op for op in ordered_smooth if op.startswith("ts_")),
-                            "ts_decay_linear",
-                        )
-                        prop = f"{chosen_op}({target_expr}, 5)"
-
+                if has_turnover_failure:
                     return _finalize(
                         ExperimentPlan(
                             plan_id=plan_id,
                             hypothesis_id=hypothesis.hypothesis_id,
                             objective=(
-                                f"Cross-run learned intervention: apply time-series {chosen_op} "
-                                "smoothing to avoid known high-turnover failure"
+                                "Cross-run memory: formulations of this kind previously "
+                                "exceeded the turnover policy limit"
                             ),
                             experiment_type=ExperimentType.SMOOTHING,
-                            proposed_expression=prop,
-                            parameters={
-                                "operator": chosen_op,
-                                "window": 5,
-                                "source": "cross_run_memory",
-                            },
+                            proposed_expression=None,
+                            parameters={"source": "cross_run_memory"},
                             rationale=(
-                                "Cross-run memory indicates raw formulation suffers "
-                                f"from excessive turnover. Proactively smoothed with {chosen_op}."
+                                "Cross-run memory records excessive turnover for this "
+                                f"formulation family (limit {self.max_turnover:.2f}). "
+                                "The LLM authors the expression."
                             ),
                             expected_information_gain=0.85,
                             expected_cost=1.0,
@@ -943,48 +853,23 @@ class ExperimentPlanner:
                 raise ValueError(
                     "portfolio orthogonality planning requires an explicit candidate expression"
                 )
-            base_exp = target_expr
-            supported_ortho = self._get_catalog_orthogonal_candidates(base_exp)
-            fresh_ortho = [cand for cand in supported_ortho if cand[0] not in base_exp]
-            pool = fresh_ortho or supported_ortho
-            h_seed = int(
-                hashlib.md5(
-                    f"{base_exp}_{hypothesis.hypothesis_id}".encode()
-                ).hexdigest(),
-                16,
-            )
-            start_idx = h_seed % len(pool)
-            ordered_pool = pool[start_idx:] + pool[:start_idx]
-
-            chosen_op, prop_expr, extra_params = ordered_pool[0]
-            for op, cand_expr, params in ordered_pool:
-                val = self.compiler.validate(cand_expr)
-                if val.valid:
-                    chosen_op, prop_expr, extra_params = (
-                        op,
-                        val.normalized_expression,
-                        params,
-                    )
-                    break
-
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
                     objective=(
-                        "Apply portfolio feedback: transform alpha to eliminate redundancy "
-                        "and create a diversifying formulation"
+                        "Apply portfolio feedback: the alpha is redundant with the "
+                        "existing portfolio; seek a diversifying formulation"
                     ),
                     experiment_type=ExperimentType.NEUTRALIZATION,
-                    proposed_expression=prop_expr,
+                    proposed_expression=None,
                     parameters={
                         "portfolio_feedback_applied": True,
                         "source": "portfolio_cartography",
-                        **extra_params,
                     },
                     rationale=(
                         "Prior experiment indicated high correlation redundancy "
-                        f"or factor saturation. Refactoring with {chosen_op} for orthogonal alpha discovery."
+                        "or factor saturation."
                     ),
                     expected_information_gain=0.85,
                     expected_cost=1.0,
@@ -1007,71 +892,17 @@ class ExperimentPlanner:
             or "HIGH_TURNOVER" in failure_str
         )
         if has_high_turnover_failure:
-            decay_window = _select_decay_window(
-                hypothesis=hypothesis,
-                target_expr=target_expr,
-                is_high_turnover=True,
-            )
-            available_smooth = self._get_catalog_smoothing_operators()
-            fresh_smooth = [
-                op for op in available_smooth if op not in (target_expr or "")
-            ]
-            smooth_pool = fresh_smooth or available_smooth
-            h_seed = int(
-                hashlib.md5(
-                    f"{target_expr}_{hypothesis.hypothesis_id}".encode()
-                ).hexdigest(),
-                16,
-            )
-            start_idx = h_seed % len(smooth_pool)
-            ordered_smooth = smooth_pool[start_idx:] + smooth_pool[:start_idx]
-
-            chosen_smooth = next(
-                (op for op in ordered_smooth if op.startswith("ts_")),
-                ordered_smooth[0],
-            )
-            prop = None
-            for op in ordered_smooth:
-                if op.startswith("group_"):
-                    continue
-                cand_expr = f"{op}({target_expr}, {decay_window})"
-                val = self.compiler.validate(cand_expr)
-                if val.valid:
-                    chosen_smooth = op
-                    prop = val.normalized_expression
-                    break
-            if prop is None:
-                for op in ordered_smooth:
-                    if op.startswith("group_"):
-                        continue
-                    cand_expr = f"{op}(rank({target_expr}), {decay_window})"
-                    val = self.compiler.validate(cand_expr)
-                    if val.valid:
-                        chosen_smooth = op
-                        prop = val.normalized_expression
-                        break
-            if prop is None:
-                chosen_smooth = next(
-                    (op for op in ordered_smooth if op.startswith("ts_")),
-                    "ts_decay_linear",
-                )
-                prop = f"{chosen_smooth}({target_expr}, {decay_window})"
-
             p_turnover = latest_exp.metrics.get("turnover", 0.0) if latest_exp else 0.0
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
-                    objective=(
-                        f"Mitigate excessive turnover (< {self.max_turnover:.2f}) "
-                        f"via time-series {chosen_smooth} smoothing"
-                    ),
+                    objective=f"Bring turnover under the policy limit ({self.max_turnover:.2f})",
                     experiment_type=ExperimentType.SMOOTHING,
-                    proposed_expression=prop,
-                    parameters={"operator": chosen_smooth, "window": decay_window},
+                    proposed_expression=None,
+                    parameters={"observed_turnover": p_turnover},
                     rationale=(
-                        f"Prior turnover {p_turnover:.2f} exceeded threshold {self.max_turnover:.2f}. "
-                        f"{chosen_smooth} smoothing reduces position churn."
+                        f"Prior turnover {p_turnover:.2f} exceeded threshold {self.max_turnover:.2f}."
                     ),
                     expected_information_gain=0.75,
                     expected_cost=1.0,
@@ -1082,96 +913,21 @@ class ExperimentPlanner:
                 )
             )
 
-        latest_pnl_val = (
-            float(latest_exp.metrics.get("pnl", 0.0) or 0.0)
-            if (latest_exp and latest_exp.metrics)
-            else 0.0
-        )
-        latest_sharpe_val = (
-            float(latest_exp.metrics.get("sharpe", 0.0) or 0.0)
-            if (latest_exp and latest_exp.metrics)
-            else 0.0
-        )
-        latest_turnover_val = (
-            float(latest_exp.metrics.get("turnover", 0.0) or 0.0)
-            if (latest_exp and latest_exp.metrics)
-            else 0.0
-        )
-        is_high_pnl_or_promising_low_turnover = (
-            latest_pnl_val >= 200_000.0
-            or (latest_turnover_val < 0.10 and latest_turnover_val > 0.0)
-            or (
-                latest_sharpe_val >= 0.40
-                and latest_turnover_val < 0.15
-                and latest_turnover_val > 0.0
-            )
-        )
-        has_conc_weight_or_high_pnl = (
+        if (
             "CONCENTRATED_WEIGHT" in combined_failure_str
             or "SUB_UNIVERSE" in combined_failure_str
             or "WEIGHT CONCENTRATION" in combined_failure_str
             or "WEIGHT_CONCENTRATION" in combined_failure_str
-            or is_high_pnl_or_promising_low_turnover
-            or (
-                target_expr is not None
-                and (latest_pnl_val > 200000.0 or latest_sharpe_val >= 1.0)
-                and not any(
-                    g_op in target_expr
-                    for g_op in ("group_neutralize", "group_rank", "group_zscore")
-                )
-            )
-        )
-        if has_conc_weight_or_high_pnl:
-            clean_target = (target_expr or "close").strip()
-            pattern = r"(ts_mean|ts_decay_linear|ts_decay_exp_window|ts_zscore|ts_std_dev)\((.*),\s*\d+\)"
-            reduced_2 = re.sub(pattern, r"\1(\2, 2)", clean_target)
-            reduced_4 = re.sub(pattern, r"\1(\2, 4)", clean_target)
-            reduced_5 = re.sub(pattern, r"\1(\2, 5)", clean_target)
-            reduced_10 = re.sub(pattern, r"\1(\2, 10)", clean_target)
-            subind_cands = []
-            for r_expr in (reduced_2, reduced_4, reduced_5, reduced_10):
-                if r_expr != clean_target:
-                    subind_cands.append(f"group_neutralize({r_expr}, subindustry)")
-                    subind_cands.append(f"group_rank({r_expr}, subindustry)")
-            subind_cands.extend(
-                [
-                    f"group_neutralize({clean_target}, subindustry)",
-                    f"group_rank({clean_target}, subindustry)",
-                    f"group_zscore({clean_target}, subindustry)",
-                    f"group_neutralize(ts_decay_linear({clean_target}, 2), subindustry)",
-                    f"group_neutralize(ts_decay_linear({clean_target}, 4), subindustry)",
-                    f"group_neutralize(ts_decay_linear({clean_target}, 5), subindustry)",
-                ]
-            )
-            prop = None
-            chosen_op = "group_neutralize"
-            chosen_params = {"operator": "group_neutralize", "group": "subindustry"}
-            for cand in subind_cands:
-                val = self.compiler.validate(cand)
-                if val.valid:
-                    prop = val.normalized_expression
-                    chosen_op = cand.split("(")[0]
-                    break
-            if prop is None:
-                prop = f"group_neutralize({clean_target}, subindustry)"
-
-            obj = (
-                "Eliminate sub-universe concentration risk via winsorization"
-                if chosen_op == "winsorize"
-                else f"Eliminate sub-universe concentration risk via cross-sectional {chosen_op}"
-            )
+        ):
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
-                    objective=obj,
+                    objective="Resolve the concentrated-weight / sub-universe failure",
                     experiment_type=ExperimentType.NEUTRALIZATION,
-                    proposed_expression=prop,
-                    parameters=chosen_params,
-                    rationale=(
-                        f"Concentrated weight failed. Normalizing signal with {chosen_op} "
-                        "distributes portfolio weights safely."
-                    ),
+                    proposed_expression=None,
+                    parameters={"failure_mode": "CONCENTRATED_WEIGHT"},
+                    rationale="Concentrated weight or sub-universe Sharpe failed the policy check.",
                     expected_information_gain=0.70,
                     expected_cost=1.0,
                     priority=2,
@@ -1188,117 +944,15 @@ class ExperimentPlanner:
             or "THRESHOLD_FAILED:FITNESS" in failure_str
         ):
             p_sharpe = latest_exp.metrics.get("sharpe", 0.0) if latest_exp else 0.0
-            if target_expr and _is_overly_nested(target_expr):
-                flatten_candidates = self._get_catalog_orthogonal_candidates(
-                    target_expr
-                )
-                if not flatten_candidates:
-                    raise ValueError(
-                        "no catalog-valid flattening intervention is available"
-                    )
-                chosen_op, chosen_expr, chosen_meta = flatten_candidates[0]
-                prop = chosen_expr
-                prop_params = {
-                    "interaction": "catalog_structural_flattening",
-                    **chosen_meta,
-                }
-                obj = "Enhance signal-to-noise ratio by simplifying overly nested alpha"
-                rat = f"Prior Sharpe {p_sharpe:.2f} was weak with excessive nesting. Testing catalog-derived structural variation."
-            else:
-                clean_t = (target_expr or "close").strip()
-                ranked_t = (
-                    clean_t if clean_t.startswith("rank(") else f"rank({clean_t})"
-                )
-
-                interaction_candidates: list[
-                    tuple[str, str, dict[str, Any], str, str]
-                ] = []
-
-                # 1. Volatility normalization
-                if (
-                    "returns" in self.catalog.field_names
-                    and "ts_std_dev" in self.catalog.operator_map
-                    and "divide" in self.catalog.operator_map
-                ):
-                    interaction_candidates.append(
-                        (
-                            "vol_normalization",
-                            f"divide({ranked_t}, add(ts_std_dev(returns, 20), 0.001))",
-                            {"interaction": "volatility_normalization"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via volatility normalization",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Volatility normalization scales down high-volatility positions.",
-                        )
-                    )
-
-                # 2. Time-series z-score scaling
-                if "ts_zscore" in self.catalog.operator_map:
-                    interaction_candidates.append(
-                        (
-                            "ts_zscore",
-                            f"ts_zscore({clean_t}, 20)",
-                            {"interaction": "ts_zscore"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series z-score normalization",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series z-score standardizes signal magnitude.",
-                        )
-                    )
-
-                # 3. Time-series rank persistence
-                if "ts_rank" in self.catalog.operator_map:
-                    interaction_candidates.append(
-                        (
-                            "ts_rank",
-                            f"ts_rank({clean_t}, 20)",
-                            {"interaction": "ts_rank"},
-                            "Enhance signal-to-noise ratio and Sharpe ratio via time-series rank persistence",
-                            f"Prior Sharpe {p_sharpe:.2f} was weak. Time-series ranking isolates persistent signals.",
-                        )
-                    )
-
-                if not interaction_candidates:
-                    raise ValueError(
-                        "no catalog-valid low-performance intervention is available"
-                    )
-
-                h_seed = int(
-                    hashlib.md5(
-                        f"{clean_t}_{hypothesis.hypothesis_id}".encode()
-                    ).hexdigest(),
-                    16,
-                )
-                start_idx = h_seed % len(interaction_candidates)
-                ordered_interactions = (
-                    interaction_candidates[start_idx:]
-                    + interaction_candidates[:start_idx]
-                )
-
-                prop = None
-                prop_params = ordered_interactions[0][2]
-                obj = ordered_interactions[0][3]
-                rat = ordered_interactions[0][4]
-
-                for name, expr_str, params, o_text, r_text in ordered_interactions:
-                    val = self.compiler.validate(expr_str)
-                    if val.valid:
-                        prop = val.normalized_expression
-                        prop_params = params
-                        obj = o_text
-                        rat = r_text
-                        break
-
-                if prop is None:
-                    raise ValueError(
-                        "no catalog-valid low-performance intervention is available"
-                    )
-
             return _finalize(
                 ExperimentPlan(
                     plan_id=plan_id,
                     hypothesis_id=hypothesis.hypothesis_id,
-                    objective=obj,
+                    objective="Lift Sharpe/Fitness to the policy requirement",
                     experiment_type=ExperimentType.MUTATION,
-                    proposed_expression=prop,
-                    parameters=prop_params,
-                    rationale=rat,
+                    proposed_expression=None,
+                    parameters={"observed_sharpe": p_sharpe},
+                    rationale=f"Prior Sharpe {p_sharpe:.2f} was below the policy requirement.",
                     expected_information_gain=0.65,
                     expected_cost=1.0,
                     priority=3,
@@ -1308,181 +962,24 @@ class ExperimentPlanner:
                 )
             )
 
-        # Fallback structural variant
-        # [GUARD:PURE_LLM] No catalog-synthesized expression when no target exists.
-        fallback = (target_expr or "").strip()
-        if not fallback:
+        # Fallback: structural variation directive
+        if not (target_expr or "").strip():
             raise ValueError("no target expression available for structural variant")
-        val = self.compiler.validate(fallback)
-        if not val.valid:
-            raise ValueError("no catalog-valid fallback expression is available")
-        final_fallback = val.normalized_expression
         return _finalize(
             ExperimentPlan(
                 plan_id=plan_id,
                 hypothesis_id=hypothesis.hypothesis_id,
-                objective="Explore normalized structural variation of alpha expression",
+                objective="Explore structural variation of the alpha expression",
                 experiment_type=ExperimentType.MUTATION,
-                proposed_expression=final_fallback,
-                parameters={"operator": "normalization"},
-                rationale=(
-                    "Testing structural variation to improve overall fitness and stability."
-                ),
+                proposed_expression=None,
+                parameters={},
+                rationale="No specific failure mode was identified; explore a structural variation.",
                 expected_information_gain=0.50,
                 expected_cost=1.0,
                 priority=4,
                 parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
             )
         )
-
-    def _get_catalog_smoothing_operators(self) -> list[str]:
-        """Derive smoothing candidates from catalog metadata without named preference."""
-        candidates: list[str] = []
-        for op_name, op in sorted(self.catalog.operator_map.items()):
-            if op.min_args > 2 or op.max_args < 2:
-                continue
-            cat_clean = str(op.category or "").lower().replace("_", " ")
-            text = f"{op_name} {cat_clean} {op.description or ''}".lower()
-            if (
-                "time series" in cat_clean or op_name.lower().startswith("ts_")
-            ) and op.min_args <= 2 <= op.max_args:
-                if any(
-                    term in text
-                    for term in (
-                        "moving average",
-                        "weighted average",
-                        "exponential average",
-                        "rolling arithmetic average",
-                        "rolling average",
-                        "decay",
-                        "mean",
-                    )
-                ):
-                    candidates.append(op_name)
-        if not candidates:
-            for op_name, op in sorted(self.catalog.operator_map.items()):
-                if op.min_args <= 2 <= op.max_args and op_name.lower().startswith(
-                    "ts_"
-                ):
-                    candidates.append(op_name)
-        return candidates or ["ts_decay_linear", "ts_mean"]
-
-    def _get_catalog_orthogonal_candidates(
-        self, base_exp: str
-    ) -> list[tuple[str, str, dict[str, Any]]]:
-        """Derive compatible orthogonalization/neutralization candidates from catalog."""
-        candidates: list[tuple[str, str, dict[str, Any]]] = []
-        group_ops = [
-            op_name
-            for op_name, op in sorted(self.catalog.operator_map.items())
-            if op.min_args <= 2 <= op.max_args
-            and "group"
-            in f"{op_name} {op.category or ''} {op.description or ''}".lower()
-        ]
-        group_fields = sorted(
-            list(
-                dict.fromkeys(
-                    [
-                        "subindustry",
-                        "industry",
-                        "sector",
-                        *[
-                            field.name
-                            for field in self.catalog.fields
-                            if (field.data_type or "").lower()
-                            in {"group", "classification"}
-                            or (field.category or "").lower()
-                            in {"group", "classification"}
-                        ],
-                    ]
-                )
-            ),
-            key=lambda g: (
-                0 if g == "subindustry" else (1 if g == "industry" else 2),
-                g,
-            ),
-        )
-        if not group_fields:
-            return candidates
-        for op in group_ops:
-            for group in group_fields:
-                candidate = f"{op}({base_exp}, {group})"
-                if self.compiler.validate(candidate).valid:
-                    candidates.append((op, candidate, {"operator": op, "group": group}))
-        if "winsorize" in self.catalog.operator_map:
-            candidates.append(
-                (
-                    "winsorize",
-                    f"winsorize({base_exp})",
-                    {"operator": "winsorize"},
-                )
-            )
-        return candidates
-
-    def _get_catalog_weight_candidates(
-        self, clean_target: str
-    ) -> list[tuple[str, str, str, dict[str, Any]]]:
-        """Derive compatible cross-sectional weight/distribution candidates from catalog."""
-        candidates: list[tuple[str, str, str, dict[str, Any]]] = []
-        group_fields = sorted(
-            list(
-                dict.fromkeys(
-                    [
-                        "subindustry",
-                        "industry",
-                        "sector",
-                        *[
-                            field.name
-                            for field in self.catalog.fields
-                            if (field.data_type or "").lower()
-                            in {"group", "classification"}
-                            or (field.category or "").lower()
-                            in {"group", "classification"}
-                        ],
-                    ]
-                )
-            ),
-            key=lambda g: (
-                0 if g == "subindustry" else (1 if g == "industry" else 2),
-                g,
-            ),
-        )
-        group_ops = [
-            name
-            for name, op in sorted(self.catalog.operator_map.items())
-            if op.min_args <= 2 <= op.max_args
-            and "group" in f"{name} {op.category or ''} {op.description or ''}".lower()
-        ]
-        group_ops.sort(
-            key=lambda op: (
-                0
-                if op
-                in ("group_neutralize", "group_rank", "group_zscore", "group_scale")
-                else 1,
-                op,
-            )
-        )
-        for g_op in group_ops:
-            for group in group_fields:
-                raw = f"{g_op}({clean_target}, {group})"
-                ranked = f"{g_op}(rank({clean_target}), {group})"
-                if self.compiler.validate(raw).valid:
-                    candidates.append(
-                        (g_op, raw, ranked, {"operator": g_op, "group": group})
-                    )
-        for name, op_obj in sorted(self.catalog.operator_map.items()):
-            if op_obj.min_args <= 2 <= op_obj.max_args and any(
-                term
-                in f"{name} {op_obj.category or ''} {op_obj.description or ''}".lower()
-                for term in ("bound", "winsor", "clip")
-            ):
-                raw = f"{name}({clean_target}, 3)"
-                ranked = f"{name}(rank({clean_target}), 3)"
-                if self.compiler.validate(raw).valid:
-                    candidates.append(
-                        (name, raw, ranked, {"operator": name, "limit": 3})
-                    )
-        return candidates
 
     def _plan_robustness_test(
         self,
@@ -1491,25 +988,12 @@ class ExperimentPlanner:
         latest_exp: Experiment | None,
         target_expr: str,
     ) -> ExperimentPlan:
-        decay_op = next(
-            (
-                op
-                for op in ("ts_decay_linear", "ts_decay_exp_window")
-                if op in self.catalog.operator_map
-            ),
-            None,
-        )
-        proposed = (
-            f"{decay_op}({target_expr}, 8)"
-            if decay_op and "decay" not in target_expr
-            else target_expr
-        )
         return ExperimentPlan(
             plan_id=plan_id,
             hypothesis_id=hypothesis.hypothesis_id,
             objective="Perform multi-decay robustness test on promising candidate",
             experiment_type=ExperimentType.ROBUSTNESS_TEST,
-            proposed_expression=proposed,
+            proposed_expression=target_expr,
             parameters={"test_type": "DECAY", "windows": [3, 5, 8, 12]},
             rationale=(
                 "Candidate passed primary checks; evaluating parameter stability."

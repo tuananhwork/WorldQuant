@@ -386,26 +386,15 @@ def test_hypothesis_formulation_coerces_string_criteria_and_assumptions() -> Non
     assert formulation.target_categories == ["News", "Price Volume"]
 
 
-def test_planner_smoothing_never_generates_group_operator_with_integer_window() -> None:
-    """Test that ExperimentPlanner only uses time-series smoothing operators with integer lookbacks."""
+def test_planner_high_turnover_issues_smoothing_directive_without_expression() -> None:
+    """HIGH_TURNOVER yields a SMOOTHING directive; the planner never synthesizes operators."""
     from brain_research.application.planner import ExperimentPlanner
     from brain_research.domain.models import (
         CandidateExperiment,
         ExperimentType,
     )
 
-    catalog = default_catalog()
-    planner = ExperimentPlanner(catalog=catalog)
-
-    # 1. Verify smoothing operators from catalog are exclusively time-series
-    smoothing_ops = planner._get_catalog_smoothing_operators()
-    for op in smoothing_ops:
-        assert not op.startswith("group_"), (
-            f"Smoothing operator {op} must not be a group operator"
-        )
-        assert op.startswith("ts_") or "decay" in op or "mean" in op
-
-    # 2. Verify plan_next_experiment for HIGH_TURNOVER produces a valid time-series smoothing plan
+    planner = ExperimentPlanner(catalog=default_catalog())
     hypothesis = ResearchHypothesis(
         hypothesis_id="hyp-smooth-1",
         goal_id="goal-1",
@@ -435,17 +424,4 @@ def test_planner_smoothing_never_generates_group_operator_with_integer_window() 
     )
 
     assert plan.experiment_type == ExperimentType.SMOOTHING
-    assert plan.proposed_expression is not None
-    # Crucial assertion: Must NOT be group_rank(..., integer) or group_*(..., integer)
-    assert not plan.proposed_expression.startswith("group_rank("), (
-        "Cannot wrap group_rank with lookback integer"
-    )
-    assert (
-        "group_rank(" not in plan.proposed_expression
-        or ", subindustry)" in plan.proposed_expression
-    )
-    # Verify compiler validates the proposed expression
-    val = planner.compiler.validate(plan.proposed_expression)
-    assert val.valid, (
-        f"Proposed smoothing expression {plan.proposed_expression} must be valid FASTEXPR"
-    )
+    assert plan.proposed_expression is None

@@ -118,9 +118,8 @@ def compute_fitness_mathematical_diagnostic(
             f"QUANTITATIVE DIAGNOSTIC (RETURN DEFICIT): Observed Turnover ({safe_to * 100:.1f}%) is controlled "
             f"(<= 18%), but Annualized Return ({safe_ret * 100:.1f}%) is below the required {req_returns * 100:.1f}% "
             f"needed to achieve Target Fitness >= {target_fitness:.2f} at current Sharpe ({sharpe:.2f}). "
-            f"Trade-off analysis: Excessive temporal smoothing tends to compress return magnitude alongside turnover. "
-            f"Consider exploring conviction scaling, non-linear cross-sectional separation, or refining signal interaction "
-            f"to boost Annualized Returns from {safe_ret * 100:.1f}% to >= {req_returns * 100:.1f}%."
+            f"Trade-off analysis: Lower turnover tends to be accompanied by lower return magnitude. "
+            f"Annualized Returns must rise from {safe_ret * 100:.1f}% to >= {req_returns * 100:.1f}%."
         )
     elif safe_to > 0.20 and to_excess > 0:
         if safe_ret < 0.04:

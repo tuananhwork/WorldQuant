@@ -32,10 +32,14 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
     TransformationLibrary,
     _find_smoothing_call,
 )
+
+# [POLICY:ADR-207] Turnover above which a policy-passing Sharpe is reported as fitness-suppressed.
+TURNOVER_FITNESS_SUPPRESSION_THRESHOLD = 0.20
 
 logger = logging.getLogger(__name__)
 
@@ -199,9 +203,16 @@ class AlphaOptimizerEngine:
                     if rr not in eval_reasons:
                         eval_reasons.append(rr)
 
-            # ADR-207: When candidate has high Sharpe but turnover > 20%, guide turnover compression
-            if cur_sh >= 1.25 and cur_to > 0.20:
-                compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: High turnover is suppressing fitness. Consider expanding lookback horizons or smoothing signal changes to compress turnover below 20% while preserving predictive direction."
+            # ADR-207: report turnover-driven fitness suppression for policy-passing Sharpe
+            if (
+                cur_sh >= resolve_policy_thresholds().min_sharpe
+                and cur_to > TURNOVER_FITNESS_SUPPRESSION_THRESHOLD
+            ):
+                compression_hint = (
+                    f"HIGH_TURNOVER_FITNESS_SUPPRESSION: Sharpe {cur_sh:.2f} meets the policy "
+                    f"minimum but turnover {cur_to:.2f} exceeds {TURNOVER_FITNESS_SUPPRESSION_THRESHOLD:.2f}, "
+                    "which suppresses Fitness."
+                )
                 if compression_hint not in eval_reasons:
                     eval_reasons.append(compression_hint)
 

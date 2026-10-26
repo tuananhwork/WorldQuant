@@ -202,11 +202,8 @@ def test_experiment_planner_proposes_targeted_changes():
     )
 
     assert plan.experiment_type == ExperimentType.SMOOTHING
-    assert plan.proposed_expression is not None
-    assert any(
-        op in plan.proposed_expression
-        for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-    )
+    # The planner issues a directive; the LLM authors the expression.
+    assert plan.proposed_expression is None
     assert plan.parent_experiment_id == exp_high_turnover.experiment_id
 
 

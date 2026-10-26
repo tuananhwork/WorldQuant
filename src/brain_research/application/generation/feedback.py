@@ -242,9 +242,7 @@ def synthesize_remediation_directives(
 
         if not matched:
             if "turnover" in text_lower or "churn" in text_lower:
-                _add(
-                    "Observed turnover is high and exceeds active policy limits; high-frequency price return inputs should be smoothed with rolling time-series operators over multi-day lookback horizons to suppress daily noise and maintain holding persistence."
-                )
+                _add("Observed turnover is high and exceeds active policy limits.")
             elif any(
                 token in text_lower for token in ("concentration", "weight", "exposure")
             ):

@@ -113,9 +113,8 @@ def _build_syntax_repair_hints(raw_expr: str, val: Any) -> list[str]:
     if any("HETEROGENEOUS_QUANTILE_ALIGNMENT" in s for s in errors_str):
         hints.append(
             "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
-            "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
-            "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
-            "or combine raw factors before final ranking."
+            "quantile rank [0, 1] with an unranked continuous product or variable. Both operands must "
+            "be in the same metric space (both ranked or both unranked) before they are combined."
         )
     if any("INCOMPATIBLE_UNIT" in s or "UNIT" in s.upper() for s in errors_str):
         hints.append(

@@ -7,15 +7,8 @@ from brain_research.application.evaluation import (
     EvaluationPolicy,
     evaluate_simulation,
 )
-from brain_research.application.planner import (
-    ExperimentPlanner,
-    ResearchPlanner,
-    _is_overly_nested,
-)
 from brain_research.config import Settings
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
-    CandidateExperiment,
     ExecutionMode,
     ExternalOperationStatus,
     SimulationResult,
@@ -95,56 +88,6 @@ def test_bug1_single_period_and_alias_evaluation():
     )
     agent_decision = agent.evaluate(candidate_id=sim.candidate_id, simulation=sim)
     assert agent_decision.passed is True
-
-
-def test_bug3_runaway_nested_mutation_prevention():
-    """Verify planner limits nesting depth of rank/multiply operators."""
-    catalog = default_catalog()
-    planner = ExperimentPlanner(catalog=catalog)
-    research_planner = ResearchPlanner()
-
-    goal = research_planner.initialize_goal(topic="test-nesting")
-    hyp = research_planner.formulate_hypothesis(
-        goal=goal,
-        statement="Overly nested expression hypothesis",
-    )
-
-    nested_expr = "multiply(rank(multiply(rank(close), volume)), rank(volume))"
-    assert _is_overly_nested(nested_expr) is True
-
-    # Simulate LOW_SHARPE failure on nested expression
-    exp = CandidateExperiment(
-        candidate=ExpressionCompiler(catalog).compile(
-            candidate_id="cand-nested",
-            expression=nested_expr,
-            lineage=["p1"],
-        ),
-        simulation=SimulationResult(
-            operation_key="op-nest",
-            candidate_id="cand-nested",
-            status=ExternalOperationStatus.SUCCEEDED,
-            execution_mode=ExecutionMode.SIMULATED,
-            metrics={"sharpe": 0.5, "fitness": 0.4},
-        ),
-        evaluation=evaluate_simulation(
-            candidate_id="cand-nested",
-            metrics={"sharpe": 0.5, "fitness": 0.4},
-            policy=EvaluationPolicy(version="v1", min_sharpe=1.2),
-        ),
-        experiment_id="exp-nested",
-        hypothesis_id=hyp.hypothesis_id,
-    )
-
-    plan = planner.plan_next_experiment(
-        hypothesis=hyp,
-        prior_experiments=[exp],
-    )
-
-    # Proposed expression should NOT wrap rank/multiply further
-    prop = plan.proposed_expression or ""
-    assert not prop.startswith("multiply(rank("), f"Runaway nesting detected: {prop}"
-    assert planner.compiler.validate(prop).valid
-    assert prop != nested_expr
 
 
 def test_auto_signal_inversion_negative_sharpe():

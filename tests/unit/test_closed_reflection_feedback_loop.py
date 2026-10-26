@@ -43,7 +43,6 @@ class DummyLLMClient:
         temperature: float = 0.6,
         metadata: dict[str, Any] | None = None,
         **_kwargs: object,
-
     ) -> Any:
         self.last_system = system
         self.last_user = user
@@ -434,10 +433,6 @@ def test_planner_adapts_to_reflection_directives_and_culprits() -> None:
     )
 
     assert plan is not None
-    # Because weight concentration was in culprits/directives, the planner targets concentration risk mitigation
-    assert plan.proposed_expression is not None
-    assert (
-        "group_" in plan.proposed_expression
-        or "winsorize" in plan.proposed_expression
-        or "subindustry" in plan.proposed_expression
-    )
+    # Weight concentration in culprits/directives selects the concentration directive
+    assert plan.proposed_expression is None
+    assert plan.parameters["failure_mode"] == "CONCENTRATED_WEIGHT"

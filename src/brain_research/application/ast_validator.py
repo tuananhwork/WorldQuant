@@ -506,8 +506,8 @@ def check_derivative_timeseries_safety(expression: str) -> tuple[bool, str | Non
             for suffix in ("_derivative", "_diff", "_change", "revision_rank", "sparse")
         ):
             return False, (
-                f"DISCRETE_DERIVATIVE_TIMESERIES_UNSTABLE (SPARSE_DERIVATIVE_ZSCORE): Field '{field_name}' in '{op_name}' has discrete step-variance; "
-                f"smooth using ts_decay_linear/ts_mean or use ts_rank({field_name}, window) instead."
+                f"DISCRETE_DERIVATIVE_TIMESERIES_UNSTABLE (SPARSE_DERIVATIVE_ZSCORE): Field '{field_name}' in '{op_name}' has discrete step-variance, "
+                "so the transform is numerically unstable on this field."
             )
     return True, None
 

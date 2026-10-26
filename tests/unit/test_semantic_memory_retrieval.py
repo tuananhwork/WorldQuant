@@ -613,13 +613,6 @@ def test_planner_proactive_intervention_via_semantic_memory() -> None:
         prior_experiments=[],
     )
 
-    # Proactive smoothing intervention should be triggered!
-    assert any(
-        op in plan.proposed_expression
-        for op in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
-    )
-    assert plan.parameters.get("operator") in (
-        "ts_decay_linear",
-        "ts_mean",
-        "ts_decay_exp_window",
-    )
+    # Cross-run memory triggers a directive; the LLM authors the expression.
+    assert plan.proposed_expression is None
+    assert plan.parameters.get("source") == "cross_run_memory"
