@@ -24,9 +24,10 @@ class MockOutputModel(BaseModel):
     signal_score: float = Field(default=0.0)
 
 
-def test_settings_default_llm_max_retries_is_five() -> None:
+def test_settings_default_llm_max_retries_is_five(monkeypatch: pytest.MonkeyPatch) -> None:
     """Settings should configure default llm_max_retries to 5 according to system architecture."""
-    settings = Settings()
+    monkeypatch.delenv("LLM_MAX_RETRIES", raising=False)
+    settings = Settings(_env_file=None)
     assert settings.llm_max_retries == 5
     assert getattr(settings, "llm_retry_initial_backoff", 1.0) == 1.0
     assert getattr(settings, "llm_retry_max_backoff", 32.0) == 32.0
