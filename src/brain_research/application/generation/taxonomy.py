@@ -196,50 +196,10 @@ def generate_taxonomy_expressions(
     return [expr for expr in candidates if compiler.validate(expr).valid]
 
 
-def estimate_turnover_risk(expression: str) -> str:
-    """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""
-    low = expression.lower()
-    has_decay = (
-        "ts_decay_linear" in low
-        or "ts_mean" in low
-        or "ts_decay_exp_window" in low
-        or "trade_when" in low
-    )
-
-    # Extract decay window if present
-    decay_window = 0
-
-    def _extract_window(func_name: str) -> int:
-        max_w = 0
-        for m in _re.finditer(rf"\b{func_name}\s*\(", low):
-            depth = 1
-            comma_idx = None
-            i = m.end()
-            while i < len(low) and depth:
-                if low[i] == "(":
-                    depth += 1
-                elif low[i] == ")":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                elif low[i] == "," and depth == 1:
-                    comma_idx = i
-                i += 1
-            if comma_idx is not None:
-                last_arg = low[comma_idx + 1 : i].strip()
-                if last_arg.isdigit():
-                    max_w = max(max_w, int(last_arg))
-        return max_w
-
-    decay_window = max(
-        _extract_window("ts_decay_linear"),
-        _extract_window("ts_mean"),
-        _extract_window("ts_decay_exp_window"),
-    )
-
-    # 1. Lookback window extraction across all time-series operators
-    ts_windows: list[int] = []
-    for m in _re.finditer(r"\bts_[a-z0-9_]+\s*\(", low):
+def _trailing_window_args(low: str, call_pattern: str) -> list[int]:
+    """Integer last arguments of every call matching ``call_pattern`` in ``low``."""
+    windows: list[int] = []
+    for m in _re.finditer(call_pattern, low):
         depth = 1
         comma_idx = None
         i = m.end()
@@ -256,7 +216,28 @@ def estimate_turnover_risk(expression: str) -> str:
         if comma_idx is not None:
             last_arg = low[comma_idx + 1 : i].strip()
             if last_arg.isdigit():
-                ts_windows.append(int(last_arg))
+                windows.append(int(last_arg))
+    return windows
+
+
+def estimate_turnover_risk(expression: str) -> str:
+    """Estimate turnover risk from expression structure. Returns LOW/MEDIUM/HIGH."""
+    low = expression.lower()
+    has_decay = (
+        "ts_decay_linear" in low
+        or "ts_mean" in low
+        or "ts_decay_exp_window" in low
+        or "trade_when" in low
+    )
+
+    # Extract decay window if present
+    decay_window = max(
+        max(_trailing_window_args(low, rf"\b{name}\s*\("), default=0)
+        for name in ("ts_decay_linear", "ts_mean", "ts_decay_exp_window")
+    )
+
+    # 1. Lookback window extraction across all time-series operators
+    ts_windows = _trailing_window_args(low, r"\bts_[a-z0-9_]+\s*\(")
 
     # High-frequency signals without smoothing
     raw_price_signals = any(
