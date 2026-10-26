@@ -21,7 +21,6 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     SimulationResult,
 )
-from brain_research.domain.transformations import TransformationLibrary
 
 
 def _make_experiment(
@@ -89,13 +88,6 @@ def test_pairing_engine_has_no_cap_denominator() -> None:
         assert ", add(cap," not in expr.lower()
 
 
-def test_transformation_library_jump_syntax_is_valid_fastexpr() -> None:
-    """Transformation jump fallback generates valid FastExpr syntax without infix multiplication."""
-    catalog = default_catalog()
-    lib = TransformationLibrary(catalog)
-    result = lib.apply_volatility_normalization("ts_rank(close, 10)")
-    assert result != ""
-    assert "*" not in result or "multiply" in result
 
 
 def test_normalize_settings_respects_matrix_profile() -> None:

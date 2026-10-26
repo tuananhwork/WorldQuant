@@ -27,7 +27,6 @@ from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import (
     evaluate_submission_qualification,
-    remediate_near_pass_candidate,
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
@@ -985,7 +984,7 @@ def _browser_submit(
     return node
 
 
-__all__ = ["build_workflow", "next_iteration_id", "remediate_near_pass_candidate"]
+__all__ = ["build_workflow", "next_iteration_id"]
 
 
 def build_workflow(

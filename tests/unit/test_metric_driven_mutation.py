@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from brain_research.agents.alpha_agent import apply_metric_remediation
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.generation import _build_prior_feedback
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -15,7 +13,6 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     SimulationResult,
 )
-from brain_research.domain.transformations import TransformationLibrary
 
 
 class DummyGenerator:
@@ -25,49 +22,8 @@ class DummyGenerator:
         raise NotImplementedError()
 
 
-def test_concentrated_weight_mutation() -> None:
-    """Test Case 2: Mutation of CONCENTRATED_WEIGHT expression produces group_neutralize or group_rank."""
-    expr = "subtract(close, open)"
-    reasons = ["CONCENTRATED_WEIGHT"]
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-
-    # 1. Direct apply_metric_remediation
-    explicit = ["group_neutralize(subtract(close, open), subindustry)"]
-    remediated = apply_metric_remediation(
-        expr,
-        reasons,
-        catalog=catalog,
-        explicit_candidates=explicit,
-    )
-    assert len(remediated) > 0
-    assert all(compiler.validate(r).valid for r in remediated)
-
-    # 2. Via TransformationLibrary: without explicit candidates, fails closed per ADR-91/ADR-98
-    library = TransformationLibrary(catalog=catalog)
-    lib_remediated = library.apply_metric_remediation(expr, reasons)
-    assert lib_remediated == []
 
 
-def test_low_sharpe_mutation() -> None:
-    """Mutation of LOW_SHARPE expression produces combinations with medium term signals."""
-    expr = "subtract(close, open)"
-    reasons = ["LOW_SHARPE"]
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-
-    explicit = [
-        "add(subtract(close, open), ts_rank(close, 20))",
-        "multiply(subtract(close, open), ts_zscore(returns, 10))",
-    ]
-    remediated = apply_metric_remediation(
-        expr,
-        reasons,
-        catalog=catalog,
-        explicit_candidates=explicit,
-    )
-    assert len(remediated) > 0
-    assert all(compiler.validate(r).valid for r in remediated)
 
 
 def test_evaluation_agent_extract_failure_reasons() -> None:

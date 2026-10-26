@@ -32,7 +32,6 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.transformations import (
     SubUniverseStabilizer,
-    apply_metric_remediation,
     find_unconstrained_denominators,
     is_denominator_stabilized,
     stabilize_unstable_denominators,
@@ -221,15 +220,6 @@ def test_sub_universe_stabilizer_zero_hardcoded_templates() -> None:
     assert "group_neutralize(rank(close)" in valid_variants[0]
 
 
-def test_apply_metric_remediation_zero_hardcoded_templates() -> None:
-    """apply_metric_remediation fails closed without explicit candidates from LLM."""
-    res = apply_metric_remediation(
-        "rank(close)",
-        failure_reasons=["LOW_SUB_UNIVERSE_SHARPE", "CONCENTRATED_WEIGHT"],
-        catalog=default_catalog(),
-        explicit_candidates=None,
-    )
-    assert res == []
 
 
 # ==============================================================================

@@ -36,9 +36,6 @@ from brain_research.domain.models import (
     ResearchPacket,
     SynthesisReflectionDecision,
 )
-from brain_research.domain.transformations import (
-    apply_metric_remediation,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -471,7 +468,6 @@ __all__ = [
     "_curate_grouping_fields",
     "_resolve_thematic_fields",
     "_safe_candidate_id",
-    "apply_metric_remediation",
     "generate_taxonomy_expressions",
     "generate_technical_drivers",
 ]

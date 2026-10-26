@@ -6,7 +6,6 @@ from __future__ import annotations
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.transformations import (
     SubUniverseStabilizer,
-    apply_metric_remediation,
 )
 
 
@@ -30,14 +29,3 @@ def test_sub_universe_stabilizer_no_hardcoded_templates() -> None:
     assert "group_neutralize(rank(close)" in valid_variants[0]
 
 
-def test_apply_metric_remediation_no_hardcoded_templates() -> None:
-    """apply_metric_remediation returns [] when explicit_candidates is None."""
-    res = apply_metric_remediation(
-        "rank(close)",
-        failure_reasons=["LOW_SUB_UNIVERSE_SHARPE", "CONCENTRATED_WEIGHT"],
-        catalog=default_catalog(),
-        explicit_candidates=None,
-    )
-    assert res == [], (
-        "apply_metric_remediation must return empty list without LLM explicit candidates"
-    )

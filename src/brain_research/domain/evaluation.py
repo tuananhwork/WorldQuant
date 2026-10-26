@@ -17,7 +17,6 @@ from brain_research.domain.models import (
     normalize_metric_sets,
     utc_now,
 )
-from brain_research.domain.transformations import remediate_near_pass_candidate
 
 __all__ = [
     "EvaluationPolicy",
@@ -27,7 +26,6 @@ __all__ = [
     "DiagnosticReport",
     "evaluate_simulation",
     "evaluate_submission_qualification",
-    "remediate_near_pass_candidate",
 ]
 
 

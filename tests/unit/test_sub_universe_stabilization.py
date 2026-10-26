@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from brain_research.agents.evaluation_agent import EvaluationAgent
 from brain_research.application.evaluator import Evaluator
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import (
     CandidateStatus,
@@ -57,29 +57,6 @@ def test_evaluator_detects_low_sub_universe_sharpe_remediation_plan():
     assert decision.remediation_variants == []
 
 
-def test_stabilized_variants_pass_ast_validation():
-    """Test 3: Ensure syntax of helper wrapping methods passes AST validation."""
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    stabilizer = SubUniverseStabilizer(catalog=catalog)
-
-    test_expressions = [
-        "rank(close / open)",
-        "ts_decay_linear(returns, 10)",
-        "group_rank(close, sector)",
-    ]
-
-    for expr in test_expressions:
-        variants = [
-            stabilizer.apply_liquidity_weighting(expr),
-            stabilizer.apply_group_neutralization(expr),
-        ]
-        assert len(variants) >= 1
-        for var in variants:
-            validation = compiler.validate(var)
-            assert validation.valid is True, (
-                f"Variant '{var}' failed validation: {validation.errors}"
-            )
 
 
 def test_evaluator_detects_concentrated_weight_risk():

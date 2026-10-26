@@ -34,7 +34,6 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
-    TransformationLibrary,
     _find_smoothing_call,
 )
 
@@ -1381,7 +1380,6 @@ class AlphaOptimizerEngine:
     ) -> None:
         self.catalog = catalog or default_catalog()
         self.compiler = ExpressionCompiler(self.catalog)
-        self.transformer = TransformationLibrary(self.catalog)
         self.max_steps = max_steps
         self.min_improvement = min_improvement
         self.modeler = modeler

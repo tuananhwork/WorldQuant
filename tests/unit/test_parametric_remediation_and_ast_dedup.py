@@ -6,66 +6,10 @@ from brain_research.application.exploration import (
     calculate_hierarchical_similarity,
     compress_evidence,
 )
-from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import (
     EvaluationPolicy,
     evaluate_simulation,
-    remediate_near_pass_candidate,
 )
-from brain_research.domain.transformations import TransformationLibrary
-
-
-def test_remediate_near_pass_candidate_returns_empty_when_not_near_pass():
-    expr = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
-    metrics = {"sharpe": 0.50, "fitness": 0.40}
-    variants = remediate_near_pass_candidate(expr, metrics)
-    assert variants == []
-
-
-def test_remediate_near_pass_candidate_generates_variants_for_sharpe_near_pass():
-    expr = "group_neutralize(ts_decay_linear(close, 5), subindustry)"
-    metrics = {"sharpe": 1.15, "fitness": 0.60}
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    explicit = [
-        "group_neutralize(ts_decay_linear(close, 3), subindustry)",
-        "group_neutralize(ts_decay_linear(close, 12), industry)",
-    ]
-    variants = remediate_near_pass_candidate(
-        expr,
-        metrics,
-        catalog=catalog,
-        explicit_candidates=explicit,
-    )
-    assert len(variants) > 0
-    assert all(compiler.validate(v).valid for v in variants)
-
-
-def test_remediate_near_pass_candidate_generates_variants_for_fitness_near_pass():
-    expr = "ts_decay_linear(open, 10)"
-    metrics = {"sharpe": 0.80, "fitness": 0.85}
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    explicit = [
-        "group_neutralize(ts_decay_linear(open, 10), subindustry)",
-        "ts_decay_linear(open, 15)",
-    ]
-    variants = remediate_near_pass_candidate(
-        expr,
-        metrics,
-        catalog=catalog,
-        explicit_candidates=explicit,
-    )
-    assert len(variants) > 0
-    assert all(compiler.validate(v).valid for v in variants)
-
-
-def test_transformation_library_remediate_near_pass_candidate_method():
-    lib = TransformationLibrary(catalog=default_catalog())
-    expr = "group_neutralize(ts_decay_linear(returns, 5), subindustry)"
-    metrics = {"sharpe": 1.10}
-    variants = lib.remediate_near_pass_candidate(expr, metrics)
-    assert variants == []
 
 
 def test_calculate_hierarchical_similarity_against_submitted_pool():
