@@ -20,6 +20,135 @@ class FalsificationMetricThreshold(StrictContractModel):
     window: str | None = None
 
 
+def _normalize_rationale_and_thresholds(data: dict[str, Any]) -> None:
+    """Flatten a dict rationale and drop malformed falsification thresholds."""
+    rationale = data.get("rationale")
+    if isinstance(rationale, dict):
+        sourced = rationale.get("sourced_evidence", [])
+        if isinstance(sourced, list):
+            evidence = [str(item).strip() for item in sourced if str(item).strip()]
+            data["rationale"] = (
+                "Sourced evidence: " + "; ".join(evidence) if evidence else ""
+            )
+        else:
+            data["rationale"] = str(sourced or "")
+        assumptions = rationale.get("assumptions")
+        if isinstance(assumptions, list) and not data.get("assumptions"):
+            data["assumptions"] = assumptions
+    if isinstance(data.get("falsification_thresholds"), dict):
+        data["falsification_thresholds"] = []
+    elif isinstance(data.get("falsification_thresholds"), list) and any(
+        not isinstance(item, dict) for item in data["falsification_thresholds"]
+    ):
+        data["falsification_thresholds"] = []
+
+
+def _normalize_horizon_and_direction(data: dict[str, Any]) -> None:
+    """Collapse horizon mappings/lists to one day count and bound the direction text."""
+    horizon = data.get("holding_horizon_days")
+    if isinstance(horizon, dict):
+        for key in ("max", "value", "min"):
+            candidate = horizon.get(key)
+            if isinstance(candidate, int) and not isinstance(candidate, bool):
+                data["holding_horizon_days"] = candidate
+                break
+    elif isinstance(horizon, list):
+        numeric_horizons = [
+            item
+            for item in horizon
+            if isinstance(item, int) and not isinstance(item, bool)
+        ]
+        if numeric_horizons:
+            data["holding_horizon_days"] = max(numeric_horizons)
+    if data.get("expected_direction") is None:
+        data["expected_direction"] = "null"
+    elif isinstance(data.get("expected_direction"), str):
+        exp_dir = str(data["expected_direction"]).strip()
+        if len(exp_dir) > 256:
+            data["expected_direction"] = exp_dir[:256]
+
+
+def _coerce_text_lists(data: dict[str, Any]) -> None:
+    """Coerce list-valued fields from strings, nulls or mixed lists into clean string lists."""
+    for list_field in (
+        "falsification_criteria",
+        "assumptions",
+        "target_proxies",
+        "target_categories",
+        "target_field_keywords",
+        "target_concepts",
+        "target_data_descriptions",
+        "target_field_descriptions",
+        "supporting_claim_ids",
+        "target_intents",
+    ):
+        if list_field in data:
+            raw_val = data[list_field]
+            if raw_val is None:
+                data[list_field] = []
+            elif isinstance(raw_val, str):
+                val_str = raw_val.strip()
+                if not val_str:
+                    data[list_field] = []
+                elif any(sep in val_str for sep in (",", ";", "\n")):
+                    data[list_field] = [
+                        item.strip()
+                        for item in re.split(r"[,;\n]+", val_str)
+                        if item.strip()
+                    ]
+                else:
+                    data[list_field] = [val_str]
+            elif isinstance(raw_val, list):
+                data[list_field] = [
+                    str(item).strip() for item in raw_val if str(item).strip()
+                ]
+
+
+def _consolidate_concepts(data: dict[str, Any]) -> None:
+    """Mirror target concept lists across their legacy aliases."""
+    # Consolidate target_concepts with legacy concept lists
+    raw_concepts = data.get("target_concepts")
+    if isinstance(raw_concepts, list) and raw_concepts:
+        clean_concepts = [str(x).strip() for x in raw_concepts if str(x).strip()]
+        data["target_concepts"] = clean_concepts
+        if not data.get("target_data_descriptions"):
+            data["target_data_descriptions"] = list(clean_concepts)
+        if not data.get("target_atomic_concepts"):
+            data["target_atomic_concepts"] = list(clean_concepts)
+        if not data.get("target_field_descriptions"):
+            data["target_field_descriptions"] = list(clean_concepts)
+    else:
+        legacy_concepts = (
+            data.get("target_data_descriptions")
+            or data.get("target_atomic_concepts")
+            or data.get("target_field_descriptions")
+            or []
+        )
+        if isinstance(legacy_concepts, list) and legacy_concepts:
+            clean_legacy = [str(x).strip() for x in legacy_concepts if str(x).strip()]
+            data["target_concepts"] = list(clean_legacy)
+            if not data.get("target_data_descriptions"):
+                data["target_data_descriptions"] = list(clean_legacy)
+            if not data.get("target_atomic_concepts"):
+                data["target_atomic_concepts"] = list(clean_legacy)
+            if not data.get("target_field_descriptions"):
+                data["target_field_descriptions"] = list(clean_legacy)
+
+    descs = data.get("target_field_descriptions")
+    if descs and not data.get("target_data_descriptions"):
+        data["target_data_descriptions"] = list(descs)
+    if "target_atomic_concepts" in data:
+        raw_c = data["target_atomic_concepts"]
+        if isinstance(raw_c, list):
+            data["target_atomic_concepts"] = [
+                str(x).strip() for x in raw_c if str(x).strip()
+            ]
+    elif data.get("target_data_descriptions"):
+        data["target_atomic_concepts"] = list(data["target_data_descriptions"])
+    if "target_intents" in data and isinstance(data["target_intents"], list):
+        data["target_intents"] = data["target_intents"][:8]
+
+
 class HypothesisFormulation(StrictContractModel):
     """Bounded structured hypothesis formulation with immutable lineage identity."""
 
@@ -30,122 +159,10 @@ class HypothesisFormulation(StrictContractModel):
         if not isinstance(value, dict):
             return value
         data = dict(value)
-        rationale = data.get("rationale")
-        if isinstance(rationale, dict):
-            sourced = rationale.get("sourced_evidence", [])
-            if isinstance(sourced, list):
-                evidence = [str(item).strip() for item in sourced if str(item).strip()]
-                data["rationale"] = (
-                    "Sourced evidence: " + "; ".join(evidence) if evidence else ""
-                )
-            else:
-                data["rationale"] = str(sourced or "")
-            assumptions = rationale.get("assumptions")
-            if isinstance(assumptions, list) and not data.get("assumptions"):
-                data["assumptions"] = assumptions
-        if isinstance(data.get("falsification_thresholds"), dict):
-            data["falsification_thresholds"] = []
-        elif isinstance(data.get("falsification_thresholds"), list) and any(
-            not isinstance(item, dict) for item in data["falsification_thresholds"]
-        ):
-            data["falsification_thresholds"] = []
-        horizon = data.get("holding_horizon_days")
-        if isinstance(horizon, dict):
-            for key in ("max", "value", "min"):
-                candidate = horizon.get(key)
-                if isinstance(candidate, int) and not isinstance(candidate, bool):
-                    data["holding_horizon_days"] = candidate
-                    break
-        elif isinstance(horizon, list):
-            numeric_horizons = [
-                item
-                for item in horizon
-                if isinstance(item, int) and not isinstance(item, bool)
-            ]
-            if numeric_horizons:
-                data["holding_horizon_days"] = max(numeric_horizons)
-        if data.get("expected_direction") is None:
-            data["expected_direction"] = "null"
-        elif isinstance(data.get("expected_direction"), str):
-            exp_dir = str(data["expected_direction"]).strip()
-            if len(exp_dir) > 256:
-                data["expected_direction"] = exp_dir[:256]
-
-        for list_field in (
-            "falsification_criteria",
-            "assumptions",
-            "target_proxies",
-            "target_categories",
-            "target_field_keywords",
-            "target_concepts",
-            "target_data_descriptions",
-            "target_field_descriptions",
-            "supporting_claim_ids",
-            "target_intents",
-        ):
-            if list_field in data:
-                raw_val = data[list_field]
-                if raw_val is None:
-                    data[list_field] = []
-                elif isinstance(raw_val, str):
-                    val_str = raw_val.strip()
-                    if not val_str:
-                        data[list_field] = []
-                    elif any(sep in val_str for sep in (",", ";", "\n")):
-                        data[list_field] = [
-                            item.strip()
-                            for item in re.split(r"[,;\n]+", val_str)
-                            if item.strip()
-                        ]
-                    else:
-                        data[list_field] = [val_str]
-                elif isinstance(raw_val, list):
-                    data[list_field] = [
-                        str(item).strip() for item in raw_val if str(item).strip()
-                    ]
-        # Consolidate target_concepts with legacy concept lists
-        raw_concepts = data.get("target_concepts")
-        if isinstance(raw_concepts, list) and raw_concepts:
-            clean_concepts = [str(x).strip() for x in raw_concepts if str(x).strip()]
-            data["target_concepts"] = clean_concepts
-            if not data.get("target_data_descriptions"):
-                data["target_data_descriptions"] = list(clean_concepts)
-            if not data.get("target_atomic_concepts"):
-                data["target_atomic_concepts"] = list(clean_concepts)
-            if not data.get("target_field_descriptions"):
-                data["target_field_descriptions"] = list(clean_concepts)
-        else:
-            legacy_concepts = (
-                data.get("target_data_descriptions")
-                or data.get("target_atomic_concepts")
-                or data.get("target_field_descriptions")
-                or []
-            )
-            if isinstance(legacy_concepts, list) and legacy_concepts:
-                clean_legacy = [
-                    str(x).strip() for x in legacy_concepts if str(x).strip()
-                ]
-                data["target_concepts"] = list(clean_legacy)
-                if not data.get("target_data_descriptions"):
-                    data["target_data_descriptions"] = list(clean_legacy)
-                if not data.get("target_atomic_concepts"):
-                    data["target_atomic_concepts"] = list(clean_legacy)
-                if not data.get("target_field_descriptions"):
-                    data["target_field_descriptions"] = list(clean_legacy)
-
-        descs = data.get("target_field_descriptions")
-        if descs and not data.get("target_data_descriptions"):
-            data["target_data_descriptions"] = list(descs)
-        if "target_atomic_concepts" in data:
-            raw_c = data["target_atomic_concepts"]
-            if isinstance(raw_c, list):
-                data["target_atomic_concepts"] = [
-                    str(x).strip() for x in raw_c if str(x).strip()
-                ]
-        elif data.get("target_data_descriptions"):
-            data["target_atomic_concepts"] = list(data["target_data_descriptions"])
-        if "target_intents" in data and isinstance(data["target_intents"], list):
-            data["target_intents"] = data["target_intents"][:8]
+        _normalize_rationale_and_thresholds(data)
+        _normalize_horizon_and_direction(data)
+        _coerce_text_lists(data)
+        _consolidate_concepts(data)
         return data
 
     title: str = Field(min_length=1, max_length=256)
