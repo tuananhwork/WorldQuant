@@ -67,6 +67,619 @@ class ExperimentAnalysisResult(StrictModel):
     diagnostic_report: DiagnosticReport | None = None
 
 
+class _FaultAttribution:
+    """Method-object form of `AlphaDiagnosticEngine.attribute_faults`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "AlphaDiagnosticEngine") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        expression: str,
+        metrics: dict[str, float] | None = None,
+        failure_modes: list[str] | None = None,
+        catalog_operators: list[str] | None = None,
+    ) -> tuple[list[ComponentAttribution], str | None, str | None, str, str]:
+        self.expression = expression
+        self.catalog_operators = catalog_operators
+        self.metrics: dict[str, float] = metrics or {}
+        self.failure_modes: list[str] = failure_modes or []
+        self.components = decompose_signal_components(self.expression)
+        self.has_division = has_division_operator(self.expression)
+        self.denominators = (
+            extract_denominator_components(self.expression) if self.has_division else []
+        )
+
+        self.attributions: list[ComponentAttribution] = []
+
+        self._build_attributions()
+
+        self._resolve_thresholds()
+
+        self._classify_fault_flags()
+
+        # 0. Check for Data Frequency Step Discontinuity & Un-smoothed High Noise
+        self._detect_signal_patterns()
+
+        if self.sharpe <= self.settings.inverse_predictability_sharpe_threshold:
+            self._fault_inverse_predictability()
+        elif self.is_step_fault:
+            self._fault_step_discontinuity()
+        elif self.is_unsmoothed_sentiment:
+            self._fault_unsmoothed_sentiment()
+        # 1. Turnover failure (High Turnover)
+        elif self.is_high_turnover:
+            self._fault_high_turnover()
+
+        # 2. Toxic Denominator failure (Strict AST division & denominator check)
+        elif self.is_denom_fault:
+            self._fault_unstable_denominator()
+
+        # 3. High Drawdown failure without denominator
+        elif self.is_drawdown_fault:
+            self._fault_high_drawdown()
+
+        # 4. Low Turnover failure (Stagnant signal)
+        elif self.is_low_turnover:
+            self._fault_low_turnover()
+
+        # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
+        elif (
+            self.sharpe >= resolve_policy_thresholds(None, self.settings).min_sharpe
+            and self.settings.near_miss_fitness_min
+            <= self.metrics.get("fitness", 0.0)
+            <= self.settings.near_miss_fitness_max
+            and (
+                self.turnover > self.settings.churn_turnover_extreme
+                or (
+                    self.turnover > self.settings.churn_turnover_tier3_threshold
+                    and (
+                        self.sharpe < self.settings.churn_tier3_min_sharpe
+                        or self.metrics.get("margin", 0.0)
+                        < self.settings.margin_tier3_min
+                    )
+                )
+                or (
+                    self.settings.churn_turnover_tier2_threshold
+                    < self.turnover
+                    <= self.settings.churn_turnover_tier3_threshold
+                    and self.metrics.get("margin", 0.0) < self.settings.margin_tier2_min
+                )
+                or (
+                    self.settings.churn_turnover_tier1_threshold
+                    < self.turnover
+                    <= self.settings.churn_turnover_tier2_threshold
+                    and self.metrics.get("margin", 0.0)
+                    < self.settings.margin_tier_floor
+                )
+            )
+        ):
+            self._fault_near_miss_churn()
+
+        # 7. Low Sharpe failure
+        elif self.sharpe < self.settings.screening_min_sharpe or any(
+            "SHARPE" in m for m in self.failure_modes
+        ):
+            self._fault_unverified_sharpe()
+
+        return (
+            self.attributions,
+            self.fault_culprit,
+            self.fault_reason,
+            self.root_cause_attribution,
+            self.actionable_prescription,
+        )
+
+    def _build_attributions(self) -> None:
+        """Attribute each signal component to a role."""
+        for self.c in self.components:
+            self.norm = self.c.strip()
+            self.is_wrapper = self.norm.startswith(
+                (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_zscore",
+                    "group_mean",
+                    "group_scale",
+                    "rank(",
+                )
+            )
+            self.is_denom = (
+                self.has_division
+                and not self.is_wrapper
+                and (
+                    self.norm in self.denominators
+                    or any(self.norm == d or self.norm in d for d in self.denominators)
+                    or self.norm in {"cap", "market_cap", "sharesout"}
+                    or self.norm.endswith("/ cap")
+                    or self.norm.endswith(", cap)")
+                    or (
+                        "divide(" in self.expression
+                        and self.expression.endswith(f", {self.norm})")
+                    )
+                )
+            )
+            self.role = classify_component_role(self.norm, is_denominator=self.is_denom)
+            self.attributions.append(
+                ComponentAttribution(
+                    component_expression=self.norm,
+                    role=self.role,
+                    turnover_contribution=0.0,
+                    sharpe_contribution=0.0,
+                    is_fault_culprit=False,
+                    fault_reason=None,
+                    actionable_prescription=None,
+                )
+            )
+
+    def _resolve_thresholds(self) -> None:
+        """Read the observed metrics and the policy thresholds."""
+        from brain_research.config import load_settings
+
+        self.settings = load_settings()
+
+        self.fault_culprit: str | None = None
+        self.fault_reason: str | None = None
+        self.root_cause_attribution = (
+            "No component fault detected. Signal operates within risk tolerances."
+        )
+        self.actionable_prescription = "No component fault detected."
+
+        self.turnover = self.metrics.get("turnover", 0.0)
+        self.sharpe = self.metrics.get("sharpe", 0.0)
+        self.drawdown = self.metrics.get("drawdown", 0.0)
+
+        self.thresholds = resolve_policy_thresholds(None, self.settings)
+        self.max_to_threshold = self.thresholds.max_turnover
+        self.min_to_threshold = self.thresholds.min_turnover
+        self.max_dd_threshold = float(self.settings.evaluation_max_drawdown or 0.25)
+
+    def _classify_fault_flags(self) -> None:
+        """Flag turnover, denominator and drawdown failures from metrics and failure modes."""
+        self.is_high_turnover = (
+            self.turnover > self.max_to_threshold
+            or "HIGH_TURNOVER" in self.failure_modes
+            or any("HIGH_TURNOVER" in m for m in self.failure_modes)
+            or "THRESHOLD_FAILED:max_turnover" in self.failure_modes
+            or (
+                "THRESHOLD_FAILED:turnover" in self.failure_modes
+                and self.turnover > self.max_to_threshold
+            )
+        )
+
+        self.denom_candidates = [
+            a
+            for a in self.attributions
+            if self.has_division
+            and a.role != "Normalizer / Filter"
+            and not a.component_expression.startswith(
+                (
+                    "group_neutralize",
+                    "group_rank",
+                    "group_zscore",
+                    "group_mean",
+                    "group_scale",
+                    "rank(",
+                )
+            )
+            and (
+                a.role == "Noise / Toxic Denominator"
+                or a.component_expression in self.denominators
+                or any(
+                    a.component_expression == d or a.component_expression in d
+                    for d in self.denominators
+                )
+            )
+        ]
+
+        self.is_denom_fault = (
+            self.has_division
+            and len(self.denom_candidates) > 0
+            and (
+                self.drawdown > self.max_dd_threshold
+                or any("DRAWDOWN" in m or "MARGIN" in m for m in self.failure_modes)
+                or any(a.role == "Noise / Toxic Denominator" for a in self.attributions)
+            )
+        )
+
+        self.is_drawdown_fault = self.drawdown > self.max_dd_threshold or any(
+            "DRAWDOWN" in m or "MARGIN" in m for m in self.failure_modes
+        )
+
+        self.is_low_turnover = (
+            (0.0 < self.turnover <= self.min_to_threshold)
+            or "LOW_TURNOVER" in self.failure_modes
+            or any("LOW_TURNOVER" in m for m in self.failure_modes)
+            or "THRESHOLD_FAILED:min_turnover" in self.failure_modes
+            or (
+                "THRESHOLD_FAILED:turnover" in self.failure_modes
+                and self.turnover <= self.min_to_threshold
+            )
+        )
+
+    def _detect_signal_patterns(self) -> None:
+        """Detect step discontinuity and unsmoothed sentiment patterns."""
+        self.step_match = re.search(
+            r"(?:ts_delta|ts_zscore|delta)\s*\(\s*([^,]+)\s*,\s*(\d+)\s*\)",
+            self.expression,
+        )
+        self.is_step_fault = False
+        self.step_culprit = None
+        self.step_window = None
+        if self.step_match:
+            self.target_field = self.step_match.group(1).strip()
+            self.w_size = int(self.step_match.group(2))
+            from brain_research.domain.catalog_data import infer_field_frequency
+
+            if (
+                self.w_size <= 40
+                and infer_field_frequency(self.target_field) == "quarterly"
+            ):
+                if (
+                    self.sharpe < 0.50
+                    or any("CONCENTRATED" in m.upper() for m in self.failure_modes)
+                    or self.drawdown > 0.25
+                ):
+                    self.is_step_fault = True
+                    self.step_culprit = self.target_field
+                    self.step_window = self.w_size
+
+        self.snt_match = re.search(
+            r"\b(snt_[a-zA-Z0-9_]+|social_[a-zA-Z0-9_]+|news_[a-zA-Z0-9_]+)\b",
+            self.expression,
+        )
+        self.has_smoothing = any(
+            op in self.expression
+            for op in ("ts_mean", "ts_decay", "ts_average", "ts_smooth")
+        )
+        self.is_unsmoothed_sentiment = bool(
+            self.snt_match
+            and not self.has_smoothing
+            and (
+                self.turnover > 0.15
+                or "HIGH_TURNOVER" in self.failure_modes
+                or self.sharpe < 0.50
+            )
+        )
+
+    def _fault_inverse_predictability(self) -> None:
+        """Apply branch: fault inverse predictability."""
+        self.fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
+        self.fault_reason = "STRONG_INVERSE_PREDICTABILITY"
+        self.root_cause_attribution = f"Observed Sharpe ({self.sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
+        self.actionable_prescription = f"Observed Sharpe ({self.sharpe:.2f}) indicates strong negative predictive power."
+        for a in self.attributions:
+            a.is_fault_culprit = True
+            a.fault_reason = self.fault_reason
+            a.actionable_prescription = self.actionable_prescription
+
+    def _fault_step_discontinuity(self) -> None:
+        """Apply branch: fault step discontinuity."""
+        self.fault_reason = "DATA_FREQUENCY_STEP_DISCONTINUITY"
+        self.fault_culprit = self.step_culprit
+        self.root_cause_attribution = (
+            f"Step discontinuity detected in quarterly signal '{self.step_culprit}' under short {self.step_window}-day window "
+            f"(observed turnover: {self.turnover:.2f})."
+        )
+        self.actionable_prescription = f"Observed turnover ({self.turnover:.2f}) reflects high daily variation from short-window quarterly field '{self.step_culprit}'."
+        for a in self.attributions:
+            if self.step_culprit and self.step_culprit in a.component_expression:
+                a.is_fault_culprit = True
+                a.fault_reason = self.fault_reason
+                a.actionable_prescription = self.actionable_prescription
+
+    def _fault_unsmoothed_sentiment(self) -> None:
+        """Apply branch: fault unsmoothed sentiment."""
+        self.snt_field = self.snt_match.group(1) if self.snt_match else "sentiment"
+        self.fault_reason = "UNSMOOTHED_HIGH_NOISE_SIGNAL"
+        self.fault_culprit = self.snt_field
+        self.root_cause_attribution = (
+            f"High-frequency sentiment signal '{self.snt_field}' exhibits rapid daily variation, "
+            f"generating high observed turnover ({self.turnover:.2f}) vs maximum policy limit."
+        )
+        self.actionable_prescription = (
+            f"Observed turnover ({self.turnover:.2f}) exceeds policy maximum limit. "
+            f"Signal variation is concentrated in high-frequency daily components of '{self.snt_field}'."
+        )
+        for a in self.attributions:
+            if self.snt_field in a.component_expression:
+                a.is_fault_culprit = True
+                a.fault_reason = self.fault_reason
+                a.actionable_prescription = self.actionable_prescription
+
+    def _fault_high_turnover(self) -> None:
+        """Apply branch: fault high turnover."""
+        self.propensities = [
+            self.owner.estimate_turnover_propensity(a.component_expression)
+            for a in self.attributions
+        ]
+        self.tot_prop = sum(self.propensities)
+        for a, self.p in zip(self.attributions, self.propensities):
+            a.turnover_contribution = (
+                round(self.p / self.tot_prop, 2)
+                if self.tot_prop > 0
+                else round(1.0 / len(self.attributions), 2)
+            )
+
+        self.max_idx = self.propensities.index(max(self.propensities))
+        self.culprit_attr = self.attributions[self.max_idx]
+        self.culprit_attr.is_fault_culprit = True
+        self.culprit_attr.fault_reason = "HIGH_TURNOVER_DRIVER"
+        self.fault_culprit = self.culprit_attr.component_expression
+        self.fault_reason = "HIGH_TURNOVER_DRIVER"
+
+        self.pct = self.culprit_attr.turnover_contribution * 100
+        self.root_cause_attribution = (
+            f"High turnover is driven by sub-term '{self.fault_culprit}' "
+            f"(Daily turnover contribution ~ {self.pct:.0f}%)."
+        )
+        self.actionable_prescription = (
+            f"Observed turnover ({self.turnover:.2f}) exceeds policy limit. "
+            f"Sub-term '{self.fault_culprit}' contributes ~{self.pct:.0f}% of total daily turnover."
+        )
+        self.culprit_attr.actionable_prescription = self.actionable_prescription
+
+    def _fault_unstable_denominator(self) -> None:
+        """Apply branch: fault unstable denominator."""
+        self.culprit_attr = self.denom_candidates[0]
+        self.culprit_attr.is_fault_culprit = True
+        self.culprit_attr.fault_reason = "UNSTABLE_DENOMINATOR"
+        self.fault_culprit = self.culprit_attr.component_expression
+        self.fault_reason = "UNSTABLE_DENOMINATOR"
+
+        self.root_cause_attribution = f"Instability/Drawdown is driven by unconstrained denominator '{self.fault_culprit}' approaching zero."
+        self.actionable_prescription = f"Denominator sub-term '{self.fault_culprit}' approaches zero values, creating magnitude instability and elevated drawdown."
+        self.culprit_attr.actionable_prescription = self.actionable_prescription
+
+    def _fault_high_drawdown(self) -> None:
+        """Apply branch: fault high drawdown."""
+        self.non_norm = [
+            a for a in self.attributions if a.role != "Normalizer / Filter"
+        ]
+        self.candidates = self.non_norm if self.non_norm else self.attributions
+        self.propensities = [
+            self.owner.estimate_turnover_propensity(a.component_expression)
+            for a in self.candidates
+        ]
+        self.max_idx = self.propensities.index(max(self.propensities))
+        self.culprit_attr = self.candidates[self.max_idx]
+        self.culprit_attr.is_fault_culprit = True
+        self.culprit_attr.fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
+        self.fault_culprit = self.culprit_attr.component_expression
+        self.fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
+
+        self.root_cause_attribution = f"High drawdown ({self.drawdown:.1%}) is driven by unhedged volatility in sub-term '{self.fault_culprit}'."
+        self.actionable_prescription = (
+            f"Observed drawdown ({self.drawdown:.1%}) exceeds risk policy limits. "
+            f"Sub-term '{self.fault_culprit}' exhibits high cross-sectional unhedged variance."
+        )
+        self.culprit_attr.actionable_prescription = self.actionable_prescription
+
+    def _fault_low_turnover(self) -> None:
+        """Apply branch: fault low turnover."""
+        self.propensities = [
+            self.owner.estimate_turnover_propensity(a.component_expression)
+            for a in self.attributions
+        ]
+        self.min_idx = self.propensities.index(min(self.propensities))
+        self.culprit_attr = self.attributions[self.min_idx]
+        self.culprit_attr.is_fault_culprit = True
+        self.culprit_attr.fault_reason = "LOW_TURNOVER_STAGNATION"
+        self.fault_culprit = self.culprit_attr.component_expression
+        self.fault_reason = "LOW_TURNOVER_STAGNATION"
+
+        self.root_cause_attribution = f"Low turnover ({self.turnover:.2f}) is driven by persistent sub-term '{self.fault_culprit}'."
+        self.actionable_prescription = (
+            f"Observed turnover ({self.turnover:.2f}) is below minimum policy threshold. "
+            f"Sub-term '{self.fault_culprit}' exhibits high temporal persistence across trading days."
+        )
+        self.culprit_attr.actionable_prescription = self.actionable_prescription
+
+    def _fault_near_miss_churn(self) -> None:
+        """Apply branch: fault near miss churn."""
+        self.culprit_attr = self.attributions[0]
+        self.culprit_attr.is_fault_culprit = True
+        self.culprit_attr.fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
+        self.fault_culprit = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
+        self.fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
+        self.fitness_val = self.metrics.get("fitness", 0.0)
+        self.margin_val = self.metrics.get("margin", 0.0)
+
+        self.policy_limits = resolve_policy_thresholds(None, self.settings)
+        self.root_cause_attribution = f"Alpha achieves high Sharpe ({self.sharpe:.2f} >= {self.policy_limits.min_sharpe:.2f}) but misses Fitness ({self.fitness_val:.2f} < {self.policy_limits.min_fitness:.2f}) due to elevated turnover ({self.turnover:.2%}) relative to trade margin ({self.margin_val * 10000:.1f} bps)."
+        self.actionable_prescription = (
+            f"Observed Sharpe ({self.sharpe:.2f}) meets the policy minimum, but Fitness ({self.fitness_val:.2f}) is below {self.policy_limits.min_fitness:.2f} "
+            f"at turnover {self.turnover:.2%} with trade margin {self.margin_val * 10000:.1f} bps."
+        )
+        self.culprit_attr.actionable_prescription = self.actionable_prescription
+
+    def _fault_unverified_sharpe(self) -> None:
+        """Apply branch: fault unverified sharpe."""
+        self.fault_culprit = None
+        self.fault_reason = "UNVERIFIED_COMPONENT_CAUSE"
+        self.root_cause_attribution = f"Observed whole-expression Sharpe {self.sharpe:.2f} is below the hurdle; component-level causes remain unverified."
+        self.actionable_prescription = (
+            "Component-level cause is unverified for this whole-expression failure."
+        )
+
+
+class _SubperiodStability:
+    """Method-object form of `AlphaDiagnosticEngine.analyze_subperiod_stability`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "AlphaDiagnosticEngine") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        yearly_stats: dict[str, Any] | None = None,
+        pnl_series: list[float] | None = None,
+        metrics: dict[str, float] | None = None,
+    ) -> SubperiodPerformance:
+        self.yearly_stats = yearly_stats
+        self.pnl_series = pnl_series
+        self.metrics = metrics
+        self._collect_period_sharpes()
+
+        self.sorted_years = sorted(self.yearly_sharpe.keys())
+        self.n_years = len(self.sorted_years)
+        if self.n_years == 0:
+            return SubperiodPerformance(
+                yearly_sharpe={},
+                positive_years_ratio=0.0,
+                prior_sharpe=0.0,
+                recent_sharpe=0.0,
+                decay_rate=0.0,
+                stability_flag="STATIONARY_SIGNAL",
+                details="No sub-period breakdown available.",
+                monthly_pnl=self.pnl_series or [],
+            )
+
+        self.sharpes = [self.yearly_sharpe[y] for y in self.sorted_years]
+        self.pos_years = sum(1 for s in self.sharpes if s > 0)
+        self.pos_ratio = self.pos_years / self.n_years
+
+        # Lucky spike detection
+        self._detect_spike()
+
+        # Decay detection
+        self._split_periods()
+
+        self.decay_rate = (
+            max(0.0, (self.prior_sharpe - self.recent_sharpe) / self.prior_sharpe)
+            if self.prior_sharpe > 0
+            else 0.0
+        )
+
+        if self.is_spike:
+            self.flag = "LUCKY_SPIKE"
+            self.details = self.spike_reason
+        elif (self.decay_rate >= 0.35 and self.prior_sharpe >= 0.80) or (
+            self.recent_sharpe < 0.80 and self.prior_sharpe >= 1.25
+        ):
+            self.flag = "DECAYING_SIGNAL"
+            self.details = f"Sharpe in {self.recent_span} dropped to {self.recent_sharpe:.2f} vs {self.prior_sharpe:.2f} in {self.prior_span}"
+        else:
+            self.flag = "STATIONARY_SIGNAL"
+            self.details = (
+                f"Consistent performance across {self.n_years} periods "
+                f"(positive years ratio: {self.pos_ratio:.1%}, average Sharpe: {sum(self.sharpes) / self.n_years:.2f})"
+            )
+
+        return SubperiodPerformance(
+            yearly_sharpe=self.yearly_sharpe,
+            positive_years_ratio=round(self.pos_ratio, 2),
+            prior_sharpe=round(self.prior_sharpe, 2),
+            recent_sharpe=round(self.recent_sharpe, 2),
+            decay_rate=round(self.decay_rate, 2),
+            stability_flag=self.flag,
+            details=self.details,
+            monthly_pnl=self.pnl_series or [],
+        )
+
+    def _collect_period_sharpes(self) -> None:
+        """Collect yearly Sharpes from stats, metrics or 252-day PnL chunks."""
+        self.yearly_sharpe: dict[str, float] = {}
+
+        if self.yearly_stats:
+            for y, self.val in self.yearly_stats.items():
+                if isinstance(self.val, dict):
+                    self.yearly_sharpe[str(y)] = float(self.val.get("sharpe", 0.0))
+                else:
+                    self.yearly_sharpe[str(y)] = float(self.val)
+
+        if not self.yearly_sharpe and self.metrics:
+            for self.k, self.v in self.metrics.items():
+                if (
+                    self.k.startswith("sharpe_")
+                    and len(self.k) == 11
+                    and self.k[7:].isdigit()
+                ):
+                    self.yearly_sharpe[self.k[7:]] = float(self.v)
+                elif self.k.startswith("yearly_sharpe_") and self.k[14:].isdigit():
+                    self.yearly_sharpe[self.k[14:]] = float(self.v)
+
+        if not self.yearly_sharpe and self.pnl_series and len(self.pnl_series) >= 252:
+            self.chunk_size = 252
+            self.num_chunks = len(self.pnl_series) // self.chunk_size
+            for self.idx in range(self.num_chunks):
+                self.chunk = self.pnl_series[
+                    self.idx * self.chunk_size : (self.idx + 1) * self.chunk_size
+                ]
+                self.mean_p = sum(self.chunk) / len(self.chunk)
+                self.var_p = sum((p - self.mean_p) ** 2 for p in self.chunk) / max(
+                    1, len(self.chunk) - 1
+                )
+                self.std_p = self.var_p**0.5
+                self.c_sharpe = (
+                    (self.mean_p / self.std_p) * (252**0.5)
+                    if self.std_p > 1e-9
+                    else 0.0
+                )
+                self.yearly_sharpe[f"period_{self.idx + 1}"] = round(self.c_sharpe, 2)
+
+    def _detect_spike(self) -> None:
+        """Detect lucky spikes from PnL concentration or one dominant year."""
+        self.is_spike = False
+        self.spike_reason = ""
+        if self.pnl_series and len(self.pnl_series) >= 6:
+            self.pos_pnl = [p for p in self.pnl_series if p > 0]
+            if self.pos_pnl:
+                self.top2 = sum(sorted(self.pos_pnl, reverse=True)[:2])
+                self.tot_pos = sum(self.pos_pnl)
+                if self.tot_pos > 0 and (self.top2 / self.tot_pos) >= 0.65:
+                    self.is_spike = True
+                    self.spike_reason = f"Top 2 periods account for {self.top2 / self.tot_pos:.1%} of total positive PnL"
+
+        if not self.is_spike and self.n_years >= 3:
+            self.pos_sharpes = [s for s in self.sharpes if s > 0]
+            if self.pos_sharpes:
+                self.tot_pos_s = sum(self.pos_sharpes)
+                self.max_s = max(self.pos_sharpes)
+                if (
+                    self.tot_pos_s > 0
+                    and (self.max_s / self.tot_pos_s) >= 0.70
+                    and self.pos_ratio <= 0.40
+                ):
+                    self.is_spike = True
+                    self.spike_reason = (
+                        f"Sharpe heavily concentrated in single year ({self.max_s:.2f}) "
+                        f"while {self.n_years - len(self.pos_sharpes)} years are non-positive"
+                    )
+
+    def _split_periods(self) -> None:
+        """Split years into prior and recent windows and summarize them."""
+        if self.n_years >= 5:
+            self.recent_years = self.sorted_years[-3:]
+            self.prior_years = self.sorted_years[:-3]
+        elif self.n_years >= 4:
+            self.recent_years = self.sorted_years[-2:]
+            self.prior_years = self.sorted_years[:-2]
+        elif self.n_years >= 2:
+            self.split_idx = self.n_years // 2
+            self.prior_years = self.sorted_years[: self.split_idx]
+            self.recent_years = self.sorted_years[self.split_idx :]
+        else:
+            self.prior_years = self.sorted_years
+            self.recent_years = self.sorted_years
+
+        self.prior_sharpe = sum(self.yearly_sharpe[y] for y in self.prior_years) / len(
+            self.prior_years
+        )
+        self.recent_sharpe = sum(
+            self.yearly_sharpe[y] for y in self.recent_years
+        ) / len(self.recent_years)
+        self.prior_span = (
+            f"{self.prior_years[0]}-{self.prior_years[-1]}"
+            if len(self.prior_years) > 1
+            else self.prior_years[0]
+        )
+        self.recent_span = (
+            f"{self.recent_years[0]}-{self.recent_years[-1]}"
+            if len(self.recent_years) > 1
+            else self.recent_years[0]
+        )
+
+
 class AlphaDiagnosticEngine:
     """Quantitative feature importance and sub-component ablation diagnosis engine."""
 
@@ -119,133 +732,8 @@ class AlphaDiagnosticEngine:
         metrics: dict[str, float] | None = None,
     ) -> SubperiodPerformance:
         """Analyze sub-period performance breakdown to detect signal decay or lucky spikes."""
-        yearly_sharpe: dict[str, float] = {}
-
-        if yearly_stats:
-            for y, val in yearly_stats.items():
-                if isinstance(val, dict):
-                    yearly_sharpe[str(y)] = float(val.get("sharpe", 0.0))
-                else:
-                    yearly_sharpe[str(y)] = float(val)
-
-        if not yearly_sharpe and metrics:
-            for k, v in metrics.items():
-                if k.startswith("sharpe_") and len(k) == 11 and k[7:].isdigit():
-                    yearly_sharpe[k[7:]] = float(v)
-                elif k.startswith("yearly_sharpe_") and k[14:].isdigit():
-                    yearly_sharpe[k[14:]] = float(v)
-
-        if not yearly_sharpe and pnl_series and len(pnl_series) >= 252:
-            chunk_size = 252
-            num_chunks = len(pnl_series) // chunk_size
-            for idx in range(num_chunks):
-                chunk = pnl_series[idx * chunk_size : (idx + 1) * chunk_size]
-                mean_p = sum(chunk) / len(chunk)
-                var_p = sum((p - mean_p) ** 2 for p in chunk) / max(1, len(chunk) - 1)
-                std_p = var_p**0.5
-                c_sharpe = (mean_p / std_p) * (252**0.5) if std_p > 1e-9 else 0.0
-                yearly_sharpe[f"period_{idx + 1}"] = round(c_sharpe, 2)
-
-        sorted_years = sorted(yearly_sharpe.keys())
-        n_years = len(sorted_years)
-        if n_years == 0:
-            return SubperiodPerformance(
-                yearly_sharpe={},
-                positive_years_ratio=0.0,
-                prior_sharpe=0.0,
-                recent_sharpe=0.0,
-                decay_rate=0.0,
-                stability_flag="STATIONARY_SIGNAL",
-                details="No sub-period breakdown available.",
-                monthly_pnl=pnl_series or [],
-            )
-
-        sharpes = [yearly_sharpe[y] for y in sorted_years]
-        pos_years = sum(1 for s in sharpes if s > 0)
-        pos_ratio = pos_years / n_years
-
-        # Lucky spike detection
-        is_spike = False
-        spike_reason = ""
-        if pnl_series and len(pnl_series) >= 6:
-            pos_pnl = [p for p in pnl_series if p > 0]
-            if pos_pnl:
-                top2 = sum(sorted(pos_pnl, reverse=True)[:2])
-                tot_pos = sum(pos_pnl)
-                if tot_pos > 0 and (top2 / tot_pos) >= 0.65:
-                    is_spike = True
-                    spike_reason = f"Top 2 periods account for {top2 / tot_pos:.1%} of total positive PnL"
-
-        if not is_spike and n_years >= 3:
-            pos_sharpes = [s for s in sharpes if s > 0]
-            if pos_sharpes:
-                tot_pos_s = sum(pos_sharpes)
-                max_s = max(pos_sharpes)
-                if tot_pos_s > 0 and (max_s / tot_pos_s) >= 0.70 and pos_ratio <= 0.40:
-                    is_spike = True
-                    spike_reason = (
-                        f"Sharpe heavily concentrated in single year ({max_s:.2f}) "
-                        f"while {n_years - len(pos_sharpes)} years are non-positive"
-                    )
-
-        # Decay detection
-        if n_years >= 5:
-            recent_years = sorted_years[-3:]
-            prior_years = sorted_years[:-3]
-        elif n_years >= 4:
-            recent_years = sorted_years[-2:]
-            prior_years = sorted_years[:-2]
-        elif n_years >= 2:
-            split_idx = n_years // 2
-            prior_years = sorted_years[:split_idx]
-            recent_years = sorted_years[split_idx:]
-        else:
-            prior_years = sorted_years
-            recent_years = sorted_years
-
-        prior_sharpe = sum(yearly_sharpe[y] for y in prior_years) / len(prior_years)
-        recent_sharpe = sum(yearly_sharpe[y] for y in recent_years) / len(recent_years)
-        prior_span = (
-            f"{prior_years[0]}-{prior_years[-1]}"
-            if len(prior_years) > 1
-            else prior_years[0]
-        )
-        recent_span = (
-            f"{recent_years[0]}-{recent_years[-1]}"
-            if len(recent_years) > 1
-            else recent_years[0]
-        )
-
-        decay_rate = (
-            max(0.0, (prior_sharpe - recent_sharpe) / prior_sharpe)
-            if prior_sharpe > 0
-            else 0.0
-        )
-
-        if is_spike:
-            flag = "LUCKY_SPIKE"
-            details = spike_reason
-        elif (decay_rate >= 0.35 and prior_sharpe >= 0.80) or (
-            recent_sharpe < 0.80 and prior_sharpe >= 1.25
-        ):
-            flag = "DECAYING_SIGNAL"
-            details = f"Sharpe in {recent_span} dropped to {recent_sharpe:.2f} vs {prior_sharpe:.2f} in {prior_span}"
-        else:
-            flag = "STATIONARY_SIGNAL"
-            details = (
-                f"Consistent performance across {n_years} periods "
-                f"(positive years ratio: {pos_ratio:.1%}, average Sharpe: {sum(sharpes) / n_years:.2f})"
-            )
-
-        return SubperiodPerformance(
-            yearly_sharpe=yearly_sharpe,
-            positive_years_ratio=round(pos_ratio, 2),
-            prior_sharpe=round(prior_sharpe, 2),
-            recent_sharpe=round(recent_sharpe, 2),
-            decay_rate=round(decay_rate, 2),
-            stability_flag=flag,
-            details=details,
-            monthly_pnl=pnl_series or [],
+        return _SubperiodStability(self).run(
+            yearly_stats=yearly_stats, pnl_series=pnl_series, metrics=metrics
         )
 
     def attribute_faults(
@@ -256,370 +744,11 @@ class AlphaDiagnosticEngine:
         catalog_operators: list[str] | None = None,
     ) -> tuple[list[ComponentAttribution], str | None, str | None, str, str]:
         """Decompose signal and attribute failure root-cause to sub-components."""
-        metrics = metrics or {}
-        failure_modes = failure_modes or []
-        components = decompose_signal_components(expression)
-        has_division = has_division_operator(expression)
-        denominators = (
-            extract_denominator_components(expression) if has_division else []
-        )
-
-        attributions: list[ComponentAttribution] = []
-
-        for c in components:
-            norm = c.strip()
-            is_wrapper = norm.startswith(
-                (
-                    "group_neutralize",
-                    "group_rank",
-                    "group_zscore",
-                    "group_mean",
-                    "group_scale",
-                    "rank(",
-                )
-            )
-            is_denom = (
-                has_division
-                and not is_wrapper
-                and (
-                    norm in denominators
-                    or any(norm == d or norm in d for d in denominators)
-                    or norm in {"cap", "market_cap", "sharesout"}
-                    or norm.endswith("/ cap")
-                    or norm.endswith(", cap)")
-                    or ("divide(" in expression and expression.endswith(f", {norm})"))
-                )
-            )
-            role = classify_component_role(norm, is_denominator=is_denom)
-            attributions.append(
-                ComponentAttribution(
-                    component_expression=norm,
-                    role=role,
-                    turnover_contribution=0.0,
-                    sharpe_contribution=0.0,
-                    is_fault_culprit=False,
-                    fault_reason=None,
-                    actionable_prescription=None,
-                )
-            )
-
-        from brain_research.config import load_settings
-
-        settings = load_settings()
-
-        fault_culprit: str | None = None
-        fault_reason: str | None = None
-        root_cause_attribution = (
-            "No component fault detected. Signal operates within risk tolerances."
-        )
-        actionable_prescription = "No component fault detected."
-
-        turnover = metrics.get("turnover", 0.0)
-        sharpe = metrics.get("sharpe", 0.0)
-        drawdown = metrics.get("drawdown", 0.0)
-
-        thresholds = resolve_policy_thresholds(None, settings)
-        max_to_threshold = thresholds.max_turnover
-        min_to_threshold = thresholds.min_turnover
-        max_dd_threshold = float(settings.evaluation_max_drawdown or 0.25)
-
-        is_high_turnover = (
-            turnover > max_to_threshold
-            or "HIGH_TURNOVER" in failure_modes
-            or any("HIGH_TURNOVER" in m for m in failure_modes)
-            or "THRESHOLD_FAILED:max_turnover" in failure_modes
-            or (
-                "THRESHOLD_FAILED:turnover" in failure_modes
-                and turnover > max_to_threshold
-            )
-        )
-
-        denom_candidates = [
-            a
-            for a in attributions
-            if has_division
-            and a.role != "Normalizer / Filter"
-            and not a.component_expression.startswith(
-                (
-                    "group_neutralize",
-                    "group_rank",
-                    "group_zscore",
-                    "group_mean",
-                    "group_scale",
-                    "rank(",
-                )
-            )
-            and (
-                a.role == "Noise / Toxic Denominator"
-                or a.component_expression in denominators
-                or any(
-                    a.component_expression == d or a.component_expression in d
-                    for d in denominators
-                )
-            )
-        ]
-
-        is_denom_fault = (
-            has_division
-            and len(denom_candidates) > 0
-            and (
-                drawdown > max_dd_threshold
-                or any("DRAWDOWN" in m or "MARGIN" in m for m in failure_modes)
-                or any(a.role == "Noise / Toxic Denominator" for a in attributions)
-            )
-        )
-
-        is_drawdown_fault = drawdown > max_dd_threshold or any(
-            "DRAWDOWN" in m or "MARGIN" in m for m in failure_modes
-        )
-
-        is_low_turnover = (
-            (0.0 < turnover <= min_to_threshold)
-            or "LOW_TURNOVER" in failure_modes
-            or any("LOW_TURNOVER" in m for m in failure_modes)
-            or "THRESHOLD_FAILED:min_turnover" in failure_modes
-            or (
-                "THRESHOLD_FAILED:turnover" in failure_modes
-                and turnover <= min_to_threshold
-            )
-        )
-
-        # 0. Check for Data Frequency Step Discontinuity & Un-smoothed High Noise
-        step_match = re.search(
-            r"(?:ts_delta|ts_zscore|delta)\s*\(\s*([^,]+)\s*,\s*(\d+)\s*\)", expression
-        )
-        is_step_fault = False
-        step_culprit = None
-        step_window = None
-        if step_match:
-            target_field = step_match.group(1).strip()
-            w_size = int(step_match.group(2))
-            from brain_research.domain.catalog_data import infer_field_frequency
-
-            if w_size <= 40 and infer_field_frequency(target_field) == "quarterly":
-                if (
-                    sharpe < 0.50
-                    or any("CONCENTRATED" in m.upper() for m in failure_modes)
-                    or drawdown > 0.25
-                ):
-                    is_step_fault = True
-                    step_culprit = target_field
-                    step_window = w_size
-
-        snt_match = re.search(
-            r"\b(snt_[a-zA-Z0-9_]+|social_[a-zA-Z0-9_]+|news_[a-zA-Z0-9_]+)\b",
-            expression,
-        )
-        has_smoothing = any(
-            op in expression
-            for op in ("ts_mean", "ts_decay", "ts_average", "ts_smooth")
-        )
-        is_unsmoothed_sentiment = bool(
-            snt_match
-            and not has_smoothing
-            and (turnover > 0.15 or "HIGH_TURNOVER" in failure_modes or sharpe < 0.50)
-        )
-
-        if sharpe <= settings.inverse_predictability_sharpe_threshold:
-            fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
-            fault_reason = "STRONG_INVERSE_PREDICTABILITY"
-            root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
-            actionable_prescription = f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power."
-            for a in attributions:
-                a.is_fault_culprit = True
-                a.fault_reason = fault_reason
-                a.actionable_prescription = actionable_prescription
-        elif is_step_fault:
-            fault_reason = "DATA_FREQUENCY_STEP_DISCONTINUITY"
-            fault_culprit = step_culprit
-            root_cause_attribution = (
-                f"Step discontinuity detected in quarterly signal '{step_culprit}' under short {step_window}-day window "
-                f"(observed turnover: {turnover:.2f})."
-            )
-            actionable_prescription = f"Observed turnover ({turnover:.2f}) reflects high daily variation from short-window quarterly field '{step_culprit}'."
-            for a in attributions:
-                if step_culprit and step_culprit in a.component_expression:
-                    a.is_fault_culprit = True
-                    a.fault_reason = fault_reason
-                    a.actionable_prescription = actionable_prescription
-        elif is_unsmoothed_sentiment:
-            snt_field = snt_match.group(1) if snt_match else "sentiment"
-            fault_reason = "UNSMOOTHED_HIGH_NOISE_SIGNAL"
-            fault_culprit = snt_field
-            root_cause_attribution = (
-                f"High-frequency sentiment signal '{snt_field}' exhibits rapid daily variation, "
-                f"generating high observed turnover ({turnover:.2f}) vs maximum policy limit."
-            )
-            actionable_prescription = (
-                f"Observed turnover ({turnover:.2f}) exceeds policy maximum limit. "
-                f"Signal variation is concentrated in high-frequency daily components of '{snt_field}'."
-            )
-            for a in attributions:
-                if snt_field in a.component_expression:
-                    a.is_fault_culprit = True
-                    a.fault_reason = fault_reason
-                    a.actionable_prescription = actionable_prescription
-        # 1. Turnover failure (High Turnover)
-        elif is_high_turnover:
-            propensities = [
-                self.estimate_turnover_propensity(a.component_expression)
-                for a in attributions
-            ]
-            tot_prop = sum(propensities)
-            for a, p in zip(attributions, propensities):
-                a.turnover_contribution = (
-                    round(p / tot_prop, 2)
-                    if tot_prop > 0
-                    else round(1.0 / len(attributions), 2)
-                )
-
-            max_idx = propensities.index(max(propensities))
-            culprit_attr = attributions[max_idx]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "HIGH_TURNOVER_DRIVER"
-            fault_culprit = culprit_attr.component_expression
-            fault_reason = "HIGH_TURNOVER_DRIVER"
-
-            pct = culprit_attr.turnover_contribution * 100
-            root_cause_attribution = (
-                f"High turnover is driven by sub-term '{fault_culprit}' "
-                f"(Daily turnover contribution ~ {pct:.0f}%)."
-            )
-            actionable_prescription = (
-                f"Observed turnover ({turnover:.2f}) exceeds policy limit. "
-                f"Sub-term '{fault_culprit}' contributes ~{pct:.0f}% of total daily turnover."
-            )
-            culprit_attr.actionable_prescription = actionable_prescription
-
-        # 2. Toxic Denominator failure (Strict AST division & denominator check)
-        elif is_denom_fault:
-            culprit_attr = denom_candidates[0]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "UNSTABLE_DENOMINATOR"
-            fault_culprit = culprit_attr.component_expression
-            fault_reason = "UNSTABLE_DENOMINATOR"
-
-            root_cause_attribution = f"Instability/Drawdown is driven by unconstrained denominator '{fault_culprit}' approaching zero."
-            actionable_prescription = f"Denominator sub-term '{fault_culprit}' approaches zero values, creating magnitude instability and elevated drawdown."
-            culprit_attr.actionable_prescription = actionable_prescription
-
-        # 3. High Drawdown failure without denominator
-        elif is_drawdown_fault:
-            non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
-            candidates = non_norm if non_norm else attributions
-            propensities = [
-                self.estimate_turnover_propensity(a.component_expression)
-                for a in candidates
-            ]
-            max_idx = propensities.index(max(propensities))
-            culprit_attr = candidates[max_idx]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
-            fault_culprit = culprit_attr.component_expression
-            fault_reason = "HIGH_DRAWDOWN_VOLATILITY"
-
-            root_cause_attribution = f"High drawdown ({drawdown:.1%}) is driven by unhedged volatility in sub-term '{fault_culprit}'."
-            actionable_prescription = (
-                f"Observed drawdown ({drawdown:.1%}) exceeds risk policy limits. "
-                f"Sub-term '{fault_culprit}' exhibits high cross-sectional unhedged variance."
-            )
-            culprit_attr.actionable_prescription = actionable_prescription
-
-        # 4. Low Turnover failure (Stagnant signal)
-        elif is_low_turnover:
-            propensities = [
-                self.estimate_turnover_propensity(a.component_expression)
-                for a in attributions
-            ]
-            min_idx = propensities.index(min(propensities))
-            culprit_attr = attributions[min_idx]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "LOW_TURNOVER_STAGNATION"
-            fault_culprit = culprit_attr.component_expression
-            fault_reason = "LOW_TURNOVER_STAGNATION"
-
-            root_cause_attribution = f"Low turnover ({turnover:.2f}) is driven by persistent sub-term '{fault_culprit}'."
-            actionable_prescription = (
-                f"Observed turnover ({turnover:.2f}) is below minimum policy threshold. "
-                f"Sub-term '{fault_culprit}' exhibits high temporal persistence across trading days."
-            )
-            culprit_attr.actionable_prescription = actionable_prescription
-
-        # 5. Deep Negative Sharpe (Inverse Predictability)
-        elif sharpe <= settings.inverse_predictability_sharpe_threshold:
-            non_norm = [a for a in attributions if a.role != "Normalizer / Filter"]
-            culprit_attr = non_norm[0] if non_norm else attributions[0]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "STRONG_INVERSE_PREDICTABILITY"
-            fault_culprit = "STRONG_INVERSE_PREDICTABILITY"
-            fault_reason = "STRONG_INVERSE_PREDICTABILITY"
-
-            root_cause_attribution = f"Observed Sharpe ({sharpe:.2f}) is strongly negative, exhibiting high inverse predictability."
-            actionable_prescription = f"Observed Sharpe ({sharpe:.2f}) indicates strong negative predictive power."
-            culprit_attr.actionable_prescription = actionable_prescription
-
-        # 6. Near-Miss Fitness Bottleneck (High Sharpe, Near-Miss Fitness due to Turnover Churn)
-        elif (
-            sharpe >= resolve_policy_thresholds(None, settings).min_sharpe
-            and settings.near_miss_fitness_min
-            <= metrics.get("fitness", 0.0)
-            <= settings.near_miss_fitness_max
-            and (
-                turnover > settings.churn_turnover_extreme
-                or (
-                    turnover > settings.churn_turnover_tier3_threshold
-                    and (
-                        sharpe < settings.churn_tier3_min_sharpe
-                        or metrics.get("margin", 0.0) < settings.margin_tier3_min
-                    )
-                )
-                or (
-                    settings.churn_turnover_tier2_threshold
-                    < turnover
-                    <= settings.churn_turnover_tier3_threshold
-                    and metrics.get("margin", 0.0) < settings.margin_tier2_min
-                )
-                or (
-                    settings.churn_turnover_tier1_threshold
-                    < turnover
-                    <= settings.churn_turnover_tier2_threshold
-                    and metrics.get("margin", 0.0) < settings.margin_tier_floor
-                )
-            )
-        ):
-            culprit_attr = attributions[0]
-            culprit_attr.is_fault_culprit = True
-            culprit_attr.fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
-            fault_culprit = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
-            fault_reason = "NEAR_MISS_FITNESS_TURNOVER_CHURN"
-            fitness_val = metrics.get("fitness", 0.0)
-            margin_val = metrics.get("margin", 0.0)
-
-            policy_limits = resolve_policy_thresholds(None, settings)
-            root_cause_attribution = f"Alpha achieves high Sharpe ({sharpe:.2f} >= {policy_limits.min_sharpe:.2f}) but misses Fitness ({fitness_val:.2f} < {policy_limits.min_fitness:.2f}) due to elevated turnover ({turnover:.2%}) relative to trade margin ({margin_val * 10000:.1f} bps)."
-            actionable_prescription = (
-                f"Observed Sharpe ({sharpe:.2f}) meets the policy minimum, but Fitness ({fitness_val:.2f}) is below {policy_limits.min_fitness:.2f} "
-                f"at turnover {turnover:.2%} with trade margin {margin_val * 10000:.1f} bps."
-            )
-            culprit_attr.actionable_prescription = actionable_prescription
-
-        # 7. Low Sharpe failure
-        elif sharpe < settings.screening_min_sharpe or any(
-            "SHARPE" in m for m in failure_modes
-        ):
-            fault_culprit = None
-            fault_reason = "UNVERIFIED_COMPONENT_CAUSE"
-            root_cause_attribution = f"Observed whole-expression Sharpe {sharpe:.2f} is below the hurdle; component-level causes remain unverified."
-            actionable_prescription = (
-                "Component-level cause is unverified for this whole-expression failure."
-            )
-
-        return (
-            attributions,
-            fault_culprit,
-            fault_reason,
-            root_cause_attribution,
-            actionable_prescription,
+        return _FaultAttribution(self).run(
+            expression=expression,
+            metrics=metrics,
+            failure_modes=failure_modes,
+            catalog_operators=catalog_operators,
         )
 
     def _extract_yearly_stats_and_pnl(
@@ -718,6 +847,187 @@ class AlphaDiagnosticEngine:
         )
 
 
+class _ExperimentAnalysis:
+    """Method-object form of `ExperimentAnalyzer.analyze`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "ExperimentAnalyzer") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        experiment: Experiment,
+        *,
+        prior_experiments: list[Experiment] | None = None,
+        hypothesis: ResearchHypothesis | None = None,
+        yearly_stats: dict[str, Any] | None = None,
+        pnl_series: list[float] | None = None,
+        policy: Any | None = None,
+    ) -> ExperimentAnalysisResult:
+        self.experiment = experiment
+        self.prior_experiments = prior_experiments
+        self.hypothesis = hypothesis
+        self.yearly_stats = yearly_stats
+        self.pnl_series = pnl_series
+        self.policy = policy
+        self._resolve_policy()
+
+        self._observe_metrics()
+
+        # 2. Compare against parent/prior experiments
+        self._compare_with_parent()
+
+        # Quantitative feature importance & sub-component ablation diagnosis
+        self.diagnostic_report = self.owner.diagnostic_engine.diagnose(
+            self.experiment,
+            prior_experiments=self.prior_experiments,
+            yearly_stats=self.yearly_stats,
+            pnl_series=self.pnl_series,
+        )
+        if (
+            self.diagnostic_report.fault_culprit
+            and self.diagnostic_report.root_cause_attribution
+        ):
+            self.observations.append(self.diagnostic_report.root_cause_attribution)
+        if self.diagnostic_report.stability_flag != "STATIONARY_SIGNAL":
+            self.observations.append(
+                f"Cycle stability: {self.diagnostic_report.stability_flag} ({self.diagnostic_report.stability_summary})"
+            )
+
+        self.summary = (
+            f"Alpha '{self.experiment.expression}' ({self.experiment.experiment_type.value}): "
+            f"Sharpe={self.sharpe:.2f}, Turnover={self.turnover:.2f}, Fitness={self.fitness:.2f}. "
+            f"Status={'PASSED' if self.passed else 'REJECTED'}. "
+            f"Observations: {'; '.join(self.observations)}."
+        )
+        if self.diagnostic_report and self.diagnostic_report.formatted_report:
+            self.summary = (
+                f"{self.summary}\n\n{self.diagnostic_report.formatted_report}"
+            )
+
+        return ExperimentAnalysisResult(
+            experiment_id=self.experiment.experiment_id,
+            candidate_id=self.experiment.candidate.candidate_id,
+            hypothesis_id=self.experiment.hypothesis_id,
+            metrics=self.metrics,
+            passed=self.passed,
+            key_observations=self.observations,
+            failure_modes=self.failure_modes,
+            trend_vs_parent=self.trend,
+            analysis_summary=self.summary,
+            diagnostic_report=self.diagnostic_report,
+        )
+
+    def _resolve_policy(self) -> None:
+        """Read experiment metrics and resolve the policy thresholds."""
+        self.metrics = self.experiment.metrics
+        self.reasons = self.experiment.rejection_reasons
+        self.passed = (
+            self.experiment.evaluation.passed if self.experiment.evaluation else False
+        )
+        self.observations: list[str] = []
+        self.failure_modes: list[str] = []
+
+        self.sharpe = self.metrics.get("sharpe", 0.0)
+        self.turnover = self.metrics.get("turnover", 0.0)
+        self.fitness = self.metrics.get("fitness", 0.0)
+
+        # 1. Classify metrics dynamically against evaluation policy
+        self.target_policy = (
+            self.policy
+            or getattr(self.experiment, "policy", None)
+            or (
+                getattr(self.experiment.evaluation, "policy", None)
+                if hasattr(self.experiment, "evaluation") and self.experiment.evaluation
+                else None
+            )
+        )
+        self.policy_thresholds = resolve_policy_thresholds(self.target_policy)
+        self.min_sh = self.policy_thresholds.min_sharpe
+        self.min_fit = self.policy_thresholds.min_fitness
+        self.max_to = self.policy_thresholds.max_turnover
+        self.hurdle_sh = float(
+            getattr(self.target_policy, "screening_min_sharpe", None) or 0.80
+        )
+
+    def _observe_metrics(self) -> None:
+        """Record Sharpe, turnover and fitness observations and failure modes."""
+        if self.sharpe >= self.min_sh:
+            self.observations.append(
+                f"Strong information ratio (Sharpe: {self.sharpe:.2f} >= {self.min_sh:.2f})"
+            )
+        elif self.sharpe >= self.hurdle_sh:
+            self.observations.append(
+                f"Moderate signal strength (Sharpe: {self.sharpe:.2f})"
+            )
+        else:
+            self.observations.append(
+                f"Weak signal strength (Sharpe: {self.sharpe:.2f} < {self.hurdle_sh:.2f})"
+            )
+            self.failure_modes.append("LOW_SHARPE")
+
+        if self.turnover > self.max_to:
+            self.observations.append(
+                f"High portfolio turnover ({self.turnover:.2f} > {self.max_to:.2f})"
+            )
+            self.failure_modes.append("HIGH_TURNOVER")
+        elif self.turnover > 0.0:
+            self.observations.append(
+                f"Acceptable turnover ({self.turnover:.2f} <= {self.max_to:.2f})"
+            )
+
+        if self.fitness >= self.min_fit:
+            self.observations.append(
+                f"Good model fitness ({self.fitness:.2f} >= {self.min_fit:.2f})"
+            )
+        elif self.fitness > 0.0:
+            self.observations.append(
+                f"Sub-optimal fitness ({self.fitness:.2f} < {self.min_fit:.2f})"
+            )
+
+        # Include explicit external check failures
+        for self.r in self.reasons:
+            if self.r not in self.failure_modes:
+                self.failure_modes.append(self.r)
+
+    def _compare_with_parent(self) -> None:
+        """Compare against the parent experiment to determine the trend."""
+        self.trend = "initial"
+        if self.experiment.parent_experiment_id and self.prior_experiments:
+            self.parent = next(
+                (
+                    e
+                    for e in self.prior_experiments
+                    if e.experiment_id == self.experiment.parent_experiment_id
+                ),
+                None,
+            )
+            if self.parent and self.parent.metrics:
+                self.p_sharpe = self.parent.metrics.get("sharpe", 0.0)
+                self.p_turnover = self.parent.metrics.get("turnover", 0.0)
+
+                self.sharpe_diff = self.sharpe - self.p_sharpe
+                self.turnover_diff = self.turnover - self.p_turnover
+
+                if self.turnover_diff < -0.10 and self.sharpe >= self.p_sharpe - 0.2:
+                    self.observations.append(
+                        f"Smoothing reduced turnover from {self.p_turnover:.2f} "
+                        f"to {self.turnover:.2f} while preserving signal"
+                    )
+                    self.trend = "improved"
+                elif self.sharpe_diff > 0.2:
+                    self.observations.append(
+                        f"Sharpe improved by +{self.sharpe_diff:.2f} vs parent"
+                    )
+                    self.trend = "improved"
+                elif self.sharpe_diff < -0.3:
+                    self.observations.append(
+                        f"Signal deteriorated by {self.sharpe_diff:.2f} vs parent"
+                    )
+                    self.trend = "degraded"
+                else:
+                    self.trend = "neutral"
+
+
 class ExperimentAnalyzer:
     """Quantitative analyzer evaluating experiment metrics against domain criteria."""
 
@@ -751,133 +1061,13 @@ class ExperimentAnalyzer:
         pnl_series: list[float] | None = None,
         policy: Any | None = None,
     ) -> ExperimentAnalysisResult:
-        metrics = experiment.metrics
-        reasons = experiment.rejection_reasons
-        passed = experiment.evaluation.passed if experiment.evaluation else False
-        observations: list[str] = []
-        failure_modes: list[str] = []
-
-        sharpe = metrics.get("sharpe", 0.0)
-        turnover = metrics.get("turnover", 0.0)
-        fitness = metrics.get("fitness", 0.0)
-
-        # 1. Classify metrics dynamically against evaluation policy
-        target_policy = (
-            policy
-            or getattr(experiment, "policy", None)
-            or (
-                getattr(experiment.evaluation, "policy", None)
-                if hasattr(experiment, "evaluation") and experiment.evaluation
-                else None
-            )
-        )
-        policy_thresholds = resolve_policy_thresholds(target_policy)
-        min_sh = policy_thresholds.min_sharpe
-        min_fit = policy_thresholds.min_fitness
-        max_to = policy_thresholds.max_turnover
-        hurdle_sh = float(getattr(target_policy, "screening_min_sharpe", None) or 0.80)
-
-        if sharpe >= min_sh:
-            observations.append(
-                f"Strong information ratio (Sharpe: {sharpe:.2f} >= {min_sh:.2f})"
-            )
-        elif sharpe >= hurdle_sh:
-            observations.append(f"Moderate signal strength (Sharpe: {sharpe:.2f})")
-        else:
-            observations.append(
-                f"Weak signal strength (Sharpe: {sharpe:.2f} < {hurdle_sh:.2f})"
-            )
-            failure_modes.append("LOW_SHARPE")
-
-        if turnover > max_to:
-            observations.append(
-                f"High portfolio turnover ({turnover:.2f} > {max_to:.2f})"
-            )
-            failure_modes.append("HIGH_TURNOVER")
-        elif turnover > 0.0:
-            observations.append(f"Acceptable turnover ({turnover:.2f} <= {max_to:.2f})")
-
-        if fitness >= min_fit:
-            observations.append(f"Good model fitness ({fitness:.2f} >= {min_fit:.2f})")
-        elif fitness > 0.0:
-            observations.append(f"Sub-optimal fitness ({fitness:.2f} < {min_fit:.2f})")
-
-        # Include explicit external check failures
-        for r in reasons:
-            if r not in failure_modes:
-                failure_modes.append(r)
-
-        # 2. Compare against parent/prior experiments
-        trend = "initial"
-        if experiment.parent_experiment_id and prior_experiments:
-            parent = next(
-                (
-                    e
-                    for e in prior_experiments
-                    if e.experiment_id == experiment.parent_experiment_id
-                ),
-                None,
-            )
-            if parent and parent.metrics:
-                p_sharpe = parent.metrics.get("sharpe", 0.0)
-                p_turnover = parent.metrics.get("turnover", 0.0)
-
-                sharpe_diff = sharpe - p_sharpe
-                turnover_diff = turnover - p_turnover
-
-                if turnover_diff < -0.10 and sharpe >= p_sharpe - 0.2:
-                    observations.append(
-                        f"Smoothing reduced turnover from {p_turnover:.2f} "
-                        f"to {turnover:.2f} while preserving signal"
-                    )
-                    trend = "improved"
-                elif sharpe_diff > 0.2:
-                    observations.append(
-                        f"Sharpe improved by +{sharpe_diff:.2f} vs parent"
-                    )
-                    trend = "improved"
-                elif sharpe_diff < -0.3:
-                    observations.append(
-                        f"Signal deteriorated by {sharpe_diff:.2f} vs parent"
-                    )
-                    trend = "degraded"
-                else:
-                    trend = "neutral"
-
-        # Quantitative feature importance & sub-component ablation diagnosis
-        diagnostic_report = self.diagnostic_engine.diagnose(
-            experiment,
+        return _ExperimentAnalysis(self).run(
+            experiment=experiment,
             prior_experiments=prior_experiments,
+            hypothesis=hypothesis,
             yearly_stats=yearly_stats,
             pnl_series=pnl_series,
-        )
-        if diagnostic_report.fault_culprit and diagnostic_report.root_cause_attribution:
-            observations.append(diagnostic_report.root_cause_attribution)
-        if diagnostic_report.stability_flag != "STATIONARY_SIGNAL":
-            observations.append(
-                f"Cycle stability: {diagnostic_report.stability_flag} ({diagnostic_report.stability_summary})"
-            )
-
-        summary = (
-            f"Alpha '{experiment.expression}' ({experiment.experiment_type.value}): "
-            f"Sharpe={sharpe:.2f}, Turnover={turnover:.2f}, Fitness={fitness:.2f}. "
-            f"Status={'PASSED' if passed else 'REJECTED'}. "
-            f"Observations: {'; '.join(observations)}."
-        )
-        if diagnostic_report and diagnostic_report.formatted_report:
-            summary = f"{summary}\n\n{diagnostic_report.formatted_report}"
-
-        return ExperimentAnalysisResult(
-            experiment_id=experiment.experiment_id,
-            candidate_id=experiment.candidate.candidate_id,
-            hypothesis_id=experiment.hypothesis_id,
-            metrics=metrics,
-            passed=passed,
-            key_observations=observations,
-            failure_modes=failure_modes,
-            trend_vs_parent=trend,
-            analysis_summary=summary,
-            diagnostic_report=diagnostic_report,
+            policy=policy,
         )
 
 
@@ -975,6 +1165,317 @@ def _parse_reflection_response(raw: Any) -> SynthesisReflection:
         )
 
     raise ValueError(f"Unrecognized reflection response format: {type(raw)}")
+
+
+class _FindingSynthesis:
+    """Method-object form of `FindingSynthesizer.synthesize`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "FindingSynthesizer") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        hypothesis: ResearchHypothesis,
+        experiments: list[Experiment],
+        *,
+        prior_findings: list[ResearchFinding] | None = None,
+        policy: Any | None = None,
+        trace_metadata: dict[str, Any] | None = None,
+    ) -> ResearchFinding | None:
+        self.hypothesis = hypothesis
+        self.experiments = experiments
+        self.prior_findings = prior_findings
+        self.policy = policy
+        self.trace_metadata = trace_metadata
+        self.hyp_exps = [
+            e
+            for e in self.experiments
+            if e.hypothesis_id == self.hypothesis.hypothesis_id
+        ]
+        if not self.hyp_exps:
+            return None
+
+        self._tally_experiments()
+        # Collect diagnostic report from key experiment
+        self._diagnose_best_experiment()
+        self._reflect()
+        self._resolve_finding_text()
+
+        self._derive_directive_and_category()
+
+        return ResearchFinding(
+            finding_id=f"finding-{self.finding_id_hash}",
+            hypothesis_id=self.hypothesis.hypothesis_id,
+            hypothesis_statement=self.hypothesis.statement,
+            conclusion=self.conclusion,
+            confidence=round(max(0.0, min(1.0, self.confidence)), 2),
+            evidence_summary=self.evidence_summary,
+            supporting_experiments=self.supporting,
+            contradicting_experiments=self.contradicting,
+            failure_patterns=self.all_failures,
+            recommended_next_actions=self.next_actions,
+            tags=self.tags,
+            category=self.finding_category,
+            parent_experiment_id=self.best_exp.experiment_id if self.best_exp else None,
+            root_cause_code=self.root_cause_code,
+            evidence_experiment_ids=self.evidence_experiment_ids,
+            target_fields=self.owner._catalogued_fields_for_expression(
+                self.best_exp.expression if self.best_exp else None
+            ),
+            branch_directives=self.directive.branches,
+            stop_rule=(
+                "close_failure_basin_after_two_non_improving_rounds"
+                if self.directive.stop
+                else None
+            ),
+            history_count=len(self.hyp_exps),
+            created_at=utc_now(),
+        )
+
+    def _tally_experiments(self) -> None:
+        """Tally supporting/contradicting experiments, failures and the best Sharpe."""
+        self.active_policy = self.policy or self.owner.policy
+
+        self.supporting: list[str] = []
+        self.contradicting: list[str] = []
+        self.all_failures: list[str] = []
+
+        self.max_sharpe: float = float("-inf")
+        self.best_exp: Experiment | None = None
+        self.has_passed = False
+
+        for self.exp in self.hyp_exps:
+            self.metrics = self.exp.metrics or {}
+            self.sharpe = self.metrics.get("sharpe", float("-inf"))
+            self.passed = self.exp.evaluation.passed if self.exp.evaluation else False
+
+            if self.passed:
+                self.supporting.append(self.exp.experiment_id)
+                self.has_passed = True
+            elif (
+                self.sharpe < 0.8
+                or "THRESHOLD_FAILED:sharpe" in self.exp.rejection_reasons
+                or any("SHARPE" in r for r in self.exp.rejection_reasons)
+            ):
+                self.contradicting.append(self.exp.experiment_id)
+
+            if self.sharpe > self.max_sharpe or self.best_exp is None:
+                self.max_sharpe = self.sharpe
+                self.best_exp = self.exp
+
+            for self.reason in self.exp.rejection_reasons:
+                if self.reason not in self.all_failures:
+                    self.all_failures.append(self.reason)
+
+        if self.max_sharpe == float("-inf"):
+            self.max_sharpe = 0.0
+            self.best_exp = self.hyp_exps[0] if self.hyp_exps else None
+
+    def _diagnose_best_experiment(self) -> None:
+        """Diagnose the best experiment and gather peak metrics."""
+        self.target_exp = self.best_exp or self.hyp_exps[-1]
+        self.catalog_operators = self.owner._get_catalog_operators()
+        self.diag_engine = AlphaDiagnosticEngine(
+            catalog_operators=self.catalog_operators
+        )
+        self.diag_report = self.diag_engine.diagnose(self.target_exp)
+        self.owner.last_diagnostic_report = self.diag_report
+
+        self.best_metrics = (self.best_exp.metrics or {}) if self.best_exp else {}
+        self.peak_metrics: dict[str, Any] = {
+            "max_sharpe": round(self.max_sharpe, 4),
+            "best_turnover": round(self.best_metrics.get("turnover", 0.0), 4),
+            "best_fitness": round(self.best_metrics.get("fitness", 0.0), 4),
+            "total_experiments": len(self.hyp_exps),
+            "supporting_count": len(self.supporting),
+            "contradicting_count": len(self.contradicting),
+            "has_passed": self.has_passed,
+        }
+
+        self.active_unresolved_failures = self.owner._get_unresolved_failure_reasons(
+            self.hyp_exps
+        )
+
+    def _reflect(self) -> None:
+        """Reflect through the generator; flag unverified mechanism claims."""
+        self.reflection: SynthesisReflection | None = None
+        self.unverified_claim_detected = False
+        if self.owner.generator is not None:
+            try:
+                self.reflection = self.owner._reflect_with_generator(
+                    hypothesis=self.hypothesis,
+                    experiments=self.hyp_exps,
+                    peak_metrics=self.peak_metrics,
+                    failure_reasons=self.active_unresolved_failures,
+                    diag_report=self.diag_report,
+                    prior_findings=self.prior_findings,
+                    policy=self.active_policy,
+                    trace_metadata=self.trace_metadata,
+                )
+                if any(
+                    self.owner._contains_formula_recipe(
+                        value, self.hyp_exps, self.diag_report, self.catalog_operators
+                    )
+                    for value in (
+                        self.reflection.conclusion,
+                        self.reflection.evidence_summary,
+                    )
+                ):
+                    self.reflection = None
+                elif self.owner._contains_unverified_or_invalid_claims(
+                    self.reflection, self.has_passed, len(self.hyp_exps)
+                ):
+                    self.reflection = None
+                    self.unverified_claim_detected = True
+            except Exception as exc:
+                logger.warning(
+                    "Dynamic reflection failed for hypothesis '%s', falling back to heuristic: %s",
+                    self.hypothesis.hypothesis_id,
+                    exc,
+                )
+                self.reflection = None
+
+        self.owner.last_reflection = self.reflection
+
+    def _resolve_finding_text(self) -> None:
+        """Resolve the conclusion, confidence, evidence summary and tags."""
+        if self.reflection is not None:
+            self.conclusion = self.reflection.conclusion
+            self.confidence = self.reflection.confidence
+            self.evidence_summary = self.reflection.evidence_summary
+            if not self.evidence_summary:
+                self.evidence_summary = (
+                    f"Evaluated {len(self.hyp_exps)} experiment(s). "
+                    f"Supporting: {len(self.supporting)}, Contradicting: {len(self.contradicting)}. "
+                    f"Observed failure modes: {', '.join(self.all_failures) or 'None'}."
+                )
+            self.tags = (
+                list(self.reflection.tags)
+                if self.reflection.tags
+                else ["synthesized_finding", "dynamic_reflection"]
+            )
+            self.next_actions = self.owner._fallback_next_actions(self.all_failures)
+        else:
+            (
+                self.conclusion,
+                self.confidence,
+                self.evidence_summary,
+                self.tags,
+                self.next_actions,
+            ) = self.owner._heuristic_synthesize(
+                hyp_exps=self.hyp_exps,
+                supporting=self.supporting,
+                contradicting=self.contradicting,
+                all_failures=self.all_failures,
+                max_sharpe=self.max_sharpe,
+                best_exp=self.best_exp,
+                has_passed=self.has_passed,
+                diag_report=self.diag_report,
+            )
+            if (
+                self.unverified_claim_detected
+                and "mechanism_unverified" not in self.tags
+            ):
+                self.tags.append("mechanism_unverified")
+
+    def _derive_directive_and_category(self) -> None:
+        """Derive the experiment directive, evidence ids and finding category."""
+        self.finding_id_hash = hashlib.sha256(
+            f"{self.hypothesis.hypothesis_id}:{len(self.hyp_exps)}:{self.conclusion[:40]}".encode()
+        ).hexdigest()[:16]
+
+        self.root_cause_code = (
+            self.all_failures[0].upper() if self.all_failures else None
+        )
+        self.controller = ExperimentController()
+        self.directive = self.controller.decide(
+            root_cause_code=self.root_cause_code,
+            history=self.hyp_exps,
+            prior_experiment_ids=[
+                experiment.experiment_id for experiment in self.hyp_exps
+            ],
+            current_expression=self.best_exp.expression if self.best_exp else None,
+            metrics=self.best_metrics,
+            metrics_complete=bool(
+                self.best_exp and self.best_exp.simulation and self.best_exp.evaluation
+            ),
+            branch_directives=self.next_actions,
+        )
+        self.evidence_experiment_ids = list(
+            dict.fromkeys([*self.supporting, *self.contradicting])
+        )
+
+        self.finding_category: str | None = None
+        if getattr(self.hypothesis, "category", None):
+            self.finding_category = str(self.hypothesis.category)
+        elif getattr(self.hypothesis, "target_categories", None):
+            self.finding_category = str(self.hypothesis.target_categories[0])
+        elif self.hypothesis.tags:
+            self.finding_category = str(self.hypothesis.tags[0])
+
+
+def _is_usable_task_reflection(res: Any) -> bool:
+    """Whether a typed reflection task result carries a usable conclusion."""
+    return bool(
+        isinstance(res, SynthesisReflection)
+        or (isinstance(res, dict) and "conclusion" in res)
+        or (isinstance(res, str) and res.strip())
+        or (
+            hasattr(res, "conclusion")
+            and isinstance(getattr(res, "conclusion", None), str)
+            and getattr(res, "conclusion", "").strip()
+        )
+    )
+
+
+def _reflect_via_clients(
+    gen: Any, finding_input: Any, reflection_metadata: dict[str, Any]
+) -> Any:
+    """Run the typed reflection task against the generator's LLM clients."""
+    candidates_to_try: list[Any] = []
+    inner_client = getattr(gen, "client", None)
+    if isinstance(inner_client, LLMClientProtocol):
+        candidates_to_try.append(inner_client)
+    if callable(getattr(gen, "complete_json", None)):
+        candidates_to_try.append(gen)
+    if (
+        inner_client is not None
+        and callable(getattr(inner_client, "complete_json", None))
+        and inner_client not in candidates_to_try
+    ):
+        candidates_to_try.append(inner_client)
+
+    task = FindingReflectionTask()
+    for candidate_client in candidates_to_try:
+        try:
+            res = task.execute(
+                candidate_client, finding_input, metadata=reflection_metadata
+            )
+        except Exception:
+            logger.debug(
+                "Suppressed exception in _reflect_with_generator()", exc_info=True
+            )
+            continue
+        if _is_usable_task_reflection(res):
+            return res
+    return None
+
+
+def _reflect_via_callables(gen: Any, **call_kwargs: Any) -> Any:
+    """Fall back to ``gen.reflect``, ``gen.generate`` and ``gen`` itself, in order."""
+    for method_name in ("reflect", "generate", None):
+        fn = gen if method_name is None else getattr(gen, method_name, None)
+        if not callable(fn):
+            continue
+        try:
+            res = fn(**call_kwargs)
+        except Exception:
+            continue
+        if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
+            res, "conclusion"
+        ):
+            return res
+    return None
 
 
 class FindingSynthesizer:
@@ -1234,189 +1735,12 @@ class FindingSynthesizer:
         policy: Any | None = None,
         trace_metadata: dict[str, Any] | None = None,
     ) -> ResearchFinding | None:
-        hyp_exps = [
-            e for e in experiments if e.hypothesis_id == hypothesis.hypothesis_id
-        ]
-        if not hyp_exps:
-            return None
-
-        active_policy = policy or self.policy
-
-        supporting: list[str] = []
-        contradicting: list[str] = []
-        all_failures: list[str] = []
-
-        max_sharpe: float = float("-inf")
-        best_exp: Experiment | None = None
-        has_passed = False
-
-        for exp in hyp_exps:
-            metrics = exp.metrics or {}
-            sharpe = metrics.get("sharpe", float("-inf"))
-            passed = exp.evaluation.passed if exp.evaluation else False
-
-            if passed:
-                supporting.append(exp.experiment_id)
-                has_passed = True
-            elif (
-                sharpe < 0.8
-                or "THRESHOLD_FAILED:sharpe" in exp.rejection_reasons
-                or any("SHARPE" in r for r in exp.rejection_reasons)
-            ):
-                contradicting.append(exp.experiment_id)
-
-            if sharpe > max_sharpe or best_exp is None:
-                max_sharpe = sharpe
-                best_exp = exp
-
-            for reason in exp.rejection_reasons:
-                if reason not in all_failures:
-                    all_failures.append(reason)
-
-        if max_sharpe == float("-inf"):
-            max_sharpe = 0.0
-            best_exp = hyp_exps[0] if hyp_exps else None
-
-        # Collect diagnostic report from key experiment
-        target_exp = best_exp or hyp_exps[-1]
-        catalog_operators = self._get_catalog_operators()
-        diag_engine = AlphaDiagnosticEngine(catalog_operators=catalog_operators)
-        diag_report = diag_engine.diagnose(target_exp)
-        self.last_diagnostic_report = diag_report
-
-        best_metrics = (best_exp.metrics or {}) if best_exp else {}
-        peak_metrics: dict[str, Any] = {
-            "max_sharpe": round(max_sharpe, 4),
-            "best_turnover": round(best_metrics.get("turnover", 0.0), 4),
-            "best_fitness": round(best_metrics.get("fitness", 0.0), 4),
-            "total_experiments": len(hyp_exps),
-            "supporting_count": len(supporting),
-            "contradicting_count": len(contradicting),
-            "has_passed": has_passed,
-        }
-
-        active_unresolved_failures = self._get_unresolved_failure_reasons(hyp_exps)
-        reflection: SynthesisReflection | None = None
-        unverified_claim_detected = False
-        if self.generator is not None:
-            try:
-                reflection = self._reflect_with_generator(
-                    hypothesis=hypothesis,
-                    experiments=hyp_exps,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=active_unresolved_failures,
-                    diag_report=diag_report,
-                    prior_findings=prior_findings,
-                    policy=active_policy,
-                    trace_metadata=trace_metadata,
-                )
-                if any(
-                    self._contains_formula_recipe(
-                        value, hyp_exps, diag_report, catalog_operators
-                    )
-                    for value in (reflection.conclusion, reflection.evidence_summary)
-                ):
-                    reflection = None
-                elif self._contains_unverified_or_invalid_claims(
-                    reflection, has_passed, len(hyp_exps)
-                ):
-                    reflection = None
-                    unverified_claim_detected = True
-            except Exception as exc:
-                logger.warning(
-                    "Dynamic reflection failed for hypothesis '%s', falling back to heuristic: %s",
-                    hypothesis.hypothesis_id,
-                    exc,
-                )
-                reflection = None
-
-        self.last_reflection = reflection
-        if reflection is not None:
-            conclusion = reflection.conclusion
-            confidence = reflection.confidence
-            evidence_summary = reflection.evidence_summary
-            if not evidence_summary:
-                evidence_summary = (
-                    f"Evaluated {len(hyp_exps)} experiment(s). "
-                    f"Supporting: {len(supporting)}, Contradicting: {len(contradicting)}. "
-                    f"Observed failure modes: {', '.join(all_failures) or 'None'}."
-                )
-            tags = (
-                list(reflection.tags)
-                if reflection.tags
-                else ["synthesized_finding", "dynamic_reflection"]
-            )
-            next_actions = self._fallback_next_actions(all_failures)
-        else:
-            conclusion, confidence, evidence_summary, tags, next_actions = (
-                self._heuristic_synthesize(
-                    hyp_exps=hyp_exps,
-                    supporting=supporting,
-                    contradicting=contradicting,
-                    all_failures=all_failures,
-                    max_sharpe=max_sharpe,
-                    best_exp=best_exp,
-                    has_passed=has_passed,
-                    diag_report=diag_report,
-                )
-            )
-            if unverified_claim_detected and "mechanism_unverified" not in tags:
-                tags.append("mechanism_unverified")
-
-        finding_id_hash = hashlib.sha256(
-            f"{hypothesis.hypothesis_id}:{len(hyp_exps)}:{conclusion[:40]}".encode()
-        ).hexdigest()[:16]
-
-        root_cause_code = all_failures[0].upper() if all_failures else None
-        controller = ExperimentController()
-        directive = controller.decide(
-            root_cause_code=root_cause_code,
-            history=hyp_exps,
-            prior_experiment_ids=[experiment.experiment_id for experiment in hyp_exps],
-            current_expression=best_exp.expression if best_exp else None,
-            metrics=best_metrics,
-            metrics_complete=bool(
-                best_exp and best_exp.simulation and best_exp.evaluation
-            ),
-            branch_directives=next_actions,
-        )
-        evidence_experiment_ids = list(dict.fromkeys([*supporting, *contradicting]))
-
-        finding_category: str | None = None
-        if getattr(hypothesis, "category", None):
-            finding_category = str(hypothesis.category)
-        elif getattr(hypothesis, "target_categories", None):
-            finding_category = str(hypothesis.target_categories[0])
-        elif hypothesis.tags:
-            finding_category = str(hypothesis.tags[0])
-
-        return ResearchFinding(
-            finding_id=f"finding-{finding_id_hash}",
-            hypothesis_id=hypothesis.hypothesis_id,
-            hypothesis_statement=hypothesis.statement,
-            conclusion=conclusion,
-            confidence=round(max(0.0, min(1.0, confidence)), 2),
-            evidence_summary=evidence_summary,
-            supporting_experiments=supporting,
-            contradicting_experiments=contradicting,
-            failure_patterns=all_failures,
-            recommended_next_actions=next_actions,
-            tags=tags,
-            category=finding_category,
-            parent_experiment_id=best_exp.experiment_id if best_exp else None,
-            root_cause_code=root_cause_code,
-            evidence_experiment_ids=evidence_experiment_ids,
-            target_fields=self._catalogued_fields_for_expression(
-                best_exp.expression if best_exp else None
-            ),
-            branch_directives=directive.branches,
-            stop_rule=(
-                "close_failure_basin_after_two_non_improving_rounds"
-                if directive.stop
-                else None
-            ),
-            history_count=len(hyp_exps),
-            created_at=utc_now(),
+        return _FindingSynthesis(self).run(
+            hypothesis=hypothesis,
+            experiments=experiments,
+            prior_findings=prior_findings,
+            policy=policy,
+            trace_metadata=trace_metadata,
         )
 
     def _reflect_with_generator(
@@ -1444,7 +1768,6 @@ class FindingSynthesizer:
         if self.generator is None:
             raise ValueError("Generator is not provided")
         gen: Any = self.generator
-        raw_response: Any = None
         reflection_metadata = {
             "hypothesis_id": hypothesis.hypothesis_id,
             "lineage_id": getattr(hypothesis, "lineage_id", None)
@@ -1453,20 +1776,6 @@ class FindingSynthesizer:
             "experiment_count": len(experiments),
             **(trace_metadata or {}),
         }
-        candidates_to_try: list[Any] = []
-
-        inner_client = getattr(gen, "client", None)
-        if isinstance(inner_client, LLMClientProtocol):
-            candidates_to_try.append(inner_client)
-        if callable(getattr(gen, "complete_json", None)):
-            candidates_to_try.append(gen)
-        if (
-            inner_client is not None
-            and callable(getattr(inner_client, "complete_json", None))
-            and inner_client not in candidates_to_try
-        ):
-            candidates_to_try.append(inner_client)
-
         finding_input = _build_reflection_input(
             hypothesis=hypothesis,
             experiments=experiments,
@@ -1476,88 +1785,16 @@ class FindingSynthesizer:
             prior_findings=prior_findings,
             policy=policy,
         )
-        task = FindingReflectionTask()
-        for candidate_client in candidates_to_try:
-            try:
-                res = task.execute(
-                    candidate_client,
-                    finding_input,
-                    metadata=reflection_metadata,
-                )
-                if (
-                    isinstance(res, SynthesisReflection)
-                    or (isinstance(res, dict) and "conclusion" in res)
-                    or (isinstance(res, str) and res.strip())
-                    or (
-                        hasattr(res, "conclusion")
-                        and isinstance(getattr(res, "conclusion", None), str)
-                        and getattr(res, "conclusion", "").strip()
-                    )
-                ):
-                    raw_response = res
-                    break
-            except Exception:
-                logger.debug(
-                    "Suppressed exception in _reflect_with_generator()", exc_info=True
-                )
-                continue
-
-        if (
-            raw_response is None
-            and hasattr(gen, "reflect")
-            and callable(getattr(gen, "reflect", None))
-        ):
-            try:
-                res = gen.reflect(
-                    hypothesis=hypothesis,
-                    experiments=experiments,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=failure_reasons,
-                    prompt=user_prompt,
-                )
-                if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
-                    res, "conclusion"
-                ):
-                    raw_response = res
-            except Exception:
-                raw_response = None
-
-        if (
-            raw_response is None
-            and hasattr(gen, "generate")
-            and callable(getattr(gen, "generate", None))
-        ):
-            try:
-                res = gen.generate(
-                    hypothesis=hypothesis,
-                    experiments=experiments,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=failure_reasons,
-                    prompt=user_prompt,
-                )
-                if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
-                    res, "conclusion"
-                ):
-                    raw_response = res
-            except Exception:
-                raw_response = None
-
-        if raw_response is None and callable(gen):
-            try:
-                res = gen(
-                    hypothesis=hypothesis,
-                    experiments=experiments,
-                    peak_metrics=peak_metrics,
-                    failure_reasons=failure_reasons,
-                    prompt=user_prompt,
-                )
-                if isinstance(res, (SynthesisReflection, dict, str)) or hasattr(
-                    res, "conclusion"
-                ):
-                    raw_response = res
-            except Exception:
-                raw_response = None
-
+        raw_response = _reflect_via_clients(gen, finding_input, reflection_metadata)
+        if raw_response is None:
+            raw_response = _reflect_via_callables(
+                gen,
+                hypothesis=hypothesis,
+                experiments=experiments,
+                peak_metrics=peak_metrics,
+                failure_reasons=failure_reasons,
+                prompt=user_prompt,
+            )
         if raw_response is None:
             raise ValueError(f"Unable to extract reflection from generator {type(gen)}")
 
@@ -1633,43 +1870,8 @@ class FindingSynthesizer:
         return conclusion, confidence, evidence_summary, tags, next_actions
 
 
-def detect_sub_universe_risk(
-    sim_result: Any,
-    *,
-    weight_concentration_threshold: float = 0.20,
-    sub_universe_sharpe_threshold: float = -0.40,
-) -> SubUniverseRiskSummary:
-    """Analyze a simulation or evaluation result for sub-universe risk factors.
-
-    Identifies LOW_SUB_UNIVERSE_SHARPE (< -0.40) and CONCENTRATED_WEIGHT (> 0.20 or check warning).
-    """
-    reasons: list[str] = []
-    low_su_sharpe = False
-    conc_weight = False
-
-    metrics: dict[str, float] = {}
-    checks: list[Any] = []
-    scorecard: dict[str, float] = {}
-
-    if isinstance(sim_result, dict):
-        metrics = sim_result.get("metrics", {}) or sim_result
-        checks = sim_result.get("checks", []) or sim_result.get("rejection_reasons", [])
-        scorecard = sim_result.get("scorecard", {})
-        su_sharpe_attr = sim_result.get("sub_universe_sharpe")
-        w_conc_attr = sim_result.get("weight_concentration")
-    else:
-        metrics = (
-            getattr(sim_result, "metrics", {})
-            or getattr(sim_result, "scorecard", {})
-            or {}
-        )
-        checks = getattr(sim_result, "checks", []) or getattr(
-            sim_result, "rejection_reasons", []
-        )
-        scorecard = getattr(sim_result, "scorecard", {})
-        su_sharpe_attr = getattr(sim_result, "sub_universe_sharpe", None)
-        w_conc_attr = getattr(sim_result, "weight_concentration", None)
-
+def _failed_check_names(checks: Any) -> list[str]:
+    """Normalize string/dict platform checks into failed check labels."""
     failed_checks: list[str] = []
     if isinstance(checks, list):
         for c in checks:
@@ -1711,6 +1913,47 @@ def detect_sub_universe_risk(
                         continue
                     else:
                         continue
+    return failed_checks
+
+
+def detect_sub_universe_risk(
+    sim_result: Any,
+    *,
+    weight_concentration_threshold: float = 0.20,
+    sub_universe_sharpe_threshold: float = -0.40,
+) -> SubUniverseRiskSummary:
+    """Analyze a simulation or evaluation result for sub-universe risk factors.
+
+    Identifies LOW_SUB_UNIVERSE_SHARPE (< -0.40) and CONCENTRATED_WEIGHT (> 0.20 or check warning).
+    """
+    reasons: list[str] = []
+    low_su_sharpe = False
+    conc_weight = False
+
+    metrics: dict[str, float] = {}
+    checks: list[Any] = []
+    scorecard: dict[str, float] = {}
+
+    if isinstance(sim_result, dict):
+        metrics = sim_result.get("metrics", {}) or sim_result
+        checks = sim_result.get("checks", []) or sim_result.get("rejection_reasons", [])
+        scorecard = sim_result.get("scorecard", {})
+        su_sharpe_attr = sim_result.get("sub_universe_sharpe")
+        w_conc_attr = sim_result.get("weight_concentration")
+    else:
+        metrics = (
+            getattr(sim_result, "metrics", {})
+            or getattr(sim_result, "scorecard", {})
+            or {}
+        )
+        checks = getattr(sim_result, "checks", []) or getattr(
+            sim_result, "rejection_reasons", []
+        )
+        scorecard = getattr(sim_result, "scorecard", {})
+        su_sharpe_attr = getattr(sim_result, "sub_universe_sharpe", None)
+        w_conc_attr = getattr(sim_result, "weight_concentration", None)
+
+    failed_checks = _failed_check_names(checks)
 
     su_sharpe: float | None = su_sharpe_attr
     if su_sharpe is None:
