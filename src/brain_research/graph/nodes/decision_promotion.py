@@ -8,6 +8,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, cast
 
+from brain_research.application import routing_policy
 from brain_research.application.contracts import (
     BrowserAdapter,
     BrowserAuthenticationRequiredError,
@@ -83,6 +84,35 @@ from brain_research.persistence.runtime import (
 )
 
 
+def _skip_optimization(current: GraphStateModel, reason: str) -> GraphState:
+    """Write a marker report so routers never loop back into the optimizer."""
+
+    cid = current.candidate.candidate_id if current.candidate is not None else None
+    output = _with_event(
+        current, "optimize_agent", "OPTIMIZATION_SKIPPED", reason=reason
+    )
+    output["optimization_report"] = {
+        "candidate_id": cid,
+        "optimized_candidate_ids": [cid] if cid else [],
+        "improved": False,
+        "termination_reason": reason,
+    }
+    output["status"] = RunStatus.RUNNING.value
+    return output
+
+
+def _optimized_ids(result: Any, input_id: str) -> list[str]:
+    ids: list[str] = [input_id]
+    best = getattr(result, "best_candidate", None)
+    if best is not None and best.candidate_id not in ids:
+        ids.append(best.candidate_id)
+    for row in getattr(result, "history", None) or []:
+        vid = row.get("candidate_id") if isinstance(row, dict) else None
+        if isinstance(vid, str) and vid and vid not in ids:
+            ids.append(vid)
+    return ids
+
+
 def _optimize_agent(
     browser: BrowserAdapter,
     optimizer_engine: AlphaOptimizerEngine | None = None,
@@ -134,7 +164,7 @@ def _optimize_agent(
         # run-wide budget rather than allowing an unbounded direct browser loop.
         remaining_budget = max(0, configured_budget - current.simulation_count)
         if remaining_budget <= 0:
-            return state
+            return _skip_optimization(current, "SKIPPED_NO_BUDGET")
         eval_metrics_map = current.simulation.metrics if current.simulation else {}
         cand_pnl = float(eval_metrics_map.get("pnl", 0.0) or 0.0)
         cand_turnover = float(eval_metrics_map.get("turnover", 1.0) or 1.0)
@@ -143,58 +173,15 @@ def _optimize_agent(
             if current.evaluation
             else 0.0
         )
-        eval_fitness = (
-            float(current.evaluation.scorecard.get("fitness", 0.0) or 0.0)
-            if current.evaluation
-            else 0.0
-        )
-        min_sh_policy = float(
-            getattr(
-                current.evaluation_policy, "min_sharpe", settings.evaluation_min_sharpe
-            )
-            or 1.25
-        )
-        min_fit_policy = float(
-            getattr(
-                current.evaluation_policy,
-                "min_fitness",
-                settings.evaluation_min_fitness,
-            )
-            or 1.0
-        )
 
-        # ADR-124 & ADR-154 Strict Viability Gate:
-        # 1. Passed candidate (refine further to maximize PnL/Sharpe/Fitness)
-        # 2. Near-Pass candidate: Sharpe >= 0.90 * min_sh_policy AND Fitness >= 0.70 * min_fit_policy
-        # 3. High economic signal: PnL >= $1,000,000 with Sharpe >= 1.00
-        # 4. Inverted High-Potential Signal (ADR-154): Sharpe <= -0.90 * min_sh_policy with |PnL| >= $1,000,000
-        is_candidate_viable = bool(
-            current.evaluation
-            and (
-                current.evaluation.passed
-                or eval_sharpe >= 1.00
-                or eval_sharpe >= 1.20
-                or eval_sharpe >= 0.95 * min_sh_policy
-                or (
-                    eval_sharpe >= 0.90 * min_sh_policy
-                    and eval_fitness >= 0.70 * min_fit_policy
-                )
-                or (cand_pnl >= 1000000.0 and eval_sharpe >= 1.00)
-                or (
-                    cand_pnl > 1000000.0
-                    and eval_sharpe >= 0.50 * min_sh_policy
-                    and cand_turnover <= 0.35
-                )
-                or (eval_sharpe <= -0.90 * min_sh_policy and abs(cand_pnl) >= 1000000.0)
-            )
-        )
-        if (
-            current.candidate is None
-            or current.evaluation is None
-            or not is_candidate_viable
-            or current.simulation is None
-        ):
-            return state
+        # [GUARD:OPTIMIZER_ROUTE] Single shared viability policy (passed or policy-relative
+        # near-pass, never optimized before). No absolute PnL shortcuts.
+        if current.candidate is None or current.evaluation is None:
+            return _skip_optimization(current, "SKIPPED_MISSING_DATA")
+        if routing_policy.optimizer_route(current, settings) is None:
+            return _skip_optimization(current, "SKIPPED_NOT_VIABLE")
+        if current.simulation is None:
+            return _skip_optimization(current, "SKIPPED_MISSING_DATA")
 
         opt_settings = dict(current.simulation_settings or DEFAULT_SIMULATION_SETTINGS)
         if current.simulation and current.simulation.settings:
@@ -305,6 +292,13 @@ def _optimize_agent(
             )
             return output
 
+        def _report_with_ids(res: Any, cur: GraphStateModel) -> dict[str, Any]:
+            report = cast(dict[str, Any], res.model_dump(mode="json"))
+            input_id = cur.candidate.candidate_id if cur.candidate is not None else ""
+            report["candidate_id"] = input_id
+            report["optimized_candidate_ids"] = _optimized_ids(res, input_id)
+            return report
+
         def _apply_improved_candidate(out: Any) -> None:
             if not result.improved or result.best_candidate is None:
                 return
@@ -353,10 +347,20 @@ def _optimize_agent(
                 variants_skipped=result.variants_skipped,
                 queue_remaining=len(current.candidate_queue),
             )
-            output["optimization_report"] = result.model_dump(mode="json")
+            output["optimization_report"] = _report_with_ids(result, current)
             output["simulation_count"] = current.simulation_count + max(
                 0, result.simulations_run
             )
+            _apply_improved_candidate(output)
+            best_eval = (
+                result.best_evaluation
+                if result.improved and result.best_evaluation is not None
+                else current.evaluation
+            )
+            if best_eval is not None and best_eval.passed:
+                # Passed best candidate: keep going to robustness/promotion.
+                output["status"] = RunStatus.RUNNING.value
+                return output
             output["graph_status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
             output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
             output["errors"] = bound_errors(
@@ -372,7 +376,6 @@ def _optimize_agent(
                 queue_remaining=len(current.candidate_queue),
                 resumable=bool(current.candidate_queue),
             ).model_dump(mode="json")
-            _apply_improved_candidate(output)
             return output
 
         output = _with_event(
@@ -388,10 +391,17 @@ def _optimize_agent(
             simulations_run=result.simulations_run,
         )
 
-        output["optimization_report"] = result.model_dump(mode="json")
+        output["optimization_report"] = _report_with_ids(result, current)
         output["simulation_count"] = current.simulation_count + max(
             0, result.simulations_run
         )
+        passed_backlog_ids = {
+            e.candidate.candidate_id
+            for e in (current.experiments or [])
+            if getattr(e, "evaluation", None) is not None
+            and e.evaluation is not None
+            and e.evaluation.passed
+        }
         consumed_variant_ids = {
             getattr(v, "candidate_id", None)
             or (v.get("candidate_id") if isinstance(v, dict) else None)
@@ -407,7 +417,7 @@ def _optimize_agent(
                 getattr(q, "candidate_id", None)
                 or (q.get("candidate_id") if isinstance(q, dict) else None)
             )
-            not in consumed_variant_ids
+            not in (consumed_variant_ids - passed_backlog_ids)
         ]
         _apply_improved_candidate(output)
         output["status"] = RunStatus.RUNNING.value
@@ -923,117 +933,6 @@ def _submit_preflight_full(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
-    if not current.policy.autonomous_submit_enabled:
-        # ADR-134 & ADR-204: Autonomous Harvester Mode (Policy-Deferred Submission)
-        # Persist the promoted alpha with status PENDING_APPROVAL into submission store
-        # so it is discoverable and submittable via CLI approve-submit.
-        if submission_store is not None:
-            alpha_id = (
-                current.simulation.alpha_id or current.simulation.external_id
-                if current.simulation
-                else None
-            )
-            op_key = _submission_operation_key(
-                current.run_id,
-                current.iteration_id,
-                active_candidate.candidate_id,
-            )
-            sim_metrics = dict(current.simulation.metrics if current.simulation else {})
-            sim_checks = list(
-                current.simulation.checks
-                if current.simulation and current.simulation.checks
-                else []
-            )
-            req_hash = hashlib.sha256(f"{op_key}:{alpha_id}".encode()).hexdigest()
-            sub_rec = SubmissionRecord(
-                operation_key=op_key,
-                candidate_id=active_candidate.candidate_id,
-                candidate_fingerprint=active_candidate.fingerprint,
-                request_hash=req_hash,
-                status=SubmissionStatus.PENDING,
-                alpha_id=alpha_id,
-                external_id=alpha_id,
-                stage="HARVESTED",
-                evidence_refs=list(
-                    current.simulation.evidence_refs
-                    if current.simulation
-                    else [active_candidate.candidate_id]
-                ),
-                sharpe=float(sim_metrics.get("sharpe", 0.0))
-                if "sharpe" in sim_metrics
-                else None,
-                fitness=float(sim_metrics.get("fitness", 0.0))
-                if "fitness" in sim_metrics
-                else None,
-                turnover=float(sim_metrics.get("turnover", 0.0))
-                if "turnover" in sim_metrics
-                else None,
-                returns=float(sim_metrics.get("returns", 0.0))
-                if "returns" in sim_metrics
-                else None,
-                expression=active_candidate.expression,
-                checks=sim_checks,
-                settings=dict(current.simulation_settings or {}),
-            )
-            try:
-                submission_store.create_pending(sub_rec)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to persist harvested alpha submission record: %s", exc
-                )
-
-        output = _with_event(
-            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
-        )
-        # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
-        output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-
-        # Record harvested candidate into research memory so subsequent iterations retain it
-        mem_payload = current.research_memory
-        if isinstance(mem_payload, ResearchMemory):
-            mem_dict = mem_payload.model_dump(mode="json")
-        elif isinstance(mem_payload, dict):
-            mem_dict = dict(mem_payload)
-        else:
-            mem_dict = {}
-
-        if active_candidate is not None:
-            submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
-            if active_candidate.expression not in submitted_alphas:
-                submitted_alphas.append(active_candidate.expression)
-            mem_dict["submitted_alpha_exprs"] = submitted_alphas
-
-            promising_alphas = list(mem_dict.get("promising_alphas") or [])
-            if active_candidate.expression not in promising_alphas:
-                promising_alphas.append(active_candidate.expression)
-            mem_dict["promising_alphas"] = promising_alphas
-
-            sh_val = float(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "sharpe", 0.0
-                )
-                or 0.0
-            )
-            fit_val = float(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "fitness", 0.0
-                )
-                or 0.0
-            )
-            findings_list = list(mem_dict.get("findings") or [])
-            findings_list.append(
-                {
-                    "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
-                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
-                    or "hyp-harvested",
-                    "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
-                    "failure_patterns": [],
-                }
-            )
-            mem_dict["findings"] = findings_list
-
-        output["research_memory"] = mem_dict
-        return output
     if (
         current.research_packet is not None
         and not current.research_packet.sufficient_for_promotion
@@ -1130,6 +1029,123 @@ def _submit_preflight_full(
             )
             output["status"] = RunStatus.BLOCKED.value
             return output
+    # [GUARD:HARVEST_AFTER_ELIGIBILITY] harvest only candidates that passed every
+    # eligibility check above.
+    if not current.policy.autonomous_submit_enabled:
+        # ADR-134 & ADR-204: Autonomous Harvester Mode (Policy-Deferred Submission)
+        # Persist the promoted alpha with status PENDING_APPROVAL into submission store
+        # so it is discoverable and submittable via CLI approve-submit.
+        if submission_store is not None:
+            alpha_id = (
+                current.simulation.alpha_id or current.simulation.external_id
+                if current.simulation
+                else None
+            )
+            op_key = _submission_operation_key(
+                current.run_id,
+                current.iteration_id,
+                active_candidate.candidate_id,
+            )
+            sim_metrics = dict(current.simulation.metrics if current.simulation else {})
+            sim_checks = list(
+                current.simulation.checks
+                if current.simulation and current.simulation.checks
+                else []
+            )
+            req_hash = hashlib.sha256(f"{op_key}:{alpha_id}".encode()).hexdigest()
+            sub_rec = SubmissionRecord(
+                operation_key=op_key,
+                candidate_id=active_candidate.candidate_id,
+                candidate_fingerprint=active_candidate.fingerprint,
+                request_hash=req_hash,
+                status=SubmissionStatus.PENDING,
+                alpha_id=alpha_id,
+                external_id=alpha_id,
+                stage="HARVESTED",
+                evidence_refs=list(
+                    current.simulation.evidence_refs
+                    if current.simulation
+                    else [active_candidate.candidate_id]
+                ),
+                sharpe=float(sim_metrics.get("sharpe", 0.0))
+                if "sharpe" in sim_metrics
+                else None,
+                fitness=float(sim_metrics.get("fitness", 0.0))
+                if "fitness" in sim_metrics
+                else None,
+                turnover=float(sim_metrics.get("turnover", 0.0))
+                if "turnover" in sim_metrics
+                else None,
+                returns=float(sim_metrics.get("returns", 0.0))
+                if "returns" in sim_metrics
+                else None,
+                expression=active_candidate.expression,
+                checks=sim_checks,
+                settings=dict(
+                    (current.simulation.settings if current.simulation else None)
+                    or current.simulation_settings
+                    or {}
+                ),
+            )
+            try:
+                submission_store.create_pending(sub_rec)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to persist harvested alpha submission record: %s", exc
+                )
+
+        output = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
+        )
+        # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
+        output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+
+        # Record harvested candidate into research memory so subsequent iterations retain it
+        mem_payload = current.research_memory
+        if isinstance(mem_payload, ResearchMemory):
+            mem_dict = mem_payload.model_dump(mode="json")
+        elif isinstance(mem_payload, dict):
+            mem_dict = dict(mem_payload)
+        else:
+            mem_dict = {}
+
+        if active_candidate is not None:
+            submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
+            if active_candidate.expression not in submitted_alphas:
+                submitted_alphas.append(active_candidate.expression)
+            mem_dict["submitted_alpha_exprs"] = submitted_alphas
+
+            promising_alphas = list(mem_dict.get("promising_alphas") or [])
+            if active_candidate.expression not in promising_alphas:
+                promising_alphas.append(active_candidate.expression)
+            mem_dict["promising_alphas"] = promising_alphas
+
+            sh_val = float(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "sharpe", 0.0
+                )
+                or 0.0
+            )
+            fit_val = float(
+                (current.simulation.metrics if current.simulation else {}).get(
+                    "fitness", 0.0
+                )
+                or 0.0
+            )
+            findings_list = list(mem_dict.get("findings") or [])
+            findings_list.append(
+                {
+                    "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
+                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
+                    or "hyp-harvested",
+                    "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
+                    "failure_patterns": [],
+                }
+            )
+            mem_dict["findings"] = findings_list
+
+        output["research_memory"] = mem_dict
+        return output
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,

@@ -78,6 +78,45 @@ if not hasattr(PauseControl, "is_paused"):
     setattr(PauseControl, "is_paused", PauseControl.is_set)
 
 
+_HARD_BLOCK_REASONS = frozenset(
+    {
+        "EMERGENCY_STOP",
+        "DAILY_QUOTA_EXHAUSTED",
+        "BROWSER_CONTRACT",
+        "SUBMIT_CONTRACT_UNVERIFIED",
+        "BUDGET_EXCEEDED",
+        "RESULT_IDENTITY_MISMATCH",
+    }
+)
+_HARD_BLOCK_MARKERS = ("_AUTH_REQUIRED", "_RATE_LIMITED", "BUDGET_EXCEEDED")
+
+
+def _is_hard_block_token(token: str) -> bool:
+    return token in _HARD_BLOCK_REASONS or any(
+        marker in token for marker in _HARD_BLOCK_MARKERS
+    )
+
+
+def _hard_block_reason(result: GraphStateModel) -> str | None:
+    """Return the hard-stop reason of a BLOCKED cycle, or None when it is soft."""
+
+    for event in result.audit_events or []:
+        if isinstance(event, dict):
+            payload = event.get("payload") or {}
+            event_type = str(event.get("event_type") or "")
+        else:
+            payload = getattr(event, "payload", None) or {}
+            event_type = str(getattr(event, "event_type", "") or "")
+        reason = str(payload.get("reason") or "")
+        for token in (reason, event_type):
+            if token and _is_hard_block_token(token):
+                return token
+    summary = result.terminal_summary
+    if summary is not None and _is_hard_block_token(summary.terminal_reason):
+        return summary.terminal_reason
+    return None
+
+
 class AutonomousRunService:
     """Run one bounded iteration and return the validated terminal graph state."""
 
@@ -423,6 +462,7 @@ class AutonomousRunService:
 
         policy = PolicySnapshot(
             version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
+            enable_screening=self.settings.research_enable_screening,
             autonomous_submit_enabled=(
                 not validation_only
                 and self.settings.wqb_autonomous_submit_enabled
@@ -686,6 +726,7 @@ class AutonomousRunService:
                     experiment_planner=experiment_planner,
                     promotion_service=PromotionService(settings=self.settings),
                     llm_client=llm_client,
+                    enable_screening=self.settings.research_enable_screening,
                 )
                 runtime_simulation_settings = (
                     {**DEFAULT_SIMULATION_SETTINGS, **simulation_settings}
@@ -909,6 +950,7 @@ class AutonomousRunService:
         run_started_at = datetime.now(timezone.utc)
         results: list[GraphStateModel] = []
         accumulated_experiments: list[CandidateExperiment] = []
+        consecutive_soft_blocks = 0
         with LangfuseTracer.trace_run(
             run_id=run_identifier,
             metadata={
@@ -941,10 +983,7 @@ class AutonomousRunService:
                     )
                     break
                 daily_sim_limit = self.settings.wqb_daily_simulation_limit
-                if (
-                    self.settings.wqb_adapter_mode != "fixture"
-                    and daily_sim_limit > 0
-                ):
+                if self.settings.wqb_adapter_mode != "fixture" and daily_sim_limit > 0:
                     quota_checker = QuotaGuard(self.engine)
                     sims_used = quota_checker.simulations_used_today()
                     if sims_used >= daily_sim_limit:
@@ -1014,37 +1053,41 @@ class AutonomousRunService:
                                 seen_cids.add(cid)
                 if result.status in {
                     RunStatus.PAUSED,
-                    RunStatus.BLOCKED,
                     RunStatus.NEEDS_REVIEW,
                     RunStatus.UNKNOWN_EXTERNAL_RESULT,
                     RunStatus.RATE_LIMITED,
                     RunStatus.AUTH_REQUIRED,
                     RunStatus.FAILED,
                 }:
-                    # ADR-134: Autonomous Harvester Mode (Loop Continuation on Policy-Deferred Submission)
-                    # When an iteration successfully qualifies an alpha but submission is deferred solely
-                    # due to POLICY_DISABLED (WQB_AUTONOMOUS_SUBMIT_ENABLED=false), the alpha has been
-                    # safely harvested and marked PENDING_APPROVAL in the repository.
-                    # Do not break the research loop; continue to the next iteration to harvest more!
-                    is_policy_submit_blocked = (
-                        result.status == RunStatus.BLOCKED
-                        and any(
-                            (
-                                isinstance(e, dict)
-                                and (e.get("payload", {}) or {}).get("reason")
-                                == "POLICY_DISABLED"
-                            )
-                            or (getattr(e, "payload", {}) or {}).get("reason")
-                            == "POLICY_DISABLED"
-                            for e in (result.audit_events or [])
+                    break
+                if result.status == RunStatus.BLOCKED:
+                    hard_reason = _hard_block_reason(result)
+                    if hard_reason is not None:
+                        logger.info(
+                            "Cycle %d blocked by hard gate %s; stopping research loop.",
+                            index,
+                            hard_reason,
                         )
-                    )
-                    if not is_policy_submit_blocked:
                         break
+                    consecutive_soft_blocks += 1
                     logger.info(
-                        "Autonomous Harvester: Alpha %s harvested and queued for manual approval. Continuing loop to next iteration...",
-                        getattr(result.candidate, "candidate_id", "unknown"),
+                        "Cycle %d soft-blocked (candidate/hypothesis-level, %d/%d consecutive); "
+                        "continuing to next cycle.",
+                        index,
+                        consecutive_soft_blocks,
+                        self.settings.research_max_consecutive_soft_blocks,
                     )
+                    if (
+                        consecutive_soft_blocks
+                        >= self.settings.research_max_consecutive_soft_blocks
+                    ):
+                        logger.info(
+                            "Reached %d consecutive soft-blocked cycles; stopping loop.",
+                            consecutive_soft_blocks,
+                        )
+                        break
+                else:
+                    consecutive_soft_blocks = 0
             if run_obs is not None and hasattr(run_obs, "update"):
                 try:
                     run_obs.update(

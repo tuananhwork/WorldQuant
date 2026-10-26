@@ -450,7 +450,9 @@ def test_optimize_node_terminalizes_external_timeout():
         "cand-timeout",
         "group_neutralize(ts_decay_linear(rank(close), 5), subindustry)",
     )
-    base_eval = _make_eval(sharpe=1.28, fitness=0.82, turnover=0.45, passed=False)
+    base_eval = _make_eval(
+        "cand-timeout", sharpe=1.28, fitness=0.82, turnover=0.45, passed=False
+    )
     base_sim = _make_sim_result("cand-timeout", base_cand.expression, 1.28, 0.82, 0.45)
 
     mock_browser = MagicMock()

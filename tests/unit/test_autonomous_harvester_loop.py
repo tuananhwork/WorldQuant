@@ -75,7 +75,7 @@ def test_run_loop_continues_when_submission_blocked_by_policy_disabled(
 
 
 def test_run_loop_breaks_on_other_blocked_reasons(tmp_path, monkeypatch):
-    """Verify that when an iteration is blocked for other critical reasons (e.g. ALLOCATION_CONTRACT_BLOCKED),
+    """Verify that when an iteration is blocked for other critical reasons (e.g. BROWSER_CONTRACT),
 
     the research loop breaks as expected.
     """
@@ -104,7 +104,7 @@ def test_run_loop_breaks_on_other_blocked_reasons(tmp_path, monkeypatch):
             run_id=run_id or "run-test-break",
             node="submit_preflight",
             event_type="SUBMISSION_BLOCKED",
-            payload={"reason": "ALLOCATION_CONTRACT_BLOCKED"},
+            payload={"reason": "BROWSER_CONTRACT"},
             occurred_at=datetime.now(timezone.utc),
         )
         return GraphStateModel(

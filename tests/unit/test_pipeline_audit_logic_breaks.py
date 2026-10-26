@@ -1708,14 +1708,14 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
         operation_key="op-base",
         execution_mode="SIMULATED",
         status="SUCCEEDED",
-        metrics={"sharpe": 0.70, "fitness": 0.45, "pnl": 2_500_000.0, "turnover": 0.10},
+        metrics={"sharpe": 1.20, "fitness": 0.80, "pnl": 2_500_000.0, "turnover": 0.10},
     )
     base_eval = CandidateEvaluation(
         candidate_id="cand-base",
         passed=False,
         rejection_reasons=["LOW_SHARPE"],
         policy_version="v1",
-        scorecard={"sharpe": 0.70, "fitness": 0.45, "pnl": 2_500_000.0, "turnover": 0.10},
+        scorecard={"sharpe": 1.20, "fitness": 0.80, "pnl": 2_500_000.0, "turnover": 0.10},
     )
     state.update({
         "candidate": base_cand.model_dump(mode="json"),
@@ -2039,7 +2039,7 @@ def test_trace24_finding_optimize_agent_handles_engine_exception_without_crashin
         operation_key="op-exc",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.SIMULATED,
-        metrics={"sharpe": 1.10, "fitness": 0.80, "pnl": 2000000.0},
+        metrics={"sharpe": 1.20, "fitness": 0.80, "pnl": 2000000.0},
     )
     ev = CandidateEvaluation(
         candidate_id="c-exc",

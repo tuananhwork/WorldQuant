@@ -116,7 +116,9 @@ def test_optimize_node_returns_bounded_terminal_state_when_deadline_expired() ->
         {
             "candidate": candidate.model_dump(mode="json"),
             "candidate_id": candidate.candidate_id,
-            "evaluation": _evaluation().model_dump(mode="json"),
+            "evaluation": _evaluation()
+            .model_copy(update={"passed": False})
+            .model_dump(mode="json"),
             "simulation": simulation.model_dump(mode="json"),
             "candidate_queue": [queued_candidate.model_dump(mode="json")],
             "evaluation_policy": EvaluationPolicy(
