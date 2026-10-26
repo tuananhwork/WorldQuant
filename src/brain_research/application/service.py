@@ -1577,7 +1577,7 @@ class AutonomousRunService:
                     corr_val = (
                         state.submission.self_correlation
                         if state.submission.self_correlation is not None
-                        else 0.9855
+                        else self.settings.evaluation_max_correlation  # lower bound: the platform rejected it as correlated
                     )
                     self.repository.save_known_correlation(
                         expression=expr,

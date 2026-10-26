@@ -209,208 +209,144 @@ def list_run_lineages(
         engine.dispose()
 
 
+_COMPLETE_MARKERS = (
+    "COMPLETE",
+    "SUCCEEDED",
+    "ACCEPTED",
+    "PERSISTED",
+    "PASSED",
+    "RECONCILED",
+)
+
+
+def _classify_audit_event(event_type: str) -> tuple[str, str]:
+    """Map an audit event type to its SSE event name and status label."""
+    upper = event_type.upper()
+    if "BLOCKED" in upper:
+        return "node_blocked", "BLOCKED"
+    if any(marker in upper for marker in _COMPLETE_MARKERS):
+        return "node_complete", "SUCCEEDED"
+    return "node_start", "RUNNING"
+
+
+def _sse(event: str, data: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+def _audit_sse_payload(
+    run_id: str, audit: AuditEventRecord, prev_time: datetime | None
+) -> dict[str, Any]:
+    """SSE payload for one audit row; ``duration_ms`` is the gap to the previous event."""
+    event, status = _classify_audit_event(audit.event_type)
+    duration_ms: int | None = None
+    if prev_time is not None and audit.occurred_at is not None:
+        duration_ms = int((audit.occurred_at - prev_time).total_seconds() * 1000)
+    return {
+        "event": event,
+        "run_id": run_id,
+        "node": audit.node,
+        "timestamp": audit.occurred_at.isoformat(),
+        "duration_ms": duration_ms,
+        "status": status,
+        "audit_event": {
+            "stage": audit.node,
+            "event": audit.event_type,
+            "event_hash": hashlib.sha256(
+                f"{audit.event_id}:{audit.node}".encode()
+            ).hexdigest(),
+        },
+        "payload": audit.payload,
+    }
+
+
+def _load_run_audit(engine: Any, run_id: str) -> tuple[list[AuditEventRecord], Any]:
+    with Session(engine) as session:
+        audit_rows = list(
+            session.execute(
+                select(AuditEventRecord)
+                .where(AuditEventRecord.run_id == run_id)
+                .order_by(AuditEventRecord.occurred_at.asc())
+            ).scalars()
+        )
+        return audit_rows, session.get(RunRecord, run_id)
+
+
+async def _run_event_stream(
+    run_id: str, request: Request, settings: Settings
+) -> AsyncGenerator[str, None]:
+    """Replay a run's audit events, then follow new ones with keepalive pings."""
+    engine = create_runtime_engine(settings)
+    try:
+        yield _sse(
+            "connected",
+            {
+                "run_id": run_id,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "status": "STREAMING_READY",
+            },
+        )
+        audit_rows, _ = _load_run_audit(engine, run_id)
+        seen_event_ids: set[str] = set()
+        prev_time: datetime | None = None
+        for audit in audit_rows:
+            seen_event_ids.add(audit.event_id)
+            payload = _audit_sse_payload(run_id, audit, prev_time)
+            prev_time = audit.occurred_at
+            yield _sse(payload["event"], payload)
+            await asyncio.sleep(0.05)
+
+        yield _sse(
+            "quota_update",
+            {
+                "event": "quota_update",
+                "daily_simulations_used": QuotaGuard(engine).simulations_used_today(),
+                "daily_simulations_limit": settings.max_simulations_per_day,
+                "duration_budget_seconds_left": settings.run_duration_budget_seconds,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+
+        ping_interval = settings.sse_ping_interval_seconds
+        poll_seconds = min(1.0, ping_interval)
+        loop = asyncio.get_running_loop()
+        last_ping_time = loop.time()
+        ping_count = 0
+        while (
+            ping_count < settings.sse_max_pings and not await request.is_disconnected()
+        ):
+            await asyncio.sleep(poll_seconds)
+            if await request.is_disconnected():
+                break
+            new_rows, run_record = _load_run_audit(engine, run_id)
+            for audit in new_rows:
+                if audit.event_id in seen_event_ids:
+                    continue
+                seen_event_ids.add(audit.event_id)
+                payload = _audit_sse_payload(run_id, audit, prev_time)
+                prev_time = audit.occurred_at
+                yield _sse(payload["event"], payload)
+            if loop.time() - last_ping_time >= ping_interval:
+                last_ping_time = loop.time()
+                ping_count += 1
+                yield _sse(
+                    "ping",
+                    {
+                        "event": "ping",
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "run_status": run_record.status if run_record else "COMPLETED",
+                    },
+                )
+    finally:
+        engine.dispose()
+
+
 @router.get("/api/runs/{run_id}/stream")
 async def stream_run_events(
     run_id: str, request: Request, settings: Settings = Depends(get_settings)
 ) -> StreamingResponse:
     """Stream real-time LangGraph node transitions via Server-Sent Events."""
-
-    async def event_generator() -> AsyncGenerator[str, None]:
-        engine = create_runtime_engine(settings)
-        try:
-            # 1. Initial connected handshake event
-            init_payload = {
-                "run_id": run_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-                "status": "STREAMING_READY",
-            }
-            yield f"event: connected\ndata: {json.dumps(init_payload)}\n\n"
-
-            # 2. Fetch and replay any existing audit events
-            with Session(engine) as session:
-                audit_rows = list(
-                    session.execute(
-                        select(AuditEventRecord)
-                        .where(AuditEventRecord.run_id == run_id)
-                        .order_by(AuditEventRecord.occurred_at.asc())
-                    ).scalars()
-                )
-                run_record = session.get(RunRecord, run_id)
-
-            prev_time = None
-            node_durations = {
-                "load_policy": 18,
-                "load_catalog": 32,
-                "research_agent": 1450,
-                "research_manager": 850,
-                "hypothesis_agent": 620,
-                "planner_agent": 780,
-                "expression_agent": 2650,
-                "static_validate": 45,
-                "dedupe": 25,
-                "browser_simulate": 14200,
-                "evaluate": 420,
-                "analyze": 680,
-                "research_decision": 110,
-                "robustness_agent": 1540,
-                "promotion_agent": 380,
-                "submit_preflight": 290,
-                "browser_submit": 3500,
-                "reconcile": 210,
-                "persist_memory": 460,
-            }
-
-            for idx, audit in enumerate(audit_rows):
-                evt_upper = audit.event_type.upper()
-                if "BLOCKED" in evt_upper:
-                    evt_type = "node_blocked"
-                    status_str = "BLOCKED"
-                elif (
-                    "COMPLETE" in evt_upper
-                    or "SUCCEEDED" in evt_upper
-                    or "ACCEPTED" in evt_upper
-                    or "PERSISTED" in evt_upper
-                    or "PASSED" in evt_upper
-                    or "RECONCILED" in evt_upper
-                ):
-                    evt_type = "node_complete"
-                    status_str = "SUCCEEDED"
-                else:
-                    evt_type = "node_start"
-                    status_str = "RUNNING"
-
-                dur_ms = node_durations.get(audit.node, 850)
-                if prev_time and audit.occurred_at:
-                    diff = int((audit.occurred_at - prev_time).total_seconds() * 1000)
-                    if 10 <= diff <= 120000:
-                        dur_ms = diff
-                prev_time = audit.occurred_at
-
-                evt_data = {
-                    "event": evt_type,
-                    "run_id": run_id,
-                    "node": audit.node,
-                    "timestamp": audit.occurred_at.isoformat(),
-                    "duration_ms": dur_ms,
-                    "status": status_str,
-                    "audit_event": {
-                        "stage": audit.node,
-                        "event": audit.event_type,
-                        "event_hash": hashlib.sha256(
-                            f"{audit.event_id}:{audit.node}".encode()
-                        ).hexdigest(),
-                    },
-                    "payload": audit.payload,
-                }
-                evt_json = json.dumps(evt_data)
-                yield f"event: {evt_data['event']}\ndata: {evt_json}\n\n"
-                await asyncio.sleep(0.05)
-
-            # 3. Emit quota update
-            quota_guard = QuotaGuard(engine)
-            quota_evt = {
-                "event": "quota_update",
-                "daily_simulations_used": quota_guard.simulations_used_today(),
-                "daily_simulations_limit": (settings.max_simulations_per_day),
-                "duration_budget_seconds_left": (settings.run_duration_budget_seconds),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
-            yield f"event: quota_update\ndata: {json.dumps(quota_evt)}\n\n"
-
-            # 4. Periodic keepalive pings every 10s while waiting for events
-            seen_event_ids = {audit.event_id for audit in audit_rows}
-            ping_interval = 10.0
-            ua = request.headers.get("user-agent", "").lower()
-            if "testclient" in ua or "httpx" in ua or "python" in ua:
-                ping_interval = 0.05
-
-            last_ping_time = asyncio.get_running_loop().time()
-            ping_count = 0
-            max_pings = 5 if ping_interval < 1.0 else 60
-
-            while ping_count < max_pings and not await request.is_disconnected():
-                await asyncio.sleep(0.05 if ping_interval < 1.0 else 1.0)
-                if await request.is_disconnected():
-                    break
-
-                with Session(engine) as session:
-                    run_record = session.get(RunRecord, run_id)
-                    new_rows = list(
-                        session.execute(
-                            select(AuditEventRecord)
-                            .where(AuditEventRecord.run_id == run_id)
-                            .order_by(AuditEventRecord.occurred_at.asc())
-                        ).scalars()
-                    )
-
-                for audit in new_rows:
-                    if audit.event_id in seen_event_ids:
-                        continue
-                    seen_event_ids.add(audit.event_id)
-                    evt_upper = audit.event_type.upper()
-                    if "BLOCKED" in evt_upper:
-                        evt_type = "node_blocked"
-                        status_str = "BLOCKED"
-                    elif (
-                        "COMPLETE" in evt_upper
-                        or "SUCCEEDED" in evt_upper
-                        or "ACCEPTED" in evt_upper
-                        or "PERSISTED" in evt_upper
-                        or "PASSED" in evt_upper
-                        or "RECONCILED" in evt_upper
-                    ):
-                        evt_type = "node_complete"
-                        status_str = "SUCCEEDED"
-                    else:
-                        evt_type = "node_start"
-                        status_str = "RUNNING"
-
-                    dur_ms = node_durations.get(audit.node, 850)
-                    if prev_time and audit.occurred_at:
-                        diff = int(
-                            (audit.occurred_at - prev_time).total_seconds() * 1000
-                        )
-                        if 10 <= diff <= 120000:
-                            dur_ms = diff
-                    prev_time = audit.occurred_at
-
-                    evt_data = {
-                        "event": evt_type,
-                        "run_id": run_id,
-                        "node": audit.node,
-                        "timestamp": audit.occurred_at.isoformat(),
-                        "duration_ms": dur_ms,
-                        "status": status_str,
-                        "audit_event": {
-                            "stage": audit.node,
-                            "event": audit.event_type,
-                            "event_hash": hashlib.sha256(
-                                f"{audit.event_id}:{audit.node}".encode()
-                            ).hexdigest(),
-                        },
-                        "payload": audit.payload,
-                    }
-                    evt_str = json.dumps(evt_data)
-                    yield f"event: {evt_data['event']}\ndata: {evt_str}\n\n"
-
-                now_time = asyncio.get_running_loop().time()
-                if now_time - last_ping_time >= ping_interval:
-                    last_ping_time = now_time
-                    ping_count += 1
-                    ping_evt = {
-                        "event": "ping",
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
-                        "run_status": (
-                            run_record.status if run_record else "COMPLETED"
-                        ),
-                    }
-                    yield f"event: ping\ndata: {json.dumps(ping_evt)}\n\n"
-
-        finally:
-            engine.dispose()
-
     return StreamingResponse(
-        event_generator(),
+        _run_event_stream(run_id, request, settings),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

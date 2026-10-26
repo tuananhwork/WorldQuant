@@ -340,7 +340,11 @@ def test_catalog_endpoints(tmp_path):
 
 def test_sse_stream_endpoint(tmp_path):
     """Test GET /api/runs/{run_id}/stream returns text/event-stream."""
-    settings = Settings(database_url=f"sqlite:///{tmp_path / 'api.db'}")
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'api.db'}",
+        sse_ping_interval_seconds=0.05,
+        sse_max_pings=3,
+    )
     engine = create_runtime_engine(settings)
     initialize_database(engine)
 

@@ -274,7 +274,7 @@ def get_system_stats(settings: Settings = Depends(get_settings)) -> dict[str, An
         passed_evals = sum(1 for e in evaluations if e.passed)
         total_evals = len(evaluations)
         pass_yield = round(
-            (passed_evals / total_evals * 100) if total_evals > 0 else 18.5, 1
+            (passed_evals / total_evals * 100) if total_evals > 0 else 0.0, 1
         )
 
         status_str = "IDLE"

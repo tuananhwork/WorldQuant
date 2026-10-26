@@ -209,6 +209,9 @@ class Settings(BaseSettings):
     alpha_inversion_max_sharpe: float = Field(default=-0.75, ge=-10.0, le=0.0)
     evaluation_max_correlation: float = Field(default=0.70, ge=0.0, le=1.0)
     evaluation_optimal_correlation: float = Field(default=0.50, ge=0.0, le=1.0)
+    # Server-Sent Events: keepalive cadence and how many pings before the stream closes.
+    sse_ping_interval_seconds: float = Field(default=10.0, gt=0.0, le=300.0)
+    sse_max_pings: int = Field(default=60, ge=1, le=100000)
     # Pre-simulation structural (field-set Jaccard) overlap ceiling against submitted alphas.
     presim_max_jaccard_overlap: float = Field(default=0.60, ge=0.0, le=1.0)
     # Robustness suite: share of variants that must pass, and how far variant hurdles relax.
