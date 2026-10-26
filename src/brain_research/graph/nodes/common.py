@@ -21,6 +21,7 @@ from brain_research.domain.alpha import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
+    CanonicalHypothesisCard,
     ExternalOperationStatus,
     FieldIntentMap,
     IntentMapStatus,
@@ -314,42 +315,14 @@ def _field_intent_map_for_state(
     )
 
 
-def _bind_candidate_to_current_contract(
+def _resolve_contract_intent_map(
     current: GraphStateModel,
-    candidate: AlphaCandidate,
-    active_intent_map: FieldIntentMap | None = None,
-) -> AlphaCandidate | None:
-    """Keep queued/mutated candidates attached to the active semantic contract."""
-    graph_lineage = _graph_lineage_payload(current)
-    candidate_lineage = list(candidate.lineage)
-    for key in ("opportunity_id", "allocation_id", "packet_id"):
-        value = graph_lineage.get(key)
-        if value and value not in candidate_lineage:
-            candidate_lineage.append(value)
-    card = current.hypothesis_card
-    hypothesis_id = (
-        card.hypothesis_id
-        if card is not None
-        else (
-            current.current_hypothesis.hypothesis_id
-            if current.current_hypothesis is not None
-            else candidate.hypothesis_id
-        )
-    )
-    if card is None:
-        return candidate.model_copy(
-            update={
-                "hypothesis_id": hypothesis_id,
-                "plan_id": current.experiment_plan.plan_id
-                if current.experiment_plan
-                else candidate.plan_id,
-                "lineage": candidate_lineage,
-            }
-        )
-
-    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-    catalog = resolve_active_catalog(current.catalog)
-
+    card: CanonicalHypothesisCard,
+    catalog: Any,
+    effective_mode: PipelineV2Mode,
+    active_intent_map: FieldIntentMap | None,
+) -> FieldIntentMap | None:
+    """Resolve the intent map: explicit, then state, then a fresh mapping."""
     # Prioritize active_intent_map if provided directly; otherwise fallback to current context
     intent_map = active_intent_map
     if intent_map is None and current.field_intent_map is not None:
@@ -381,31 +354,13 @@ def _bind_candidate_to_current_contract(
         )
     ):
         intent_map = intent_map.model_copy(update={"status": IntentMapStatus.SUPPORTED})
+    return intent_map
 
-    gate = ExpressionFeasibilityGate(catalog, mode=effective_mode.value).check(
-        card,
-        candidate.expression,
-        field_intent_map=intent_map,
-        structured_hypothesis=current.current_hypothesis,
-        packet=current.research_packet,
-        prior_experiments=current.experiments,
-        prior_fingerprints=[
-            experiment.candidate.fingerprint for experiment in current.experiments
-        ],
-        settings=current.simulation_settings,
-    )
-    is_mutation_variant = bool(
-        any(
-            isinstance(tok, str)
-            and (tok.startswith("opt-s") or tok.startswith("refine") or tok == "mutate")
-            for tok in (candidate.lineage or [])
-        )
-        or (
-            current.candidate is not None
-            and current.candidate.card_hash == card.card_hash
-            and candidate.candidate_id.startswith(current.candidate.candidate_id)
-        )
-    )
+
+def _gate_admits_candidate(
+    current: GraphStateModel, gate: Any, is_mutation_variant: bool
+) -> bool:
+    """Relaxed admission (ADR-162 / ADR-182) for partially covered or mutated variants."""
     # Relaxed intent coverage check (ADR-162 / ADR-182): allow simulation if simulation_allowed is True
     # OR if the only blocking reason is partial intent coverage with at least one covered intent.
     gate_admitted = (
@@ -445,6 +400,111 @@ def _bind_candidate_to_current_contract(
             None,
         }:
             gate_admitted = True
+    return gate_admitted
+
+
+def _merged_field_intents(
+    current: GraphStateModel,
+    candidate: AlphaCandidate,
+    card: CanonicalHypothesisCard,
+    gate: Any,
+) -> list[str]:
+    """Union of candidate, current candidate, card, hypothesis and covered intents."""
+    return list(
+        dict.fromkeys(
+            (candidate.field_intents or [])
+            + (
+                current.candidate.field_intents
+                if current.candidate and current.candidate.field_intents
+                else []
+            )
+            + (
+                card.required_intents
+                if card and getattr(card, "required_intents", None)
+                else []
+            )
+            + (
+                current.current_hypothesis.target_intents
+                if current.current_hypothesis
+                and getattr(current.current_hypothesis, "target_intents", None)
+                else []
+            )
+            + (
+                gate.coverage.covered_intents
+                if gate
+                and gate.coverage
+                and getattr(gate.coverage, "covered_intents", None)
+                else []
+            )
+        )
+    )
+
+
+def _bind_candidate_to_current_contract(
+    current: GraphStateModel,
+    candidate: AlphaCandidate,
+    active_intent_map: FieldIntentMap | None = None,
+) -> AlphaCandidate | None:
+    """Keep queued/mutated candidates attached to the active semantic contract."""
+    graph_lineage = _graph_lineage_payload(current)
+    candidate_lineage = list(candidate.lineage)
+    for key in ("opportunity_id", "allocation_id", "packet_id"):
+        value = graph_lineage.get(key)
+        if value and value not in candidate_lineage:
+            candidate_lineage.append(value)
+    card = current.hypothesis_card
+    hypothesis_id = (
+        card.hypothesis_id
+        if card is not None
+        else (
+            current.current_hypothesis.hypothesis_id
+            if current.current_hypothesis is not None
+            else candidate.hypothesis_id
+        )
+    )
+    if card is None:
+        return candidate.model_copy(
+            update={
+                "hypothesis_id": hypothesis_id,
+                "plan_id": current.experiment_plan.plan_id
+                if current.experiment_plan
+                else candidate.plan_id,
+                "lineage": candidate_lineage,
+            }
+        )
+
+    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
+    catalog = resolve_active_catalog(current.catalog)
+
+    intent_map = _resolve_contract_intent_map(
+        current, card, catalog, effective_mode, active_intent_map
+    )
+
+    gate = ExpressionFeasibilityGate(catalog, mode=effective_mode.value).check(
+        card,
+        candidate.expression,
+        field_intent_map=intent_map,
+        structured_hypothesis=current.current_hypothesis,
+        packet=current.research_packet,
+        prior_experiments=current.experiments,
+        prior_fingerprints=[
+            experiment.candidate.fingerprint for experiment in current.experiments
+        ],
+        settings=current.simulation_settings,
+    )
+    is_mutation_variant = bool(
+        any(
+            isinstance(tok, str)
+            and (tok.startswith("opt-s") or tok.startswith("refine") or tok == "mutate")
+            for tok in (candidate.lineage or [])
+        )
+        or (
+            current.candidate is not None
+            and current.candidate.card_hash == card.card_hash
+            and candidate.candidate_id.startswith(current.candidate.candidate_id)
+        )
+    )
+    gate_admitted = _gate_admits_candidate(current, gate, is_mutation_variant)
 
     if (
         effective_mode in {PipelineV2Mode.CANARY, PipelineV2Mode.ENFORCED}
@@ -459,34 +519,7 @@ def _bind_candidate_to_current_contract(
             else candidate.plan_id,
             "card_hash": card.card_hash,
             "semantic_signature": gate.semantic_signature,
-            "field_intents": list(
-                dict.fromkeys(
-                    (candidate.field_intents or [])
-                    + (
-                        current.candidate.field_intents
-                        if current.candidate and current.candidate.field_intents
-                        else []
-                    )
-                    + (
-                        card.required_intents
-                        if card and getattr(card, "required_intents", None)
-                        else []
-                    )
-                    + (
-                        current.current_hypothesis.target_intents
-                        if current.current_hypothesis
-                        and getattr(current.current_hypothesis, "target_intents", None)
-                        else []
-                    )
-                    + (
-                        gate.coverage.covered_intents
-                        if gate
-                        and gate.coverage
-                        and getattr(gate.coverage, "covered_intents", None)
-                        else []
-                    )
-                )
-            ),
+            "field_intents": _merged_field_intents(current, candidate, card, gate),
             "lineage": candidate_lineage,
         }
     )
