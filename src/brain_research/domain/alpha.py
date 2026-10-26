@@ -448,6 +448,793 @@ class _Parsed:
 UNIT_DIMENSIONLESS = "dimensionless"
 
 
+class _ExpressionValidator:
+    """Method-object form of `_validate_cached`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        catalog_version: str,
+        field_names_frozen: frozenset[str],
+        field_metadata: tuple[tuple[Any, ...], ...],
+        operators_frozen: tuple[tuple[str, int, int, tuple[str, ...], str | None], ...],
+        expression: str,
+        max_depth: int,
+        max_rank_nesting: int,
+    ) -> None:
+        self.catalog_version = catalog_version
+        self.field_names_frozen = field_names_frozen
+        self.field_metadata = field_metadata
+        self.operators_frozen = operators_frozen
+        self.expression = expression
+        self.max_depth = max_depth
+        self.max_rank_nesting = max_rank_nesting
+
+    def run(self) -> ExpressionValidation:
+        self.normalized = " ".join(self.expression.strip().split())
+        self.canonical: _Parsed = _Parsed(self.normalized, None)
+        self.errors: list[str] = []
+        self.error_details: list[ExpressionValidationError] = []
+        self.fields: list[str] = []
+        self.operators: list[str] = []
+        self.metadata = {item[0]: item[1:] for item in self.field_metadata}
+        self.max_observed_depth = 0
+        self.rank_nesting_count = 0
+        self.operator_map = {
+            op_name: (min_a, max_a, input_units, output_unit)
+            for op_name, min_a, max_a, input_units, output_unit in self.operators_frozen
+        }
+        try:
+            self.tokens = ExpressionCompiler._tokenize(self.normalized)
+            self.position = 0
+
+            self.canonical = self.parse_value()
+            if self.position != len(self.tokens):
+                raise ValueError(
+                    f"unexpected token {self.tokens[self.position].value!r}"
+                )
+            if not self.fields and not self.operators:
+                raise ValueError(
+                    "expression must reference a catalog field or operator"
+                )
+        except _SemanticValidationError as exc:
+            self.errors.append(str(exc))
+            self.error_details.append(exc.detail)
+        except ValueError as exc:
+            self.errors.append(str(exc))
+            self.error_details.append(
+                ExpressionValidationError(
+                    rule_code="SYNTAX_OR_CATALOG",
+                    message=str(exc),
+                    remediation="Use only catalog field/operator tokens and a valid FASTEXPR shape.",
+                )
+            )
+        return ExpressionValidation(
+            valid=not self.errors,
+            normalized_expression=self.canonical.text
+            if not self.errors
+            else self.normalized,
+            unit=self.canonical.unit if not self.errors else None,
+            errors=self.errors,
+            error_details=self.error_details,
+            referenced_fields=sorted(set(self.fields)),
+            referenced_operators=sorted(set(self.operators)),
+            operator_depth=self.max_observed_depth,
+            rank_nesting_count=self.rank_nesting_count,
+        )
+
+    def parse_primary(self, depth: int = 0, inside_ts: bool = False) -> _Parsed:
+        if self.position >= len(self.tokens):
+            raise ValueError("expected expression value")
+        self.token = self.tokens[self.position]
+        self.position += 1
+        if self.token.value in {"+", "-"}:
+            self.child = self.parse_primary(depth, inside_ts)
+            return _Parsed(
+                self.token.value + self.child.text,
+                self.child.unit,
+                is_event=self.child.is_event,
+            )
+        if self.token.kind == "string":
+            return _Parsed(self.token.value, UNIT_DIMENSIONLESS, is_event=False)
+        if self.token.kind == "bool":
+            return _Parsed(self.token.value.lower(), UNIT_DIMENSIONLESS, is_event=False)
+        if self.token.kind == "number":
+            value = float(self.token.value)
+            if not 0 <= value <= NUMERIC_LITERAL_BOUND:
+                raise ValueError("numeric literal is outside the safe bound")
+            return _Parsed(format(value, ".15g"), UNIT_DIMENSIONLESS, is_event=False)
+        if self.token.kind != "name":
+            raise ValueError(f"unexpected token {self.token.value!r}")
+        if self.position < len(self.tokens) and self.tokens[self.position].value == "(":
+            self.position += 1
+            self.op_bounds = self.operator_map.get(self.token.value)
+            if self.op_bounds is None:
+                raise ValueError(f"operator is not in catalog: {self.token.value}")
+            self.min_args, self.max_args, input_units, output_unit = self.op_bounds
+            self.operators.append(self.token.value)
+            self.new_depth = depth + 1
+            if self.new_depth > self.max_observed_depth:
+                self.max_observed_depth = self.new_depth
+            if self.new_depth > self.max_depth:
+                raise ValueError(
+                    f"expression depth {self.new_depth} exceeds limit {self.max_depth}"
+                )
+            self.is_ts_op = self.token.value in TS_OPERATORS
+            self.child_inside_ts = inside_ts or self.is_ts_op
+            if self.token.value == "rank":
+                self.rank_nesting_count += 1
+                if self.rank_nesting_count > self.max_rank_nesting:
+                    raise ValueError(
+                        f"rank nesting count {self.rank_nesting_count} "
+                        f"exceeds limit {self.max_rank_nesting}; "
+                        f"deep rank stacking dilutes signal"
+                    )
+            self.count = 0
+            self.arguments: list[_Parsed] = []
+            if (
+                self.position < len(self.tokens)
+                and self.tokens[self.position].value == ")"
+            ):
+                self.position += 1
+            else:
+                while True:
+                    # Group classifiers are not time-series signal inputs;
+                    # keep their second argument outside the TS boundary.
+                    self.argument_inside_ts = self.child_inside_ts and not (
+                        self.token.value.startswith("group_") and self.count == 1
+                    )
+                    self.arguments.append(
+                        self.parse_value(self.new_depth, self.argument_inside_ts)
+                    )
+                    self.count += 1
+                    if self.position >= len(self.tokens):
+                        raise ValueError("unclosed operator call")
+                    if self.tokens[self.position].value == ")":
+                        self.position += 1
+                        break
+                    if self.tokens[self.position].value != ",":
+                        raise ValueError("operator arguments must be comma separated")
+                    self.position += 1
+            if not self.min_args <= self.count <= self.max_args:
+                self.remediation = (
+                    f"Rewrite '{self.token.value}' with exactly {self.min_args} positional argument: {self.token.value}(x). "
+                    "For custom clipping bounds, use 'clip(x, low, high)'."
+                    if self.token.value == "winsorize"
+                    else f"Operator '{self.token.value}' on WorldQuant Brain Direct API strictly expects {self.min_args} argument(s), but received {self.count}. Provide exactly {self.min_args} argument(s) for '{self.token.value}'."
+                    if self.min_args == self.max_args
+                    else f"Check operator signature for '{self.token.value}' and provide between {self.min_args} and {self.max_args} arguments."
+                )
+                raise _semantic_failure(
+                    operator=self.token.value,
+                    rule_code="ARITY_MISMATCH",
+                    message=f"ARITY_MISMATCH: Operator '{self.token.value}' on WorldQuant Brain Direct API strictly expects {self.min_args} argument(s), but received {self.count}."
+                    if self.min_args == self.max_args
+                    else f"ARITY_MISMATCH: Operator '{self.token.value}' expects {self.min_args}..{self.max_args} arguments, but received {self.count}.",
+                    remediation=self.remediation,
+                )
+
+            self.group_positions = {
+                index
+                for index, argument in enumerate(self.arguments)
+                if argument.unit == "Group"
+            }
+            self.is_catalog_group_op = (
+                self.token.value in GROUP_OPERATORS
+                or self.token.value.startswith("group_")
+                or self.token.value.startswith("custom_group")
+                or "neutralize" in self.token.value
+            )
+            self.allowed_g_positions = GROUP_ARGUMENT_POSITIONS.get(
+                self.token.value,
+                frozenset({1}) if self.is_catalog_group_op else frozenset(),
+            )
+            self.invalid_group_positions = (
+                self.group_positions - self.allowed_g_positions
+            )
+            if self.invalid_group_positions:
+                self.position_label = ", ".join(
+                    str(index + 1) for index in sorted(self.invalid_group_positions)
+                )
+                raise _semantic_failure(
+                    operator=self.token.value,
+                    rule_code="SEMANTIC_GROUP_UNIT_INCOMPATIBLE",
+                    message=(
+                        f"Operator '{self.token.value}' cannot use a Group input "
+                        f"at argument position {self.position_label}; Group fields "
+                        "are only valid in an operator's grouping slot."
+                    ),
+                    remediation=(
+                        "Use a matrix field for numeric/logical inputs, or pass "
+                        "the Group field only as the grouping argument of a "
+                        "group operator."
+                    ),
+                )
+
+            # A scalar floor/ceiling applied to a normalized signal is
+            # syntactically valid but economically degenerate.  In live
+            # traces this pattern appeared as max(signal, 20), pinning
+            # z-scores to a constant and producing zero turnover,
+            # concentrated weights, and missing metrics.  Reject the
+            # topology before it consumes a remote simulation budget.
+            if self.token.value in {"max", "min"} and len(self.arguments) == 2:
+                self.numeric_args = [
+                    (idx, _numeric_literal(arg.text))
+                    for idx, arg in enumerate(self.arguments)
+                ]
+                self.literal_args = [
+                    (idx, value)
+                    for idx, value in self.numeric_args
+                    if value is not None
+                ]
+                if len(self.literal_args) == 1:
+                    self.literal_idx, self.literal_value = self.literal_args[0]
+                    self.signal_text = self.arguments[1 - self.literal_idx].text
+                    self.signal_ops = set(
+                        re.findall(r"[A-Za-z_][A-Za-z0-9_]*", self.signal_text)
+                    )
+                    self.normalized_ops = {
+                        "rank",
+                        "group_rank",
+                        "zscore",
+                        "group_zscore",
+                        "ts_rank",
+                        "ts_zscore",
+                        "quantile",
+                        "ts_quantile",
+                        "normalize",
+                    }
+                    if (
+                        self.literal_value is not None
+                        and (
+                            (self.token.value == "max" and self.literal_value >= 3)
+                            or (self.token.value == "min" and self.literal_value <= -3)
+                        )
+                        and self.signal_ops & self.normalized_ops
+                    ):
+                        raise _semantic_failure(
+                            operator=self.token.value,
+                            rule_code="SEMANTIC_SCALAR_CLAMP_NORMALIZED_SIGNAL",
+                            message=(
+                                f"Operator '{self.token.value}' applies scalar {self.literal_value:g} "
+                                "to a normalized signal and can collapse cross-sectional variance."
+                            ),
+                            remediation=(
+                                "Use a catalog-supported time-series operator such as ts_max, "
+                                "ts_mean, or a decay operator with a positive lookback instead "
+                                "of a scalar clamp."
+                            ),
+                        )
+
+            self.is_event_converter = self.token.value in EVENT_CONVERTER_OPERATORS
+            if not self.is_event_converter:
+                for arg in self.arguments:
+                    if arg.is_event:
+                        raise _semantic_failure(
+                            field=_single_field(arg.text),
+                            operator=self.token.value,
+                            rule_code="SEMANTIC_EVENT_TYPE_INCOMPATIBLE",
+                            message=(
+                                f"Operator '{self.token.value}' does not support event inputs. "
+                                f"Input '{arg.text}' resolves to EVENT data type."
+                            ),
+                            remediation=(
+                                "Use 'ts_backfill(event_field, lookback)' or "
+                                "'days_from_last_change(event_field)' to convert event data "
+                                "to a regular matrix series before passing to this operator."
+                            ),
+                        )
+
+            if self.token.value in {"add", "subtract"} and len(self.arguments) == 2:
+                self.arg1, self.arg2 = self.arguments[0], self.arguments[1]
+                self.u1, self.u2 = self.arg1.unit, self.arg2.unit
+                self.is_lit1 = (
+                    _numeric_literal(self.arg1.text) is not None
+                    or self.arg1.unit == UNIT_DIMENSIONLESS
+                )
+                self.is_lit2 = (
+                    _numeric_literal(self.arg2.text) is not None
+                    or self.arg2.unit == UNIT_DIMENSIONLESS
+                )
+
+                if self.is_lit1 ^ self.is_lit2:
+                    # Combining matrix with numeric scalar preserves matrix unit
+                    pass
+                # When both operands have explicit non-literal units, they must match
+                elif (
+                    not self.is_lit1
+                    and not self.is_lit2
+                    and self.u1 is not None
+                    and self.u2 is not None
+                ):
+                    if self.u1 != self.u2:
+                        raise _semantic_failure(
+                            operator=self.token.value,
+                            rule_code="UNIT_INCOMPATIBLE",
+                            message=f"operator '{self.token.value}' cannot combine conflicting operand units: {self.u1!r} and {self.u2!r}",
+                            remediation="Use operands with compatible authoritative units.",
+                        )
+
+            if self.token.value == "divide" and len(self.arguments) == 2:
+                self.denom_val = _numeric_literal(self.arguments[1].text)
+                if self.denom_val == 0.0:
+                    raise _semantic_failure(
+                        operator="divide",
+                        rule_code="STATIC_DIVISION_BY_ZERO",
+                        message="Static division by zero detected in 'divide' operator: denominator is literal 0.",
+                        remediation="Ensure denominator is a non-zero quantity or add a positive guard.",
+                    )
+
+            if self.token.value == "densify":
+                if len(self.arguments) != 1:
+                    raise _semantic_failure(
+                        operator="densify",
+                        rule_code="ARITY_MISMATCH",
+                        message="operator 'densify' requires exactly 1 group operand",
+                        remediation="Use densify(group) where group is a categorical classification field.",
+                    )
+                arg = self.arguments[0]
+                self.arg_field = _single_field(arg.text)
+                if self.arg_field is not None:
+                    self.field_meta = self.metadata.get(
+                        self.arg_field,
+                        ("unknown", (), None, None, None, None, None),
+                    )
+                    self.field_type = str(self.field_meta[0] or "").strip().lower()
+                    self.field_unit = str(self.field_meta[6] or "").strip().lower()
+                    self.is_group_field = (
+                        self.field_type in {"group", "classification"}
+                        or "group" in self.field_unit
+                        or self.arg_field in GROUP_FIELDS
+                    )
+                    if not self.is_group_field:
+                        raise _semantic_failure(
+                            field=self.arg_field,
+                            operator="densify",
+                            rule_code="SEMANTIC_DENSIFY_UNIT_MISMATCH",
+                            message=(
+                                f"SEMANTIC_DENSIFY_UNIT_MISMATCH: operator 'densify' requires a Group unit (e.g. subindustry, sector, exchange), "
+                                f"but found continuous/matrix input '{self.arg_field}' (type={self.field_type}, unit={self.field_unit})"
+                            ),
+                            remediation=(
+                                f"Use 'ts_backfill({self.arg_field}, 250)' or 'group_backfill({self.arg_field}, subindustry)' "
+                                f"for matrix backfilling, or pass a group field like 'densify(subindustry)'."
+                            ),
+                        )
+                else:
+                    self.arg_unit = str(arg.unit or "").strip().lower()
+                    if "group" not in self.arg_unit:
+                        raise _semantic_failure(
+                            operator="densify",
+                            rule_code="SEMANTIC_DENSIFY_UNIT_MISMATCH",
+                            message=(
+                                f"SEMANTIC_DENSIFY_UNIT_MISMATCH: densify operator expects a Group unit (e.g. subindustry, sector, exchange), "
+                                f"but found continuous/matrix input '{arg.text}'"
+                            ),
+                            remediation="Use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)' for matrix backfilling, or pass a group field like 'densify(subindustry)'.",
+                        )
+
+            self.result_unit = output_unit
+            if self.token.value == "bucket":
+                self.result_unit = "Group"
+            elif self.result_unit == "propagate" and self.arguments:
+                self.result_unit = self.arguments[0].unit
+
+            # Multiplicative and ratio unit inference for dimensionless quantities
+            if self.token.value in {
+                "rank",
+                "group_rank",
+                "zscore",
+                "group_zscore",
+                "ts_rank",
+                "ts_zscore",
+                "quantile",
+                "normalize",
+                "winsorize",
+            }:
+                if self.arguments and self.arguments[0].unit == UNIT_DIMENSIONLESS:
+                    self.result_unit = UNIT_DIMENSIONLESS
+            elif self.token.value == "divide" and len(self.arguments) == 2:
+                if (
+                    self.arguments[0].unit is not None
+                    and self.arguments[0].unit == self.arguments[1].unit
+                ):
+                    self.result_unit = UNIT_DIMENSIONLESS
+            elif self.token.value == "multiply" and len(self.arguments) == 2:
+                if (
+                    self.arguments[0].unit == UNIT_DIMENSIONLESS
+                    and self.arguments[1].unit == UNIT_DIMENSIONLESS
+                ):
+                    self.result_unit = UNIT_DIMENSIONLESS
+
+            if self.token.value in {"add", "subtract"} and len(self.arguments) == 2:
+                self.is_lit1 = (
+                    _numeric_literal(self.arguments[0].text) is not None
+                    or self.arguments[0].unit == UNIT_DIMENSIONLESS
+                )
+                self.is_lit2 = (
+                    _numeric_literal(self.arguments[1].text) is not None
+                    or self.arguments[1].unit == UNIT_DIMENSIONLESS
+                )
+                if self.is_lit1 and not self.is_lit2:
+                    self.result_unit = self.arguments[1].unit
+                elif self.is_lit2 and not self.is_lit1:
+                    self.result_unit = self.arguments[0].unit
+                elif self.arguments[0].unit:
+                    self.result_unit = self.arguments[0].unit
+                elif self.arguments[1].unit:
+                    self.result_unit = self.arguments[1].unit
+            self.parsed_result = _Parsed(
+                f"{self.token.value}({','.join(argument.text for argument in self.arguments)})",
+                self.result_unit,
+                is_event=False,
+            )
+
+            # Strict bucket signature validation:
+            # bucket converts a continuous variable into discrete buckets: bucket(x, buckets=5), bucket(x, "0, 1, 0.1"),
+            # or bucket(x, buckets, is_closed, is_right) where 3rd and 4th args are booleans.
+            if self.token.value == "bucket":
+                if len(self.arguments) > 4:
+                    raise _semantic_failure(
+                        operator="bucket",
+                        rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
+                        message=(
+                            f"Operator 'bucket' converts a continuous variable into discrete buckets "
+                            f"(e.g. bucket(rank(x), 5) or bucket(rank(x), range='0,1,0.1')); "
+                            f"received {len(self.arguments)} arguments. For conditional branching, use "
+                            f"if_else(condition, true_val, false_val)."
+                        ),
+                        remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
+                    )
+                if len(self.arguments) == 2:
+                    self.arg1_text = self.arguments[1].text.strip()
+                    self.is_num = _numeric_literal(self.arg1_text) is not None
+                    self.is_str = self.arg1_text.startswith(
+                        '"'
+                    ) and self.arg1_text.endswith('"')
+                    if not self.is_num and not self.is_str:
+                        raise _semantic_failure(
+                            operator="bucket",
+                            rule_code="SEMANTIC_BUCKET_BOUNDARY_TYPE",
+                            message=(
+                                "Operator 'bucket' requires a numeric bucket count or range string "
+                                f"as its second argument, but received '{self.arguments[1].text}'."
+                            ),
+                            remediation=(
+                                'Use a numeric literal such as bucket(rank(x), 5), a range string such as bucket(rank(x), "0, 1, 0.1"), '
+                                "or use if_else for conditional branching."
+                            ),
+                        )
+                elif len(self.arguments) in (3, 4):
+                    self.arg1_text = self.arguments[1].text.strip()
+                    self.is_num = _numeric_literal(self.arg1_text) is not None
+                    self.is_str = self.arg1_text.startswith(
+                        '"'
+                    ) and self.arg1_text.endswith('"')
+                    self.arg2_bool = self.arguments[2].text.strip().lower() in {
+                        "true",
+                        "false",
+                    }
+                    self.arg3_bool = len(self.arguments) == 3 or self.arguments[
+                        3
+                    ].text.strip().lower() in {"true", "false"}
+                    if (
+                        not (self.is_num or self.is_str)
+                        or not self.arg2_bool
+                        or not self.arg3_bool
+                    ):
+                        raise _semantic_failure(
+                            operator="bucket",
+                            rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
+                            message=(
+                                f"Operator 'bucket' converts a continuous variable into discrete buckets "
+                                f"(e.g. bucket(rank(x), 5) or bucket(rank(x), range='0,1,0.1')); "
+                                f"received {len(self.arguments)} arguments. For conditional branching, use "
+                                f"if_else(condition, true_val, false_val)."
+                            ),
+                            remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
+                        )
+
+            # Strict grouping field validation:
+            # group_* operators require a valid group classification field (subindustry, sector, industry, etc.)
+            if self.token.value in GROUP_OPERATORS:
+                self.grp_idx = 2 if self.token.value == "group_mean" else 1
+                if self.grp_idx < len(self.arguments):
+                    self.grp_arg = self.arguments[self.grp_idx]
+                    self.grp_field = _single_field(self.grp_arg.text)
+                    if self.grp_field is not None:
+                        self.field_meta = self.metadata.get(
+                            self.grp_field,
+                            ("unknown", (), None, None, None, None, None),
+                        )
+                        self.field_type = str(self.field_meta[0] or "").strip().lower()
+                        self.field_unit = str(self.field_meta[6] or "").strip().lower()
+                        self.is_group = (
+                            self.field_type in {"group", "classification"}
+                            or "group" in self.field_unit
+                            or self.grp_field in GROUP_FIELDS_ALLOWLIST
+                        )
+                        if not self.is_group:
+                            raise _semantic_failure(
+                                field=self.grp_field,
+                                operator=self.token.value,
+                                rule_code="SEMANTIC_INVALID_GROUPING_FIELD",
+                                message=(
+                                    f"Operator '{self.token.value}' expects a valid group classification field "
+                                    f"(subindustry, industry, sector, market, exchange, country), "
+                                    f"but received continuous/matrix field '{self.grp_field}'."
+                                ),
+                                remediation=f"Change group parameter in {self.token.value}(x, group) to a valid classification field (e.g. subindustry, sector, industry).",
+                            )
+
+            # Strict ts_regression parameter validation:
+            if self.token.value == "ts_regression" and len(self.arguments) >= 5:
+                self.num_rettype = _numeric_literal(self.arguments[4].text)
+                if self.num_rettype is not None and int(self.num_rettype) not in {
+                    0,
+                    1,
+                    2,
+                }:
+                    raise _semantic_failure(
+                        operator="ts_regression",
+                        rule_code="SEMANTIC_TS_REGRESSION_INVALID_RETTYPE",
+                        message=f"ts_regression rettype parameter must be 0 (residual), 1 (beta), or 2 (alpha); got {self.arguments[4].text}.",
+                        remediation="Set rettype to 0 for residual, 1 for beta, or 2 for alpha.",
+                    )
+
+            # Lookback / window / lag parameter validation:
+            # Rolling windows and horizons must be strictly positive integers (> 0).
+            if self.token.value == "ts_regression" and len(self.arguments) >= 4:
+                self.lag_num = _numeric_literal(self.arguments[3].text)
+                if self.lag_num is not None and self.lag_num < 0:
+                    raise _semantic_failure(
+                        operator="ts_regression",
+                        rule_code="SEMANTIC_TS_REGRESSION_INVALID_LAG",
+                        message=f"ts_regression lag parameter must be a non-negative integer (>= 0); got {self.arguments[3].text}.",
+                        remediation="Set ts_regression lag parameter to a non-negative integer (e.g. 0, 1, or 5), or omit lag to use default.",
+                    )
+            self.lookback_arg_indices: list[int] = []
+            if self.token.value in {
+                "ts_regression",
+                "ts_corr",
+                "ts_covariance",
+            }:
+                self.lookback_arg_indices = [2]
+            elif self.token.value in {
+                "ts_backfill",
+                "delay",
+                "delta",
+                "decay_linear",
+                "jump_decay",
+                "last_diff_value",
+                "hump",
+            }:
+                self.lookback_arg_indices = [1]
+            elif self.token.value == "group_backfill":
+                self.lookback_arg_indices = [2]
+            elif self.token.value in TS_OPERATORS:
+                self.lookback_arg_indices = [1]
+
+            for self.lb_idx in self.lookback_arg_indices:
+                if self.lb_idx < len(self.arguments):
+                    self.num_val = _numeric_literal(self.arguments[self.lb_idx].text)
+                    if self.num_val is None:
+                        raise _semantic_failure(
+                            operator=self.token.value,
+                            rule_code="LOOKBACK_MUST_BE_CONSTANT_SCALAR",
+                            message=(
+                                f"Operator '{self.token.value}' requires a constant scalar integer/numeric argument "
+                                f"for lookback/threshold at argument {self.lb_idx + 1}, but received non-constant expression '{self.arguments[self.lb_idx].text}'."
+                            ),
+                            remediation=(
+                                f"Pass a constant numeric literal (e.g. 10, 20, 60) as argument {self.lb_idx + 1} to '{self.token.value}'."
+                            ),
+                        )
+                    if self.num_val <= 0:
+                        self.val_display = (
+                            int(self.num_val)
+                            if self.num_val.is_integer()
+                            else self.num_val
+                        )
+                        raise _semantic_failure(
+                            operator=self.token.value,
+                            rule_code="SEMANTIC_LOOKBACK_POSITIVE_REQUIRED",
+                            message=(
+                                f"Operator '{self.token.value}' requires a positive integer (> 0) "
+                                f"for lookback/window/lag parameter, but got {self.val_display}."
+                            ),
+                            remediation=(
+                                "Ensure all rolling window, lookback, and lag parameters "
+                                "are strictly positive integers (>= 1)."
+                            ),
+                        )
+
+            # trade_when validation: argument 3 is an exit condition, NOT lookback.
+            # In FASTEXPR, a positive constant evaluates to true (causing immediate NaN liquidation).
+            if self.token.value == "trade_when" and len(self.arguments) >= 3:
+                self.exit_num = _numeric_literal(self.arguments[2].text)
+                if self.exit_num is not None and self.exit_num > 0:
+                    self.val_display = (
+                        int(self.exit_num)
+                        if self.exit_num.is_integer()
+                        else self.exit_num
+                    )
+                    raise _semantic_failure(
+                        operator="trade_when",
+                        rule_code="SEMANTIC_TRADE_WHEN_INVALID_EXIT",
+                        message=(
+                            f"trade_when exit condition received positive numeric constant {self.val_display}. "
+                            "In FASTEXPR, a positive constant evaluates to true (causing immediate NaN liquidation); "
+                            "use -1 for indefinite hold or provide a boolean exit condition."
+                        ),
+                        remediation="Use -1 for indefinite hold or provide a boolean exit condition (e.g. less(close, open)).",
+                    )
+
+            # Rich catalogs may describe horizon/delay and denominator contracts.
+            # Missing metadata remains permissive for backward-compatible custom catalogs.
+            if self.token.value in TS_OPERATORS and len(self.arguments) >= 2:
+                self.h_idx = (
+                    2
+                    if self.token.value in {"ts_corr", "ts_covariance", "ts_regression"}
+                    else 1
+                )
+                if self.h_idx < len(self.arguments):
+                    self.window = _numeric_literal(self.arguments[self.h_idx].text)
+                    if self.window is not None and self.window > 0:
+                        self.source_field = _single_field(self.arguments[0].text)
+                        if self.source_field is not None:
+                            self.source_meta = self.metadata.get(
+                                self.source_field,
+                                ("unknown", (), None, None, None, None, None),
+                            )
+                            self.horizons = self.source_meta[1]
+                            if self.horizons and int(self.window) not in set(
+                                self.horizons
+                            ):
+                                raise _semantic_failure(
+                                    field=self.source_field,
+                                    operator=self.token.value,
+                                    rule_code="SEMANTIC_HORIZON_UNSUPPORTED",
+                                    message=f"field '{self.source_field}' does not support horizon {int(self.window)}",
+                                    remediation=f"Use one of the catalog horizons: {', '.join(str(x) for x in self.horizons)}.",
+                                )
+            if self.token.value == "ts_delay" and len(self.arguments) >= 2:
+                self.delay = _numeric_literal(self.arguments[1].text)
+                self.source_field = _single_field(self.arguments[0].text)
+                if self.delay is not None and self.source_field is not None:
+                    self.source_meta = self.metadata.get(
+                        self.source_field,
+                        ("unknown", (), None, None, None, None, None),
+                    )
+                    self.min_delay, self.max_delay = (
+                        self.source_meta[2],
+                        self.source_meta[3],
+                    )
+                    if (
+                        self.min_delay is not None
+                        and self.delay < self.min_delay
+                        or self.max_delay is not None
+                        and self.delay > self.max_delay
+                    ):
+                        raise _semantic_failure(
+                            field=self.source_field,
+                            operator=self.token.value,
+                            rule_code="SEMANTIC_DELAY_UNSUPPORTED",
+                            message=f"field '{self.source_field}' does not support delay {int(self.delay)}",
+                            remediation="Use a delay within the field's catalog min_delay/max_delay range.",
+                        )
+            if self.token.value == "divide" and len(self.arguments) >= 2:
+                self.denominator = _single_field(self.arguments[1].text)
+                if self.denominator is not None:
+                    self.denominator_meta = self.metadata.get(
+                        self.denominator,
+                        ("unknown", (), None, None, None, None, None),
+                    )
+                    if self.denominator_meta[5] is False:
+                        raise _semantic_failure(
+                            field=self.denominator,
+                            operator=self.token.value,
+                            rule_code="SEMANTIC_DENOMINATOR_UNSAFE",
+                            message=f"field '{self.denominator}' is not approved as a denominator",
+                            remediation="Use a catalog field marked denominator_safe or add a bounded epsilon guard.",
+                        )
+            return self.parsed_result
+        if self.token.value not in self.field_names_frozen:
+            raise ValueError(f"field is not in catalog: {self.token.value}")
+        self.field_meta = self.metadata.get(
+            self.token.value, ("unknown", (), None, None, None, None, None)
+        )
+        self.field_type = str(self.field_meta[0] or "unknown").strip().lower()
+        self.is_event = (
+            self.field_meta[4] is True
+            or self.field_type in {"event", "event_type", "event-type"}
+            or self.token.value in EVENT_TYPE_FIELDS
+        )
+        if inside_ts and self.field_type == "scalar":
+            raise _semantic_failure(
+                field=self.token.value,
+                operator="time_series",
+                rule_code="SEMANTIC_TS_INPUT_TYPE",
+                message=(
+                    f"field '{self.token.value}' has data_type={self.field_type!r} "
+                    "and cannot be used inside a time-series operator"
+                ),
+                remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
+            )
+        self.fields.append(self.token.value)
+        self.resolved_field_unit: str | None = self.field_meta[6] or (
+            "Group"
+            if self.field_type in {"group", "classification"}
+            or self.token.value in GROUP_FIELDS_ALLOWLIST
+            else None
+        )
+        return _Parsed(
+            self.token.value, self.resolved_field_unit, is_event=self.is_event
+        )
+
+    def parse_value(self, depth: int = 0, inside_ts: bool = False) -> _Parsed:
+        self.first = self.parse_primary(depth, inside_ts)
+        self.parts = [self.first.text]
+        self.unit = self.first.unit
+        self.has_event = self.first.is_event
+        while self.position < len(self.tokens) and self.tokens[self.position].value in {
+            "+",
+            "-",
+            "*",
+            "/",
+        }:
+            self.operator = self.tokens[self.position].value
+            self.position += 1
+            self.parts.append(self.operator)
+            self.rhs = self.parse_primary(depth, inside_ts)
+            self.has_event = self.has_event or self.rhs.is_event
+            if self.operator in {"+", "-"}:
+                self.is_lit1 = _numeric_literal(self.first.text) is not None
+                self.is_lit2 = _numeric_literal(self.rhs.text) is not None
+                if self.is_lit1 and self.is_lit2:
+                    self.unit = UNIT_DIMENSIONLESS
+                elif self.is_lit1 or self.is_lit2:
+                    self.non_lit_unit = self.rhs.unit if self.is_lit1 else self.unit
+                    self.unit = self.non_lit_unit
+                elif (
+                    self.unit is not None
+                    and self.rhs.unit is not None
+                    and self.unit != self.rhs.unit
+                ):
+                    raise _semantic_failure(
+                        rule_code="UNIT_INCOMPATIBLE",
+                        operator=self.operator,
+                        message=f"arithmetic expression cannot combine conflicting operand units: {self.unit!r}, {self.rhs.unit!r}",
+                        remediation="Use operands with compatible authoritative units.",
+                    )
+                else:
+                    self.unit = self.unit or self.rhs.unit or None
+            elif self.operator == "*":
+                self.unit = (
+                    self.unit
+                    if self.rhs.unit == UNIT_DIMENSIONLESS
+                    else self.rhs.unit
+                    if self.unit == UNIT_DIMENSIONLESS
+                    else None
+                )
+            elif self.operator == "/":
+                self.unit = (
+                    UNIT_DIMENSIONLESS
+                    if self.unit == self.rhs.unit
+                    else self.unit
+                    if self.rhs.unit == UNIT_DIMENSIONLESS
+                    else None
+                )
+                if _numeric_literal(self.rhs.text) == 0.0:
+                    raise _semantic_failure(
+                        operator="/",
+                        rule_code="STATIC_DIVISION_BY_ZERO",
+                        message="Static division by zero detected in '/' operator: denominator is literal 0.",
+                        remediation="Ensure denominator is a non-zero quantity or add a positive guard.",
+                    )
+            self.parts.append(self.rhs.text)
+        return _Parsed("".join(self.parts), self.unit, is_event=self.has_event)
+
+
 @lru_cache(maxsize=4096)
 def _validate_cached(
     catalog_version: str,
@@ -458,722 +1245,15 @@ def _validate_cached(
     max_depth: int = 10,
     max_rank_nesting: int = 5,
 ) -> ExpressionValidation:
-    normalized = " ".join(expression.strip().split())
-    canonical: _Parsed = _Parsed(normalized, None)
-    errors: list[str] = []
-    error_details: list[ExpressionValidationError] = []
-    fields: list[str] = []
-    operators: list[str] = []
-    metadata = {item[0]: item[1:] for item in field_metadata}
-    max_observed_depth = 0
-    rank_nesting_count = 0
-    operator_map = {
-        op_name: (min_a, max_a, input_units, output_unit)
-        for op_name, min_a, max_a, input_units, output_unit in operators_frozen
-    }
-    try:
-        tokens = ExpressionCompiler._tokenize(normalized)
-        position = 0
-
-        def parse_primary(depth: int = 0, inside_ts: bool = False) -> _Parsed:
-            nonlocal position, max_observed_depth, rank_nesting_count
-            if position >= len(tokens):
-                raise ValueError("expected expression value")
-            token = tokens[position]
-            position += 1
-            if token.value in {"+", "-"}:
-                child = parse_primary(depth, inside_ts)
-                return _Parsed(
-                    token.value + child.text, child.unit, is_event=child.is_event
-                )
-            if token.kind == "string":
-                return _Parsed(token.value, UNIT_DIMENSIONLESS, is_event=False)
-            if token.kind == "bool":
-                return _Parsed(token.value.lower(), UNIT_DIMENSIONLESS, is_event=False)
-            if token.kind == "number":
-                value = float(token.value)
-                if not 0 <= value <= NUMERIC_LITERAL_BOUND:
-                    raise ValueError("numeric literal is outside the safe bound")
-                return _Parsed(
-                    format(value, ".15g"), UNIT_DIMENSIONLESS, is_event=False
-                )
-            if token.kind != "name":
-                raise ValueError(f"unexpected token {token.value!r}")
-            if position < len(tokens) and tokens[position].value == "(":
-                position += 1
-                op_bounds = operator_map.get(token.value)
-                if op_bounds is None:
-                    raise ValueError(f"operator is not in catalog: {token.value}")
-                min_args, max_args, input_units, output_unit = op_bounds
-                operators.append(token.value)
-                new_depth = depth + 1
-                if new_depth > max_observed_depth:
-                    max_observed_depth = new_depth
-                if new_depth > max_depth:
-                    raise ValueError(
-                        f"expression depth {new_depth} exceeds limit {max_depth}"
-                    )
-                is_ts_op = token.value in TS_OPERATORS
-                child_inside_ts = inside_ts or is_ts_op
-                if token.value == "rank":
-                    rank_nesting_count += 1
-                    if rank_nesting_count > max_rank_nesting:
-                        raise ValueError(
-                            f"rank nesting count {rank_nesting_count} "
-                            f"exceeds limit {max_rank_nesting}; "
-                            f"deep rank stacking dilutes signal"
-                        )
-                count = 0
-                arguments: list[_Parsed] = []
-                if position < len(tokens) and tokens[position].value == ")":
-                    position += 1
-                else:
-                    while True:
-                        # Group classifiers are not time-series signal inputs;
-                        # keep their second argument outside the TS boundary.
-                        argument_inside_ts = child_inside_ts and not (
-                            token.value.startswith("group_") and count == 1
-                        )
-                        arguments.append(parse_value(new_depth, argument_inside_ts))
-                        count += 1
-                        if position >= len(tokens):
-                            raise ValueError("unclosed operator call")
-                        if tokens[position].value == ")":
-                            position += 1
-                            break
-                        if tokens[position].value != ",":
-                            raise ValueError(
-                                "operator arguments must be comma separated"
-                            )
-                        position += 1
-                if not min_args <= count <= max_args:
-                    remediation = (
-                        f"Rewrite '{token.value}' with exactly {min_args} positional argument: {token.value}(x). "
-                        "For custom clipping bounds, use 'clip(x, low, high)'."
-                        if token.value == "winsorize"
-                        else f"Operator '{token.value}' on WorldQuant Brain Direct API strictly expects {min_args} argument(s), but received {count}. Provide exactly {min_args} argument(s) for '{token.value}'."
-                        if min_args == max_args
-                        else f"Check operator signature for '{token.value}' and provide between {min_args} and {max_args} arguments."
-                    )
-                    raise _semantic_failure(
-                        operator=token.value,
-                        rule_code="ARITY_MISMATCH",
-                        message=f"ARITY_MISMATCH: Operator '{token.value}' on WorldQuant Brain Direct API strictly expects {min_args} argument(s), but received {count}."
-                        if min_args == max_args
-                        else f"ARITY_MISMATCH: Operator '{token.value}' expects {min_args}..{max_args} arguments, but received {count}.",
-                        remediation=remediation,
-                    )
-
-                group_positions = {
-                    index
-                    for index, argument in enumerate(arguments)
-                    if argument.unit == "Group"
-                }
-                is_catalog_group_op = (
-                    token.value in GROUP_OPERATORS
-                    or token.value.startswith("group_")
-                    or token.value.startswith("custom_group")
-                    or "neutralize" in token.value
-                )
-                allowed_g_positions = GROUP_ARGUMENT_POSITIONS.get(
-                    token.value, frozenset({1}) if is_catalog_group_op else frozenset()
-                )
-                invalid_group_positions = group_positions - allowed_g_positions
-                if invalid_group_positions:
-                    position_label = ", ".join(
-                        str(index + 1) for index in sorted(invalid_group_positions)
-                    )
-                    raise _semantic_failure(
-                        operator=token.value,
-                        rule_code="SEMANTIC_GROUP_UNIT_INCOMPATIBLE",
-                        message=(
-                            f"Operator '{token.value}' cannot use a Group input "
-                            f"at argument position {position_label}; Group fields "
-                            "are only valid in an operator's grouping slot."
-                        ),
-                        remediation=(
-                            "Use a matrix field for numeric/logical inputs, or pass "
-                            "the Group field only as the grouping argument of a "
-                            "group operator."
-                        ),
-                    )
-
-                # A scalar floor/ceiling applied to a normalized signal is
-                # syntactically valid but economically degenerate.  In live
-                # traces this pattern appeared as max(signal, 20), pinning
-                # z-scores to a constant and producing zero turnover,
-                # concentrated weights, and missing metrics.  Reject the
-                # topology before it consumes a remote simulation budget.
-                if token.value in {"max", "min"} and len(arguments) == 2:
-                    numeric_args = [
-                        (idx, _numeric_literal(arg.text))
-                        for idx, arg in enumerate(arguments)
-                    ]
-                    literal_args = [
-                        (idx, value) for idx, value in numeric_args if value is not None
-                    ]
-                    if len(literal_args) == 1:
-                        literal_idx, literal_value = literal_args[0]
-                        signal_text = arguments[1 - literal_idx].text
-                        signal_ops = set(
-                            re.findall(r"[A-Za-z_][A-Za-z0-9_]*", signal_text)
-                        )
-                        normalized_ops = {
-                            "rank",
-                            "group_rank",
-                            "zscore",
-                            "group_zscore",
-                            "ts_rank",
-                            "ts_zscore",
-                            "quantile",
-                            "ts_quantile",
-                            "normalize",
-                        }
-                        if (
-                            literal_value is not None
-                            and (
-                                (token.value == "max" and literal_value >= 3)
-                                or (token.value == "min" and literal_value <= -3)
-                            )
-                            and signal_ops & normalized_ops
-                        ):
-                            raise _semantic_failure(
-                                operator=token.value,
-                                rule_code="SEMANTIC_SCALAR_CLAMP_NORMALIZED_SIGNAL",
-                                message=(
-                                    f"Operator '{token.value}' applies scalar {literal_value:g} "
-                                    "to a normalized signal and can collapse cross-sectional variance."
-                                ),
-                                remediation=(
-                                    "Use a catalog-supported time-series operator such as ts_max, "
-                                    "ts_mean, or a decay operator with a positive lookback instead "
-                                    "of a scalar clamp."
-                                ),
-                            )
-
-                is_event_converter = token.value in EVENT_CONVERTER_OPERATORS
-                if not is_event_converter:
-                    for arg in arguments:
-                        if arg.is_event:
-                            raise _semantic_failure(
-                                field=_single_field(arg.text),
-                                operator=token.value,
-                                rule_code="SEMANTIC_EVENT_TYPE_INCOMPATIBLE",
-                                message=(
-                                    f"Operator '{token.value}' does not support event inputs. "
-                                    f"Input '{arg.text}' resolves to EVENT data type."
-                                ),
-                                remediation=(
-                                    "Use 'ts_backfill(event_field, lookback)' or "
-                                    "'days_from_last_change(event_field)' to convert event data "
-                                    "to a regular matrix series before passing to this operator."
-                                ),
-                            )
-
-                if token.value in {"add", "subtract"} and len(arguments) == 2:
-                    arg1, arg2 = arguments[0], arguments[1]
-                    u1, u2 = arg1.unit, arg2.unit
-                    is_lit1 = (
-                        _numeric_literal(arg1.text) is not None
-                        or arg1.unit == UNIT_DIMENSIONLESS
-                    )
-                    is_lit2 = (
-                        _numeric_literal(arg2.text) is not None
-                        or arg2.unit == UNIT_DIMENSIONLESS
-                    )
-
-                    if is_lit1 ^ is_lit2:
-                        # Combining matrix with numeric scalar preserves matrix unit
-                        pass
-                    # When both operands have explicit non-literal units, they must match
-                    elif (
-                        not is_lit1
-                        and not is_lit2
-                        and u1 is not None
-                        and u2 is not None
-                    ):
-                        if u1 != u2:
-                            raise _semantic_failure(
-                                operator=token.value,
-                                rule_code="UNIT_INCOMPATIBLE",
-                                message=f"operator '{token.value}' cannot combine conflicting operand units: {u1!r} and {u2!r}",
-                                remediation="Use operands with compatible authoritative units.",
-                            )
-
-                if token.value == "divide" and len(arguments) == 2:
-                    denom_val = _numeric_literal(arguments[1].text)
-                    if denom_val == 0.0:
-                        raise _semantic_failure(
-                            operator="divide",
-                            rule_code="STATIC_DIVISION_BY_ZERO",
-                            message="Static division by zero detected in 'divide' operator: denominator is literal 0.",
-                            remediation="Ensure denominator is a non-zero quantity or add a positive guard.",
-                        )
-
-                if token.value == "densify":
-                    if len(arguments) != 1:
-                        raise _semantic_failure(
-                            operator="densify",
-                            rule_code="ARITY_MISMATCH",
-                            message="operator 'densify' requires exactly 1 group operand",
-                            remediation="Use densify(group) where group is a categorical classification field.",
-                        )
-                    arg = arguments[0]
-                    arg_field = _single_field(arg.text)
-                    if arg_field is not None:
-                        field_meta = metadata.get(
-                            arg_field, ("unknown", (), None, None, None, None, None)
-                        )
-                        field_type = str(field_meta[0] or "").strip().lower()
-                        field_unit = str(field_meta[6] or "").strip().lower()
-                        is_group_field = (
-                            field_type in {"group", "classification"}
-                            or "group" in field_unit
-                            or arg_field in GROUP_FIELDS
-                        )
-                        if not is_group_field:
-                            raise _semantic_failure(
-                                field=arg_field,
-                                operator="densify",
-                                rule_code="SEMANTIC_DENSIFY_UNIT_MISMATCH",
-                                message=(
-                                    f"SEMANTIC_DENSIFY_UNIT_MISMATCH: operator 'densify' requires a Group unit (e.g. subindustry, sector, exchange), "
-                                    f"but found continuous/matrix input '{arg_field}' (type={field_type}, unit={field_unit})"
-                                ),
-                                remediation=(
-                                    f"Use 'ts_backfill({arg_field}, 250)' or 'group_backfill({arg_field}, subindustry)' "
-                                    f"for matrix backfilling, or pass a group field like 'densify(subindustry)'."
-                                ),
-                            )
-                    else:
-                        arg_unit = str(arg.unit or "").strip().lower()
-                        if "group" not in arg_unit:
-                            raise _semantic_failure(
-                                operator="densify",
-                                rule_code="SEMANTIC_DENSIFY_UNIT_MISMATCH",
-                                message=(
-                                    f"SEMANTIC_DENSIFY_UNIT_MISMATCH: densify operator expects a Group unit (e.g. subindustry, sector, exchange), "
-                                    f"but found continuous/matrix input '{arg.text}'"
-                                ),
-                                remediation="Use 'ts_backfill(x, lookback)' or 'group_backfill(x, group)' for matrix backfilling, or pass a group field like 'densify(subindustry)'.",
-                            )
-
-                result_unit = output_unit
-                if token.value == "bucket":
-                    result_unit = "Group"
-                elif result_unit == "propagate" and arguments:
-                    result_unit = arguments[0].unit
-
-                # Multiplicative and ratio unit inference for dimensionless quantities
-                if token.value in {
-                    "rank",
-                    "group_rank",
-                    "zscore",
-                    "group_zscore",
-                    "ts_rank",
-                    "ts_zscore",
-                    "quantile",
-                    "normalize",
-                    "winsorize",
-                }:
-                    if arguments and arguments[0].unit == UNIT_DIMENSIONLESS:
-                        result_unit = UNIT_DIMENSIONLESS
-                elif token.value == "divide" and len(arguments) == 2:
-                    if (
-                        arguments[0].unit is not None
-                        and arguments[0].unit == arguments[1].unit
-                    ):
-                        result_unit = UNIT_DIMENSIONLESS
-                elif token.value == "multiply" and len(arguments) == 2:
-                    if (
-                        arguments[0].unit == UNIT_DIMENSIONLESS
-                        and arguments[1].unit == UNIT_DIMENSIONLESS
-                    ):
-                        result_unit = UNIT_DIMENSIONLESS
-
-                if token.value in {"add", "subtract"} and len(arguments) == 2:
-                    is_lit1 = (
-                        _numeric_literal(arguments[0].text) is not None
-                        or arguments[0].unit == UNIT_DIMENSIONLESS
-                    )
-                    is_lit2 = (
-                        _numeric_literal(arguments[1].text) is not None
-                        or arguments[1].unit == UNIT_DIMENSIONLESS
-                    )
-                    if is_lit1 and not is_lit2:
-                        result_unit = arguments[1].unit
-                    elif is_lit2 and not is_lit1:
-                        result_unit = arguments[0].unit
-                    elif arguments[0].unit:
-                        result_unit = arguments[0].unit
-                    elif arguments[1].unit:
-                        result_unit = arguments[1].unit
-                parsed_result = _Parsed(
-                    f"{token.value}({','.join(argument.text for argument in arguments)})",
-                    result_unit,
-                    is_event=False,
-                )
-
-                # Strict bucket signature validation:
-                # bucket converts a continuous variable into discrete buckets: bucket(x, buckets=5), bucket(x, "0, 1, 0.1"),
-                # or bucket(x, buckets, is_closed, is_right) where 3rd and 4th args are booleans.
-                if token.value == "bucket":
-                    if len(arguments) > 4:
-                        raise _semantic_failure(
-                            operator="bucket",
-                            rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
-                            message=(
-                                f"Operator 'bucket' converts a continuous variable into discrete buckets "
-                                f"(e.g. bucket(rank(x), 5) or bucket(rank(x), range='0,1,0.1')); "
-                                f"received {len(arguments)} arguments. For conditional branching, use "
-                                f"if_else(condition, true_val, false_val)."
-                            ),
-                            remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
-                        )
-                    if len(arguments) == 2:
-                        arg1_text = arguments[1].text.strip()
-                        is_num = _numeric_literal(arg1_text) is not None
-                        is_str = arg1_text.startswith('"') and arg1_text.endswith('"')
-                        if not is_num and not is_str:
-                            raise _semantic_failure(
-                                operator="bucket",
-                                rule_code="SEMANTIC_BUCKET_BOUNDARY_TYPE",
-                                message=(
-                                    "Operator 'bucket' requires a numeric bucket count or range string "
-                                    f"as its second argument, but received '{arguments[1].text}'."
-                                ),
-                                remediation=(
-                                    'Use a numeric literal such as bucket(rank(x), 5), a range string such as bucket(rank(x), "0, 1, 0.1"), '
-                                    "or use if_else for conditional branching."
-                                ),
-                            )
-                    elif len(arguments) in (3, 4):
-                        arg1_text = arguments[1].text.strip()
-                        is_num = _numeric_literal(arg1_text) is not None
-                        is_str = arg1_text.startswith('"') and arg1_text.endswith('"')
-                        arg2_bool = arguments[2].text.strip().lower() in {
-                            "true",
-                            "false",
-                        }
-                        arg3_bool = len(arguments) == 3 or arguments[
-                            3
-                        ].text.strip().lower() in {"true", "false"}
-                        if not (is_num or is_str) or not arg2_bool or not arg3_bool:
-                            raise _semantic_failure(
-                                operator="bucket",
-                                rule_code="SEMANTIC_BUCKET_SIGNATURE_MISMATCH",
-                                message=(
-                                    f"Operator 'bucket' converts a continuous variable into discrete buckets "
-                                    f"(e.g. bucket(rank(x), 5) or bucket(rank(x), range='0,1,0.1')); "
-                                    f"received {len(arguments)} arguments. For conditional branching, use "
-                                    f"if_else(condition, true_val, false_val)."
-                                ),
-                                remediation="Use bucket(rank(x), 5) or replace with if_else(condition, true_val, false_val).",
-                            )
-
-                # Strict grouping field validation:
-                # group_* operators require a valid group classification field (subindustry, sector, industry, etc.)
-                if token.value in GROUP_OPERATORS:
-                    grp_idx = 2 if token.value == "group_mean" else 1
-                    if grp_idx < len(arguments):
-                        grp_arg = arguments[grp_idx]
-                        grp_field = _single_field(grp_arg.text)
-                        if grp_field is not None:
-                            field_meta = metadata.get(
-                                grp_field, ("unknown", (), None, None, None, None, None)
-                            )
-                            field_type = str(field_meta[0] or "").strip().lower()
-                            field_unit = str(field_meta[6] or "").strip().lower()
-                            is_group = (
-                                field_type in {"group", "classification"}
-                                or "group" in field_unit
-                                or grp_field in GROUP_FIELDS_ALLOWLIST
-                            )
-                            if not is_group:
-                                raise _semantic_failure(
-                                    field=grp_field,
-                                    operator=token.value,
-                                    rule_code="SEMANTIC_INVALID_GROUPING_FIELD",
-                                    message=(
-                                        f"Operator '{token.value}' expects a valid group classification field "
-                                        f"(subindustry, industry, sector, market, exchange, country), "
-                                        f"but received continuous/matrix field '{grp_field}'."
-                                    ),
-                                    remediation=f"Change group parameter in {token.value}(x, group) to a valid classification field (e.g. subindustry, sector, industry).",
-                                )
-
-                # Strict ts_regression parameter validation:
-                if token.value == "ts_regression" and len(arguments) >= 5:
-                    num_rettype = _numeric_literal(arguments[4].text)
-                    if num_rettype is not None and int(num_rettype) not in {0, 1, 2}:
-                        raise _semantic_failure(
-                            operator="ts_regression",
-                            rule_code="SEMANTIC_TS_REGRESSION_INVALID_RETTYPE",
-                            message=f"ts_regression rettype parameter must be 0 (residual), 1 (beta), or 2 (alpha); got {arguments[4].text}.",
-                            remediation="Set rettype to 0 for residual, 1 for beta, or 2 for alpha.",
-                        )
-
-                # Lookback / window / lag parameter validation:
-                # Rolling windows and horizons must be strictly positive integers (> 0).
-                if token.value == "ts_regression" and len(arguments) >= 4:
-                    lag_num = _numeric_literal(arguments[3].text)
-                    if lag_num is not None and lag_num < 0:
-                        raise _semantic_failure(
-                            operator="ts_regression",
-                            rule_code="SEMANTIC_TS_REGRESSION_INVALID_LAG",
-                            message=f"ts_regression lag parameter must be a non-negative integer (>= 0); got {arguments[3].text}.",
-                            remediation="Set ts_regression lag parameter to a non-negative integer (e.g. 0, 1, or 5), or omit lag to use default.",
-                        )
-                lookback_arg_indices: list[int] = []
-                if token.value in {"ts_regression", "ts_corr", "ts_covariance"}:
-                    lookback_arg_indices = [2]
-                elif token.value in {
-                    "ts_backfill",
-                    "delay",
-                    "delta",
-                    "decay_linear",
-                    "jump_decay",
-                    "last_diff_value",
-                    "hump",
-                }:
-                    lookback_arg_indices = [1]
-                elif token.value == "group_backfill":
-                    lookback_arg_indices = [2]
-                elif token.value in TS_OPERATORS:
-                    lookback_arg_indices = [1]
-
-                for lb_idx in lookback_arg_indices:
-                    if lb_idx < len(arguments):
-                        num_val = _numeric_literal(arguments[lb_idx].text)
-                        if num_val is None:
-                            raise _semantic_failure(
-                                operator=token.value,
-                                rule_code="LOOKBACK_MUST_BE_CONSTANT_SCALAR",
-                                message=(
-                                    f"Operator '{token.value}' requires a constant scalar integer/numeric argument "
-                                    f"for lookback/threshold at argument {lb_idx + 1}, but received non-constant expression '{arguments[lb_idx].text}'."
-                                ),
-                                remediation=(
-                                    f"Pass a constant numeric literal (e.g. 10, 20, 60) as argument {lb_idx + 1} to '{token.value}'."
-                                ),
-                            )
-                        if num_val <= 0:
-                            val_display = (
-                                int(num_val) if num_val.is_integer() else num_val
-                            )
-                            raise _semantic_failure(
-                                operator=token.value,
-                                rule_code="SEMANTIC_LOOKBACK_POSITIVE_REQUIRED",
-                                message=(
-                                    f"Operator '{token.value}' requires a positive integer (> 0) "
-                                    f"for lookback/window/lag parameter, but got {val_display}."
-                                ),
-                                remediation=(
-                                    "Ensure all rolling window, lookback, and lag parameters "
-                                    "are strictly positive integers (>= 1)."
-                                ),
-                            )
-
-                # trade_when validation: argument 3 is an exit condition, NOT lookback.
-                # In FASTEXPR, a positive constant evaluates to true (causing immediate NaN liquidation).
-                if token.value == "trade_when" and len(arguments) >= 3:
-                    exit_num = _numeric_literal(arguments[2].text)
-                    if exit_num is not None and exit_num > 0:
-                        val_display = (
-                            int(exit_num) if exit_num.is_integer() else exit_num
-                        )
-                        raise _semantic_failure(
-                            operator="trade_when",
-                            rule_code="SEMANTIC_TRADE_WHEN_INVALID_EXIT",
-                            message=(
-                                f"trade_when exit condition received positive numeric constant {val_display}. "
-                                "In FASTEXPR, a positive constant evaluates to true (causing immediate NaN liquidation); "
-                                "use -1 for indefinite hold or provide a boolean exit condition."
-                            ),
-                            remediation="Use -1 for indefinite hold or provide a boolean exit condition (e.g. less(close, open)).",
-                        )
-
-                # Rich catalogs may describe horizon/delay and denominator contracts.
-                # Missing metadata remains permissive for backward-compatible custom catalogs.
-                if token.value in TS_OPERATORS and len(arguments) >= 2:
-                    h_idx = (
-                        2
-                        if token.value in {"ts_corr", "ts_covariance", "ts_regression"}
-                        else 1
-                    )
-                    if h_idx < len(arguments):
-                        window = _numeric_literal(arguments[h_idx].text)
-                        if window is not None and window > 0:
-                            source_field = _single_field(arguments[0].text)
-                            if source_field is not None:
-                                source_meta = metadata.get(
-                                    source_field,
-                                    ("unknown", (), None, None, None, None, None),
-                                )
-                                horizons = source_meta[1]
-                                if horizons and int(window) not in set(horizons):
-                                    raise _semantic_failure(
-                                        field=source_field,
-                                        operator=token.value,
-                                        rule_code="SEMANTIC_HORIZON_UNSUPPORTED",
-                                        message=f"field '{source_field}' does not support horizon {int(window)}",
-                                        remediation=f"Use one of the catalog horizons: {', '.join(str(x) for x in horizons)}.",
-                                    )
-                if token.value == "ts_delay" and len(arguments) >= 2:
-                    delay = _numeric_literal(arguments[1].text)
-                    source_field = _single_field(arguments[0].text)
-                    if delay is not None and source_field is not None:
-                        source_meta = metadata.get(
-                            source_field, ("unknown", (), None, None, None, None, None)
-                        )
-                        min_delay, max_delay = source_meta[2], source_meta[3]
-                        if (
-                            min_delay is not None
-                            and delay < min_delay
-                            or max_delay is not None
-                            and delay > max_delay
-                        ):
-                            raise _semantic_failure(
-                                field=source_field,
-                                operator=token.value,
-                                rule_code="SEMANTIC_DELAY_UNSUPPORTED",
-                                message=f"field '{source_field}' does not support delay {int(delay)}",
-                                remediation="Use a delay within the field's catalog min_delay/max_delay range.",
-                            )
-                if token.value == "divide" and len(arguments) >= 2:
-                    denominator = _single_field(arguments[1].text)
-                    if denominator is not None:
-                        denominator_meta = metadata.get(
-                            denominator, ("unknown", (), None, None, None, None, None)
-                        )
-                        if denominator_meta[5] is False:
-                            raise _semantic_failure(
-                                field=denominator,
-                                operator=token.value,
-                                rule_code="SEMANTIC_DENOMINATOR_UNSAFE",
-                                message=f"field '{denominator}' is not approved as a denominator",
-                                remediation="Use a catalog field marked denominator_safe or add a bounded epsilon guard.",
-                            )
-                return parsed_result
-            if token.value not in field_names_frozen:
-                raise ValueError(f"field is not in catalog: {token.value}")
-            field_meta = metadata.get(
-                token.value, ("unknown", (), None, None, None, None, None)
-            )
-            field_type = str(field_meta[0] or "unknown").strip().lower()
-            is_event = (
-                field_meta[4] is True
-                or field_type in {"event", "event_type", "event-type"}
-                or token.value in EVENT_TYPE_FIELDS
-            )
-            if inside_ts and field_type == "scalar":
-                raise _semantic_failure(
-                    field=token.value,
-                    operator="time_series",
-                    rule_code="SEMANTIC_TS_INPUT_TYPE",
-                    message=(
-                        f"field '{token.value}' has data_type={field_type!r} "
-                        "and cannot be used inside a time-series operator"
-                    ),
-                    remediation="Use a catalog field confirmed as data_type=matrix for this time-series input.",
-                )
-            fields.append(token.value)
-            resolved_field_unit: str | None = field_meta[6] or (
-                "Group"
-                if field_type in {"group", "classification"}
-                or token.value in GROUP_FIELDS_ALLOWLIST
-                else None
-            )
-            return _Parsed(token.value, resolved_field_unit, is_event=is_event)
-
-        def parse_value(depth: int = 0, inside_ts: bool = False) -> _Parsed:
-            nonlocal position
-            first = parse_primary(depth, inside_ts)
-            parts = [first.text]
-            unit = first.unit
-            has_event = first.is_event
-            while position < len(tokens) and tokens[position].value in {
-                "+",
-                "-",
-                "*",
-                "/",
-            }:
-                operator = tokens[position].value
-                position += 1
-                parts.append(operator)
-                rhs = parse_primary(depth, inside_ts)
-                has_event = has_event or rhs.is_event
-                if operator in {"+", "-"}:
-                    is_lit1 = _numeric_literal(first.text) is not None
-                    is_lit2 = _numeric_literal(rhs.text) is not None
-                    if is_lit1 and is_lit2:
-                        unit = UNIT_DIMENSIONLESS
-                    elif is_lit1 or is_lit2:
-                        non_lit_unit = rhs.unit if is_lit1 else unit
-                        unit = non_lit_unit
-                    elif unit is not None and rhs.unit is not None and unit != rhs.unit:
-                        raise _semantic_failure(
-                            rule_code="UNIT_INCOMPATIBLE",
-                            operator=operator,
-                            message=f"arithmetic expression cannot combine conflicting operand units: {unit!r}, {rhs.unit!r}",
-                            remediation="Use operands with compatible authoritative units.",
-                        )
-                    else:
-                        unit = unit or rhs.unit or None
-                elif operator == "*":
-                    unit = (
-                        unit
-                        if rhs.unit == UNIT_DIMENSIONLESS
-                        else rhs.unit
-                        if unit == UNIT_DIMENSIONLESS
-                        else None
-                    )
-                elif operator == "/":
-                    unit = (
-                        UNIT_DIMENSIONLESS
-                        if unit == rhs.unit
-                        else unit
-                        if rhs.unit == UNIT_DIMENSIONLESS
-                        else None
-                    )
-                    if _numeric_literal(rhs.text) == 0.0:
-                        raise _semantic_failure(
-                            operator="/",
-                            rule_code="STATIC_DIVISION_BY_ZERO",
-                            message="Static division by zero detected in '/' operator: denominator is literal 0.",
-                            remediation="Ensure denominator is a non-zero quantity or add a positive guard.",
-                        )
-                parts.append(rhs.text)
-            return _Parsed("".join(parts), unit, is_event=has_event)
-
-        canonical = parse_value()
-        if position != len(tokens):
-            raise ValueError(f"unexpected token {tokens[position].value!r}")
-        if not fields and not operators:
-            raise ValueError("expression must reference a catalog field or operator")
-    except _SemanticValidationError as exc:
-        errors.append(str(exc))
-        error_details.append(exc.detail)
-    except ValueError as exc:
-        errors.append(str(exc))
-        error_details.append(
-            ExpressionValidationError(
-                rule_code="SYNTAX_OR_CATALOG",
-                message=str(exc),
-                remediation="Use only catalog field/operator tokens and a valid FASTEXPR shape.",
-            )
-        )
-    return ExpressionValidation(
-        valid=not errors,
-        normalized_expression=canonical.text if not errors else normalized,
-        unit=canonical.unit if not errors else None,
-        errors=errors,
-        error_details=error_details,
-        referenced_fields=sorted(set(fields)),
-        referenced_operators=sorted(set(operators)),
-        operator_depth=max_observed_depth,
-        rank_nesting_count=rank_nesting_count,
-    )
+    return _ExpressionValidator(
+        catalog_version=catalog_version,
+        field_names_frozen=field_names_frozen,
+        field_metadata=field_metadata,
+        operators_frozen=operators_frozen,
+        expression=expression,
+        max_depth=max_depth,
+        max_rank_nesting=max_rank_nesting,
+    ).run()
 
 
 class ExpressionCompiler:
