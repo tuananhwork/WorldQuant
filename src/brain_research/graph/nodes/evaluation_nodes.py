@@ -28,6 +28,7 @@ from brain_research.domain.evaluation import (
     ScreeningEvaluationPolicy,
     evaluate_simulation,
 )
+from brain_research.domain.field_roles import PROTECTED_STRUCTURAL_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -1965,25 +1966,7 @@ class _AnalyzeStage:
                 if self.canonical_name not in self.offending_fields:
                     self.offending_fields.append(self.canonical_name)
             else:
-                self._protected_group_and_market_fields = {
-                    "subindustry",
-                    "industry",
-                    "sector",
-                    "market",
-                    "exchange",
-                    "country",
-                    "currency",
-                    "close",
-                    "open",
-                    "high",
-                    "low",
-                    "volume",
-                    "vwap",
-                    "returns",
-                    "adv20",
-                    "cap",
-                    "sharesout",
-                }
+                self._protected_group_and_market_fields = PROTECTED_STRUCTURAL_FIELDS
                 self.culprit_tokens = re.findall(
                     r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.culprit_str
                 )
@@ -2014,25 +1997,7 @@ class _AnalyzeStage:
         if self.cand_expr and (
             self.has_concentrated_weight or self.has_severe_negative
         ):
-            self._protected_group_and_market_fields = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "exchange",
-                "country",
-                "currency",
-                "close",
-                "open",
-                "high",
-                "low",
-                "volume",
-                "vwap",
-                "returns",
-                "adv20",
-                "cap",
-                "sharesout",
-            }
+            self._protected_group_and_market_fields = PROTECTED_STRUCTURAL_FIELDS
             self.is_scale_normalized = has_division_operator(self.cand_expr)
             self.tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.cand_expr)
             for self.tok in self.tokens:
@@ -2054,25 +2019,7 @@ class _AnalyzeStage:
         """Exclude offending fields and record them as culprits."""
         for f in self.offending_fields:
             self.f_clean = str(f).strip()
-            self._protected_fields_lower = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "exchange",
-                "country",
-                "currency",
-                "close",
-                "open",
-                "high",
-                "low",
-                "volume",
-                "vwap",
-                "returns",
-                "adv20",
-                "cap",
-                "sharesout",
-            }
+            self._protected_fields_lower = PROTECTED_STRUCTURAL_FIELDS
             if (
                 self.f_clean
                 and self.f_clean.lower() not in self._protected_fields_lower

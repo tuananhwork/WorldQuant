@@ -17,6 +17,7 @@ import numpy as np
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
+from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.manager import (
     FactorCartography,
     ResearchOpportunity,
@@ -209,14 +210,7 @@ def _compute_match_score(query_tokens: set[str], target_tokens: set[str]) -> flo
 
 
 _CATALOG_OPS_NAMES = {op["name"].lower() for op in BRAIN_OPERATORS_CATALOG}
-_GROUPING_CLASSIFICATION_TOKENS = {
-    "subindustry",
-    "sector",
-    "industry",
-    "market",
-    "country",
-    "exchange",
-}
+_GROUPING_CLASSIFICATION_TOKENS = GROUP_FIELDS
 
 COMMON_ALPHA_OPERATORS = (
     _CATALOG_OPS_NAMES
@@ -1431,16 +1425,7 @@ class ResearchMemory(StrictModel):
                     fields = [
                         f.name
                         for f in extract_field_nodes(tree)
-                        if f.name
-                        and f.name.lower()
-                        not in {
-                            "subindustry",
-                            "industry",
-                            "sector",
-                            "country",
-                            "market",
-                            "exchange",
-                        }
+                        if f.name and f.name.lower() not in GROUP_FIELDS
                     ]
                 except Exception:
                     logger.debug(

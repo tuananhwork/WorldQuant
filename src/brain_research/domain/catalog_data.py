@@ -6,6 +6,8 @@ import re
 from enum import Enum
 from typing import Any
 
+from brain_research.domain.field_roles import GROUP_FIELDS_WITH_CURRENCY
+
 
 class DatasetCategory(str, Enum):
     FUNDAMENTAL_BASIC = "FUNDAMENTAL_BASIC"
@@ -1826,16 +1828,7 @@ def infer_field_nature(name: str, category: str = "", data_type: str = "") -> st
     if (
         cat_upper in {"CLASSIFICATION", "GROUP"}
         or data_type_clean in {"group", "classification"}
-        or low
-        in {
-            "country",
-            "exchange",
-            "sector",
-            "industry",
-            "subindustry",
-            "market",
-            "currency",
-        }
+        or low in GROUP_FIELDS_WITH_CURRENCY
     ):
         return "GROUP_CLASSIFICATION"
 

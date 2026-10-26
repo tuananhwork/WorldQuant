@@ -17,6 +17,7 @@ from brain_research.domain.expression_limits import (
     FITNESS_TURNOVER_FLOOR,
     NUMERIC_LITERAL_BOUND,
 )
+from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateStatus,
@@ -315,16 +316,7 @@ EVENT_CONVERTER_OPERATORS: frozenset[str] = frozenset(
 )
 
 # Allowlist of canonical group/classification fields in FASTEXPR
-GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "subindustry",
-        "industry",
-        "sector",
-        "exchange",
-        "market",
-        "country",
-    }
-)
+GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(GROUP_FIELDS)
 
 # Cross-sectional group operators requiring a valid group classification field
 GROUP_OPERATORS: frozenset[str] = frozenset(
@@ -737,15 +729,7 @@ def _validate_cached(
                         is_group_field = (
                             field_type in {"group", "classification"}
                             or "group" in field_unit
-                            or arg_field
-                            in {
-                                "subindustry",
-                                "sector",
-                                "industry",
-                                "exchange",
-                                "country",
-                                "market",
-                            }
+                            or arg_field in GROUP_FIELDS
                         )
                         if not is_group_field:
                             raise _semantic_failure(
@@ -1342,15 +1326,7 @@ def _default_catalog_base() -> BrainCatalog:
                 else "Group"
                 if f.get("data_type") in {"group", "classification"}
                 or str(f.get("category")).upper() in {"CLASSIFICATION", "GROUP"}
-                or f["name"]
-                in {
-                    "subindustry",
-                    "sector",
-                    "industry",
-                    "exchange",
-                    "country",
-                    "market",
-                }
+                or f["name"] in GROUP_FIELDS
                 else "dimensionless"
                 if str(f.get("category"))
                 in {

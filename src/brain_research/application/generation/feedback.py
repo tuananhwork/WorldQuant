@@ -11,6 +11,7 @@ from dataclasses import field as dc_field
 from typing import Any
 
 from brain_research.application.context_compiler import compress_correlation_feedback
+from brain_research.domain.field_roles import GROUP_FIELDS_WITH_CURRENCY
 from brain_research.domain.memory import RelevantMemoryItem
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
@@ -96,15 +97,7 @@ def _build_cartography_feedback(
             )
         explored_fields = getattr(cartography, "explored_field_tokens", [])
         if isinstance(explored_fields, list) and explored_fields:
-            _skip_grp = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "exchange",
-                "country",
-                "currency",
-            }
+            _skip_grp = GROUP_FIELDS_WITH_CURRENCY
             clean_explored = [
                 str(f)
                 for f in explored_fields

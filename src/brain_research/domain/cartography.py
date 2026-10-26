@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import Field, model_validator
 
+from brain_research.domain.field_roles import GROUP_FIELDS_WITH_CURRENCY
 from brain_research.domain.models import StrictModel, utc_now
 
 
@@ -120,15 +121,7 @@ class FactorCartography(StrictModel):
                     existing.append(reason)
             self.category_failure_patterns[key] = existing
         if fields_used:
-            _skip_group_tokens = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "exchange",
-                "country",
-                "currency",
-            }
+            _skip_group_tokens = GROUP_FIELDS_WITH_CURRENCY
             for f in fields_used:
                 f_low = str(f).lower()
                 if f_low.startswith("pv13_") or f_low in _skip_group_tokens:

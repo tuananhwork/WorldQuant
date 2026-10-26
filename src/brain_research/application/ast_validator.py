@@ -18,6 +18,7 @@ from brain_research.domain.expression_limits import (
     MAX_RANK_NESTING,
     MAX_RAW_ADD_OPERATORS,
 )
+from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.transformations import (
     ASTNode,
     has_unconstrained_divide,
@@ -53,16 +54,7 @@ __all__ = [
     "sanitize_fastexpr_syntax",
 ]
 
-GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "subindustry",
-        "industry",
-        "sector",
-        "exchange",
-        "market",
-        "country",
-    }
-)
+GROUP_FIELDS_ALLOWLIST: frozenset[str] = frozenset(GROUP_FIELDS)
 
 
 def sanitize_fastexpr_syntax(expression: str) -> str:

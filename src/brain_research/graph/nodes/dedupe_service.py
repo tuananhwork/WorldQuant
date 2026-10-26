@@ -21,6 +21,7 @@ from typing import Any
 from brain_research.application.context_compiler import bound_excluded_expressions
 from brain_research.application.pipeline_contracts import semantic_signature
 from brain_research.domain.alpha import resolve_active_catalog
+from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
     AuditEvent,
@@ -242,16 +243,7 @@ class CandidateDeduper:
             cand_fields = [
                 f.name
                 for f in extract_field_nodes(tree)
-                if f.name
-                and f.name.lower()
-                not in {
-                    "subindustry",
-                    "industry",
-                    "sector",
-                    "country",
-                    "market",
-                    "exchange",
-                }
+                if f.name and f.name.lower() not in GROUP_FIELDS
             ]
         except Exception:
             return True, None, 0.0

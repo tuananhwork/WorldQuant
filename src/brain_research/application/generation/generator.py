@@ -77,6 +77,7 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
 )
 from brain_research.domain.expression_limits import SPARSE_COVERAGE_THRESHOLD
+from brain_research.domain.field_roles import GROUP_FIELDS, GROUP_FIELDS_WITH_CURRENCY
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
@@ -642,14 +643,7 @@ class _GenerationPass:
         self.regular_allocation_fields = {
             str(field).lower() for field in self.regular_allocation_candidate_fields
         }
-        self.canonical_group_fields = {
-            "subindustry",
-            "industry",
-            "sector",
-            "exchange",
-            "market",
-            "country",
-        }
+        self.canonical_group_fields = GROUP_FIELDS
         self.allowed_context_fields = (
             self.raw_prompt_field_set
             | self.regular_prompt_contract_fields
@@ -932,16 +926,7 @@ class _GenerationPass:
             ] or [
                 str(f)
                 for f in self.prompt_fields
-                if str(f).lower()
-                not in {
-                    "subindustry",
-                    "industry",
-                    "sector",
-                    "market",
-                    "exchange",
-                    "country",
-                    "currency",
-                }
+                if str(f).lower() not in GROUP_FIELDS_WITH_CURRENCY
                 and (
                     not self.short_horizon
                     or not is_field_incompatible_with_short_horizon(

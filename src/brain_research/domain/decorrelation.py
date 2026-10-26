@@ -21,11 +21,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import DecorrelationPreCheckResult
 
-GROUPING_FIELDS: frozenset[str] = frozenset(
-    {"subindustry", "industry", "sector", "country", "market", "exchange"}
-)
+GROUPING_FIELDS: frozenset[str] = frozenset(GROUP_FIELDS)
 
 
 def _extract_fields_from_expr(expr: str) -> list[str]:

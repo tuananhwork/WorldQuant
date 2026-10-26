@@ -21,6 +21,7 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
+from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
     AlphaRefinementResponse,
@@ -1013,14 +1014,7 @@ class AlphaModeler:
             # but refined candidate must preserve at least one core feature/signal field from parent
             # or match parent's declared field_intents.
             parent_fields = set(compiler.validate(cand_expr).referenced_fields)
-            group_fields = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "country",
-                "exchange",
-            }
+            group_fields = GROUP_FIELDS
             parent_feature_fields = {
                 f.lower()
                 for f in parent_fields
@@ -1502,14 +1496,7 @@ class AlphaModeler:
             # but refined candidate must preserve at least one core feature/signal field from parent
             # or match parent's declared field_intents.
             parent_fields = set(compiler.validate(cand_expr).referenced_fields)
-            group_fields = {
-                "subindustry",
-                "industry",
-                "sector",
-                "market",
-                "country",
-                "exchange",
-            }
+            group_fields = GROUP_FIELDS
             parent_feature_fields = {
                 f.lower()
                 for f in parent_fields
