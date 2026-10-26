@@ -130,6 +130,28 @@ def compute_candidate_composite_score(
     )
 
 
+def _screening_failure_output(
+    current: GraphStateModel, candidate: AlphaCandidate, reason: str
+) -> GraphState:
+    """Build the output for a screening stage that produced no usable result."""
+    output = _with_event(
+        current,
+        "screening_evaluate",
+        "SCREENING_EVALUATION_FAILED",
+        reason=reason,
+    )
+    fc = make_failure_context(current, reason)
+    output["failure_context"] = fc.model_dump(mode="json")
+    directives = list(current.reflection_directives)
+    if reason not in directives:
+        directives.append(reason)
+    output["reflection_directives"] = directives
+    output["candidate"] = candidate.model_copy(
+        update={"status": CandidateStatus.REJECTED_EARLY}
+    ).model_dump(mode="json")
+    return output
+
+
 def _screening_evaluate(
     screening_policy: ScreeningEvaluationPolicy | None = None,
 ) -> Callable[[GraphState], GraphState]:
@@ -150,42 +172,15 @@ def _screening_evaluate(
         active_candidate = current.candidate
         sim_data = state.get("screening_simulation")
         if not sim_data:
-            output = _with_event(
-                current,
-                "screening_evaluate",
-                "SCREENING_EVALUATION_FAILED",
-                reason="NO_SCREENING_RESULT",
+            return _screening_failure_output(
+                current, active_candidate, "NO_SCREENING_RESULT"
             )
-            fc = make_failure_context(current, "NO_SCREENING_RESULT")
-            output["failure_context"] = fc.model_dump(mode="json")
-            directives = list(current.reflection_directives)
-            if "NO_SCREENING_RESULT" not in directives:
-                directives.append("NO_SCREENING_RESULT")
-            output["reflection_directives"] = directives
-            output["candidate"] = active_candidate.model_copy(
-                update={"status": CandidateStatus.REJECTED_EARLY}
-            ).model_dump(mode="json")
-            return output
 
         sim_res = SimulationResult.model_validate(sim_data)
         if sim_res.status != ExternalOperationStatus.SUCCEEDED:
-            output = _with_event(
-                current,
-                "screening_evaluate",
-                "SCREENING_EVALUATION_FAILED",
-                reason=f"SIMULATION_{sim_res.status.value}",
+            return _screening_failure_output(
+                current, active_candidate, f"SIMULATION_{sim_res.status.value}"
             )
-            fc = make_failure_context(current, f"SIMULATION_{sim_res.status.value}")
-            output["failure_context"] = fc.model_dump(mode="json")
-            directives = list(current.reflection_directives)
-            reason_str = f"SIMULATION_{sim_res.status.value}"
-            if reason_str not in directives:
-                directives.append(reason_str)
-            output["reflection_directives"] = directives
-            output["candidate"] = active_candidate.model_copy(
-                update={"status": CandidateStatus.REJECTED_EARLY}
-            ).model_dump(mode="json")
-            return output
 
         decision = evaluate_simulation(
             candidate_id=active_candidate.candidate_id,
@@ -233,22 +228,10 @@ def _screening_evaluate(
     return node
 
 
-def build_evaluation_reflection_feedback(
-    candidate_expr: str,
-    metrics: dict[str, float] | None = None,
-    rejection_reasons: list[str] | None = None,
-    policy: Any = None,
-) -> str:
-    """Construct actionable, objective reflection guidance for candidate evaluation failures.
-
-    Return objective metrics and trade-offs without copying the candidate
-    expression or prescribing specific operators to the LLM.
-    """
-    metrics = metrics or {}
-    rejection_reasons = rejection_reasons or []
-    reasons_upper = [r.upper() for r in rejection_reasons]
-
-    # Extract dynamic threshold parameters from policy or metrics without hardcoding constants
+def _feedback_thresholds(
+    policy: Any, metrics: dict[str, float]
+) -> tuple[Any, Any, Any, Any]:
+    """Resolve feedback thresholds from the policy, falling back to metric hints."""
     min_sharpe = getattr(policy, "min_sharpe", None) if policy else None
     min_fitness = getattr(policy, "min_fitness", None) if policy else None
     max_turnover = getattr(policy, "max_turnover", None) if policy else None
@@ -266,6 +249,64 @@ def build_evaluation_reflection_feedback(
         min_fitness = metrics.get("min_fitness")
     if max_turnover is None:
         max_turnover = metrics.get("max_turnover")
+    return min_sharpe, min_fitness, max_turnover, max_concentration
+
+
+def _concentration_message(metrics: dict[str, float], pnl_val: float) -> str:
+    """Describe observed weight concentration without prescribing a remedy."""
+    long_cnt = (
+        metrics.get("long_count")
+        if metrics.get("long_count") is not None
+        else metrics.get("longCount")
+    )
+    short_cnt = (
+        metrics.get("short_count")
+        if metrics.get("short_count") is not None
+        else metrics.get("shortCount")
+    )
+    weight_metric = (
+        metrics.get("max_weight") or metrics.get("maxWeight") or metrics.get("weight")
+    )
+    con_details: list[str] = []
+    if long_cnt is not None and short_cnt is not None:
+        active_cnt = int(long_cnt) + int(short_cnt)
+        con_details.append(
+            f"Active stock holdings: {active_cnt} instruments (long: {int(long_cnt)}, short: {int(short_cnt)})"
+        )
+    if weight_metric is not None:
+        try:
+            con_details.append(f"Max single asset weight: {float(weight_metric):.2%}")
+        except ValueError, TypeError:
+            pass
+
+    detail_str = f" ({', '.join(con_details)})." if con_details else "."
+    con_msg = (
+        f"Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT){detail_str} "
+        "Extreme capital allocation on a narrow subset of assets breaches universe risk thresholds."
+    )
+    if pnl_val != 0.0:
+        con_msg += f" Observed PnL: ${pnl_val:,.0f}."
+    return con_msg
+
+
+def build_evaluation_reflection_feedback(
+    candidate_expr: str,
+    metrics: dict[str, float] | None = None,
+    rejection_reasons: list[str] | None = None,
+    policy: Any = None,
+) -> str:
+    """Construct actionable, objective reflection guidance for candidate evaluation failures.
+
+    Return objective metrics and trade-offs without copying the candidate
+    expression or prescribing specific operators to the LLM.
+    """
+    metrics = metrics or {}
+    rejection_reasons = rejection_reasons or []
+    reasons_upper = [r.upper() for r in rejection_reasons]
+
+    min_sharpe, min_fitness, max_turnover, max_concentration = _feedback_thresholds(
+        policy, metrics
+    )
 
     sharpe_val = metrics.get("sharpe", 0.0)
     fitness_val = metrics.get("fitness", 0.0)
@@ -295,53 +336,11 @@ def build_evaluation_reflection_feedback(
     if any("SUB_UNIVERSE" in reason for reason in reasons_upper):
         parts.append(
             "Sub-universe Sharpe failed its configured threshold. This does not establish "
-            "weight concentration or a sparsity cause; measure coverage and compare controlled ablations."
+            "weight concentration or a sparsity cause."
         )
 
     if has_concentrated:
-        long_cnt = (
-            metrics.get("long_count")
-            if metrics.get("long_count") is not None
-            else metrics.get("longCount")
-        )
-        short_cnt = (
-            metrics.get("short_count")
-            if metrics.get("short_count") is not None
-            else metrics.get("shortCount")
-        )
-        weight_metric = (
-            metrics.get("max_weight")
-            or metrics.get("maxWeight")
-            or metrics.get("weight")
-        )
-        con_details: list[str] = []
-        if long_cnt is not None and short_cnt is not None:
-            active_cnt = int(long_cnt) + int(short_cnt)
-            con_details.append(
-                f"Active stock holdings: {active_cnt} instruments (long: {int(long_cnt)}, short: {int(short_cnt)})"
-            )
-        if weight_metric is not None:
-            try:
-                con_details.append(
-                    f"Max single asset weight: {float(weight_metric):.2%}"
-                )
-            except ValueError, TypeError:
-                pass
-
-        detail_str = f" ({', '.join(con_details)})." if con_details else "."
-        con_msg = (
-            f"Candidate evaluation identified portfolio weight concentration (CONCENTRATED_WEIGHT){detail_str} "
-            "Extreme capital allocation on a narrow subset of assets breaches universe risk thresholds."
-        )
-        if pnl_val != 0.0:
-            con_msg += f" Observed PnL: ${pnl_val:,.0f}."
-        con_msg += (
-            " [MATHEMATICAL DIVERSITY TRADE-OFF]: Unconditioned signals or signals derived from sparse or "
-            "fat-tailed inputs concentrate capital into a narrow subset of assets. Broad cross-sectional distribution "
-            "bounding, ranking, or liquidity-weighted normalization distributes capital uniformly across the active "
-            "investment universe to mitigate concentrated positions."
-        )
-        parts.append(con_msg)
+        parts.append(_concentration_message(metrics, pnl_val))
 
     if (
         (has_low_sharpe or has_low_fitness)
