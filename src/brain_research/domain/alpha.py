@@ -1562,32 +1562,51 @@ def _extract_failed_checks_and_cues(
             diag_parts = [
                 f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
                 "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
-                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator.",
             ]
-            if (
-                isinstance(obs_sh, (int, float))
-                and obs_sh >= 1.25
-                and isinstance(obs_ret, (int, float))
-                and obs_ret > 0.0
-                and isinstance(obs_to, (int, float))
-                and obs_to > 0.0
-            ):
-                req_fit = (
-                    float(limit)
-                    if isinstance(limit, (int, float)) and limit > 0
-                    else 1.0
-                )
-                max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
-                to_deficit = max(0.0, obs_to - max_allowed_to)
+            if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
                 diag_parts.append(
-                    f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
-                    f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
+                    f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
+                )
+                if isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+                    diag_parts.append(
+                        "Moreover, observed Turnover is already below the 12.5% (0.125) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Prioritize reversing negative signal polarity and improving directional return conviction."
+                    )
+                else:
+                    diag_parts.append(
+                        "Prioritize correcting directional signal conviction and return polarity before tuning turnover."
+                    )
+            elif isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+                diag_parts.append(
+                    f"Observed Turnover{to_info} is already at or below the 12.5% (0.125) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
                 )
             else:
                 diag_parts.append(
-                    "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
-                    "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+                    f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator."
                 )
+                if (
+                    isinstance(obs_sh, (int, float))
+                    and obs_sh >= 1.25
+                    and isinstance(obs_ret, (int, float))
+                    and obs_ret > 0.0
+                    and isinstance(obs_to, (int, float))
+                    and obs_to > 0.0
+                ):
+                    req_fit = (
+                        float(limit)
+                        if isinstance(limit, (int, float)) and limit > 0
+                        else 1.0
+                    )
+                    max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
+                    to_deficit = max(0.0, obs_to - max_allowed_to)
+                    diag_parts.append(
+                        f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
+                        f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
+                    )
+                else:
+                    diag_parts.append(
+                        "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
+                        "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+                    )
             diag = " ".join(diag_parts)
         elif not diag or "failed validation" in str(diag).lower():
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."
@@ -1670,32 +1689,51 @@ def _extract_failed_checks_and_cues(
             diag_parts = [
                 f"Fitness Mechanism Trade-Off: Observed Fitness ({obs_str}) failed required threshold ({lim_str}).",
                 "WorldQuant Brain computes Fitness = Sharpe * sqrt(|Annualized_Returns| / max(Turnover, 0.125)).",
-                f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator.",
             ]
-            if (
-                isinstance(obs_sh, (int, float))
-                and obs_sh >= 1.25
-                and isinstance(obs_ret, (int, float))
-                and obs_ret > 0.0
-                and isinstance(obs_to, (int, float))
-                and obs_to > 0.0
-            ):
-                req_fit = (
-                    float(limit)
-                    if isinstance(limit, (int, float)) and limit > 0
-                    else 1.0
-                )
-                max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
-                to_deficit = max(0.0, obs_to - max_allowed_to)
+            if isinstance(obs_sh, (int, float)) and obs_sh <= 0.0:
                 diag_parts.append(
-                    f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
-                    f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
+                    f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
+                )
+                if isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+                    diag_parts.append(
+                        "Moreover, observed Turnover is already below the 12.5% (0.125) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Prioritize reversing negative signal polarity and improving directional return conviction."
+                    )
+                else:
+                    diag_parts.append(
+                        "Prioritize correcting directional signal conviction and return polarity before tuning turnover."
+                    )
+            elif isinstance(obs_to, (int, float)) and obs_to <= 0.125:
+                diag_parts.append(
+                    f"Observed Turnover{to_info} is already at or below the 12.5% (0.125) formula denominator floor, so further turnover reduction yields no marginal Fitness gain. Elevate Fitness by strengthening Sharpe and annualized return magnitude."
                 )
             else:
                 diag_parts.append(
-                    "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
-                    "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+                    f"When Sharpe and return magnitude are strong, high position churn{to_info} acts as a mathematical penalty on the Fitness denominator."
                 )
+                if (
+                    isinstance(obs_sh, (int, float))
+                    and obs_sh >= 1.25
+                    and isinstance(obs_ret, (int, float))
+                    and obs_ret > 0.0
+                    and isinstance(obs_to, (int, float))
+                    and obs_to > 0.0
+                ):
+                    req_fit = (
+                        float(limit)
+                        if isinstance(limit, (int, float)) and limit > 0
+                        else 1.0
+                    )
+                    max_allowed_to = obs_ret * ((obs_sh / req_fit) ** 2)
+                    to_deficit = max(0.0, obs_to - max_allowed_to)
+                    diag_parts.append(
+                        f"INVERSE SENSITIVITY TARGET: Target Turnover Ceiling for Fitness >= {req_fit:.2f} is {max_allowed_to:.1%} "
+                        f"(current: {obs_to:.1%}, reduction needed: {to_deficit:.1%}). Focus purely on trimming this marginal churn."
+                    )
+                else:
+                    diag_parts.append(
+                        "Calibrating temporal smoothing lookback horizons or filtering high-frequency noise "
+                        "will compress turnover toward optimal holding bounds without degrading return conviction, directly elevating Fitness above threshold."
+                    )
             diag = " ".join(diag_parts)
         elif val is not None:
             diag = f"Metric {norm_key} breached policy bounds (observed: {val}, required: {limit})."

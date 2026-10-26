@@ -95,7 +95,16 @@ def compute_fitness_mathematical_diagnostic(
             f"SIGNAL OPERATING WITHIN TARGET PARAMETERS: Observed Sharpe ({sharpe:.2f}) and "
             f"Fitness ({fitness:.2f}) meet or exceed policy requirements. Maintain core factor structure."
         )
-    elif safe_to <= 0.18:
+    elif fitness >= target_fitness and sharpe < target_sharpe:
+        b_type = FitnessBottleneckType.BALANCED_NEAR_PASS
+        title = "NEAR_PASS_SHARPE_FINE_TUNING"
+        directive = (
+            f"QUANTITATIVE DIAGNOSTIC (NEAR PASS SHARPE): Observed Fitness ({fitness:.2f}) meets or exceeds policy requirement "
+            f"(>= {target_fitness:.2f}) and Turnover ({safe_to * 100:.1f}%) is optimal. Sharpe ({sharpe:.2f}) is within near-pass "
+            f"range of target ({target_sharpe:.2f}). PRESERVE the core factor formula structure; do NOT restructure. "
+            f"Focus on subtle lookback calibration, noise filtering, or decay adjustments to lift Sharpe to >= {target_sharpe:.2f}."
+        )
+    elif safe_to <= 0.18 and ret_deficit > 0:
         # Turnover is already controlled/optimal. Increasing decay further suppresses return magnitude.
         b_type = FitnessBottleneckType.RETURN_DEFICIT
         title = "RETURN_DEFICIT_TURNOVER_CONTROLLED"
