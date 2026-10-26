@@ -210,1551 +210,1748 @@ def _enforce_hypothesis_intent_feasibility(
     return card
 
 
+class _HypothesisStage:
+    """Phase state for one _hypothesis_agent pass (method-object form of the former function)."""
+
+    def __init__(self, llm_client: Any | None = None) -> None:
+        self.llm_client = llm_client
+        self.sanitized_title: str
+        self.sanitized_stmt: str
+        self.raw_pivot: Any = None
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        self.llm_formulation_succeeded = False
+        if self.current.research_packet is None:
+            self.output = _with_event(
+                self.current,
+                "hypothesis_agent",
+                "HYPOTHESIS_BLOCKED",
+                reason="NO_PACKET",
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+
+        self.current_packet: ResearchPacket = self.current.research_packet
+        self.extra_hypotheses_to_enqueue: list[dict[str, Any]] = []
+
+        # 1. Hypothesis Queue Consumption: pop head item if queue is non-empty
+        if self.current.hypothesis_queue:
+            self.queue_item = self.current.hypothesis_queue[0]
+            self.remaining_queue = [
+                item
+                if isinstance(item, dict)
+                else (
+                    item.model_dump(mode="json")
+                    if hasattr(item, "model_dump")
+                    else dict(item)
+                )
+                for item in self.current.hypothesis_queue[1:]
+            ]
+            self.next_hyp_queued: ResearchHypothesis | None = None
+            try:
+                if isinstance(self.queue_item, dict):
+                    self.next_hyp_queued = ResearchHypothesis.model_validate(
+                        self.queue_item
+                    )
+                elif isinstance(self.queue_item, ResearchHypothesis):
+                    self.next_hyp_queued = self.queue_item
+                else:
+                    self.next_hyp_queued = ResearchHypothesis.model_validate(
+                        dict(self.queue_item)
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "Failed to validate hypothesis from hypothesis_queue: %s", exc
+                )
+                self.next_hyp_queued = None
+
+            # ADR-208: Invalidate stale hypothesis_queue when a fresh ResearchPacket arrives
+            self.queue_packet_id = (
+                getattr(self.next_hyp_queued, "packet_id", None)
+                if self.next_hyp_queued
+                else (
+                    self.queue_item.get("packet_id")
+                    if isinstance(self.queue_item, dict)
+                    else None
+                )
+            )
+            if (
+                self.queue_packet_id
+                and self.current_packet
+                and self.queue_packet_id != self.current_packet.packet_id
+            ):
+                logger.info(
+                    "Fresh ResearchPacket '%s' arrived; invalidating stale hypothesis_queue from packet '%s'.",
+                    self.current_packet.packet_id,
+                    self.queue_packet_id,
+                )
+                self.next_hyp_queued = None
+                self.current = self.current.model_copy(update={"hypothesis_queue": []})
+
+            if self.next_hyp_queued is not None:
+                if self.current_packet:
+                    self.packet_claim_ids = (
+                        [c.claim_id for c in self.current_packet.claims]
+                        if self.current_packet.claims
+                        else list(self.current_packet.supporting_claim_ids)
+                    )
+                    if not self.packet_claim_ids and self.current_packet.claims:
+                        self.fallback_c = _fallback_packet_claim(self.current_packet)
+                        if self.fallback_c:
+                            self.packet_claim_ids = [self.fallback_c.claim_id]
+                    self.valid_claim_ids = set(self.packet_claim_ids)
+                    if self.packet_claim_ids and (
+                        not self.next_hyp_queued.supporting_claim_ids
+                        or not any(
+                            cid in self.valid_claim_ids
+                            for cid in self.next_hyp_queued.supporting_claim_ids
+                        )
+                    ):
+                        self.next_hyp_queued = self.next_hyp_queued.model_copy(
+                            update={"supporting_claim_ids": self.packet_claim_ids[:8]}
+                        )
+                self.hyp = _scope_hypothesis_to_run(
+                    self.next_hyp_queued,
+                    run_id=self.current.run_id,
+                    iteration_id=self.current.iteration_id,
+                    packet_id=self.current_packet.packet_id,
+                )
+                self.target_cats = list(
+                    getattr(self.hyp, "target_categories", [])
+                    or getattr(self.current_packet, "target_categories", [])
+                    or []
+                )
+                self.target_kws = list(
+                    getattr(self.hyp, "target_field_keywords", [])
+                    or getattr(self.current_packet, "target_field_keywords", [])
+                    or []
+                )
+                self.target_descs = list(
+                    getattr(self.hyp, "target_field_descriptions", [])
+                    or getattr(self.hyp, "target_data_descriptions", [])
+                    or getattr(self.current_packet, "target_field_descriptions", [])
+                    or getattr(self.current_packet, "target_data_descriptions", [])
+                    or []
+                )
+                if not self.target_descs:
+                    if getattr(self.hyp, "mechanism", None):
+                        self.target_descs = [str(self.hyp.mechanism)[:256]]
+                    elif getattr(self.hyp, "statement", None):
+                        self.target_descs = [str(self.hyp.statement)[:256]]
+                self.updated_packet = self.current_packet.model_copy(
+                    update={
+                        "hypothesis": self.hyp.statement[:8192],
+                        "mechanism": self.hyp.mechanism,
+                        "expected_direction": self.hyp.expected_direction,
+                        "horizon": self.hyp.horizon,
+                        "conditioning": list(self.hyp.conditioning)[:64],
+                        "falsification_criteria": list(self.hyp.falsification_criteria),
+                        "hypothesis_id": self.hyp.hypothesis_id,
+                        "lineage_id": self.hyp.lineage_id or self.hyp.hypothesis_id,
+                        "context_snapshot_hash": self.hyp.context_snapshot_hash
+                        or getattr(self.current_packet, "context_snapshot_hash", None),
+                        "target_categories": self.target_cats[:16],
+                        "target_field_keywords": self.target_kws[:32],
+                        "target_data_descriptions": self.target_descs[:16],
+                        "target_field_descriptions": self.target_descs[:16],
+                        "supporting_claim_ids": list(self.hyp.supporting_claim_ids),
+                        "target_intents": list(self.hyp.target_intents)[:8],
+                        "card_hash": None,
+                    }
+                )
+                if self.hyp.rationale or self.hyp.statement:
+                    self.synced_claim_text = f"Economic Rationale: {self.hyp.rationale or self.hyp.mechanism or self.hyp.statement}"
+                    self.has_claim_match = any(
+                        self.synced_claim_text[:40].lower()
+                        in getattr(c, "text", "").lower()
+                        for c in (self.current_packet.claims or [])
+                    )
+                    if not self.has_claim_match:
+                        from datetime import datetime, timezone
+                        from uuid import uuid4
+
+                        self.new_claim = ResearchClaim(
+                            claim_id=f"clm-{uuid4().hex[:8]}",
+                            text=self.synced_claim_text,
+                            source_ids=[
+                                f"synthetic://hypothesis/{self.hyp.hypothesis_id}"
+                            ],
+                            as_of=datetime.now(timezone.utc),
+                            leakage_checked=True,
+                        )
+                        self.updated_packet = self.updated_packet.model_copy(
+                            update={
+                                "claims": [self.new_claim],
+                                "supporting_claim_ids": [self.new_claim.claim_id],
+                            }
+                        )
+                        self.hyp = self.hyp.model_copy(
+                            update={"supporting_claim_ids": [self.new_claim.claim_id]}
+                        )
+                self.hyp = self.hyp.model_copy(update={"card_hash": None})
+
+                self.target_univ = (
+                    (
+                        self.current.simulation_settings.get("universe")
+                        if self.current.simulation_settings
+                        else None
+                    )
+                    or (
+                        self.current.research_goal.target_universe
+                        if self.current.research_goal
+                        else "TOP3000"
+                    )
+                    or "TOP3000"
+                )
+                self.target_reg = (
+                    (
+                        self.current.simulation_settings.get("region")
+                        if self.current.simulation_settings
+                        else None
+                    )
+                    or (
+                        self.current.research_goal.target_region
+                        if self.current.research_goal
+                        else "USA"
+                    )
+                    or "USA"
+                )
+                self.goal = self.current.research_goal or ResearchGoal(
+                    goal_id=f"goal-{self.current.run_id}",
+                    description=f"Autonomous research for '{self.current.research_topic}'",
+                    target_universe=self.target_univ,
+                    target_region=self.target_reg,
+                )
+
+                self.card = CanonicalHypothesisCard.from_hypothesis(
+                    self.hyp,
+                    packet=self.updated_packet,
+                    goal=self.goal,
+                    target_region=self.target_reg,
+                    target_universe=self.target_univ,
+                    target_delay=self.current.simulation_settings.get("delay", "1"),
+                )
+                if self.current.catalog and self.card.required_intents:
+                    self.reconciled_form = _reconcile_formulation_intents(
+                        HypothesisFormulation(
+                            title=self.card.statement[:64],
+                            statement=self.card.statement,
+                            rationale=self.card.economic_mechanism,
+                            expected_direction=str(self.card.expected_direction),
+                            holding_horizon_days=self.card.holding_horizon_days,
+                            target_proxies=self.card.allowed_proxy_intents,
+                            target_intents=self.card.required_intents,
+                        ),
+                        self.current.catalog,
+                    )
+                    self.card = self.card.model_copy(
+                        update={
+                            "required_intents": self.reconciled_form.target_intents[:4]
+                        }
+                    )
+                self.card = _enforce_hypothesis_intent_feasibility(
+                    self.card, self.current.catalog
+                )
+                self.source_result = ResearchSourceGate().evaluate(
+                    self.card,
+                    self.updated_packet,
+                    target_universe=self.target_univ,
+                )
+                self.card = set_card_transferability(self.card, self.source_result)
+                self.parity = validate_card_parity(
+                    self.card,
+                    structured_hypothesis=self.hyp,
+                    packet=self.updated_packet,
+                )
+                self.updated_packet = self.updated_packet.model_copy(
+                    update={"card_hash": self.card.card_hash}
+                )
+                self.hyp = self.hyp.model_copy(
+                    update={"card_hash": self.card.card_hash}
+                )
+
+                self.existing_hyps = [
+                    *[
+                        h
+                        for h in self.current.hypotheses
+                        if h.hypothesis_id != self.hyp.hypothesis_id
+                    ],
+                    self.hyp,
+                ]
+                self.effective_mode = pipeline_mode_for_run(
+                    self.current.run_id, self.current.pipeline_v2_mode
+                )
+
+                if isinstance(self.current.research_memory, ResearchMemory):
+                    self.memory_payload = self.current.research_memory.model_dump(
+                        mode="json"
+                    )
+                elif isinstance(self.current.research_memory, dict):
+                    self.memory_payload = dict(self.current.research_memory)
+                else:
+                    self.memory_payload = {}
+
+                self.updated_contract = _sync_allocation_contract_with_hypothesis(
+                    self.current.allocation_contract,
+                    self.hyp,
+                    self.updated_packet,
+                    catalog=self.current.catalog,
+                )
+                self.output = _with_event(
+                    self.current,
+                    "hypothesis_agent",
+                    "HYPOTHESIS_ACCEPTED",
+                    hypothesis=self.hyp.statement,
+                    hypothesis_id=self.hyp.hypothesis_id,
+                    hypothesis_status=self.hyp.status.value,
+                    contract_complete=self.hyp.has_falsifiable_contract,
+                    evidence_eligible=(
+                        self.hyp.status == HypothesisStatus.ACTIVE
+                        and self.hyp.has_falsifiable_contract
+                    ),
+                    card_hash=self.card.card_hash,
+                    transferability_status=self.card.transferability_status.value,
+                    card_parity=self.parity.passed,
+                    pipeline_v2_mode=self.effective_mode.value,
+                    from_hypothesis_queue=True,
+                    queue_remaining=len(self.remaining_queue),
+                )
+                self.output.update(
+                    {
+                        "research_packet": self.updated_packet.model_dump(mode="json"),
+                        "current_hypothesis": self.hyp.model_dump(mode="json"),
+                        "hypothesis_card": self.card.model_dump(mode="json"),
+                        "pipeline_v2_mode": self.effective_mode.value,
+                        "allocation_contract": self.updated_contract,
+                        "hypotheses": [
+                            h.model_dump(mode="json") for h in self.existing_hyps
+                        ],
+                        "hypothesis_queue": self.remaining_queue,
+                        "research_decision": cast(Any, None),
+                        "research_memory": self.memory_payload,
+                        "reflection_directives": [],
+                        "diagnostic_culprits": [],
+                        "failure_context": (
+                            self.current.failure_context.model_dump(mode="json")
+                            if self.current.failure_context is not None
+                            else None
+                        ),
+                        "excluded_field_names": [],
+                        "quarantined_fields": [],
+                    }
+                )
+                if (
+                    self.current.workflow_mode == "autonomous"
+                    and self.current.adapter_mode == "direct_api"
+                ):
+                    self.pending_key = hashlib.sha256(
+                        f"{self.current.run_id}:{self.current.iteration_id}:{self.hyp.hypothesis_id}".encode()
+                    ).hexdigest()[:12]
+                    self.pending_candidate = AlphaCandidate(
+                        candidate_id=f"candidate-pending-{self.pending_key}",
+                        expression="PENDING_GENERATION",
+                        fingerprint=f"pending-{self.pending_key}",
+                        hypothesis_id=self.hyp.hypothesis_id,
+                        card_hash=self.card.card_hash,
+                        plan_id=None,
+                    )
+                    self.output.update(
+                        {
+                            "candidate": self.pending_candidate.model_dump(mode="json"),
+                            "candidate_id": self.pending_candidate.candidate_id,
+                            "candidate_queue": [],
+                            "candidate_batch": [],
+                            "simulation": cast(Any, None),
+                            "simulation_batch": [],
+                            "evaluation": cast(Any, None),
+                            "submission_request": cast(Any, None),
+                            "current_experiment": cast(Any, None),
+                            "next_candidate_queued": False,
+                        }
+                    )
+                return self.output
+
+        if isinstance(self.current.research_memory, ResearchMemory):
+            self.memory_payload = self.current.research_memory.model_dump(mode="json")
+        elif isinstance(self.current.research_memory, dict):
+            self.memory_payload = dict(self.current.research_memory)
+        else:
+            self.memory_payload = {}
+        self.hypothesis_lineage_id = (
+            getattr(self.current_packet, "lineage_id", None)
+            or getattr(self.current_packet, "hypothesis_id", None)
+            or f"{self.current.run_id}:{self.current.iteration_id}:hypothesis"
+        )
+        self.hypothesis_context_hash = getattr(
+            self.current_packet, "context_snapshot_hash", None
+        )
+        if not self.hypothesis_context_hash:
+            self.hypothesis_context_hash = hashlib.sha256(
+                self.current_packet.model_dump_json().encode("utf-8")
+            ).hexdigest()
+        self.hypothesis_llm_metadata = {
+            "run_id": self.current.run_id,
+            "iteration_id": self.current.iteration_id,
+            "hypothesis_id": getattr(self.current_packet, "hypothesis_id", None),
+            "lineage_id": self.hypothesis_lineage_id,
+            "context_snapshot_hash": self.hypothesis_context_hash,
+            "source_uris": list(
+                getattr(self.current_packet, "source_manifest", []) or []
+            )[:10],
+        }
+        # A hypothesis is ACTIVE only when the incoming research packet already
+        # carries an explicit, complete falsifiable contract.  Downstream pivot
+        # scaffolding may populate packet fields for exploration, but must not
+        # upgrade an incomplete source contract to ACTIVE.
+        self.packet_contract_complete = self.current_packet.has_falsifiable_contract
+        self.target_univ = (
+            (
+                self.current.simulation_settings.get("universe")
+                if self.current.simulation_settings
+                else None
+            )
+            or (
+                self.current.research_goal.target_universe
+                if self.current.research_goal
+                else "TOP3000"
+            )
+            or "TOP3000"
+        )
+        self.target_reg = (
+            (
+                self.current.simulation_settings.get("region")
+                if self.current.simulation_settings
+                else None
+            )
+            or (
+                self.current.research_goal.target_region
+                if self.current.research_goal
+                else "USA"
+            )
+            or "USA"
+        )
+        self.valid_catalog_categories = _extract_available_catalog_categories(
+            self.current.catalog,
+            packet_categories=list(
+                getattr(self.current_packet, "target_categories", []) or []
+            ),
+        )
+        self.prompt_target_univ = sanitize_english_context(
+            self.target_univ, fallback="UNSPECIFIED_UNIVERSE"
+        )
+        self.prompt_target_reg = sanitize_english_context(
+            self.target_reg, fallback="UNSPECIFIED_REGION"
+        )
+        self.prompt_catalog_categories = [
+            sanitize_english_context(category)
+            for category in self.valid_catalog_categories
+            if sanitize_english_context(category)
+        ]
+        self.allocation = self.current.research_allocation
+        self.decision_str = str(
+            getattr(
+                self.current.research_decision, "value", self.current.research_decision
+            )
+            or ""
+        )
+        self.is_fresh_hyp_allocation = (
+            self.decision_str in {"NEW_HYPOTHESIS", "PIVOT"}
+            or (
+                self.allocation is not None
+                and getattr(self.allocation, "action", None)
+                == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+            )
+            or not self.current.allocation_contract
+        )
+        self.allocation_contract = (
+            _materialize_allocation_contract(self.allocation, self.current.catalog)
+            if self.is_fresh_hyp_allocation and self.allocation is not None
+            else (
+                self.current.allocation_contract
+                or (
+                    _materialize_allocation_contract(
+                        self.allocation, self.current.catalog
+                    )
+                    if self.allocation is not None
+                    else {}
+                )
+            )
+        )
+        self.contract_objective = (
+            self.allocation_contract.get("objective")
+            if isinstance(self.allocation_contract, dict)
+            else None
+        )
+        self.allocation_objective = sanitize_english_context(
+            self.contract_objective or getattr(self.allocation, "objective", None),
+            fallback="UNSPECIFIED_OBJECTIVE",
+        )
+        self.evaluation_policy = self.current.evaluation_policy
+        self.policy_context = (
+            f"Active evaluation policy: version={self.evaluation_policy.version}, "
+            f"min_sharpe={self.evaluation_policy.min_sharpe}, "
+            f"min_fitness={self.evaluation_policy.min_fitness}, "
+            f"max_turnover={self.evaluation_policy.max_turnover}."
+        )
+        self.allocation_context = (
+            f"Research allocation objective: {self.allocation_objective}\n"
+            f"Required opportunity categories: {', '.join(str(value) for value in self.allocation_contract.get('target_categories', []))}\n"
+            f"Required opportunity keywords: {', '.join(str(value) for value in self.allocation_contract.get('target_keywords', []))}\n"
+        )
+        self.topic_context_str = str(
+            self.current.research_topic or self.allocation_objective or ""
+        )
+
+        self.mem_domain: ResearchMemory | None = None
+        if isinstance(self.current.research_memory, ResearchMemory):
+            self.mem_domain = self.current.research_memory
+        elif isinstance(self.memory_payload, dict) and self.memory_payload:
+            self.mem_domain = _research_memory_from_payload(self.memory_payload)
+        elif (
+            isinstance(self.current.research_memory, dict)
+            and self.current.research_memory
+        ):
+            self.mem_domain = _research_memory_from_payload(
+                self.current.research_memory
+            )
+
+        if self.mem_domain is None:
+            self.mem_domain = ResearchMemory()
+
+        self.existing_f_ids = {f.finding_id for f in self.mem_domain.findings}
+        for self.extra_f in (
+            getattr(self.current_packet, "findings", []) or self.current.findings or []
+        ):
+            try:
+                if isinstance(self.extra_f, dict):
+                    self.f_obj = ResearchFinding.model_validate(self.extra_f)
+                elif isinstance(self.extra_f, ResearchFinding):
+                    self.f_obj = self.extra_f
+                else:
+                    continue
+                if self.f_obj.finding_id not in self.existing_f_ids:
+                    self.existing_f_ids.add(self.f_obj.finding_id)
+                    self.mem_domain.findings.append(self.f_obj)
+            except Exception:
+                logger.debug(
+                    "Suppressed exception in _hypothesis_agent()", exc_info=True
+                )
+                pass
+
+        self.positive_seeds, self.falsified_mechanisms = (
+            self.mem_domain.get_topic_scaffolded_findings(
+                category=self.topic_context_str,
+                deduplicate_by_hypothesis=True,
+            )
+        )
+
+        self.findings_sections: list[str] = []
+        if self.positive_seeds:
+            self.rendered_pos: list[str] = []
+            for f in self.positive_seeds[:3]:
+                self.c_text = f.conclusion if hasattr(f, "conclusion") else str(f)
+                self.h_id = f.hypothesis_id if hasattr(f, "hypothesis_id") else ""
+                self.rendered_pos.append(
+                    f"  * [PROVEN SEED - {self.h_id}]: {self.c_text.strip()}"
+                )
+            self.findings_sections.append(
+                "PROVEN PROMISING DIRECTIONS (Positive Seeds to Exploit & Mutate):\n"
+                + "\n".join(self.rendered_pos)
+            )
+
+        if self.falsified_mechanisms:
+            self.rendered_neg: list[str] = []
+            for f in self.falsified_mechanisms[:5]:
+                self.c_text = f.conclusion if hasattr(f, "conclusion") else str(f)
+                self.h_id = f.hypothesis_id if hasattr(f, "hypothesis_id") else ""
+                self.reasons = (
+                    f.failure_patterns if hasattr(f, "failure_patterns") else []
+                )
+                self.fail_str = (
+                    f" [Failures: {', '.join(self.reasons)}]" if self.reasons else ""
+                )
+                self.rendered_neg.append(
+                    f"  * [FALSIFIED - {self.h_id}{self.fail_str}]: {self.c_text.strip()}"
+                )
+            self.findings_sections.append(
+                "FALSIFIED MECHANISMS (Negative Falsifications to Strictly Avoid):\n"
+                + "\n".join(self.rendered_neg)
+            )
+
+        self.findings_detail = (
+            ("\n\n".join(self.findings_sections) + "\n")
+            if self.findings_sections
+            else "No prior findings recorded for this research direction yet.\n"
+        )
+
+        self.historical_memory_context = (
+            "RESEARCH MEMORY PRIOR FINDINGS:\n"
+            f"- Positive seeds: {len(self.positive_seeds)}, falsified mechanisms: {len(self.falsified_mechanisms)}\n"
+            f"{self.findings_detail}\n"
+            "MANDATE: Exploit proven economic principles from positive seeds while avoiding repeating any falsified mechanisms.\n"
+        )
+
+        self.goal = self.current.research_goal or ResearchGoal(
+            goal_id=f"goal-{self.current.run_id}",
+            description=f"Autonomous research for '{self.current.research_topic}'",
+            target_universe=self.target_univ,
+            target_region=self.target_reg,
+        )
+
+        self.client = self.llm_client
+        if (
+            self.client is None
+            and self.current.adapter_mode != "fixture"
+            and os.environ.get("VECTOR_STORE_PATH") != ":memory:"
+        ):
+            try:
+                self.settings = Settings()
+                if self.settings.llm_base_url or self.settings.llm_api_key:
+                    self.client = OpenAICompatibleClient(self.settings)
+            except Exception as exc:
+                logger.debug(
+                    "Could not initialize default LLM client for hypothesis formulation: %s",
+                    exc,
+                )
+                self.client = None
+
+        self.allocation_categories = [
+            re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+            for category in (
+                self.allocation_contract.get("target_categories", []) or []
+            )
+            if str(category).strip()
+        ]
+        self.current_categories = [
+            re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
+            for category in (
+                getattr(self.current.current_hypothesis, "target_categories", []) or []
+            )
+            if str(category).strip()
+        ]
+        self.allocation_mismatch = bool(
+            self.allocation_categories
+            and self.current_categories
+            and not (set(self.current_categories) & set(self.allocation_categories))
+        )
+
+        # If previous hypothesis was abandoned/rejected or new hypothesis requested
+        self.is_pivot = (
+            self.current.research_decision
+            in {
+                ExperimentDecision.NEW_HYPOTHESIS,
+                getattr(ExperimentDecision, "PIVOT", "PIVOT"),
+                getattr(ResearchDecision, "PIVOT", "PIVOT"),
+                "PIVOT",
+                "NEW_HYPOTHESIS",
+            }
+            or (
+                self.current.current_hypothesis is not None
+                and self.current.current_hypothesis.status
+                in {
+                    HypothesisStatus.REJECTED,
+                    HypothesisStatus.ABANDONED,
+                }
+            )
+            or self.allocation_mismatch
+        )
+        if self.is_pivot:
+            self.next_hyp = None
+            if self.client is not None and hasattr(self.client, "complete_json"):
+                # Prior falsified hypothesis details
+                self.prev_hyp = self.current.current_hypothesis
+                if self.prev_hyp is None and self.current.hypotheses:
+                    self.prev_hyp = self.current.hypotheses[-1]
+
+                self.prev_statement = (
+                    self.prev_hyp.statement
+                    if self.prev_hyp
+                    else (self.current_packet.hypothesis or "N/A")
+                )
+                self.prev_mechanism = (
+                    (
+                        self.prev_hyp.mechanism
+                        or getattr(self.prev_hyp, "rationale", "")
+                        or ""
+                    )
+                    if self.prev_hyp
+                    else (self.current_packet.mechanism or "N/A")
+                ) or "N/A"
+                self.prev_criteria_list: list[str] = []
+                if self.prev_hyp and self.prev_hyp.falsification_criteria:
+                    for c in self.prev_hyp.falsification_criteria:
+                        self.prev_criteria_list.append(
+                            f"{c.metric} {c.operator} {c.threshold}"
+                        )
+                elif self.current_packet.falsification_criteria:
+                    for c in self.current_packet.falsification_criteria:
+                        self.prev_criteria_list.append(
+                            f"{c.metric} {c.operator} {c.threshold}"
+                        )
+                self.prev_criteria_str = (
+                    ", ".join(self.prev_criteria_list)
+                    if self.prev_criteria_list
+                    else (
+                        "No prior falsification criteria available; active policy thresholds are "
+                        f"min_sharpe={self.evaluation_policy.min_sharpe}, "
+                        f"max_turnover={self.evaluation_policy.max_turnover}."
+                    )
+                )
+                self.all_available_catalog_intents = _catalog_backed_intents(
+                    self.current.catalog,
+                    list(FieldIntentMapper._approved_proxy_names.keys())
+                    + [
+                        "returns",
+                        "volume",
+                        "adv20",
+                        "vwap",
+                        "close",
+                        "ebitda",
+                        "net_income",
+                        "sales",
+                        "equity",
+                        "assets",
+                        "working_capital",
+                        "target_price",
+                        "eps_estimate_value",
+                        "sales_estimate_average",
+                        "sentiment",
+                    ],
+                )
+                self.pivot_catalog_intents = _catalog_backed_intents(
+                    self.current.catalog,
+                    list(getattr(self.current_packet, "conditioning", []) or [])
+                    + self.all_available_catalog_intents,
+                )
+
+                self.system_prompt = (
+                    "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
+                    "economically grounded, falsifiable market hypotheses.\n"
+                    "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
+                    "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+                    "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
+                    "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
+                    "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
+                    f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(self.prompt_catalog_categories)}\n"
+                    "SUPPORTED ALPHA CAPABILITIES: Analyst Consensus Estimates & Revisions, Point-in-time Corporate Fundamentals, "
+                    "Intraday/Interday Price-Volume & Range Volatilities, News Sentiment & Event Shocks, Options Implied Volatility & Skew.\n"
+                    "EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on 13F Institutional Ownership, Insider Buying/Selling, "
+                    "Pure Macroeconomic Series (e.g. T10Y2Y as single-stock matrices), or Securities Lending Borrow Fees.\n"
+                    "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
+                    "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
+                    "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
+                    "relevant dataset categories chosen strictly from the available platform dataset categories list above, "
+                    "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
+                    f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(self.pivot_catalog_intents) or 'unspecified'}.\n"
+                    "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
+                    "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
+                    "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
+                    "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, target_field_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
+                    "VECTOR RETRIEVAL DIRECTIVE: Provide target_field_descriptions with 3 to 5 precise English descriptions. ATOMIC VARIABLE PRINCIPLE: Each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions ('and', 'alongside', 'as well as') into a single compound description item.\n"
+                    "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
+                    "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
+                    "You MUST select target_categories ONLY from the available platform dataset categories list above. "
+                    "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
+                    f"UNIVERSE PARITY MANDATE: All hypotheses must target cross-sectional equity alphas strictly for the active universe ({self.prompt_target_univ}). "
+                    f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when active universe is {self.prompt_target_univ})."
+                )
+                self.diag_feedback_lines = []
+                if self.current.reflection_directives:
+                    self.diag_feedback_lines.append(
+                        f"- Reflection Directives: {', '.join(str(d) for d in self.current.reflection_directives)}"
+                    )
+                if self.current.diagnostic_culprits:
+                    self.diag_feedback_lines.append(
+                        f"- Diagnostic Culprits: {', '.join(str(c) for c in self.current.diagnostic_culprits)}"
+                    )
+                if self.current.failure_context:
+                    self.fc_val = (
+                        self.current.failure_context.model_dump_json()
+                        if hasattr(self.current.failure_context, "model_dump_json")
+                        else str(self.current.failure_context)
+                    )
+                    self.diag_feedback_lines.append(f"- Failure Context: {self.fc_val}")
+                if self.current.excluded_field_names:
+                    self.diag_feedback_lines.append(
+                        f"- Excluded Fields: {', '.join(str(f) for f in self.current.excluded_field_names)}"
+                    )
+                self.diag_feedback_str = (
+                    ("\n" + "\n".join(self.diag_feedback_lines))
+                    if self.diag_feedback_lines
+                    else ""
+                )
+
+                self.claims_context = ""
+                if self.current_packet and self.current_packet.claims:
+                    self.rendered_claims = []
+                    for self.claim_item in self.current_packet.claims[:5]:
+                        self.c_id = (
+                            getattr(self.claim_item, "claim_id", "")
+                            or getattr(self.claim_item, "id", "")
+                            or "claim"
+                        )
+                        self.c_text = (
+                            getattr(self.claim_item, "text", "")
+                            or getattr(self.claim_item, "statement", "")
+                            or ""
+                        )
+                        if self.c_text:
+                            self.rendered_claims.append(
+                                f"- [{self.c_id}] {self.c_text}"
+                            )
+                    if self.rendered_claims:
+                        self.claims_context = (
+                            "ACADEMIC / EXTERNAL RESEARCH CLAIMS:\n"
+                            + "\n".join(self.rendered_claims)
+                            + "\n\n"
+                        )
+                elif self.current_packet and getattr(
+                    self.current_packet, "summary", None
+                ):
+                    self.claims_context = f"RESEARCH SUMMARY: {getattr(self.current_packet, 'summary', '')}\n\n"
+
+                self.user_prompt = (
+                    f"Target Universe: {self.prompt_target_univ} ({self.prompt_target_reg})\n"
+                    f"{self.claims_context}"
+                    f"{self.allocation_context}"
+                    f"{self.policy_context}\n"
+                    f"{self.historical_memory_context}"
+                    f"Available Platform Categories: {', '.join(self.prompt_catalog_categories)}\n\n"
+                    f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
+                    f"- Statement: {_clean_boundary_truncate(self.prev_statement, 400)}\n"
+                    f"- Mechanism: {_clean_boundary_truncate(self.prev_mechanism, 400)}\n"
+                    f"- Falsification Criteria: {self.prev_criteria_str}"
+                    f"{self.diag_feedback_str}\n\n"
+                    f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
+                    f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism that resolves prior failure modes "
+                    f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets across the available platform categories).\n\n"
+                )
+                self.pivot_formulation: HypothesisFormulation | None = None
+                try:
+                    self.raw_pivot = HypothesisBatchTask().execute_with_fallback(
+                        self.client,
+                        HypothesisInput(
+                            target_universe=self.prompt_target_univ,
+                            target_region=self.prompt_target_reg,
+                            target_holding_horizon_days=getattr(
+                                self.current_packet, "holding_horizon_days", 20
+                            )
+                            or 20,
+                            custom_system_prompt=self.system_prompt,
+                            custom_user_prompt=self.user_prompt,
+                            is_pivot=True,
+                        ),
+                        metadata=self.hypothesis_llm_metadata,
+                    )
+                except Exception as exc:
+                    logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
+                    self.raw_pivot = None
+
+                self.extra_formulations: list[HypothesisFormulation] = []
+                if (
+                    isinstance(self.raw_pivot, ResearchHypothesisBatch)
+                    and self.raw_pivot.hypotheses
+                ):
+                    self.pivot_formulation = self.raw_pivot.hypotheses[0]
+                    self.extra_formulations = self.raw_pivot.hypotheses[1:]
+                elif isinstance(self.raw_pivot, HypothesisFormulation):
+                    self.pivot_formulation = self.raw_pivot
+
+                if self.pivot_formulation is not None:
+                    try:
+                        self.pivot_formulation = _ensure_horizon_change_reason(
+                            self.pivot_formulation, self.current_packet
+                        )
+                        self.pivot_formulation = normalize_hypothesis_formulation(
+                            self.pivot_formulation,
+                            build_evidence_dossier(self.current_packet),
+                            target_universe=self.prompt_target_univ,
+                        )
+                        self.pivot_formulation = _reconcile_formulation_intents(
+                            self.pivot_formulation, self.current.catalog
+                        )
+                    except ValueError as exc:
+                        logger.warning(
+                            "LLM hypothesis pivot proposal rejected: %s", exc
+                        )
+                        self.pivot_formulation = None
+
+                for self.extra_f in self.extra_formulations:
+                    try:
+                        self.extra_f = _ensure_horizon_change_reason(
+                            self.extra_f, self.current_packet
+                        )
+                        self.norm_extra = normalize_hypothesis_formulation(
+                            self.extra_f,
+                            build_evidence_dossier(self.current_packet),
+                            target_universe=self.prompt_target_univ,
+                        )
+                        self.norm_extra = _reconcile_formulation_intents(
+                            self.norm_extra, self.current.catalog
+                        )
+                        self.extra_h, self._ = _build_hypothesis_from_formulation(
+                            self.norm_extra,
+                            goal_id=self.goal.goal_id,
+                            packet=self.current_packet,
+                            tags=["llm_formulated_hypothesis"],
+                            policy=self.current.evaluation_policy
+                            or self.current.policy,
+                            valid_categories=self.valid_catalog_categories,
+                            allow_active=self.current_packet.sufficient_for_promotion,
+                        )
+                        self.extra_hypotheses_to_enqueue.append(
+                            self.extra_h.model_dump(mode="json")
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Failed to process extra LLM formulation: %s", exc
+                        )
+
+                if self.pivot_formulation is not None:
+                    self.next_hyp, self.updated_packet = (
+                        _build_hypothesis_from_formulation(
+                            self.pivot_formulation,
+                            goal_id=self.goal.goal_id,
+                            packet=self.current_packet,
+                            tags=[
+                                "llm_formulated_hypothesis",
+                                *(
+                                    ["llm_pivoted_hypothesis"]
+                                    if self.is_pivot
+                                    else ["initial_hypothesis"]
+                                ),
+                                *(
+                                    ["autonomous_opportunity"]
+                                    if self.current.research_allocation
+                                    and self.current.research_allocation.action
+                                    == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+                                    else []
+                                ),
+                            ],
+                            policy=self.current.evaluation_policy
+                            or self.current.policy,
+                            valid_categories=self.valid_catalog_categories,
+                            allow_active=self.current_packet.sufficient_for_promotion,
+                        )
+                    )
+                    self.llm_formulation_succeeded = True
+                    self.current_packet = self.updated_packet
+                    self.current = self.current.model_copy(
+                        update={"research_packet": self.updated_packet}
+                    )
+
+            if self.next_hyp is None:
+                # Look for proposed hypothesis in current.hypotheses or hypothesis_queue
+                if self.current.hypothesis_queue:
+                    self.queue_item = self.current.hypothesis_queue[0]
+                    self.extra_hypotheses_to_enqueue = list(
+                        self.current.hypothesis_queue[1:]
+                    )
+                    try:
+                        if isinstance(self.queue_item, dict):
+                            self.next_hyp = ResearchHypothesis.model_validate(
+                                self.queue_item
+                            )
+                        elif isinstance(self.queue_item, ResearchHypothesis):
+                            self.next_hyp = self.queue_item
+                    except Exception:
+                        self.next_hyp = None
+                if self.next_hyp is None:
+                    self.next_hyp = next(
+                        (
+                            h
+                            for h in self.current.hypotheses
+                            if h.status == HypothesisStatus.PROPOSED
+                        ),
+                        None,
+                    )
+
+                self.target_cats_source = list(
+                    getattr(self.current_packet, "target_categories", []) or []
+                )
+                self.target_kws_source = list(
+                    getattr(self.current_packet, "target_field_keywords", []) or []
+                )
+                self.target_descs_source = list(
+                    getattr(self.current_packet, "target_data_descriptions", []) or []
+                )
+
+                if self.next_hyp is None:
+                    self.fallback_claim = _fallback_packet_claim(self.current_packet)
+                    self.existing_stmts = {
+                        h.statement.strip().lower()
+                        for h in self.current.hypotheses
+                        if getattr(h, "statement", None)
+                    }
+                    self.pkt_hyp_clean = (
+                        (self.current_packet.hypothesis or "").strip().lower()
+                    )
+                    if (
+                        self.current_packet.hypothesis
+                        and not self.is_pivot
+                        and self.pkt_hyp_clean not in self.existing_stmts
+                    ):
+                        self.sanitized_title = "Research Packet Hypothesis"
+                        self.sanitized_stmt = self.current_packet.hypothesis
+                    else:
+                        self.claim_text = (
+                            self.fallback_claim.text
+                            if self.fallback_claim
+                            else (
+                                self.current_packet.hypothesis or "Default hypothesis"
+                            )
+                        )
+                        self.sanitized_title, self.sanitized_stmt = (
+                            _sanitize_fallback_hypothesis_statement(self.claim_text)
+                        )
+                        if self.sanitized_stmt.strip().lower() in self.existing_stmts:
+                            self.sanitized_stmt = (
+                                f"{self.sanitized_stmt} (Orthogonal variant {len(self.current.hypotheses) + 1} "
+                                "addressing cross-sectional concentration)"
+                            )
+                    self.hyp_id = f"hyp-{hashlib.sha256(f'{self.sanitized_stmt}-{len(self.current.hypotheses)}'.encode()).hexdigest()[:12]}"
+                    self.raw_fallback_intents = list(
+                        self.current_packet.target_intents
+                        or self.current_packet.conditioning
+                    )
+                    if not self.raw_fallback_intents:
+                        self.raw_fallback_intents = list(
+                            getattr(self.current_packet, "target_field_keywords", [])
+                            or []
+                        )
+                    self.fallback_intents = _fallback_intents_for_packet(
+                        self.current.catalog,
+                        self.raw_fallback_intents,
+                    )
+                    self.claim_ids_set = {
+                        claim.claim_id for claim in self.current_packet.claims
+                    }
+                    self.fallback_claim_ids = [
+                        claim_id
+                        for claim_id in self.current_packet.supporting_claim_ids
+                        if claim_id in self.claim_ids_set
+                    ]
+                    if not self.fallback_claim_ids:
+                        if self.fallback_claim:
+                            self.fallback_claim_ids = [self.fallback_claim.claim_id]
+                        elif self.current_packet.claims:
+                            self.fallback_claim_ids = [
+                                self.current_packet.claims[0].claim_id
+                            ]
+                        else:
+                            self.fallback_claim_ids = list(
+                                self.current_packet.supporting_claim_ids
+                            )
+                    self.next_hyp = ResearchHypothesis(
+                        hypothesis_id=self.hyp_id,
+                        packet_id=self.current_packet.packet_id,
+                        goal_id=self.goal.goal_id,
+                        title=self.sanitized_title,
+                        statement=self.sanitized_stmt,
+                        status=(
+                            HypothesisStatus.ACTIVE
+                            if self.current_packet.has_falsifiable_contract
+                            else HypothesisStatus.EXPLORATION_ONLY
+                        ),
+                        lineage_id=self.hyp_id,
+                        context_snapshot_hash=self.hypothesis_context_hash,
+                        mechanism=self.current_packet.mechanism,
+                        expected_direction=self.current_packet.expected_direction,
+                        horizon=self.current_packet.horizon,
+                        conditioning=list(self.current_packet.conditioning),
+                        falsification_criteria=list(
+                            self.current_packet.falsification_criteria
+                        ),
+                        provenance_refs=list(self.current_packet.provenance_refs),
+                        target_categories=self.target_cats_source,
+                        target_field_keywords=self.target_kws_source,
+                        target_data_descriptions=self.target_descs_source,
+                        supporting_claim_ids=self.fallback_claim_ids,
+                        target_intents=self.fallback_intents[:8],
+                        tags=["pivoted_hypothesis"],
+                    )
+                else:
+                    self.hyp_cats = list(
+                        getattr(self.next_hyp, "target_categories", [])
+                        or self.target_cats_source
+                    )
+                    self.hyp_kws = list(
+                        getattr(self.next_hyp, "target_field_keywords", [])
+                        or self.target_kws_source
+                    )
+                    self.hyp_descs = list(
+                        getattr(self.next_hyp, "target_data_descriptions", [])
+                        or self.target_descs_source
+                    )
+                    self.next_hyp = self.next_hyp.model_copy(
+                        update={
+                            "status": (
+                                HypothesisStatus.ACTIVE
+                                if self.current_packet.has_falsifiable_contract
+                                else HypothesisStatus.EXPLORATION_ONLY
+                            ),
+                            "target_categories": self.hyp_cats,
+                            "target_field_keywords": self.hyp_kws,
+                            "target_data_descriptions": self.hyp_descs,
+                        }
+                    )
+                if self.allocation_contract:
+                    self.next_hyp = _align_hypothesis_to_allocation(
+                        self.next_hyp,
+                        catalog=self.current.catalog,
+                        allocation=self.allocation_contract,
+                    )
+                self.hyp = self.next_hyp
+                self.active_target_cats = list(
+                    getattr(self.hyp, "target_categories", [])
+                    or self.target_cats_source
+                )
+                self.active_target_kws = list(
+                    getattr(self.hyp, "target_field_keywords", [])
+                    or self.target_kws_source
+                )
+                self.active_target_descs = list(
+                    getattr(self.hyp, "target_data_descriptions", [])
+                    or self.target_descs_source
+                )
+                self.updated_packet = self.current_packet.model_copy(
+                    update={
+                        "hypothesis": self.next_hyp.statement[:8192],
+                        "mechanism": self.next_hyp.mechanism,
+                        "expected_direction": self.next_hyp.expected_direction,
+                        "horizon": self.next_hyp.horizon,
+                        "conditioning": list(self.next_hyp.conditioning)[:64],
+                        "falsification_criteria": list(
+                            self.next_hyp.falsification_criteria
+                        ),
+                        "target_categories": self.active_target_cats[:16],
+                        "target_field_keywords": self.active_target_kws[:32],
+                        "target_data_descriptions": self.active_target_descs[:16],
+                        "supporting_claim_ids": list(
+                            self.next_hyp.supporting_claim_ids
+                        ),
+                        "target_intents": list(self.next_hyp.target_intents)[:8],
+                    }
+                )
+                self.current_packet = self.updated_packet
+                self.current = self.current.model_copy(
+                    update={"research_packet": self.updated_packet}
+                )
+            else:
+                self.hyp = self.next_hyp
+        else:
+            if self.current.current_hypothesis is not None:
+                self.hyp = self.current.current_hypothesis
+                if self.allocation_contract:
+                    self.hyp = _align_hypothesis_to_allocation(
+                        self.hyp,
+                        catalog=self.current.catalog,
+                        allocation=self.allocation_contract,
+                    )
+                self.target_cats = list(
+                    getattr(self.hyp, "target_categories", [])
+                    or getattr(self.current_packet, "target_categories", [])
+                    or []
+                )
+                self.target_kws = list(
+                    getattr(self.hyp, "target_field_keywords", [])
+                    or getattr(self.current_packet, "target_field_keywords", [])
+                    or []
+                )
+                self.target_descs = list(
+                    getattr(self.hyp, "target_data_descriptions", [])
+                    or getattr(self.current_packet, "target_data_descriptions", [])
+                    or []
+                )
+                if not self.target_descs:
+                    if getattr(self.hyp, "mechanism", None):
+                        self.target_descs = [str(self.hyp.mechanism)[:256]]
+                    elif getattr(self.hyp, "statement", None):
+                        self.target_descs = [str(self.hyp.statement)[:256]]
+                if (
+                    (
+                        not getattr(self.hyp, "target_categories", None)
+                        and self.target_cats
+                    )
+                    or (
+                        not getattr(self.hyp, "target_field_keywords", None)
+                        and self.target_kws
+                    )
+                    or (
+                        not getattr(self.hyp, "target_data_descriptions", None)
+                        and self.target_descs
+                    )
+                ):
+                    self.hyp = self.hyp.model_copy(
+                        update={
+                            "target_categories": self.target_cats,
+                            "target_field_keywords": self.target_kws,
+                            "target_data_descriptions": self.target_descs,
+                        }
+                    )
+                self.updated_packet = self.current_packet.model_copy(
+                    update={
+                        "hypothesis": self.hyp.statement[:8192],
+                        "mechanism": self.hyp.mechanism,
+                        "expected_direction": self.hyp.expected_direction,
+                        "horizon": self.hyp.horizon,
+                        "conditioning": list(self.hyp.conditioning)[:64],
+                        "falsification_criteria": list(self.hyp.falsification_criteria),
+                        "target_categories": self.target_cats[:16],
+                        "target_field_keywords": self.target_kws[:32],
+                        "target_data_descriptions": self.target_descs[:16],
+                    }
+                )
+                self.current_packet = self.updated_packet
+                self.current = self.current.model_copy(
+                    update={"research_packet": self.updated_packet}
+                )
+            else:
+                self.formulation: HypothesisFormulation | None = None
+                self.can_call_llm = (
+                    self.client is not None
+                    and hasattr(self.client, "complete_json")
+                    and self.current_packet.has_falsifiable_contract
+                )
+                if self.can_call_llm and self.client is not None:
+                    self.packet = self.current_packet
+                    self.anomaly_name = (
+                        self.packet.hypothesis_payload.anomaly_name
+                        if self.packet.hypothesis_payload
+                        and self.packet.hypothesis_payload.anomaly_name
+                        else (
+                            self.packet.title
+                            if self.packet.title
+                            else truncate_at_sentence_boundary(
+                                self.packet.hypothesis, max_chars=256
+                            )
+                        )
+                    )
+                    self.dossier = build_evidence_dossier(self.packet)
+                    self.claims_summary = self.dossier.render()
+                    self.catalog_backed_intents = _catalog_backed_intents(
+                        self.current.catalog,
+                        list(self.dossier.data_intents)
+                        + list(FieldIntentMapper._approved_proxy_names.keys()),
+                    )
+
+                    self.existing_hyp_texts: list[str] = []
+                    for h in self.current.hypotheses:
+                        self.stmt = getattr(h, "statement", "") or ""
+                        if (
+                            str(self.stmt)
+                            .strip()
+                            .lower()
+                            .startswith("historical experiment hypothesis lineage")
+                        ):
+                            continue
+                        self.txt = (
+                            f"'{h.title}': {h.statement}" if h.title else h.statement
+                        )
+                        if self.txt and self.txt not in self.existing_hyp_texts:
+                            self.existing_hyp_texts.append(self.txt)
+
+                    if self.memory_payload:
+                        try:
+                            self.mem = _research_memory_from_payload(
+                                self.memory_payload
+                            )
+                            for h in getattr(self.mem, "hypotheses", []):
+                                self.stmt = getattr(h, "statement", "") or ""
+                                if (
+                                    str(self.stmt)
+                                    .strip()
+                                    .lower()
+                                    .startswith(
+                                        "historical experiment hypothesis lineage"
+                                    )
+                                ):
+                                    continue
+                                self.txt = (
+                                    f"'{h.title}': {h.statement}"
+                                    if h.title
+                                    else h.statement
+                                )
+                                if self.txt and self.txt not in self.existing_hyp_texts:
+                                    self.existing_hyp_texts.append(self.txt)
+                        except Exception:
+                            logger.debug(
+                                "Suppressed exception in _hypothesis_agent()",
+                                exc_info=True,
+                            )
+                            pass
+
+                    self.prior_hyp_context = ""
+                    if self.existing_hyp_texts:
+                        self.hyp_list_str = "\n".join(
+                            [
+                                f"- {_clean_boundary_truncate(h, 400)}"
+                                for h in self.existing_hyp_texts[-10:]
+                            ]
+                        )
+                        self.prior_hyp_context = f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{self.hyp_list_str}\n"
+
+                    self.system_prompt = (
+                        "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
+                        "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+                        "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
+                        "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
+                        "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
+                        "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
+                        "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
+                        f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {self.prompt_target_univ} ({self.prompt_target_reg}). "
+                        f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when targeting {self.prompt_target_univ}). "
+                        f"Available dataset categories: {', '.join(self.prompt_catalog_categories)}. "
+                        "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
+                        "Do not use pure macro series as single-stock features. "
+                        "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
+                        "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
+                        "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
+                        "target_categories, assumptions. "
+                        "expected_direction must be exactly positive, negative, or null. "
+                        "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
+                        "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
+                        "ATOMIC VARIABLE PRINCIPLE: In target_data_descriptions, each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions into a single compound description item. "
+                        "Prefer a distinct and orthogonal mechanism to prior hypotheses."
+                    )
+
+                    self.user_prompt = (
+                        f"Research Topic / Anomaly: {sanitize_english_context(self.anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
+                        f"{self.allocation_context}"
+                        f"{self.historical_memory_context}"
+                        f"Catalog-backed intent choices: {', '.join(self.catalog_backed_intents) if self.catalog_backed_intents else 'unspecified'}\n\n"
+                        f"Evidence Dossier (use exact source claim IDs; justify any source-horizon change with horizon_change_reason): {self.claims_summary}\n"
+                        f"{self.policy_context}\n"
+                        f"{self.prior_hyp_context}"
+                        "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
+                    )
+                    try:
+                        self.batch_res = HypothesisBatchTask().execute_with_fallback(
+                            self.client,
+                            HypothesisInput(
+                                target_universe=self.prompt_target_univ,
+                                target_region=self.prompt_target_reg,
+                                target_holding_horizon_days=getattr(
+                                    self.current_packet, "holding_horizon_days", 20
+                                )
+                                or 20,
+                                custom_system_prompt=self.system_prompt,
+                                custom_user_prompt=self.user_prompt,
+                                is_pivot=False,
+                            ),
+                            metadata=self.hypothesis_llm_metadata,
+                        )
+                        if (
+                            isinstance(self.batch_res, ResearchHypothesisBatch)
+                            and self.batch_res.hypotheses
+                        ):
+                            self.formulation = self.batch_res.hypotheses[0]
+                            for self.extra_f in self.batch_res.hypotheses[1:]:
+                                try:
+                                    self.extra_f = _ensure_horizon_change_reason(
+                                        self.extra_f, self.current_packet
+                                    )
+                                    self.norm_extra = normalize_hypothesis_formulation(
+                                        self.extra_f,
+                                        build_evidence_dossier(self.current_packet),
+                                        target_universe=self.prompt_target_univ,
+                                    )
+                                    self.norm_extra = _reconcile_formulation_intents(
+                                        self.norm_extra, self.current.catalog
+                                    )
+                                    self.extra_h, self._ = (
+                                        _build_hypothesis_from_formulation(
+                                            self.norm_extra,
+                                            goal_id=self.goal.goal_id,
+                                            packet=self.current_packet,
+                                            tags=[
+                                                "llm_formulated_hypothesis",
+                                            ],
+                                            policy=self.current.evaluation_policy
+                                            or self.current.policy,
+                                            valid_categories=self.valid_catalog_categories,
+                                            allow_active=self.current_packet.sufficient_for_promotion,
+                                        )
+                                    )
+                                    if (
+                                        not self.extra_h.supporting_claim_ids
+                                        and self.current_packet.claims
+                                    ):
+                                        self.extra_claim_ids = [
+                                            c.claim_id
+                                            for c in self.current_packet.claims
+                                        ]
+                                        self.extra_h = self.extra_h.model_copy(
+                                            update={
+                                                "supporting_claim_ids": self.extra_claim_ids
+                                            }
+                                        )
+                                    self.extra_hypotheses_to_enqueue.append(
+                                        self.extra_h.model_dump(mode="json")
+                                    )
+                                except Exception as exc:
+                                    logger.warning(
+                                        "Failed to enqueue extra formulation: %s", exc
+                                    )
+                        elif isinstance(self.batch_res, HypothesisFormulation):
+                            self.formulation = self.batch_res
+                    except Exception as exc:
+                        logger.warning(
+                            "LLM hypothesis formulation failed; falling back to packet scaffolding: %s",
+                            exc,
+                        )
+                        self.formulation = None
+
+                if self.formulation is not None:
+                    try:
+                        self.formulation = _ensure_horizon_change_reason(
+                            self.formulation, self.current_packet
+                        )
+                        self.formulation = normalize_hypothesis_formulation(
+                            self.formulation,
+                            build_evidence_dossier(self.current_packet),
+                            target_universe=self.prompt_target_univ,
+                        )
+                        self.formulation = _reconcile_formulation_intents(
+                            self.formulation, self.current.catalog
+                        )
+                    except ValueError as exc:
+                        logger.warning("LLM hypothesis proposal rejected: %s", exc)
+                        self.formulation = None
+
+                # Novel LLM hypothesis formulations are prioritized to preserve creative research exploration
+                if self.formulation is not None:
+                    self.hyp, self.updated_packet = _build_hypothesis_from_formulation(
+                        self.formulation,
+                        goal_id=self.goal.goal_id,
+                        packet=self.current_packet,
+                        tags=[
+                            "llm_formulated_hypothesis",
+                            "initial_hypothesis",
+                        ],
+                        policy=self.current.evaluation_policy or self.current.policy,
+                        valid_categories=self.valid_catalog_categories,
+                        allow_active=self.current_packet.sufficient_for_promotion,
+                    )
+                    if self.allocation_contract:
+                        self.hyp = _align_hypothesis_to_allocation(
+                            self.hyp,
+                            catalog=self.current.catalog,
+                            allocation=self.allocation_contract,
+                        )
+                        self.updated_packet = self.updated_packet.model_copy(
+                            update={
+                                "target_categories": list(self.hyp.target_categories)[
+                                    :16
+                                ],
+                                "target_field_keywords": list(
+                                    self.hyp.target_field_keywords
+                                )[:32],
+                                "target_intents": list(self.hyp.target_intents)[:8],
+                            }
+                        )
+                    self.llm_formulation_succeeded = True
+                    self.current_packet = self.updated_packet
+                    self.current = self.current.model_copy(
+                        update={"research_packet": self.updated_packet}
+                    )
+                else:
+                    self.statement = self.current_packet.hypothesis
+                    self.hyp_id = f"hyp-{hashlib.sha256(self.statement.encode()).hexdigest()[:12]}"
+                    self.raw_fallback_intents = list(
+                        self.current_packet.target_intents
+                        or self.current_packet.conditioning
+                    )
+                    if not self.raw_fallback_intents:
+                        self.raw_fallback_intents = list(
+                            getattr(self.current_packet, "target_field_keywords", [])
+                            or []
+                        )
+                    self.fallback_intents = _fallback_intents_for_packet(
+                        self.current.catalog,
+                        self.raw_fallback_intents,
+                    )
+                    self.fallback_claim = _fallback_packet_claim(self.current_packet)
+                    self.claim_ids_set = {
+                        claim.claim_id for claim in self.current_packet.claims
+                    }
+                    self.fallback_claim_ids = [
+                        claim_id
+                        for claim_id in self.current_packet.supporting_claim_ids
+                        if claim_id in self.claim_ids_set
+                    ] or [self.fallback_claim.claim_id]
+                    self.target_cats = list(
+                        getattr(self.current_packet, "target_categories", []) or []
+                    )
+                    self.target_kws = list(
+                        getattr(self.current_packet, "target_field_keywords", []) or []
+                    )
+                    if self.valid_catalog_categories:
+                        self.target_cats = _retain_supported_target_categories(
+                            self.target_cats, self.valid_catalog_categories
+                        )
+                    self.hyp = ResearchHypothesis(
+                        hypothesis_id=self.hyp_id,
+                        packet_id=self.current_packet.packet_id,
+                        goal_id=self.goal.goal_id,
+                        title=self.statement[:60],
+                        statement=self.statement,
+                        status=(
+                            HypothesisStatus.ACTIVE
+                            if self.current_packet.has_falsifiable_contract
+                            and self.current_packet.sufficient_for_promotion
+                            and self.llm_formulation_succeeded
+                            else HypothesisStatus.EXPLORATION_ONLY
+                        ),
+                        mechanism=self.current_packet.mechanism,
+                        expected_direction=self.current_packet.expected_direction,
+                        horizon=self.current_packet.horizon,
+                        conditioning=list(self.current_packet.conditioning),
+                        falsification_criteria=list(
+                            self.current_packet.falsification_criteria
+                        ),
+                        provenance_refs=list(self.current_packet.provenance_refs),
+                        target_categories=self.target_cats,
+                        target_field_keywords=self.target_kws,
+                        supporting_claim_ids=self.fallback_claim_ids,
+                        target_intents=self.fallback_intents,
+                        lineage_id=self.hyp_id,
+                        context_snapshot_hash=self.hypothesis_context_hash,
+                        tags=["initial_hypothesis"],
+                    )
+                    if self.allocation_contract:
+                        self.hyp = _align_hypothesis_to_allocation(
+                            self.hyp,
+                            catalog=self.current.catalog,
+                            allocation=self.allocation_contract,
+                        )
+                        self.target_cats = list(self.hyp.target_categories)
+                        self.target_kws = list(self.hyp.target_field_keywords)
+                        self.fallback_intents = list(self.hyp.target_intents)
+                    self.updated_packet = self.current_packet.model_copy(
+                        update={
+                            "target_categories": self.target_cats[:16],
+                            "target_field_keywords": self.target_kws[:32],
+                            "supporting_claim_ids": self.fallback_claim_ids,
+                            "target_intents": self.fallback_intents,
+                        }
+                    )
+                self.current_packet = self.updated_packet
+                self.current = self.current.model_copy(
+                    update={"research_packet": self.updated_packet}
+                )
+
+        # Rebind once more at the branch boundary. This covers model-generated,
+        # proposed, and fallback hypotheses alike, including NEW_HYPOTHESIS loops.
+        if self.allocation_contract:
+            self.hyp = _align_hypothesis_to_allocation(
+                self.hyp,
+                catalog=self.current.catalog,
+                allocation=self.allocation_contract,
+            )
+            self.updated_packet = self.updated_packet.model_copy(
+                update={
+                    "target_categories": list(self.hyp.target_categories)[:16],
+                    "target_field_keywords": list(self.hyp.target_field_keywords)[:32],
+                    "target_intents": list(self.hyp.target_intents)[:8],
+                }
+            )
+
+        self.hyp = _scope_hypothesis_to_run(
+            self.hyp,
+            run_id=self.current.run_id,
+            iteration_id=self.current.iteration_id,
+            packet_id=self.current_packet.packet_id,
+        )
+
+        # The packet is the durable evidence envelope for the active hypothesis.
+        # Keep its identity synchronized after fallback/opportunity pivots so the
+        # card parity gate cannot compare a new hypothesis with the prior packet.
+        self.updated_packet = self.updated_packet.model_copy(
+            update={
+                "hypothesis_id": self.hyp.hypothesis_id,
+                "lineage_id": self.hyp.lineage_id or self.hyp.hypothesis_id,
+                "context_snapshot_hash": (
+                    self.hyp.context_snapshot_hash
+                    or self.updated_packet.context_snapshot_hash
+                    or self.hypothesis_context_hash
+                ),
+                "supporting_claim_ids": (
+                    list(self.hyp.supporting_claim_ids)
+                    if self.hyp.supporting_claim_ids
+                    else list(self.updated_packet.supporting_claim_ids)
+                ),
+                "target_intents": (
+                    list(self.hyp.target_intents)
+                    if self.hyp.target_intents
+                    else list(self.updated_packet.target_intents)
+                ),
+                "target_categories": list(self.hyp.target_categories)[:16],
+                "target_field_keywords": list(self.hyp.target_field_keywords)[:32],
+            }
+        )
+
+        if (
+            not self.packet_contract_complete
+            or not self.current_packet.sufficient_for_promotion
+        ):
+            self.hyp = self.hyp.model_copy(
+                update={"status": HypothesisStatus.EXPLORATION_ONLY}
+            )
+
+        # A run-scoped hypothesis/card is a new immutable contract. Do not let a
+        # legacy card hash from a prior hypothesis make the freshly built card
+        # appear divergent during parity validation.
+        self.updated_packet = self.updated_packet.model_copy(update={"card_hash": None})
+        self.hyp = self.hyp.model_copy(update={"card_hash": None})
+
+        self.existing_hyps = [
+            *[
+                h
+                for h in self.current.hypotheses
+                if h.hypothesis_id != self.hyp.hypothesis_id
+            ],
+            self.hyp,
+        ]
+
+        # v2 canonicalization is additive: legacy packet/hypothesis fields remain
+        # persisted, while every downstream node can now bind to one immutable
+        # card hash.  Source transferability is evaluated here so macro context or
+        # unresolved claims cannot silently become stock-level evidence.
+        self.card = CanonicalHypothesisCard.from_hypothesis(
+            self.hyp,
+            packet=self.updated_packet,
+            goal=self.goal,
+            target_region=self.target_reg,
+            target_universe=self.target_univ,
+            target_delay=self.current.simulation_settings.get("delay", "1"),
+        )
+        self.card = _enforce_hypothesis_intent_feasibility(
+            self.card, self.current.catalog
+        )
+        self.source_result = ResearchSourceGate().evaluate(
+            self.card,
+            self.updated_packet,
+            target_universe=self.target_univ,
+        )
+        self.card = set_card_transferability(self.card, self.source_result)
+        self.parity = validate_card_parity(
+            self.card, structured_hypothesis=self.hyp, packet=self.updated_packet
+        )
+        self.updated_packet = self.updated_packet.model_copy(
+            update={"card_hash": self.card.card_hash}
+        )
+        self.hyp = self.hyp.model_copy(update={"card_hash": self.card.card_hash})
+        self.existing_hyps = [
+            *[
+                h
+                for h in self.existing_hyps
+                if h.hypothesis_id != self.hyp.hypothesis_id
+            ],
+            self.hyp,
+        ]
+        self.effective_mode = pipeline_mode_for_run(
+            self.current.run_id, self.current.pipeline_v2_mode
+        )
+
+        self.res_mem = dict(self.memory_payload)
+
+        self.output = _with_event(
+            self.current,
+            "hypothesis_agent",
+            "HYPOTHESIS_ACCEPTED",
+            hypothesis=self.hyp.statement,
+            hypothesis_id=self.hyp.hypothesis_id,
+            hypothesis_status=self.hyp.status.value,
+            contract_complete=self.hyp.has_falsifiable_contract,
+            evidence_eligible=(
+                self.hyp.status == HypothesisStatus.ACTIVE
+                and self.hyp.has_falsifiable_contract
+            ),
+            card_hash=self.card.card_hash,
+            transferability_status=self.card.transferability_status.value,
+            card_parity=self.parity.passed,
+            pipeline_v2_mode=self.effective_mode.value,
+            **(
+                {
+                    "reason": (
+                        "INCOMPLETE_FALSIFIABLE_CONTRACT"
+                        if not self.hyp.has_falsifiable_contract
+                        else "INCOMPLETE_OR_UNVERIFIED_HYPOTHESIS"
+                    )
+                }
+                if self.hyp.status != HypothesisStatus.ACTIVE
+                else {}
+            ),
+        )
+        self.updated_contract = _sync_allocation_contract_with_hypothesis(
+            self.current.allocation_contract,
+            self.hyp,
+            self.updated_packet,
+            catalog=self.current.catalog,
+        )
+        self.output.update(
+            {
+                "research_packet": self.updated_packet.model_dump(mode="json"),
+                "current_hypothesis": self.hyp.model_dump(mode="json"),
+                "hypothesis_card": self.card.model_dump(mode="json"),
+                "pipeline_v2_mode": self.effective_mode.value,
+                "allocation_contract": self.updated_contract,
+                "hypotheses": [h.model_dump(mode="json") for h in self.existing_hyps],
+                "hypothesis_queue": self.extra_hypotheses_to_enqueue,
+                "research_decision": cast(Any, None),
+                "research_memory": self.res_mem,
+                "reflection_directives": [],
+                "diagnostic_culprits": [],
+                "failure_context": (
+                    self.current.failure_context.model_dump(mode="json")
+                    if self.current.failure_context is not None
+                    else None
+                ),
+                "excluded_field_names": [],
+                "quarantined_fields": [],
+            }
+        )
+        if (
+            self.current.workflow_mode == "autonomous"
+            and self.current.adapter_mode == "direct_api"
+        ):
+            self.pending_key = hashlib.sha256(
+                f"{self.current.run_id}:{self.current.iteration_id}:{self.hyp.hypothesis_id}".encode()
+            ).hexdigest()[:12]
+            self.pending_candidate = AlphaCandidate(
+                candidate_id=f"candidate-pending-{self.pending_key}",
+                expression="PENDING_GENERATION",
+                fingerprint=f"pending-{self.pending_key}",
+                hypothesis_id=self.hyp.hypothesis_id,
+                card_hash=self.card.card_hash,
+                plan_id=None,
+            )
+            self.output.update(
+                {
+                    "candidate": self.pending_candidate.model_dump(mode="json"),
+                    "candidate_id": self.pending_candidate.candidate_id,
+                    "candidate_queue": [],
+                    "candidate_batch": [],
+                    "simulation": cast(Any, None),
+                    "simulation_batch": [],
+                    "evaluation": cast(Any, None),
+                    "submission_request": cast(Any, None),
+                    "current_experiment": cast(Any, None),
+                    "next_candidate_queued": False,
+                }
+            )
+        return self.output
+
+
 def _hypothesis_agent(
     state: GraphState,
     *,
     llm_client: Any | None = None,
 ) -> GraphState:
-    current = GraphStateModel.from_state(state)
-    llm_formulation_succeeded = False
-    if current.research_packet is None:
-        output = _with_event(
-            current, "hypothesis_agent", "HYPOTHESIS_BLOCKED", reason="NO_PACKET"
-        )
-        output["status"] = RunStatus.BLOCKED.value
-        return output
-
-    current_packet: ResearchPacket = current.research_packet
-    extra_hypotheses_to_enqueue: list[dict[str, Any]] = []
-
-    # 1. Hypothesis Queue Consumption: pop head item if queue is non-empty
-    if current.hypothesis_queue:
-        queue_item = current.hypothesis_queue[0]
-        remaining_queue = [
-            item
-            if isinstance(item, dict)
-            else (
-                item.model_dump(mode="json")
-                if hasattr(item, "model_dump")
-                else dict(item)
-            )
-            for item in current.hypothesis_queue[1:]
-        ]
-        next_hyp_queued: ResearchHypothesis | None = None
-        try:
-            if isinstance(queue_item, dict):
-                next_hyp_queued = ResearchHypothesis.model_validate(queue_item)
-            elif isinstance(queue_item, ResearchHypothesis):
-                next_hyp_queued = queue_item
-            else:
-                next_hyp_queued = ResearchHypothesis.model_validate(dict(queue_item))
-        except Exception as exc:
-            logger.warning(
-                "Failed to validate hypothesis from hypothesis_queue: %s", exc
-            )
-            next_hyp_queued = None
-
-        # ADR-208: Invalidate stale hypothesis_queue when a fresh ResearchPacket arrives
-        queue_packet_id = (
-            getattr(next_hyp_queued, "packet_id", None)
-            if next_hyp_queued
-            else (queue_item.get("packet_id") if isinstance(queue_item, dict) else None)
-        )
-        if (
-            queue_packet_id
-            and current_packet
-            and queue_packet_id != current_packet.packet_id
-        ):
-            logger.info(
-                "Fresh ResearchPacket '%s' arrived; invalidating stale hypothesis_queue from packet '%s'.",
-                current_packet.packet_id,
-                queue_packet_id,
-            )
-            next_hyp_queued = None
-            current = current.model_copy(update={"hypothesis_queue": []})
-
-        if next_hyp_queued is not None:
-            if current_packet:
-                packet_claim_ids = (
-                    [c.claim_id for c in current_packet.claims]
-                    if current_packet.claims
-                    else list(current_packet.supporting_claim_ids)
-                )
-                if not packet_claim_ids and current_packet.claims:
-                    fallback_c = _fallback_packet_claim(current_packet)
-                    if fallback_c:
-                        packet_claim_ids = [fallback_c.claim_id]
-                valid_claim_ids = set(packet_claim_ids)
-                if packet_claim_ids and (
-                    not next_hyp_queued.supporting_claim_ids
-                    or not any(
-                        cid in valid_claim_ids
-                        for cid in next_hyp_queued.supporting_claim_ids
-                    )
-                ):
-                    next_hyp_queued = next_hyp_queued.model_copy(
-                        update={"supporting_claim_ids": packet_claim_ids[:8]}
-                    )
-            hyp = _scope_hypothesis_to_run(
-                next_hyp_queued,
-                run_id=current.run_id,
-                iteration_id=current.iteration_id,
-                packet_id=current_packet.packet_id,
-            )
-            target_cats = list(
-                getattr(hyp, "target_categories", [])
-                or getattr(current_packet, "target_categories", [])
-                or []
-            )
-            target_kws = list(
-                getattr(hyp, "target_field_keywords", [])
-                or getattr(current_packet, "target_field_keywords", [])
-                or []
-            )
-            target_descs = list(
-                getattr(hyp, "target_field_descriptions", [])
-                or getattr(hyp, "target_data_descriptions", [])
-                or getattr(current_packet, "target_field_descriptions", [])
-                or getattr(current_packet, "target_data_descriptions", [])
-                or []
-            )
-            if not target_descs:
-                if getattr(hyp, "mechanism", None):
-                    target_descs = [str(hyp.mechanism)[:256]]
-                elif getattr(hyp, "statement", None):
-                    target_descs = [str(hyp.statement)[:256]]
-            updated_packet = current_packet.model_copy(
-                update={
-                    "hypothesis": hyp.statement[:8192],
-                    "mechanism": hyp.mechanism,
-                    "expected_direction": hyp.expected_direction,
-                    "horizon": hyp.horizon,
-                    "conditioning": list(hyp.conditioning)[:64],
-                    "falsification_criteria": list(hyp.falsification_criteria),
-                    "hypothesis_id": hyp.hypothesis_id,
-                    "lineage_id": hyp.lineage_id or hyp.hypothesis_id,
-                    "context_snapshot_hash": hyp.context_snapshot_hash
-                    or getattr(current_packet, "context_snapshot_hash", None),
-                    "target_categories": target_cats[:16],
-                    "target_field_keywords": target_kws[:32],
-                    "target_data_descriptions": target_descs[:16],
-                    "target_field_descriptions": target_descs[:16],
-                    "supporting_claim_ids": list(hyp.supporting_claim_ids),
-                    "target_intents": list(hyp.target_intents)[:8],
-                    "card_hash": None,
-                }
-            )
-            if hyp.rationale or hyp.statement:
-                synced_claim_text = f"Economic Rationale: {hyp.rationale or hyp.mechanism or hyp.statement}"
-                has_claim_match = any(
-                    synced_claim_text[:40].lower() in getattr(c, "text", "").lower()
-                    for c in (current_packet.claims or [])
-                )
-                if not has_claim_match:
-                    from datetime import datetime, timezone
-                    from uuid import uuid4
-
-                    new_claim = ResearchClaim(
-                        claim_id=f"clm-{uuid4().hex[:8]}",
-                        text=synced_claim_text,
-                        source_ids=[f"synthetic://hypothesis/{hyp.hypothesis_id}"],
-                        as_of=datetime.now(timezone.utc),
-                        leakage_checked=True,
-                    )
-                    updated_packet = updated_packet.model_copy(
-                        update={
-                            "claims": [new_claim],
-                            "supporting_claim_ids": [new_claim.claim_id],
-                        }
-                    )
-                    hyp = hyp.model_copy(
-                        update={"supporting_claim_ids": [new_claim.claim_id]}
-                    )
-            hyp = hyp.model_copy(update={"card_hash": None})
-
-            target_univ = (
-                (
-                    current.simulation_settings.get("universe")
-                    if current.simulation_settings
-                    else None
-                )
-                or (
-                    current.research_goal.target_universe
-                    if current.research_goal
-                    else "TOP3000"
-                )
-                or "TOP3000"
-            )
-            target_reg = (
-                (
-                    current.simulation_settings.get("region")
-                    if current.simulation_settings
-                    else None
-                )
-                or (
-                    current.research_goal.target_region
-                    if current.research_goal
-                    else "USA"
-                )
-                or "USA"
-            )
-            goal = current.research_goal or ResearchGoal(
-                goal_id=f"goal-{current.run_id}",
-                description=f"Autonomous research for '{current.research_topic}'",
-                target_universe=target_univ,
-                target_region=target_reg,
-            )
-
-            card = CanonicalHypothesisCard.from_hypothesis(
-                hyp,
-                packet=updated_packet,
-                goal=goal,
-                target_region=target_reg,
-                target_universe=target_univ,
-                target_delay=current.simulation_settings.get("delay", "1"),
-            )
-            if current.catalog and card.required_intents:
-                reconciled_form = _reconcile_formulation_intents(
-                    HypothesisFormulation(
-                        title=card.statement[:64],
-                        statement=card.statement,
-                        rationale=card.economic_mechanism,
-                        expected_direction=str(card.expected_direction),
-                        holding_horizon_days=card.holding_horizon_days,
-                        target_proxies=card.allowed_proxy_intents,
-                        target_intents=card.required_intents,
-                    ),
-                    current.catalog,
-                )
-                card = card.model_copy(
-                    update={"required_intents": reconciled_form.target_intents[:4]}
-                )
-            card = _enforce_hypothesis_intent_feasibility(card, current.catalog)
-            source_result = ResearchSourceGate().evaluate(
-                card,
-                updated_packet,
-                target_universe=target_univ,
-            )
-            card = set_card_transferability(card, source_result)
-            parity = validate_card_parity(
-                card, structured_hypothesis=hyp, packet=updated_packet
-            )
-            updated_packet = updated_packet.model_copy(
-                update={"card_hash": card.card_hash}
-            )
-            hyp = hyp.model_copy(update={"card_hash": card.card_hash})
-
-            existing_hyps = [
-                *[
-                    h
-                    for h in current.hypotheses
-                    if h.hypothesis_id != hyp.hypothesis_id
-                ],
-                hyp,
-            ]
-            effective_mode = pipeline_mode_for_run(
-                current.run_id, current.pipeline_v2_mode
-            )
-
-            if isinstance(current.research_memory, ResearchMemory):
-                memory_payload = current.research_memory.model_dump(mode="json")
-            elif isinstance(current.research_memory, dict):
-                memory_payload = dict(current.research_memory)
-            else:
-                memory_payload = {}
-
-            updated_contract = _sync_allocation_contract_with_hypothesis(
-                current.allocation_contract,
-                hyp,
-                updated_packet,
-                catalog=current.catalog,
-            )
-            output = _with_event(
-                current,
-                "hypothesis_agent",
-                "HYPOTHESIS_ACCEPTED",
-                hypothesis=hyp.statement,
-                hypothesis_id=hyp.hypothesis_id,
-                hypothesis_status=hyp.status.value,
-                contract_complete=hyp.has_falsifiable_contract,
-                evidence_eligible=(
-                    hyp.status == HypothesisStatus.ACTIVE
-                    and hyp.has_falsifiable_contract
-                ),
-                card_hash=card.card_hash,
-                transferability_status=card.transferability_status.value,
-                card_parity=parity.passed,
-                pipeline_v2_mode=effective_mode.value,
-                from_hypothesis_queue=True,
-                queue_remaining=len(remaining_queue),
-            )
-            output.update(
-                {
-                    "research_packet": updated_packet.model_dump(mode="json"),
-                    "current_hypothesis": hyp.model_dump(mode="json"),
-                    "hypothesis_card": card.model_dump(mode="json"),
-                    "pipeline_v2_mode": effective_mode.value,
-                    "allocation_contract": updated_contract,
-                    "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
-                    "hypothesis_queue": remaining_queue,
-                    "research_decision": cast(Any, None),
-                    "research_memory": memory_payload,
-                    "reflection_directives": [],
-                    "diagnostic_culprits": [],
-                    "failure_context": (
-                        current.failure_context.model_dump(mode="json")
-                        if current.failure_context is not None
-                        else None
-                    ),
-                    "excluded_field_names": [],
-                    "quarantined_fields": [],
-                }
-            )
-            if (
-                current.workflow_mode == "autonomous"
-                and current.adapter_mode == "direct_api"
-            ):
-                pending_key = hashlib.sha256(
-                    f"{current.run_id}:{current.iteration_id}:{hyp.hypothesis_id}".encode()
-                ).hexdigest()[:12]
-                pending_candidate = AlphaCandidate(
-                    candidate_id=f"candidate-pending-{pending_key}",
-                    expression="PENDING_GENERATION",
-                    fingerprint=f"pending-{pending_key}",
-                    hypothesis_id=hyp.hypothesis_id,
-                    card_hash=card.card_hash,
-                    plan_id=None,
-                )
-                output.update(
-                    {
-                        "candidate": pending_candidate.model_dump(mode="json"),
-                        "candidate_id": pending_candidate.candidate_id,
-                        "candidate_queue": [],
-                        "candidate_batch": [],
-                        "simulation": cast(Any, None),
-                        "simulation_batch": [],
-                        "evaluation": cast(Any, None),
-                        "submission_request": cast(Any, None),
-                        "current_experiment": cast(Any, None),
-                        "next_candidate_queued": False,
-                    }
-                )
-            return output
-
-    if isinstance(current.research_memory, ResearchMemory):
-        memory_payload = current.research_memory.model_dump(mode="json")
-    elif isinstance(current.research_memory, dict):
-        memory_payload = dict(current.research_memory)
-    else:
-        memory_payload = {}
-    hypothesis_lineage_id = (
-        getattr(current_packet, "lineage_id", None)
-        or getattr(current_packet, "hypothesis_id", None)
-        or f"{current.run_id}:{current.iteration_id}:hypothesis"
-    )
-    hypothesis_context_hash = getattr(current_packet, "context_snapshot_hash", None)
-    if not hypothesis_context_hash:
-        hypothesis_context_hash = hashlib.sha256(
-            current_packet.model_dump_json().encode("utf-8")
-        ).hexdigest()
-    hypothesis_llm_metadata = {
-        "run_id": current.run_id,
-        "iteration_id": current.iteration_id,
-        "hypothesis_id": getattr(current_packet, "hypothesis_id", None),
-        "lineage_id": hypothesis_lineage_id,
-        "context_snapshot_hash": hypothesis_context_hash,
-        "source_uris": list(getattr(current_packet, "source_manifest", []) or [])[:10],
-    }
-    # A hypothesis is ACTIVE only when the incoming research packet already
-    # carries an explicit, complete falsifiable contract.  Downstream pivot
-    # scaffolding may populate packet fields for exploration, but must not
-    # upgrade an incomplete source contract to ACTIVE.
-    packet_contract_complete = current_packet.has_falsifiable_contract
-    target_univ = (
-        (
-            current.simulation_settings.get("universe")
-            if current.simulation_settings
-            else None
-        )
-        or (
-            current.research_goal.target_universe
-            if current.research_goal
-            else "TOP3000"
-        )
-        or "TOP3000"
-    )
-    target_reg = (
-        (
-            current.simulation_settings.get("region")
-            if current.simulation_settings
-            else None
-        )
-        or (current.research_goal.target_region if current.research_goal else "USA")
-        or "USA"
-    )
-    valid_catalog_categories = _extract_available_catalog_categories(
-        current.catalog,
-        packet_categories=list(getattr(current_packet, "target_categories", []) or []),
-    )
-    prompt_target_univ = sanitize_english_context(
-        target_univ, fallback="UNSPECIFIED_UNIVERSE"
-    )
-    prompt_target_reg = sanitize_english_context(
-        target_reg, fallback="UNSPECIFIED_REGION"
-    )
-    prompt_catalog_categories = [
-        sanitize_english_context(category)
-        for category in valid_catalog_categories
-        if sanitize_english_context(category)
-    ]
-    allocation = current.research_allocation
-    decision_str = str(
-        getattr(current.research_decision, "value", current.research_decision) or ""
-    )
-    is_fresh_hyp_allocation = (
-        decision_str in {"NEW_HYPOTHESIS", "PIVOT"}
-        or (
-            allocation is not None
-            and getattr(allocation, "action", None)
-            == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-        )
-        or not current.allocation_contract
-    )
-    allocation_contract = (
-        _materialize_allocation_contract(allocation, current.catalog)
-        if is_fresh_hyp_allocation and allocation is not None
-        else (
-            current.allocation_contract
-            or (
-                _materialize_allocation_contract(allocation, current.catalog)
-                if allocation is not None
-                else {}
-            )
-        )
-    )
-    contract_objective = (
-        allocation_contract.get("objective")
-        if isinstance(allocation_contract, dict)
-        else None
-    )
-    allocation_objective = sanitize_english_context(
-        contract_objective or getattr(allocation, "objective", None),
-        fallback="UNSPECIFIED_OBJECTIVE",
-    )
-    evaluation_policy = current.evaluation_policy
-    policy_context = (
-        f"Active evaluation policy: version={evaluation_policy.version}, "
-        f"min_sharpe={evaluation_policy.min_sharpe}, "
-        f"min_fitness={evaluation_policy.min_fitness}, "
-        f"max_turnover={evaluation_policy.max_turnover}."
-    )
-    allocation_context = (
-        f"Research allocation objective: {allocation_objective}\n"
-        f"Required opportunity categories: {', '.join(str(value) for value in allocation_contract.get('target_categories', []))}\n"
-        f"Required opportunity keywords: {', '.join(str(value) for value in allocation_contract.get('target_keywords', []))}\n"
-    )
-    topic_context_str = str(current.research_topic or allocation_objective or "")
-
-    mem_domain: ResearchMemory | None = None
-    if isinstance(current.research_memory, ResearchMemory):
-        mem_domain = current.research_memory
-    elif isinstance(memory_payload, dict) and memory_payload:
-        mem_domain = _research_memory_from_payload(memory_payload)
-    elif isinstance(current.research_memory, dict) and current.research_memory:
-        mem_domain = _research_memory_from_payload(current.research_memory)
-
-    if mem_domain is None:
-        mem_domain = ResearchMemory()
-
-    existing_f_ids = {f.finding_id for f in mem_domain.findings}
-    for extra_f in getattr(current_packet, "findings", []) or current.findings or []:
-        try:
-            if isinstance(extra_f, dict):
-                f_obj = ResearchFinding.model_validate(extra_f)
-            elif isinstance(extra_f, ResearchFinding):
-                f_obj = extra_f
-            else:
-                continue
-            if f_obj.finding_id not in existing_f_ids:
-                existing_f_ids.add(f_obj.finding_id)
-                mem_domain.findings.append(f_obj)
-        except Exception:
-            logger.debug("Suppressed exception in _hypothesis_agent()", exc_info=True)
-            pass
-
-    positive_seeds, falsified_mechanisms = mem_domain.get_topic_scaffolded_findings(
-        category=topic_context_str,
-        deduplicate_by_hypothesis=True,
-    )
-
-    findings_sections: list[str] = []
-    if positive_seeds:
-        rendered_pos: list[str] = []
-        for f in positive_seeds[:3]:
-            c_text = f.conclusion if hasattr(f, "conclusion") else str(f)
-            h_id = f.hypothesis_id if hasattr(f, "hypothesis_id") else ""
-            rendered_pos.append(f"  * [PROVEN SEED - {h_id}]: {c_text.strip()}")
-        findings_sections.append(
-            "PROVEN PROMISING DIRECTIONS (Positive Seeds to Exploit & Mutate):\n"
-            + "\n".join(rendered_pos)
-        )
-
-    if falsified_mechanisms:
-        rendered_neg: list[str] = []
-        for f in falsified_mechanisms[:5]:
-            c_text = f.conclusion if hasattr(f, "conclusion") else str(f)
-            h_id = f.hypothesis_id if hasattr(f, "hypothesis_id") else ""
-            reasons = f.failure_patterns if hasattr(f, "failure_patterns") else []
-            fail_str = f" [Failures: {', '.join(reasons)}]" if reasons else ""
-            rendered_neg.append(f"  * [FALSIFIED - {h_id}{fail_str}]: {c_text.strip()}")
-        findings_sections.append(
-            "FALSIFIED MECHANISMS (Negative Falsifications to Strictly Avoid):\n"
-            + "\n".join(rendered_neg)
-        )
-
-    findings_detail = (
-        ("\n\n".join(findings_sections) + "\n")
-        if findings_sections
-        else "No prior findings recorded for this research direction yet.\n"
-    )
-
-    historical_memory_context = (
-        "RESEARCH MEMORY PRIOR FINDINGS:\n"
-        f"- Positive seeds: {len(positive_seeds)}, falsified mechanisms: {len(falsified_mechanisms)}\n"
-        f"{findings_detail}\n"
-        "MANDATE: Exploit proven economic principles from positive seeds while avoiding repeating any falsified mechanisms.\n"
-    )
-
-    goal = current.research_goal or ResearchGoal(
-        goal_id=f"goal-{current.run_id}",
-        description=f"Autonomous research for '{current.research_topic}'",
-        target_universe=target_univ,
-        target_region=target_reg,
-    )
-
-    client = llm_client
-    if (
-        client is None
-        and current.adapter_mode != "fixture"
-        and os.environ.get("VECTOR_STORE_PATH") != ":memory:"
-    ):
-        try:
-            settings = Settings()
-            if settings.llm_base_url or settings.llm_api_key:
-                client = OpenAICompatibleClient(settings)
-        except Exception as exc:
-            logger.debug(
-                "Could not initialize default LLM client for hypothesis formulation: %s",
-                exc,
-            )
-            client = None
-
-    allocation_categories = [
-        re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-        for category in (allocation_contract.get("target_categories", []) or [])
-        if str(category).strip()
-    ]
-    current_categories = [
-        re.sub(r"[^a-z0-9]+", "_", str(category).lower()).strip("_")
-        for category in (
-            getattr(current.current_hypothesis, "target_categories", []) or []
-        )
-        if str(category).strip()
-    ]
-    allocation_mismatch = bool(
-        allocation_categories
-        and current_categories
-        and not (set(current_categories) & set(allocation_categories))
-    )
-
-    # If previous hypothesis was abandoned/rejected or new hypothesis requested
-    is_pivot = (
-        current.research_decision
-        in {
-            ExperimentDecision.NEW_HYPOTHESIS,
-            getattr(ExperimentDecision, "PIVOT", "PIVOT"),
-            getattr(ResearchDecision, "PIVOT", "PIVOT"),
-            "PIVOT",
-            "NEW_HYPOTHESIS",
-        }
-        or (
-            current.current_hypothesis is not None
-            and current.current_hypothesis.status
-            in {
-                HypothesisStatus.REJECTED,
-                HypothesisStatus.ABANDONED,
-            }
-        )
-        or allocation_mismatch
-    )
-    if is_pivot:
-        next_hyp = None
-        if client is not None and hasattr(client, "complete_json"):
-            # Prior falsified hypothesis details
-            prev_hyp = current.current_hypothesis
-            if prev_hyp is None and current.hypotheses:
-                prev_hyp = current.hypotheses[-1]
-
-            prev_statement = (
-                prev_hyp.statement if prev_hyp else (current_packet.hypothesis or "N/A")
-            )
-            prev_mechanism = (
-                (prev_hyp.mechanism or getattr(prev_hyp, "rationale", "") or "")
-                if prev_hyp
-                else (current_packet.mechanism or "N/A")
-            ) or "N/A"
-            prev_criteria_list: list[str] = []
-            if prev_hyp and prev_hyp.falsification_criteria:
-                for c in prev_hyp.falsification_criteria:
-                    prev_criteria_list.append(f"{c.metric} {c.operator} {c.threshold}")
-            elif current_packet.falsification_criteria:
-                for c in current_packet.falsification_criteria:
-                    prev_criteria_list.append(f"{c.metric} {c.operator} {c.threshold}")
-            prev_criteria_str = (
-                ", ".join(prev_criteria_list)
-                if prev_criteria_list
-                else (
-                    "No prior falsification criteria available; active policy thresholds are "
-                    f"min_sharpe={evaluation_policy.min_sharpe}, "
-                    f"max_turnover={evaluation_policy.max_turnover}."
-                )
-            )
-            all_available_catalog_intents = _catalog_backed_intents(
-                current.catalog,
-                list(FieldIntentMapper._approved_proxy_names.keys())
-                + [
-                    "returns",
-                    "volume",
-                    "adv20",
-                    "vwap",
-                    "close",
-                    "ebitda",
-                    "net_income",
-                    "sales",
-                    "equity",
-                    "assets",
-                    "working_capital",
-                    "target_price",
-                    "eps_estimate_value",
-                    "sales_estimate_average",
-                    "sentiment",
-                ],
-            )
-            pivot_catalog_intents = _catalog_backed_intents(
-                current.catalog,
-                list(getattr(current_packet, "conditioning", []) or [])
-                + all_available_catalog_intents,
-            )
-
-            system_prompt = (
-                "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
-                "economically grounded, falsifiable market hypotheses.\n"
-                "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
-                "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-                "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-                "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-                "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
-                f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(prompt_catalog_categories)}\n"
-                "SUPPORTED ALPHA CAPABILITIES: Analyst Consensus Estimates & Revisions, Point-in-time Corporate Fundamentals, "
-                "Intraday/Interday Price-Volume & Range Volatilities, News Sentiment & Event Shocks, Options Implied Volatility & Skew.\n"
-                "EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on 13F Institutional Ownership, Insider Buying/Selling, "
-                "Pure Macroeconomic Series (e.g. T10Y2Y as single-stock matrices), or Securities Lending Borrow Fees.\n"
-                "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
-                "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-                "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
-                "relevant dataset categories chosen strictly from the available platform dataset categories list above, "
-                "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
-                f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(pivot_catalog_intents) or 'unspecified'}.\n"
-                "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
-                "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
-                "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
-                "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, target_field_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
-                "VECTOR RETRIEVAL DIRECTIVE: Provide target_field_descriptions with 3 to 5 precise English descriptions. ATOMIC VARIABLE PRINCIPLE: Each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions ('and', 'alongside', 'as well as') into a single compound description item.\n"
-                "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
-                "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
-                "You MUST select target_categories ONLY from the available platform dataset categories list above. "
-                "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
-                f"UNIVERSE PARITY MANDATE: All hypotheses must target cross-sectional equity alphas strictly for the active universe ({prompt_target_univ}). "
-                f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when active universe is {prompt_target_univ})."
-            )
-            diag_feedback_lines = []
-            if current.reflection_directives:
-                diag_feedback_lines.append(
-                    f"- Reflection Directives: {', '.join(str(d) for d in current.reflection_directives)}"
-                )
-            if current.diagnostic_culprits:
-                diag_feedback_lines.append(
-                    f"- Diagnostic Culprits: {', '.join(str(c) for c in current.diagnostic_culprits)}"
-                )
-            if current.failure_context:
-                fc_val = (
-                    current.failure_context.model_dump_json()
-                    if hasattr(current.failure_context, "model_dump_json")
-                    else str(current.failure_context)
-                )
-                diag_feedback_lines.append(f"- Failure Context: {fc_val}")
-            if current.excluded_field_names:
-                diag_feedback_lines.append(
-                    f"- Excluded Fields: {', '.join(str(f) for f in current.excluded_field_names)}"
-                )
-            diag_feedback_str = (
-                ("\n" + "\n".join(diag_feedback_lines)) if diag_feedback_lines else ""
-            )
-
-            claims_context = ""
-            if current_packet and current_packet.claims:
-                rendered_claims = []
-                for claim_item in current_packet.claims[:5]:
-                    c_id = (
-                        getattr(claim_item, "claim_id", "")
-                        or getattr(claim_item, "id", "")
-                        or "claim"
-                    )
-                    c_text = (
-                        getattr(claim_item, "text", "")
-                        or getattr(claim_item, "statement", "")
-                        or ""
-                    )
-                    if c_text:
-                        rendered_claims.append(f"- [{c_id}] {c_text}")
-                if rendered_claims:
-                    claims_context = (
-                        "ACADEMIC / EXTERNAL RESEARCH CLAIMS:\n"
-                        + "\n".join(rendered_claims)
-                        + "\n\n"
-                    )
-            elif current_packet and getattr(current_packet, "summary", None):
-                claims_context = (
-                    f"RESEARCH SUMMARY: {getattr(current_packet, 'summary', '')}\n\n"
-                )
-
-            user_prompt = (
-                f"Target Universe: {prompt_target_univ} ({prompt_target_reg})\n"
-                f"{claims_context}"
-                f"{allocation_context}"
-                f"{policy_context}\n"
-                f"{historical_memory_context}"
-                f"Available Platform Categories: {', '.join(prompt_catalog_categories)}\n\n"
-                f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
-                f"- Statement: {_clean_boundary_truncate(prev_statement, 400)}\n"
-                f"- Mechanism: {_clean_boundary_truncate(prev_mechanism, 400)}\n"
-                f"- Falsification Criteria: {prev_criteria_str}"
-                f"{diag_feedback_str}\n\n"
-                f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
-                f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism that resolves prior failure modes "
-                f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets across the available platform categories).\n\n"
-            )
-            pivot_formulation: HypothesisFormulation | None = None
-            try:
-                raw_pivot = HypothesisBatchTask().execute_with_fallback(
-                    client,
-                    HypothesisInput(
-                        target_universe=prompt_target_univ,
-                        target_region=prompt_target_reg,
-                        target_holding_horizon_days=getattr(
-                            current_packet, "holding_horizon_days", 20
-                        )
-                        or 20,
-                        custom_system_prompt=system_prompt,
-                        custom_user_prompt=user_prompt,
-                        is_pivot=True,
-                    ),
-                    metadata=hypothesis_llm_metadata,
-                )
-            except Exception as exc:
-                logger.warning("LLM hypothesis pivot formulation failed: %s", exc)
-                raw_pivot = None
-
-            extra_formulations: list[HypothesisFormulation] = []
-            if isinstance(raw_pivot, ResearchHypothesisBatch) and raw_pivot.hypotheses:
-                pivot_formulation = raw_pivot.hypotheses[0]
-                extra_formulations = raw_pivot.hypotheses[1:]
-            elif isinstance(raw_pivot, HypothesisFormulation):
-                pivot_formulation = raw_pivot
-
-            if pivot_formulation is not None:
-                try:
-                    pivot_formulation = _ensure_horizon_change_reason(
-                        pivot_formulation, current_packet
-                    )
-                    pivot_formulation = normalize_hypothesis_formulation(
-                        pivot_formulation,
-                        build_evidence_dossier(current_packet),
-                        target_universe=prompt_target_univ,
-                    )
-                    pivot_formulation = _reconcile_formulation_intents(
-                        pivot_formulation, current.catalog
-                    )
-                except ValueError as exc:
-                    logger.warning("LLM hypothesis pivot proposal rejected: %s", exc)
-                    pivot_formulation = None
-
-            for extra_f in extra_formulations:
-                try:
-                    extra_f = _ensure_horizon_change_reason(extra_f, current_packet)
-                    norm_extra = normalize_hypothesis_formulation(
-                        extra_f,
-                        build_evidence_dossier(current_packet),
-                        target_universe=prompt_target_univ,
-                    )
-                    norm_extra = _reconcile_formulation_intents(
-                        norm_extra, current.catalog
-                    )
-                    extra_h, _ = _build_hypothesis_from_formulation(
-                        norm_extra,
-                        goal_id=goal.goal_id,
-                        packet=current_packet,
-                        tags=["llm_formulated_hypothesis"],
-                        policy=current.evaluation_policy or current.policy,
-                        valid_categories=valid_catalog_categories,
-                        allow_active=current_packet.sufficient_for_promotion,
-                    )
-                    extra_hypotheses_to_enqueue.append(extra_h.model_dump(mode="json"))
-                except Exception as exc:
-                    logger.warning("Failed to process extra LLM formulation: %s", exc)
-
-            if pivot_formulation is not None:
-                next_hyp, updated_packet = _build_hypothesis_from_formulation(
-                    pivot_formulation,
-                    goal_id=goal.goal_id,
-                    packet=current_packet,
-                    tags=[
-                        "llm_formulated_hypothesis",
-                        *(
-                            ["llm_pivoted_hypothesis"]
-                            if is_pivot
-                            else ["initial_hypothesis"]
-                        ),
-                        *(
-                            ["autonomous_opportunity"]
-                            if current.research_allocation
-                            and current.research_allocation.action
-                            == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-                            else []
-                        ),
-                    ],
-                    policy=current.evaluation_policy or current.policy,
-                    valid_categories=valid_catalog_categories,
-                    allow_active=current_packet.sufficient_for_promotion,
-                )
-                llm_formulation_succeeded = True
-                current_packet = updated_packet
-                current = current.model_copy(update={"research_packet": updated_packet})
-
-        if next_hyp is None:
-            # Look for proposed hypothesis in current.hypotheses or hypothesis_queue
-            if current.hypothesis_queue:
-                queue_item = current.hypothesis_queue[0]
-                extra_hypotheses_to_enqueue = list(current.hypothesis_queue[1:])
-                try:
-                    if isinstance(queue_item, dict):
-                        next_hyp = ResearchHypothesis.model_validate(queue_item)
-                    elif isinstance(queue_item, ResearchHypothesis):
-                        next_hyp = queue_item
-                except Exception:
-                    next_hyp = None
-            if next_hyp is None:
-                next_hyp = next(
-                    (
-                        h
-                        for h in current.hypotheses
-                        if h.status == HypothesisStatus.PROPOSED
-                    ),
-                    None,
-                )
-
-            target_cats_source = list(
-                getattr(current_packet, "target_categories", []) or []
-            )
-            target_kws_source = list(
-                getattr(current_packet, "target_field_keywords", []) or []
-            )
-            target_descs_source = list(
-                getattr(current_packet, "target_data_descriptions", []) or []
-            )
-
-            if next_hyp is None:
-                fallback_claim = _fallback_packet_claim(current_packet)
-                existing_stmts = {
-                    h.statement.strip().lower()
-                    for h in current.hypotheses
-                    if getattr(h, "statement", None)
-                }
-                pkt_hyp_clean = (current_packet.hypothesis or "").strip().lower()
-                if (
-                    current_packet.hypothesis
-                    and not is_pivot
-                    and pkt_hyp_clean not in existing_stmts
-                ):
-                    sanitized_title = "Research Packet Hypothesis"
-                    sanitized_stmt = current_packet.hypothesis
-                else:
-                    claim_text = (
-                        fallback_claim.text
-                        if fallback_claim
-                        else (current_packet.hypothesis or "Default hypothesis")
-                    )
-                    sanitized_title, sanitized_stmt = (
-                        _sanitize_fallback_hypothesis_statement(claim_text)
-                    )
-                    if sanitized_stmt.strip().lower() in existing_stmts:
-                        sanitized_stmt = (
-                            f"{sanitized_stmt} (Orthogonal variant {len(current.hypotheses) + 1} "
-                            "addressing cross-sectional concentration)"
-                        )
-                hyp_id = f"hyp-{hashlib.sha256(f'{sanitized_stmt}-{len(current.hypotheses)}'.encode()).hexdigest()[:12]}"
-                raw_fallback_intents = list(
-                    current_packet.target_intents or current_packet.conditioning
-                )
-                if not raw_fallback_intents:
-                    raw_fallback_intents = list(
-                        getattr(current_packet, "target_field_keywords", []) or []
-                    )
-                fallback_intents = _fallback_intents_for_packet(
-                    current.catalog,
-                    raw_fallback_intents,
-                )
-                claim_ids_set = {claim.claim_id for claim in current_packet.claims}
-                fallback_claim_ids = [
-                    claim_id
-                    for claim_id in current_packet.supporting_claim_ids
-                    if claim_id in claim_ids_set
-                ]
-                if not fallback_claim_ids:
-                    if fallback_claim:
-                        fallback_claim_ids = [fallback_claim.claim_id]
-                    elif current_packet.claims:
-                        fallback_claim_ids = [current_packet.claims[0].claim_id]
-                    else:
-                        fallback_claim_ids = list(current_packet.supporting_claim_ids)
-                next_hyp = ResearchHypothesis(
-                    hypothesis_id=hyp_id,
-                    packet_id=current_packet.packet_id,
-                    goal_id=goal.goal_id,
-                    title=sanitized_title,
-                    statement=sanitized_stmt,
-                    status=(
-                        HypothesisStatus.ACTIVE
-                        if current_packet.has_falsifiable_contract
-                        else HypothesisStatus.EXPLORATION_ONLY
-                    ),
-                    lineage_id=hyp_id,
-                    context_snapshot_hash=hypothesis_context_hash,
-                    mechanism=current_packet.mechanism,
-                    expected_direction=current_packet.expected_direction,
-                    horizon=current_packet.horizon,
-                    conditioning=list(current_packet.conditioning),
-                    falsification_criteria=list(current_packet.falsification_criteria),
-                    provenance_refs=list(current_packet.provenance_refs),
-                    target_categories=target_cats_source,
-                    target_field_keywords=target_kws_source,
-                    target_data_descriptions=target_descs_source,
-                    supporting_claim_ids=fallback_claim_ids,
-                    target_intents=fallback_intents[:8],
-                    tags=["pivoted_hypothesis"],
-                )
-            else:
-                hyp_cats = list(
-                    getattr(next_hyp, "target_categories", []) or target_cats_source
-                )
-                hyp_kws = list(
-                    getattr(next_hyp, "target_field_keywords", []) or target_kws_source
-                )
-                hyp_descs = list(
-                    getattr(next_hyp, "target_data_descriptions", [])
-                    or target_descs_source
-                )
-                next_hyp = next_hyp.model_copy(
-                    update={
-                        "status": (
-                            HypothesisStatus.ACTIVE
-                            if current_packet.has_falsifiable_contract
-                            else HypothesisStatus.EXPLORATION_ONLY
-                        ),
-                        "target_categories": hyp_cats,
-                        "target_field_keywords": hyp_kws,
-                        "target_data_descriptions": hyp_descs,
-                    }
-                )
-            if allocation_contract:
-                next_hyp = _align_hypothesis_to_allocation(
-                    next_hyp,
-                    catalog=current.catalog,
-                    allocation=allocation_contract,
-                )
-            hyp = next_hyp
-            active_target_cats = list(
-                getattr(hyp, "target_categories", []) or target_cats_source
-            )
-            active_target_kws = list(
-                getattr(hyp, "target_field_keywords", []) or target_kws_source
-            )
-            active_target_descs = list(
-                getattr(hyp, "target_data_descriptions", []) or target_descs_source
-            )
-            updated_packet = current_packet.model_copy(
-                update={
-                    "hypothesis": next_hyp.statement[:8192],
-                    "mechanism": next_hyp.mechanism,
-                    "expected_direction": next_hyp.expected_direction,
-                    "horizon": next_hyp.horizon,
-                    "conditioning": list(next_hyp.conditioning)[:64],
-                    "falsification_criteria": list(next_hyp.falsification_criteria),
-                    "target_categories": active_target_cats[:16],
-                    "target_field_keywords": active_target_kws[:32],
-                    "target_data_descriptions": active_target_descs[:16],
-                    "supporting_claim_ids": list(next_hyp.supporting_claim_ids),
-                    "target_intents": list(next_hyp.target_intents)[:8],
-                }
-            )
-            current_packet = updated_packet
-            current = current.model_copy(update={"research_packet": updated_packet})
-        else:
-            hyp = next_hyp
-    else:
-        if current.current_hypothesis is not None:
-            hyp = current.current_hypothesis
-            if allocation_contract:
-                hyp = _align_hypothesis_to_allocation(
-                    hyp,
-                    catalog=current.catalog,
-                    allocation=allocation_contract,
-                )
-            target_cats = list(
-                getattr(hyp, "target_categories", [])
-                or getattr(current_packet, "target_categories", [])
-                or []
-            )
-            target_kws = list(
-                getattr(hyp, "target_field_keywords", [])
-                or getattr(current_packet, "target_field_keywords", [])
-                or []
-            )
-            target_descs = list(
-                getattr(hyp, "target_data_descriptions", [])
-                or getattr(current_packet, "target_data_descriptions", [])
-                or []
-            )
-            if not target_descs:
-                if getattr(hyp, "mechanism", None):
-                    target_descs = [str(hyp.mechanism)[:256]]
-                elif getattr(hyp, "statement", None):
-                    target_descs = [str(hyp.statement)[:256]]
-            if (
-                (not getattr(hyp, "target_categories", None) and target_cats)
-                or (not getattr(hyp, "target_field_keywords", None) and target_kws)
-                or (not getattr(hyp, "target_data_descriptions", None) and target_descs)
-            ):
-                hyp = hyp.model_copy(
-                    update={
-                        "target_categories": target_cats,
-                        "target_field_keywords": target_kws,
-                        "target_data_descriptions": target_descs,
-                    }
-                )
-            updated_packet = current_packet.model_copy(
-                update={
-                    "hypothesis": hyp.statement[:8192],
-                    "mechanism": hyp.mechanism,
-                    "expected_direction": hyp.expected_direction,
-                    "horizon": hyp.horizon,
-                    "conditioning": list(hyp.conditioning)[:64],
-                    "falsification_criteria": list(hyp.falsification_criteria),
-                    "target_categories": target_cats[:16],
-                    "target_field_keywords": target_kws[:32],
-                    "target_data_descriptions": target_descs[:16],
-                }
-            )
-            current_packet = updated_packet
-            current = current.model_copy(update={"research_packet": updated_packet})
-        else:
-            formulation: HypothesisFormulation | None = None
-            can_call_llm = (
-                client is not None
-                and hasattr(client, "complete_json")
-                and current_packet.has_falsifiable_contract
-            )
-            if can_call_llm and client is not None:
-                packet = current_packet
-                anomaly_name = (
-                    packet.hypothesis_payload.anomaly_name
-                    if packet.hypothesis_payload
-                    and packet.hypothesis_payload.anomaly_name
-                    else (
-                        packet.title
-                        if packet.title
-                        else truncate_at_sentence_boundary(
-                            packet.hypothesis, max_chars=256
-                        )
-                    )
-                )
-                dossier = build_evidence_dossier(packet)
-                claims_summary = dossier.render()
-                catalog_backed_intents = _catalog_backed_intents(
-                    current.catalog,
-                    list(dossier.data_intents)
-                    + list(FieldIntentMapper._approved_proxy_names.keys()),
-                )
-
-                existing_hyp_texts: list[str] = []
-                for h in current.hypotheses:
-                    stmt = getattr(h, "statement", "") or ""
-                    if (
-                        str(stmt)
-                        .strip()
-                        .lower()
-                        .startswith("historical experiment hypothesis lineage")
-                    ):
-                        continue
-                    txt = f"'{h.title}': {h.statement}" if h.title else h.statement
-                    if txt and txt not in existing_hyp_texts:
-                        existing_hyp_texts.append(txt)
-
-                if memory_payload:
-                    try:
-                        mem = _research_memory_from_payload(memory_payload)
-                        for h in getattr(mem, "hypotheses", []):
-                            stmt = getattr(h, "statement", "") or ""
-                            if (
-                                str(stmt)
-                                .strip()
-                                .lower()
-                                .startswith("historical experiment hypothesis lineage")
-                            ):
-                                continue
-                            txt = (
-                                f"'{h.title}': {h.statement}"
-                                if h.title
-                                else h.statement
-                            )
-                            if txt and txt not in existing_hyp_texts:
-                                existing_hyp_texts.append(txt)
-                    except Exception:
-                        logger.debug(
-                            "Suppressed exception in _hypothesis_agent()", exc_info=True
-                        )
-                        pass
-
-                prior_hyp_context = ""
-                if existing_hyp_texts:
-                    hyp_list_str = "\n".join(
-                        [
-                            f"- {_clean_boundary_truncate(h, 400)}"
-                            for h in existing_hyp_texts[-10:]
-                        ]
-                    )
-                    prior_hyp_context = f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{hyp_list_str}\n"
-
-                system_prompt = (
-                    "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
-                    "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-                    "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-                    "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-                    "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
-                    "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
-                    "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
-                    f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {prompt_target_univ} ({prompt_target_reg}). "
-                    f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when targeting {prompt_target_univ}). "
-                    f"Available dataset categories: {', '.join(prompt_catalog_categories)}. "
-                    "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
-                    "Do not use pure macro series as single-stock features. "
-                    "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
-                    "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
-                    "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
-                    "target_categories, assumptions. "
-                    "expected_direction must be exactly positive, negative, or null. "
-                    "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
-                    "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
-                    "ATOMIC VARIABLE PRINCIPLE: In target_data_descriptions, each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions into a single compound description item. "
-                    "Prefer a distinct and orthogonal mechanism to prior hypotheses."
-                )
-
-                user_prompt = (
-                    f"Research Topic / Anomaly: {sanitize_english_context(anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
-                    f"{allocation_context}"
-                    f"{historical_memory_context}"
-                    f"Catalog-backed intent choices: {', '.join(catalog_backed_intents) if catalog_backed_intents else 'unspecified'}\n\n"
-                    f"Evidence Dossier (use exact source claim IDs; justify any source-horizon change with horizon_change_reason): {claims_summary}\n"
-                    f"{policy_context}\n"
-                    f"{prior_hyp_context}"
-                    "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
-                )
-                try:
-                    batch_res = HypothesisBatchTask().execute_with_fallback(
-                        client,
-                        HypothesisInput(
-                            target_universe=prompt_target_univ,
-                            target_region=prompt_target_reg,
-                            target_holding_horizon_days=getattr(
-                                current_packet, "holding_horizon_days", 20
-                            )
-                            or 20,
-                            custom_system_prompt=system_prompt,
-                            custom_user_prompt=user_prompt,
-                            is_pivot=False,
-                        ),
-                        metadata=hypothesis_llm_metadata,
-                    )
-                    if (
-                        isinstance(batch_res, ResearchHypothesisBatch)
-                        and batch_res.hypotheses
-                    ):
-                        formulation = batch_res.hypotheses[0]
-                        for extra_f in batch_res.hypotheses[1:]:
-                            try:
-                                extra_f = _ensure_horizon_change_reason(
-                                    extra_f, current_packet
-                                )
-                                norm_extra = normalize_hypothesis_formulation(
-                                    extra_f,
-                                    build_evidence_dossier(current_packet),
-                                    target_universe=prompt_target_univ,
-                                )
-                                norm_extra = _reconcile_formulation_intents(
-                                    norm_extra, current.catalog
-                                )
-                                extra_h, _ = _build_hypothesis_from_formulation(
-                                    norm_extra,
-                                    goal_id=goal.goal_id,
-                                    packet=current_packet,
-                                    tags=[
-                                        "llm_formulated_hypothesis",
-                                    ],
-                                    policy=current.evaluation_policy or current.policy,
-                                    valid_categories=valid_catalog_categories,
-                                    allow_active=current_packet.sufficient_for_promotion,
-                                )
-                                if (
-                                    not extra_h.supporting_claim_ids
-                                    and current_packet.claims
-                                ):
-                                    extra_claim_ids = [
-                                        c.claim_id for c in current_packet.claims
-                                    ]
-                                    extra_h = extra_h.model_copy(
-                                        update={"supporting_claim_ids": extra_claim_ids}
-                                    )
-                                extra_hypotheses_to_enqueue.append(
-                                    extra_h.model_dump(mode="json")
-                                )
-                            except Exception as exc:
-                                logger.warning(
-                                    "Failed to enqueue extra formulation: %s", exc
-                                )
-                    elif isinstance(batch_res, HypothesisFormulation):
-                        formulation = batch_res
-                except Exception as exc:
-                    logger.warning(
-                        "LLM hypothesis formulation failed; falling back to packet scaffolding: %s",
-                        exc,
-                    )
-                    formulation = None
-
-            if formulation is not None:
-                try:
-                    formulation = _ensure_horizon_change_reason(
-                        formulation, current_packet
-                    )
-                    formulation = normalize_hypothesis_formulation(
-                        formulation,
-                        build_evidence_dossier(current_packet),
-                        target_universe=prompt_target_univ,
-                    )
-                    formulation = _reconcile_formulation_intents(
-                        formulation, current.catalog
-                    )
-                except ValueError as exc:
-                    logger.warning("LLM hypothesis proposal rejected: %s", exc)
-                    formulation = None
-
-            # Novel LLM hypothesis formulations are prioritized to preserve creative research exploration
-            if formulation is not None:
-                hyp, updated_packet = _build_hypothesis_from_formulation(
-                    formulation,
-                    goal_id=goal.goal_id,
-                    packet=current_packet,
-                    tags=[
-                        "llm_formulated_hypothesis",
-                        "initial_hypothesis",
-                    ],
-                    policy=current.evaluation_policy or current.policy,
-                    valid_categories=valid_catalog_categories,
-                    allow_active=current_packet.sufficient_for_promotion,
-                )
-                if allocation_contract:
-                    hyp = _align_hypothesis_to_allocation(
-                        hyp,
-                        catalog=current.catalog,
-                        allocation=allocation_contract,
-                    )
-                    updated_packet = updated_packet.model_copy(
-                        update={
-                            "target_categories": list(hyp.target_categories)[:16],
-                            "target_field_keywords": list(hyp.target_field_keywords)[
-                                :32
-                            ],
-                            "target_intents": list(hyp.target_intents)[:8],
-                        }
-                    )
-                llm_formulation_succeeded = True
-                current_packet = updated_packet
-                current = current.model_copy(update={"research_packet": updated_packet})
-            else:
-                statement = current_packet.hypothesis
-                hyp_id = f"hyp-{hashlib.sha256(statement.encode()).hexdigest()[:12]}"
-                raw_fallback_intents = list(
-                    current_packet.target_intents or current_packet.conditioning
-                )
-                if not raw_fallback_intents:
-                    raw_fallback_intents = list(
-                        getattr(current_packet, "target_field_keywords", []) or []
-                    )
-                fallback_intents = _fallback_intents_for_packet(
-                    current.catalog,
-                    raw_fallback_intents,
-                )
-                fallback_claim = _fallback_packet_claim(current_packet)
-                claim_ids_set = {claim.claim_id for claim in current_packet.claims}
-                fallback_claim_ids = [
-                    claim_id
-                    for claim_id in current_packet.supporting_claim_ids
-                    if claim_id in claim_ids_set
-                ] or [fallback_claim.claim_id]
-                target_cats = list(
-                    getattr(current_packet, "target_categories", []) or []
-                )
-                target_kws = list(
-                    getattr(current_packet, "target_field_keywords", []) or []
-                )
-                if valid_catalog_categories:
-                    target_cats = _retain_supported_target_categories(
-                        target_cats, valid_catalog_categories
-                    )
-                hyp = ResearchHypothesis(
-                    hypothesis_id=hyp_id,
-                    packet_id=current_packet.packet_id,
-                    goal_id=goal.goal_id,
-                    title=statement[:60],
-                    statement=statement,
-                    status=(
-                        HypothesisStatus.ACTIVE
-                        if current_packet.has_falsifiable_contract
-                        and current_packet.sufficient_for_promotion
-                        and llm_formulation_succeeded
-                        else HypothesisStatus.EXPLORATION_ONLY
-                    ),
-                    mechanism=current_packet.mechanism,
-                    expected_direction=current_packet.expected_direction,
-                    horizon=current_packet.horizon,
-                    conditioning=list(current_packet.conditioning),
-                    falsification_criteria=list(current_packet.falsification_criteria),
-                    provenance_refs=list(current_packet.provenance_refs),
-                    target_categories=target_cats,
-                    target_field_keywords=target_kws,
-                    supporting_claim_ids=fallback_claim_ids,
-                    target_intents=fallback_intents,
-                    lineage_id=hyp_id,
-                    context_snapshot_hash=hypothesis_context_hash,
-                    tags=["initial_hypothesis"],
-                )
-                if allocation_contract:
-                    hyp = _align_hypothesis_to_allocation(
-                        hyp,
-                        catalog=current.catalog,
-                        allocation=allocation_contract,
-                    )
-                    target_cats = list(hyp.target_categories)
-                    target_kws = list(hyp.target_field_keywords)
-                    fallback_intents = list(hyp.target_intents)
-                updated_packet = current_packet.model_copy(
-                    update={
-                        "target_categories": target_cats[:16],
-                        "target_field_keywords": target_kws[:32],
-                        "supporting_claim_ids": fallback_claim_ids,
-                        "target_intents": fallback_intents,
-                    }
-                )
-            current_packet = updated_packet
-            current = current.model_copy(update={"research_packet": updated_packet})
-
-    # Rebind once more at the branch boundary. This covers model-generated,
-    # proposed, and fallback hypotheses alike, including NEW_HYPOTHESIS loops.
-    if allocation_contract:
-        hyp = _align_hypothesis_to_allocation(
-            hyp,
-            catalog=current.catalog,
-            allocation=allocation_contract,
-        )
-        updated_packet = updated_packet.model_copy(
-            update={
-                "target_categories": list(hyp.target_categories)[:16],
-                "target_field_keywords": list(hyp.target_field_keywords)[:32],
-                "target_intents": list(hyp.target_intents)[:8],
-            }
-        )
-
-    hyp = _scope_hypothesis_to_run(
-        hyp,
-        run_id=current.run_id,
-        iteration_id=current.iteration_id,
-        packet_id=current_packet.packet_id,
-    )
-
-    # The packet is the durable evidence envelope for the active hypothesis.
-    # Keep its identity synchronized after fallback/opportunity pivots so the
-    # card parity gate cannot compare a new hypothesis with the prior packet.
-    updated_packet = updated_packet.model_copy(
-        update={
-            "hypothesis_id": hyp.hypothesis_id,
-            "lineage_id": hyp.lineage_id or hyp.hypothesis_id,
-            "context_snapshot_hash": (
-                hyp.context_snapshot_hash
-                or updated_packet.context_snapshot_hash
-                or hypothesis_context_hash
-            ),
-            "supporting_claim_ids": (
-                list(hyp.supporting_claim_ids)
-                if hyp.supporting_claim_ids
-                else list(updated_packet.supporting_claim_ids)
-            ),
-            "target_intents": (
-                list(hyp.target_intents)
-                if hyp.target_intents
-                else list(updated_packet.target_intents)
-            ),
-            "target_categories": list(hyp.target_categories)[:16],
-            "target_field_keywords": list(hyp.target_field_keywords)[:32],
-        }
-    )
-
-    if not packet_contract_complete or not current_packet.sufficient_for_promotion:
-        hyp = hyp.model_copy(update={"status": HypothesisStatus.EXPLORATION_ONLY})
-
-    # A run-scoped hypothesis/card is a new immutable contract. Do not let a
-    # legacy card hash from a prior hypothesis make the freshly built card
-    # appear divergent during parity validation.
-    updated_packet = updated_packet.model_copy(update={"card_hash": None})
-    hyp = hyp.model_copy(update={"card_hash": None})
-
-    existing_hyps = [
-        *[h for h in current.hypotheses if h.hypothesis_id != hyp.hypothesis_id],
-        hyp,
-    ]
-
-    # v2 canonicalization is additive: legacy packet/hypothesis fields remain
-    # persisted, while every downstream node can now bind to one immutable
-    # card hash.  Source transferability is evaluated here so macro context or
-    # unresolved claims cannot silently become stock-level evidence.
-    card = CanonicalHypothesisCard.from_hypothesis(
-        hyp,
-        packet=updated_packet,
-        goal=goal,
-        target_region=target_reg,
-        target_universe=target_univ,
-        target_delay=current.simulation_settings.get("delay", "1"),
-    )
-    card = _enforce_hypothesis_intent_feasibility(card, current.catalog)
-    source_result = ResearchSourceGate().evaluate(
-        card,
-        updated_packet,
-        target_universe=target_univ,
-    )
-    card = set_card_transferability(card, source_result)
-    parity = validate_card_parity(
-        card, structured_hypothesis=hyp, packet=updated_packet
-    )
-    updated_packet = updated_packet.model_copy(update={"card_hash": card.card_hash})
-    hyp = hyp.model_copy(update={"card_hash": card.card_hash})
-    existing_hyps = [
-        *[h for h in existing_hyps if h.hypothesis_id != hyp.hypothesis_id],
-        hyp,
-    ]
-    effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-
-    res_mem = dict(memory_payload)
-
-    output = _with_event(
-        current,
-        "hypothesis_agent",
-        "HYPOTHESIS_ACCEPTED",
-        hypothesis=hyp.statement,
-        hypothesis_id=hyp.hypothesis_id,
-        hypothesis_status=hyp.status.value,
-        contract_complete=hyp.has_falsifiable_contract,
-        evidence_eligible=(
-            hyp.status == HypothesisStatus.ACTIVE and hyp.has_falsifiable_contract
-        ),
-        card_hash=card.card_hash,
-        transferability_status=card.transferability_status.value,
-        card_parity=parity.passed,
-        pipeline_v2_mode=effective_mode.value,
-        **(
-            {
-                "reason": (
-                    "INCOMPLETE_FALSIFIABLE_CONTRACT"
-                    if not hyp.has_falsifiable_contract
-                    else "INCOMPLETE_OR_UNVERIFIED_HYPOTHESIS"
-                )
-            }
-            if hyp.status != HypothesisStatus.ACTIVE
-            else {}
-        ),
-    )
-    updated_contract = _sync_allocation_contract_with_hypothesis(
-        current.allocation_contract,
-        hyp,
-        updated_packet,
-        catalog=current.catalog,
-    )
-    output.update(
-        {
-            "research_packet": updated_packet.model_dump(mode="json"),
-            "current_hypothesis": hyp.model_dump(mode="json"),
-            "hypothesis_card": card.model_dump(mode="json"),
-            "pipeline_v2_mode": effective_mode.value,
-            "allocation_contract": updated_contract,
-            "hypotheses": [h.model_dump(mode="json") for h in existing_hyps],
-            "hypothesis_queue": extra_hypotheses_to_enqueue,
-            "research_decision": cast(Any, None),
-            "research_memory": res_mem,
-            "reflection_directives": [],
-            "diagnostic_culprits": [],
-            "failure_context": (
-                current.failure_context.model_dump(mode="json")
-                if current.failure_context is not None
-                else None
-            ),
-            "excluded_field_names": [],
-            "quarantined_fields": [],
-        }
-    )
-    if current.workflow_mode == "autonomous" and current.adapter_mode == "direct_api":
-        pending_key = hashlib.sha256(
-            f"{current.run_id}:{current.iteration_id}:{hyp.hypothesis_id}".encode()
-        ).hexdigest()[:12]
-        pending_candidate = AlphaCandidate(
-            candidate_id=f"candidate-pending-{pending_key}",
-            expression="PENDING_GENERATION",
-            fingerprint=f"pending-{pending_key}",
-            hypothesis_id=hyp.hypothesis_id,
-            card_hash=card.card_hash,
-            plan_id=None,
-        )
-        output.update(
-            {
-                "candidate": pending_candidate.model_dump(mode="json"),
-                "candidate_id": pending_candidate.candidate_id,
-                "candidate_queue": [],
-                "candidate_batch": [],
-                "simulation": cast(Any, None),
-                "simulation_batch": [],
-                "evaluation": cast(Any, None),
-                "submission_request": cast(Any, None),
-                "current_experiment": cast(Any, None),
-                "next_candidate_queued": False,
-            }
-        )
-    return output
+    return _HypothesisStage(llm_client).run(state)
 
 
 def _handle_hypothesis_queue_fallback(
