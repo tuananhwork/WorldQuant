@@ -95,6 +95,7 @@ class _OptimizeRun:
 
     def __init__(self, owner: "AlphaOptimizerEngine") -> None:
         self.owner = owner
+        self.sim_res: SimulationResult
 
     def run(
         self,
@@ -603,437 +604,7 @@ class _OptimizeRun:
         self.var_ptr = 0
 
         while self.var_ptr < len(self.prepared_variants):
-            if self.deadline_reached():
-                self.deadline_exceeded = True
-                self.termination_reason = "DEADLINE_EXCEEDED"
-                self.variants_skipped += len(self.prepared_variants) - self.var_ptr
-                break
-            if (
-                self.max_simulations is not None
-                and self.simulations_run >= self.max_simulations
-            ):
-                break
-
-            self.remaining_quota = (
-                self.max_simulations - self.simulations_run
-                if self.max_simulations is not None
-                else len(self.prepared_variants) - self.var_ptr
-            )
-            self.curr_batch_size = max(
-                1,
-                min(
-                    self.batch_size,
-                    self.remaining_quota,
-                    len(self.prepared_variants) - self.var_ptr,
-                ),
-            )
-            self.batch = self.prepared_variants[
-                self.var_ptr : self.var_ptr + self.curr_batch_size
-            ]
-            self.var_ptr += self.curr_batch_size
-
-            self.batch_requests = [item[4] for item in self.batch]
-            self.batch_sim_results: list[SimulationResult | None] = []
-
-            # Fast-path: Use browser.simulate_batch if available and returns list
-            if hasattr(self.browser, "simulate_batch") and callable(
-                getattr(self.browser, "simulate_batch")
-            ):
-                try:
-                    self.res = self.browser.simulate_batch(self.batch_requests)
-                    if isinstance(self.res, list) and len(self.res) == len(
-                        self.batch_requests
-                    ):
-                        self.simulations_run += len(self.batch_requests)
-                        self.batch_sim_results = self.res
-                except Exception as batch_exc:
-                    logger.warning(
-                        f"[Optimizer] simulate_batch failed, falling back: {batch_exc}"
-                    )
-                    self.batch_sim_results = []
-
-            if not self.batch_sim_results:
-                if len(self.batch) > 1 and self.batch_size > 1:
-                    with ThreadPoolExecutor(
-                        max_workers=min(self.batch_size, len(self.batch))
-                    ) as self.executor:
-
-                        def _run_single(
-                            r: SimulationRequest,
-                        ) -> SimulationResult | None:
-                            if self.deadline_reached():
-                                return None
-                            try:
-                                # Local result: this runs on pool threads.
-                                single_result: SimulationResult | None = (
-                                    self.browser.simulate(r)
-                                )
-                                return single_result
-                            except BrowserOperationTimeoutError as ex:
-                                logger.warning(
-                                    f"[Optimizer] Simulation timed out for {r.candidate_id}: {ex}"
-                                )
-                                return None
-                            except Exception as exc:
-                                logger.warning(
-                                    f"[Optimizer] Simulation failed for {r.candidate_id}: {exc}"
-                                )
-                                return None
-
-                        self.futures = [
-                            self.executor.submit(_run_single, r)
-                            for r in self.batch_requests
-                        ]
-                        for self.f in self.futures:
-                            self.res = self.f.result()
-                            if self.res is None:
-                                self.variants_skipped += 1
-                            else:
-                                self.simulations_run += 1
-                            self.batch_sim_results.append(self.res)
-                else:
-                    for r in self.batch_requests:
-                        if self.deadline_reached():
-                            self.deadline_exceeded = True
-                            self.termination_reason = "DEADLINE_EXCEEDED"
-                            self.variants_skipped += len(self.batch_requests) - len(
-                                self.batch_sim_results
-                            )
-                            break
-                        if (
-                            self.max_simulations is not None
-                            and self.simulations_run >= self.max_simulations
-                        ):
-                            break
-                        try:
-                            self.simulations_run += 1
-                            self.batch_sim_results.append(self.browser.simulate(r))
-                        except BrowserOperationTimeoutError as ex:
-                            logger.warning(
-                                f"[Optimizer] Simulation timed out for {r.candidate_id}: {ex}"
-                            )
-                            self.variants_skipped += 1
-                            self.batch_sim_results.append(None)
-                        except Exception as exc:
-                            logger.warning(
-                                f"[Optimizer] Simulation failed for {r.candidate_id}: {exc}"
-                            )
-                            self.variants_skipped += 1
-                            self.batch_sim_results.append(None)
-
-            # 3. Process simulation results and update metrics
-            for (
-                self.var_idx,
-                self.var_expr,
-                self.var_cand,
-                self.req_settings,
-                self.req,
-            ), self.sim_res in zip(self.batch, self.batch_sim_results):
-                self.var_cand_id = self.var_cand.candidate_id
-                if self.sim_res is None or not isinstance(
-                    self.sim_res, SimulationResult
-                ):
-                    continue
-                if self.sim_res.status != ExternalOperationStatus.SUCCEEDED:
-                    continue
-
-                # Evaluate simulation against policy
-                self.eval_res = evaluate_simulation(
-                    policy=self.eval_policy,
-                    metrics=self.sim_res.metrics,
-                    metric_sets=self.sim_res.metric_sets,
-                    metrics_source=self.sim_res.metrics_source,
-                    quality_grade=self.sim_res.quality_grade,
-                    checks=self.sim_res.checks,
-                    candidate_id=self.var_cand_id,
-                    provenance=self.sim_res.provenance,
-                    fitness_mode=self.sim_res.fitness_mode,
-                    train_dataset_id=self.sim_res.train_dataset_id,
-                    test_dataset_id=self.sim_res.test_dataset_id,
-                    holdout_is_derived=self.sim_res.holdout_is_derived,
-                )
-
-                self.var_metrics = self.sim_res.metrics.copy()
-                if self.eval_res.scorecard:
-                    self.var_metrics.update(self.eval_res.scorecard)
-                self.var_score = calculate_composite_fitness_score(
-                    self.var_metrics, passed=self.eval_res.passed
-                )
-
-                self.history.append(
-                    {
-                        "step": self.step,
-                        "candidate_id": self.var_cand_id,
-                        "expression": self.var_expr,
-                        "score": self.var_score,
-                        "metrics": self.var_metrics,
-                        "passed": self.eval_res.passed,
-                    }
-                )
-
-                # PASS-FIRST PROMOTION LOGIC:
-                self.is_base_unpassed = not self.step_best_eval.passed
-                self.is_variant_passed = self.eval_res.passed
-
-                if self.is_base_unpassed and self.is_variant_passed:
-                    self.variant_improved = True
-                elif self.is_variant_passed and self.var_score >= (
-                    self.step_best_score * (1.0 + self.owner.min_improvement)
-                ):
-                    self.variant_improved = True
-                elif (
-                    self.is_base_unpassed
-                    and not self.is_variant_passed
-                    and self.var_score
-                    >= (self.step_best_score * (1.0 + self.owner.min_improvement))
-                ):
-                    self.variant_improved = True
-                else:
-                    self.variant_improved = False
-
-                with LangfuseTracer.trace_span(
-                    name=f"optimizer:variant:{self.var_cand_id}",
-                    input_data={
-                        "candidate_id": self.var_cand_id,
-                        "step": self.step,
-                        "variant_index": self.var_idx,
-                        "variant_count": len(self.variants),
-                        "expression": self.var_expr,
-                        "settings": self.req_settings,
-                    },
-                    metadata={
-                        "run_id": self.run_id,
-                        "iteration_id": self.iteration_id,
-                        "optimizer_step": self.step,
-                        "variant_index": self.var_idx,
-                        "variant_count": len(self.variants),
-                    },
-                ) as self.variant_obs:
-                    if self.variant_obs is not None and hasattr(
-                        self.variant_obs, "update"
-                    ):
-                        try:
-                            self.variant_obs.update(
-                                output={
-                                    "status": "EVALUATED",
-                                    "candidate_id": self.var_cand_id,
-                                    "score": self.var_score,
-                                    "passed": self.eval_res.passed,
-                                    "improved": self.variant_improved,
-                                    "sharpe": self.var_metrics.get("sharpe", 0.0),
-                                    "fitness": self.var_metrics.get("fitness", 0.0),
-                                    "returns": self.var_metrics.get("returns", 0.0),
-                                    "turnover": self.var_metrics.get("turnover", 0.0),
-                                    "margin": self.var_metrics.get("margin", 0.0),
-                                }
-                            )
-                        except Exception:
-                            logger.debug(
-                                "Suppressed exception in optimize()",
-                                exc_info=True,
-                            )
-                            pass
-
-                    # Record Root Trace Evaluation Scores in Langfuse
-                    try:
-                        self.verdict_str = (
-                            "PASSED" if self.eval_res.passed else "REJECTED"
-                        )
-                        self.obs_id = (
-                            getattr(self.variant_obs, "id", None)
-                            or getattr(self.variant_obs, "observation_id", None)
-                            if self.variant_obs is not None
-                            else None
-                        )
-                        self.target_trace_id = (
-                            getattr(self.variant_obs, "trace_id", None)
-                            if self.variant_obs is not None
-                            else None
-                        ) or self.run_id
-
-                        LangfuseTracer.record_score(
-                            name="evaluation_passed",
-                            value=bool(self.eval_res.passed),
-                            data_type="BOOLEAN",
-                            metadata={
-                                "candidate_id": self.var_cand_id,
-                                "optimizer_step": self.step,
-                                "stage": "optimizer",
-                            },
-                            trace_id=self.target_trace_id,
-                            observation_id=self.obs_id,
-                        )
-                        LangfuseTracer.record_score(
-                            name="evaluation_verdict",
-                            value=self.verdict_str,
-                            data_type="CATEGORICAL",
-                            metadata={
-                                "candidate_id": self.var_cand_id,
-                                "optimizer_step": self.step,
-                                "stage": "optimizer",
-                            },
-                            trace_id=self.target_trace_id,
-                            observation_id=self.obs_id,
-                        )
-                        if self.var_metrics.get("sharpe") is not None:
-                            self.sh_val = float(self.var_metrics["sharpe"])
-                            LangfuseTracer.record_score(
-                                name="sharpe",
-                                value=self.sh_val,
-                                data_type="NUMERIC",
-                                metadata={
-                                    "candidate_id": self.var_cand_id,
-                                    "optimizer_step": self.step,
-                                    "stage": "optimizer",
-                                },
-                                trace_id=self.target_trace_id,
-                                observation_id=self.obs_id,
-                            )
-                            LangfuseTracer.record_score(
-                                name="sharpe_ratio",
-                                value=self.sh_val,
-                                data_type="NUMERIC",
-                                metadata={
-                                    "candidate_id": self.var_cand_id,
-                                    "optimizer_step": self.step,
-                                    "stage": "optimizer",
-                                },
-                                trace_id=self.target_trace_id,
-                                observation_id=self.obs_id,
-                            )
-                        if self.var_metrics.get("fitness") is not None:
-                            LangfuseTracer.record_score(
-                                name="fitness",
-                                value=float(self.var_metrics["fitness"]),
-                                data_type="NUMERIC",
-                                metadata={
-                                    "candidate_id": self.var_cand_id,
-                                    "optimizer_step": self.step,
-                                    "stage": "optimizer",
-                                },
-                                trace_id=self.target_trace_id,
-                                observation_id=self.obs_id,
-                            )
-                        if self.var_metrics.get("turnover") is not None:
-                            LangfuseTracer.record_score(
-                                name="turnover",
-                                value=float(self.var_metrics["turnover"]),
-                                data_type="NUMERIC",
-                                metadata={
-                                    "candidate_id": self.var_cand_id,
-                                    "optimizer_step": self.step,
-                                    "stage": "optimizer",
-                                },
-                                trace_id=self.target_trace_id,
-                                observation_id=self.obs_id,
-                            )
-                        if self.variant_improved:
-                            LangfuseTracer.record_score(
-                                name="optimizer_winner",
-                                value=1.0,
-                                data_type="NUMERIC",
-                                metadata={
-                                    "candidate_id": self.var_cand_id,
-                                    "optimizer_step": self.step,
-                                    "stage": "optimizer",
-                                },
-                                trace_id=self.target_trace_id,
-                                observation_id=self.obs_id,
-                            )
-                    except Exception as score_exc:
-                        logger.debug(
-                            "Failed recording optimizer variant Langfuse score: %s",
-                            score_exc,
-                        )
-
-                    LangfuseTracer.flush()
-
-                if self.variant_improved:
-                    logger.info(
-                        f"[Optimizer] Step {self.step} variant {self.var_cand_id} improved: "
-                        f"Passed={self.eval_res.passed} (from {self.step_best_eval.passed}), "
-                        f"Score: {self.step_best_score:.4f} -> {self.var_score:.4f} (Sharpe: {self.var_metrics.get('sharpe', 0.0):.2f})"
-                    )
-                    self.step_best_score = self.var_score
-                    self.step_best_cand = self.var_cand
-                    self.step_best_sim = self.sim_res
-                    self.step_best_eval = self.eval_res
-                    self.step_best_metrics = self.var_metrics
-                    self.step_improved = True
-
-                    self.is_elite_peak = bool(
-                        getattr(
-                            self.app_settings,
-                            "optimizer_elite_fast_track_enabled",
-                            True,
-                        )
-                        and self.eval_res.passed
-                        and float(self.var_metrics.get("sharpe", 0.0) or 0.0)
-                        >= getattr(
-                            self.app_settings,
-                            "optimizer_elite_sharpe_threshold",
-                            2.50,
-                        )
-                        and float(self.var_metrics.get("fitness", 0.0) or 0.0)
-                        >= getattr(
-                            self.app_settings,
-                            "optimizer_elite_fitness_threshold",
-                            1.30,
-                        )
-                        and (float(self.var_metrics.get("margin", 0.0) or 0.0) * 10000)
-                        >= getattr(
-                            self.app_settings,
-                            "optimizer_elite_margin_bps_threshold",
-                            10.0,
-                        )
-                    )
-                    if self.is_elite_peak:
-                        logger.info(
-                            f"[Optimizer] Elite peak reached by variant {self.var_cand_id}: "
-                            f"Sharpe={self.var_metrics.get('sharpe', 0.0):.2f}, Fitness={self.var_metrics.get('fitness', 0.0):.2f}, "
-                            f"Margin={(self.var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Triggering Fast-Track Early Exit."
-                        )
-                        self.termination_reason = "ELITE_PEAK_REACHED"
-                        self.early_exit_triggered = True
-
-                    # ADR-127 / ADR-129: Pass-First Step Early Exit (Stop remaining batches for this step)
-                    self.is_pass_step_exit = bool(
-                        getattr(
-                            self.app_settings,
-                            "optimizer_pass_early_exit_enabled",
-                            True,
-                        )
-                        and self.eval_res.passed
-                        and float(self.var_metrics.get("sharpe", 0.0) or 0.0)
-                        >= getattr(
-                            self.app_settings,
-                            "optimizer_pass_early_exit_sharpe",
-                            1.70,
-                        )
-                        and float(self.var_metrics.get("fitness", 0.0) or 0.0)
-                        >= getattr(
-                            self.app_settings,
-                            "optimizer_pass_early_exit_fitness",
-                            1.00,
-                        )
-                        and (float(self.var_metrics.get("margin", 0.0) or 0.0) * 10000)
-                        >= getattr(
-                            self.app_settings,
-                            "optimizer_pass_early_exit_margin_bps",
-                            5.0,
-                        )
-                    )
-                    if self.is_pass_step_exit:
-                        logger.info(
-                            f"[Optimizer] Step {self.step} reached pass early exit hurdle with variant {self.var_cand_id}: "
-                            f"Sharpe={self.var_metrics.get('sharpe', 0.0):.2f}, Fitness={self.var_metrics.get('fitness', 0.0):.2f}, "
-                            f"Margin={(self.var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Terminating remaining batches for this step."
-                        )
-                        self.early_exit_triggered = True
-
-            # ADR-129: Complete evaluating all simulated variants in the active batch before terminating subsequent batches
-            if self.early_exit_triggered:
-                self.variants_skipped += len(self.prepared_variants) - self.var_ptr
+            if self._process_variant_batch():
                 break
         return None
 
@@ -1113,6 +684,472 @@ class _OptimizeRun:
         ):
             return True
         return None
+
+    def _process_variant_batch(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        if self.deadline_reached():
+            self.deadline_exceeded = True
+            self.termination_reason = "DEADLINE_EXCEEDED"
+            self.variants_skipped += len(self.prepared_variants) - self.var_ptr
+            return True
+        if (
+            self.max_simulations is not None
+            and self.simulations_run >= self.max_simulations
+        ):
+            return True
+
+        self.remaining_quota = (
+            self.max_simulations - self.simulations_run
+            if self.max_simulations is not None
+            else len(self.prepared_variants) - self.var_ptr
+        )
+        self.curr_batch_size = max(
+            1,
+            min(
+                self.batch_size,
+                self.remaining_quota,
+                len(self.prepared_variants) - self.var_ptr,
+            ),
+        )
+        self.batch = self.prepared_variants[
+            self.var_ptr : self.var_ptr + self.curr_batch_size
+        ]
+        self.var_ptr += self.curr_batch_size
+
+        self.batch_requests = [item[4] for item in self.batch]
+        self.batch_sim_results: list[SimulationResult | None] = []
+
+        # Fast-path: Use browser.simulate_batch if available and returns list
+        self._simulate_batch_via_adapter()
+
+        early = self._simulate_batch_individually()
+        if early is not None:
+            return early
+
+        # 3. Process simulation results and update metrics
+        for (
+            self.var_idx,
+            self.var_expr,
+            self.var_cand,
+            self.req_settings,
+            self.req,
+        ), batch_result in zip(self.batch, self.batch_sim_results):
+            if batch_result is None or not isinstance(batch_result, SimulationResult):
+                continue
+            self.sim_res = batch_result
+            if self._score_variant_result():
+                break
+
+        # ADR-129: Complete evaluating all simulated variants in the active batch before terminating subsequent batches
+        if self.early_exit_triggered:
+            self.variants_skipped += len(self.prepared_variants) - self.var_ptr
+            return True
+        return False
+
+    def _score_variant_result(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        self.var_cand_id = self.var_cand.candidate_id
+        if self.sim_res is None or not isinstance(self.sim_res, SimulationResult):
+            return False
+        if self.sim_res.status != ExternalOperationStatus.SUCCEEDED:
+            return False
+
+        # Evaluate simulation against policy
+        self._evaluate_variant()
+
+        with LangfuseTracer.trace_span(
+            name=f"optimizer:variant:{self.var_cand_id}",
+            input_data={
+                "candidate_id": self.var_cand_id,
+                "step": self.step,
+                "variant_index": self.var_idx,
+                "variant_count": len(self.variants),
+                "expression": self.var_expr,
+                "settings": self.req_settings,
+            },
+            metadata={
+                "run_id": self.run_id,
+                "iteration_id": self.iteration_id,
+                "optimizer_step": self.step,
+                "variant_index": self.var_idx,
+                "variant_count": len(self.variants),
+            },
+        ) as self.variant_obs:
+            self._annotate_variant_span()
+
+            # Record Root Trace Evaluation Scores in Langfuse
+            self._record_variant_scores()
+
+            LangfuseTracer.flush()
+
+        self._adopt_improved_variant()
+        return False
+
+    def _simulate_batch_via_adapter(self) -> None:
+        """Use the adapter's native batch simulation when available."""
+        if hasattr(self.browser, "simulate_batch") and callable(
+            getattr(self.browser, "simulate_batch")
+        ):
+            try:
+                self.res = self.browser.simulate_batch(self.batch_requests)
+                if isinstance(self.res, list) and len(self.res) == len(
+                    self.batch_requests
+                ):
+                    self.simulations_run += len(self.batch_requests)
+                    self.batch_sim_results = self.res
+            except Exception as batch_exc:
+                logger.warning(
+                    f"[Optimizer] simulate_batch failed, falling back: {batch_exc}"
+                )
+                self.batch_sim_results = []
+
+    def _simulate_batch_individually(self) -> bool | None:
+        """Simulate the batch request by request (threaded when allowed)."""
+        if not self.batch_sim_results:
+            if len(self.batch) > 1 and self.batch_size > 1:
+                with ThreadPoolExecutor(
+                    max_workers=min(self.batch_size, len(self.batch))
+                ) as self.executor:
+
+                    def _run_single(
+                        r: SimulationRequest,
+                    ) -> SimulationResult | None:
+                        if self.deadline_reached():
+                            return None
+                        try:
+                            # Local result: this runs on pool threads.
+                            single_result: SimulationResult | None = (
+                                self.browser.simulate(r)
+                            )
+                            return single_result
+                        except BrowserOperationTimeoutError as ex:
+                            logger.warning(
+                                f"[Optimizer] Simulation timed out for {r.candidate_id}: {ex}"
+                            )
+                            return None
+                        except Exception as exc:
+                            logger.warning(
+                                f"[Optimizer] Simulation failed for {r.candidate_id}: {exc}"
+                            )
+                            return None
+
+                    self.futures = [
+                        self.executor.submit(_run_single, r)
+                        for r in self.batch_requests
+                    ]
+                    for self.f in self.futures:
+                        self.res = self.f.result()
+                        if self.res is None:
+                            self.variants_skipped += 1
+                        else:
+                            self.simulations_run += 1
+                        self.batch_sim_results.append(self.res)
+            else:
+                for r in self.batch_requests:
+                    if self.deadline_reached():
+                        self.deadline_exceeded = True
+                        self.termination_reason = "DEADLINE_EXCEEDED"
+                        self.variants_skipped += len(self.batch_requests) - len(
+                            self.batch_sim_results
+                        )
+                        break
+                    if (
+                        self.max_simulations is not None
+                        and self.simulations_run >= self.max_simulations
+                    ):
+                        break
+                    try:
+                        self.simulations_run += 1
+                        self.batch_sim_results.append(self.browser.simulate(r))
+                    except BrowserOperationTimeoutError as ex:
+                        logger.warning(
+                            f"[Optimizer] Simulation timed out for {r.candidate_id}: {ex}"
+                        )
+                        self.variants_skipped += 1
+                        self.batch_sim_results.append(None)
+                    except Exception as exc:
+                        logger.warning(
+                            f"[Optimizer] Simulation failed for {r.candidate_id}: {exc}"
+                        )
+                        self.variants_skipped += 1
+                        self.batch_sim_results.append(None)
+        return None
+
+    def _evaluate_variant(self) -> None:
+        """Evaluate the variant against the policy and decide whether it improved."""
+        self.eval_res = evaluate_simulation(
+            policy=self.eval_policy,
+            metrics=self.sim_res.metrics,
+            metric_sets=self.sim_res.metric_sets,
+            metrics_source=self.sim_res.metrics_source,
+            quality_grade=self.sim_res.quality_grade,
+            checks=self.sim_res.checks,
+            candidate_id=self.var_cand_id,
+            provenance=self.sim_res.provenance,
+            fitness_mode=self.sim_res.fitness_mode,
+            train_dataset_id=self.sim_res.train_dataset_id,
+            test_dataset_id=self.sim_res.test_dataset_id,
+            holdout_is_derived=self.sim_res.holdout_is_derived,
+        )
+
+        self.var_metrics = self.sim_res.metrics.copy()
+        if self.eval_res.scorecard:
+            self.var_metrics.update(self.eval_res.scorecard)
+        self.var_score = calculate_composite_fitness_score(
+            self.var_metrics, passed=self.eval_res.passed
+        )
+
+        self.history.append(
+            {
+                "step": self.step,
+                "candidate_id": self.var_cand_id,
+                "expression": self.var_expr,
+                "score": self.var_score,
+                "metrics": self.var_metrics,
+                "passed": self.eval_res.passed,
+            }
+        )
+
+        # PASS-FIRST PROMOTION LOGIC:
+        self.is_base_unpassed = not self.step_best_eval.passed
+        self.is_variant_passed = self.eval_res.passed
+
+        if self.is_base_unpassed and self.is_variant_passed:
+            self.variant_improved = True
+        elif self.is_variant_passed and self.var_score >= (
+            self.step_best_score * (1.0 + self.owner.min_improvement)
+        ):
+            self.variant_improved = True
+        elif (
+            self.is_base_unpassed
+            and not self.is_variant_passed
+            and self.var_score
+            >= (self.step_best_score * (1.0 + self.owner.min_improvement))
+        ):
+            self.variant_improved = True
+        else:
+            self.variant_improved = False
+
+    def _annotate_variant_span(self) -> None:
+        """Attach the variant outcome to its trace span."""
+        if self.variant_obs is not None and hasattr(self.variant_obs, "update"):
+            try:
+                self.variant_obs.update(
+                    output={
+                        "status": "EVALUATED",
+                        "candidate_id": self.var_cand_id,
+                        "score": self.var_score,
+                        "passed": self.eval_res.passed,
+                        "improved": self.variant_improved,
+                        "sharpe": self.var_metrics.get("sharpe", 0.0),
+                        "fitness": self.var_metrics.get("fitness", 0.0),
+                        "returns": self.var_metrics.get("returns", 0.0),
+                        "turnover": self.var_metrics.get("turnover", 0.0),
+                        "margin": self.var_metrics.get("margin", 0.0),
+                    }
+                )
+            except Exception:
+                logger.debug(
+                    "Suppressed exception in optimize()",
+                    exc_info=True,
+                )
+                pass
+
+    def _record_variant_scores(self) -> None:
+        """Publish the variant verdict and metrics as trace scores."""
+        try:
+            self.verdict_str = "PASSED" if self.eval_res.passed else "REJECTED"
+            self.obs_id = (
+                getattr(self.variant_obs, "id", None)
+                or getattr(self.variant_obs, "observation_id", None)
+                if self.variant_obs is not None
+                else None
+            )
+            self.target_trace_id = (
+                getattr(self.variant_obs, "trace_id", None)
+                if self.variant_obs is not None
+                else None
+            ) or self.run_id
+
+            LangfuseTracer.record_score(
+                name="evaluation_passed",
+                value=bool(self.eval_res.passed),
+                data_type="BOOLEAN",
+                metadata={
+                    "candidate_id": self.var_cand_id,
+                    "optimizer_step": self.step,
+                    "stage": "optimizer",
+                },
+                trace_id=self.target_trace_id,
+                observation_id=self.obs_id,
+            )
+            LangfuseTracer.record_score(
+                name="evaluation_verdict",
+                value=self.verdict_str,
+                data_type="CATEGORICAL",
+                metadata={
+                    "candidate_id": self.var_cand_id,
+                    "optimizer_step": self.step,
+                    "stage": "optimizer",
+                },
+                trace_id=self.target_trace_id,
+                observation_id=self.obs_id,
+            )
+            if self.var_metrics.get("sharpe") is not None:
+                self.sh_val = float(self.var_metrics["sharpe"])
+                LangfuseTracer.record_score(
+                    name="sharpe",
+                    value=self.sh_val,
+                    data_type="NUMERIC",
+                    metadata={
+                        "candidate_id": self.var_cand_id,
+                        "optimizer_step": self.step,
+                        "stage": "optimizer",
+                    },
+                    trace_id=self.target_trace_id,
+                    observation_id=self.obs_id,
+                )
+                LangfuseTracer.record_score(
+                    name="sharpe_ratio",
+                    value=self.sh_val,
+                    data_type="NUMERIC",
+                    metadata={
+                        "candidate_id": self.var_cand_id,
+                        "optimizer_step": self.step,
+                        "stage": "optimizer",
+                    },
+                    trace_id=self.target_trace_id,
+                    observation_id=self.obs_id,
+                )
+            if self.var_metrics.get("fitness") is not None:
+                LangfuseTracer.record_score(
+                    name="fitness",
+                    value=float(self.var_metrics["fitness"]),
+                    data_type="NUMERIC",
+                    metadata={
+                        "candidate_id": self.var_cand_id,
+                        "optimizer_step": self.step,
+                        "stage": "optimizer",
+                    },
+                    trace_id=self.target_trace_id,
+                    observation_id=self.obs_id,
+                )
+            if self.var_metrics.get("turnover") is not None:
+                LangfuseTracer.record_score(
+                    name="turnover",
+                    value=float(self.var_metrics["turnover"]),
+                    data_type="NUMERIC",
+                    metadata={
+                        "candidate_id": self.var_cand_id,
+                        "optimizer_step": self.step,
+                        "stage": "optimizer",
+                    },
+                    trace_id=self.target_trace_id,
+                    observation_id=self.obs_id,
+                )
+            if self.variant_improved:
+                LangfuseTracer.record_score(
+                    name="optimizer_winner",
+                    value=1.0,
+                    data_type="NUMERIC",
+                    metadata={
+                        "candidate_id": self.var_cand_id,
+                        "optimizer_step": self.step,
+                        "stage": "optimizer",
+                    },
+                    trace_id=self.target_trace_id,
+                    observation_id=self.obs_id,
+                )
+        except Exception as score_exc:
+            logger.debug(
+                "Failed recording optimizer variant Langfuse score: %s",
+                score_exc,
+            )
+
+    def _adopt_improved_variant(self) -> None:
+        """Promote an improving variant to the step best and check early exits."""
+        if self.variant_improved:
+            logger.info(
+                f"[Optimizer] Step {self.step} variant {self.var_cand_id} improved: "
+                f"Passed={self.eval_res.passed} (from {self.step_best_eval.passed}), "
+                f"Score: {self.step_best_score:.4f} -> {self.var_score:.4f} (Sharpe: {self.var_metrics.get('sharpe', 0.0):.2f})"
+            )
+            self.step_best_score = self.var_score
+            self.step_best_cand = self.var_cand
+            self.step_best_sim = self.sim_res
+            self.step_best_eval = self.eval_res
+            self.step_best_metrics = self.var_metrics
+            self.step_improved = True
+
+            self.is_elite_peak = bool(
+                getattr(
+                    self.app_settings,
+                    "optimizer_elite_fast_track_enabled",
+                    True,
+                )
+                and self.eval_res.passed
+                and float(self.var_metrics.get("sharpe", 0.0) or 0.0)
+                >= getattr(
+                    self.app_settings,
+                    "optimizer_elite_sharpe_threshold",
+                    2.50,
+                )
+                and float(self.var_metrics.get("fitness", 0.0) or 0.0)
+                >= getattr(
+                    self.app_settings,
+                    "optimizer_elite_fitness_threshold",
+                    1.30,
+                )
+                and (float(self.var_metrics.get("margin", 0.0) or 0.0) * 10000)
+                >= getattr(
+                    self.app_settings,
+                    "optimizer_elite_margin_bps_threshold",
+                    10.0,
+                )
+            )
+            if self.is_elite_peak:
+                logger.info(
+                    f"[Optimizer] Elite peak reached by variant {self.var_cand_id}: "
+                    f"Sharpe={self.var_metrics.get('sharpe', 0.0):.2f}, Fitness={self.var_metrics.get('fitness', 0.0):.2f}, "
+                    f"Margin={(self.var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Triggering Fast-Track Early Exit."
+                )
+                self.termination_reason = "ELITE_PEAK_REACHED"
+                self.early_exit_triggered = True
+
+            # ADR-127 / ADR-129: Pass-First Step Early Exit (Stop remaining batches for this step)
+            self.is_pass_step_exit = bool(
+                getattr(
+                    self.app_settings,
+                    "optimizer_pass_early_exit_enabled",
+                    True,
+                )
+                and self.eval_res.passed
+                and float(self.var_metrics.get("sharpe", 0.0) or 0.0)
+                >= getattr(
+                    self.app_settings,
+                    "optimizer_pass_early_exit_sharpe",
+                    1.70,
+                )
+                and float(self.var_metrics.get("fitness", 0.0) or 0.0)
+                >= getattr(
+                    self.app_settings,
+                    "optimizer_pass_early_exit_fitness",
+                    1.00,
+                )
+                and (float(self.var_metrics.get("margin", 0.0) or 0.0) * 10000)
+                >= getattr(
+                    self.app_settings,
+                    "optimizer_pass_early_exit_margin_bps",
+                    5.0,
+                )
+            )
+            if self.is_pass_step_exit:
+                logger.info(
+                    f"[Optimizer] Step {self.step} reached pass early exit hurdle with variant {self.var_cand_id}: "
+                    f"Sharpe={self.var_metrics.get('sharpe', 0.0):.2f}, Fitness={self.var_metrics.get('fitness', 0.0):.2f}, "
+                    f"Margin={(self.var_metrics.get('margin', 0.0) or 0.0) * 10000:.1f} bps. Terminating remaining batches for this step."
+                )
+                self.early_exit_triggered = True
 
 
 class AlphaOptimizerEngine:
