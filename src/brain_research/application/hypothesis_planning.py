@@ -452,88 +452,145 @@ def normalize_hypothesis_formulation(
     )
 
 
-def compact_historical_experiments(
-    experiments: Sequence[CandidateExperiment | dict[str, Any]] | None,
-    *,
-    top_k_sharpe: int = 5,
-    top_k_failures: int = 3,
-    category: str | None = None,
-    enforce_factor_diversity: bool = False,
-) -> list[dict[str, Any]]:
-    """Prune historical experiments to top K Sharpe performers + top N distinct failure summaries.
+class _HistoricalExperimentCompaction:
+    """Method-object form of `compact_historical_experiments`: locals become attributes, phases become methods."""
 
-    ADR-216: Scopes by category/dataset and enforces factor diversity to prevent
-    historical top performers from anchoring and monopolizing subsequent hypothesis spaces.
-    """
-    if not experiments:
-        return []
+    def __init__(
+        self,
+        experiments: Sequence[CandidateExperiment | dict[str, Any]] | None,
+        top_k_sharpe: int,
+        top_k_failures: int,
+        category: str | None,
+        enforce_factor_diversity: bool,
+    ) -> None:
+        self.experiments = experiments
+        self.top_k_sharpe = top_k_sharpe
+        self.top_k_failures = top_k_failures
+        self.category = category
+        self.enforce_factor_diversity = enforce_factor_diversity
 
-    successes: list[tuple[float, dict[str, Any]]] = []
-    failures: list[dict[str, Any]] = []
-    seen_failure_signatures: set[str] = set()
+    def run(self) -> list[dict[str, Any]]:
+        if not self.experiments:
+            return []
 
-    normalized_cat = category.strip().lower() if category else None
+        self.successes: list[tuple[float, dict[str, Any]]] = []
+        self.failures: list[dict[str, Any]] = []
+        self.seen_failure_signatures: set[str] = set()
 
-    for exp in experiments:
-        exp_cat = None
-        if isinstance(exp, CandidateExperiment):
-            exp_cand = exp.candidate
-            exp_sim = exp.simulation
-            exp_eval = exp.evaluation
-            cand_id = exp_cand.candidate_id if exp_cand else "unknown"
-            expr = exp_cand.expression if exp_cand else ""
-            metrics = exp.metrics or (exp_sim.metrics if exp_sim else {}) or {}
-            reasons = (
-                exp.rejection_reasons
-                or (exp_eval.rejection_reasons if exp_eval else [])
+        self.normalized_cat = self.category.strip().lower() if self.category else None
+
+        for self.exp in self.experiments:
+            if self._ingest_experiment():
+                break
+
+        # Sort successes descending by Sharpe
+        self.successes.sort(key=lambda item: item[0], reverse=True)
+
+        # ADR-216: Factor diversity enforcement
+        self.top_successes: list[dict[str, Any]] = []
+        self.seen_factor_signatures: set[str] = set()
+
+        for self.sh, self.rec in self.successes:
+            if len(self.top_successes) >= self.top_k_sharpe:
+                break
+            if self.enforce_factor_diversity:
+                self.rec_fields = self.rec.get("fields") or []
+                self.primary_sig = self.rec_fields[0] if self.rec_fields else "generic"
+                if self.primary_sig in self.seen_factor_signatures:
+                    continue
+                self.seen_factor_signatures.add(self.primary_sig)
+
+            self.top_successes.append(self.rec)
+
+        self.top_failures = self.failures[: self.top_k_failures]
+
+        # Combine ensuring no duplicate experiment_id
+        self.combined: list[dict[str, Any]] = []
+        self.seen_ids: set[str] = set()
+        for item in self.top_successes + self.top_failures:
+            self.eid = (
+                item.get("experiment_id")
+                or item.get("candidate_id")
+                or str(len(self.seen_ids))
+            )
+            if self.eid not in self.seen_ids:
+                self.seen_ids.add(self.eid)
+                self.combined.append(item)
+
+        return self.combined
+
+    def _read_experiment(self) -> bool | None:
+        """Unpack a candidate or dict experiment into metrics, reasons and category."""
+        self.exp_cat = None
+        if isinstance(self.exp, CandidateExperiment):
+            self.exp_cand = self.exp.candidate
+            self.exp_sim = self.exp.simulation
+            self.exp_eval = self.exp.evaluation
+            self.cand_id = self.exp_cand.candidate_id if self.exp_cand else "unknown"
+            self.expr = self.exp_cand.expression if self.exp_cand else ""
+            self.metrics = (
+                self.exp.metrics or (self.exp_sim.metrics if self.exp_sim else {}) or {}
+            )
+            self.reasons = (
+                self.exp.rejection_reasons
+                or (self.exp_eval.rejection_reasons if self.exp_eval else [])
                 or []
             )
-            passed = exp_eval.passed if exp_eval else False
-            exp_id = exp.experiment_id
-            exp_cat = getattr(exp, "category", None) or (
-                getattr(exp_cand, "category", None) if exp_cand else None
+            self.passed = self.exp_eval.passed if self.exp_eval else False
+            self.exp_id = self.exp.experiment_id
+            self.exp_cat = getattr(self.exp, "category", None) or (
+                getattr(self.exp_cand, "category", None) if self.exp_cand else None
             )
-        elif isinstance(exp, dict):
-            raw_cand = exp.get("candidate")
-            if isinstance(raw_cand, dict):
-                cand_id = str(
-                    raw_cand.get("candidate_id") or exp.get("candidate_id", "")
+        elif isinstance(self.exp, dict):
+            self.raw_cand = self.exp.get("candidate")
+            if isinstance(self.raw_cand, dict):
+                self.cand_id = str(
+                    self.raw_cand.get("candidate_id")
+                    or self.exp.get("candidate_id", "")
                 )
-                expr = str(raw_cand.get("expression") or exp.get("expression", ""))
-                cand_cat = raw_cand.get("category")
+                self.expr = str(
+                    self.raw_cand.get("expression") or self.exp.get("expression", "")
+                )
+                self.cand_cat = self.raw_cand.get("category")
             else:
-                cand_id = str(exp.get("candidate_id", ""))
-                expr = str(exp.get("expression", ""))
-                cand_cat = None
-            metrics = exp.get("metrics", {}) or {}
-            reasons = exp.get("rejection_reasons", []) or []
-            passed = bool(exp.get("passed", False))
-            exp_id = str(exp.get("experiment_id", ""))
-            exp_cat = exp.get("category") or cand_cat
+                self.cand_id = str(self.exp.get("candidate_id", ""))
+                self.expr = str(self.exp.get("expression", ""))
+                self.cand_cat = None
+            self.metrics = self.exp.get("metrics", {}) or {}
+            self.reasons = self.exp.get("rejection_reasons", []) or []
+            self.passed = bool(self.exp.get("passed", False))
+            self.exp_id = str(self.exp.get("experiment_id", ""))
+            self.exp_cat = self.exp.get("category") or self.cand_cat
         else:
-            continue
+            return False
+        return None
 
-        # ADR-216: Category scope filtering
-        if normalized_cat is not None:
-            cand_cat_str = str(exp_cat or "").strip().lower()
-            if cand_cat_str and normalized_cat not in cand_cat_str:
-                continue
+    def _skip_filtered_experiment(self) -> bool | None:
+        """Skip experiments outside the requested category or without a usable Sharpe."""
+        if self.normalized_cat is not None:
+            self.cand_cat_str = str(self.exp_cat or "").strip().lower()
+            if self.cand_cat_str and self.normalized_cat not in self.cand_cat_str:
+                return False
 
         try:
-            sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
+            self.sharpe = float(self.metrics.get("sharpe", 0.0) or 0.0)
         except ValueError, TypeError:
-            sharpe = 0.0
+            self.sharpe = 0.0
+        return None
 
-        expr_str = expr
-        tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", expr_str)
-        function_names = {
-            match.group(1).lower() for match in _FORMULA_CALL_START.finditer(expr_str)
+    def _extract_formula_features(self) -> None:
+        """Extract function names and field tokens from the expression."""
+        self.expr_str = self.expr
+        self.tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", self.expr_str)
+        self.function_names = {
+            match.group(1).lower()
+            for match in _FORMULA_CALL_START.finditer(self.expr_str)
         }
-        field_tokens = sorted(
+        self.field_tokens = sorted(
             {
                 t.lower()
-                for t in tokens
-                if t.lower() not in function_names
+                for t in self.tokens
+                if t.lower() not in self.function_names
                 and t.lower()
                 not in {
                     "group_neutralize",
@@ -561,55 +618,61 @@ def compact_historical_experiments(
             }
         )
 
-        record: dict[str, Any] = {
-            "experiment_id": exp_id,
-            "candidate_id": cand_id,
-            "expression": expr,
-            "metrics": metrics,
-            "rejection_reasons": reasons,
-            "passed": passed,
-            "category": str(exp_cat or ""),
-            "fields": field_tokens,
+    def _record_experiment(self) -> None:
+        """Record the experiment as a success or a distinct failure signature."""
+        self.record: dict[str, Any] = {
+            "experiment_id": self.exp_id,
+            "candidate_id": self.cand_id,
+            "expression": self.expr,
+            "metrics": self.metrics,
+            "rejection_reasons": self.reasons,
+            "passed": self.passed,
+            "category": str(self.exp_cat or ""),
+            "fields": self.field_tokens,
         }
 
-        if passed or sharpe > 0.0:
-            successes.append((sharpe, record))
+        if self.passed or self.sharpe > 0.0:
+            self.successes.append((self.sharpe, self.record))
         else:
-            sig = reasons[0] if reasons else "UNKNOWN_FAILURE"
-            if sig not in seen_failure_signatures:
-                seen_failure_signatures.add(sig)
-                failures.append(record)
+            self.sig = self.reasons[0] if self.reasons else "UNKNOWN_FAILURE"
+            if self.sig not in self.seen_failure_signatures:
+                self.seen_failure_signatures.add(self.sig)
+                self.failures.append(self.record)
 
-    # Sort successes descending by Sharpe
-    successes.sort(key=lambda item: item[0], reverse=True)
+    def _ingest_experiment(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        early = self._read_experiment()
+        if early is not None:
+            return early
 
-    # ADR-216: Factor diversity enforcement
-    top_successes: list[dict[str, Any]] = []
-    seen_factor_signatures: set[str] = set()
+        # ADR-216: Category scope filtering
+        early = self._skip_filtered_experiment()
+        if early is not None:
+            return early
 
-    for sh, rec in successes:
-        if len(top_successes) >= top_k_sharpe:
-            break
-        if enforce_factor_diversity:
-            rec_fields = rec.get("fields") or []
-            primary_sig = rec_fields[0] if rec_fields else "generic"
-            if primary_sig in seen_factor_signatures:
-                continue
-            seen_factor_signatures.add(primary_sig)
+        self._extract_formula_features()
 
-        top_successes.append(rec)
+        self._record_experiment()
+        return False
 
-    top_failures = failures[:top_k_failures]
 
-    # Combine ensuring no duplicate experiment_id
-    combined: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    for item in top_successes + top_failures:
-        eid = (
-            item.get("experiment_id") or item.get("candidate_id") or str(len(seen_ids))
-        )
-        if eid not in seen_ids:
-            seen_ids.add(eid)
-            combined.append(item)
+def compact_historical_experiments(
+    experiments: Sequence[CandidateExperiment | dict[str, Any]] | None,
+    *,
+    top_k_sharpe: int = 5,
+    top_k_failures: int = 3,
+    category: str | None = None,
+    enforce_factor_diversity: bool = False,
+) -> list[dict[str, Any]]:
+    """Prune historical experiments to top K Sharpe performers + top N distinct failure summaries.
 
-    return combined
+    ADR-216: Scopes by category/dataset and enforces factor diversity to prevent
+    historical top performers from anchoring and monopolizing subsequent hypothesis spaces.
+    """
+    return _HistoricalExperimentCompaction(
+        experiments=experiments,
+        top_k_sharpe=top_k_sharpe,
+        top_k_failures=top_k_failures,
+        category=category,
+        enforce_factor_diversity=enforce_factor_diversity,
+    ).run()
