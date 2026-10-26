@@ -369,58 +369,7 @@ class _GenerationPass:
             or (getattr(self.policy, "target_universe", None) if self.policy else None)
             or "TOP3000"
         )
-        self.sim_keywords = self.kwargs.get("target_keywords") or getattr(
-            self.actual_packet, "target_field_keywords", None
-        )
-        self.sim_categories = self.kwargs.get("target_categories") or getattr(
-            self.actual_packet, "target_categories", None
-        )
-        self.allocation_contract = self.kwargs.get("allocation_contract") or {}
-        if isinstance(self.allocation_contract, dict):
-            self.allocation_contract_data = dict(self.allocation_contract)
-        elif hasattr(self.allocation_contract, "model_dump"):
-            self.allocation_contract_data = self.allocation_contract.model_dump(
-                mode="json"
-            )
-        else:
-            self.allocation_contract_data = {}
-
-        self.target_h_days: int | None = None
-        if hasattr(self.actual_packet, "horizon") and self.actual_packet.horizon:
-            self.val = getattr(self.actual_packet.horizon, "value", None)
-            if isinstance(self.val, int):
-                self.target_h_days = self.val
-        if self.target_h_days is None:
-            self.target_h_days = getattr(
-                self.actual_packet, "target_horizon_days", None
-            )
-
-        self.short_horizon = is_short_horizon_context(
-            topic=self.topic,
-            target_horizon_days=self.target_h_days,
-            packet=self.actual_packet,
-        )
-        # ADR-185: Determine if topic is strictly pure liquidity without fundamental/valuation dimensions
-        self.topic_str = str(self.topic or "").lower()
-        self.cats_str = " ".join(
-            str(c).lower()
-            for c in getattr(self.actual_packet, "target_categories", []) or []
-        )
-        self.combined_topic = f"{self.topic_str} {self.cats_str}"
-        self.is_pure_liq = any(
-            k in self.combined_topic for k in ("liquidity", "turnover", "order_flow")
-        ) and not any(
-            k in self.combined_topic
-            for k in (
-                "fundamental",
-                "value",
-                "growth",
-                "earnings",
-                "profitability",
-                "quality",
-                "analyst",
-            )
-        )
+        self._init_horizon_context()
 
     def _resolve_allocation_fields(self) -> None:
         """Resolve allocation candidate fields and split regular/event fields."""
@@ -1896,6 +1845,61 @@ class _GenerationPass:
             compatibility_score=self.compat_score,
             is_supported=self.is_supported,
             expression_coverage=self.expression_coverage,
+        )
+
+    def _init_horizon_context(self) -> None:
+        """Second half of _init_generation_context."""
+        self.sim_keywords = self.kwargs.get("target_keywords") or getattr(
+            self.actual_packet, "target_field_keywords", None
+        )
+        self.sim_categories = self.kwargs.get("target_categories") or getattr(
+            self.actual_packet, "target_categories", None
+        )
+        self.allocation_contract = self.kwargs.get("allocation_contract") or {}
+        if isinstance(self.allocation_contract, dict):
+            self.allocation_contract_data = dict(self.allocation_contract)
+        elif hasattr(self.allocation_contract, "model_dump"):
+            self.allocation_contract_data = self.allocation_contract.model_dump(
+                mode="json"
+            )
+        else:
+            self.allocation_contract_data = {}
+
+        self.target_h_days: int | None = None
+        if hasattr(self.actual_packet, "horizon") and self.actual_packet.horizon:
+            self.val = getattr(self.actual_packet.horizon, "value", None)
+            if isinstance(self.val, int):
+                self.target_h_days = self.val
+        if self.target_h_days is None:
+            self.target_h_days = getattr(
+                self.actual_packet, "target_horizon_days", None
+            )
+
+        self.short_horizon = is_short_horizon_context(
+            topic=self.topic,
+            target_horizon_days=self.target_h_days,
+            packet=self.actual_packet,
+        )
+        # ADR-185: Determine if topic is strictly pure liquidity without fundamental/valuation dimensions
+        self.topic_str = str(self.topic or "").lower()
+        self.cats_str = " ".join(
+            str(c).lower()
+            for c in getattr(self.actual_packet, "target_categories", []) or []
+        )
+        self.combined_topic = f"{self.topic_str} {self.cats_str}"
+        self.is_pure_liq = any(
+            k in self.combined_topic for k in ("liquidity", "turnover", "order_flow")
+        ) and not any(
+            k in self.combined_topic
+            for k in (
+                "fundamental",
+                "value",
+                "growth",
+                "earnings",
+                "profitability",
+                "quality",
+                "analyst",
+            )
         )
 
 
