@@ -330,26 +330,15 @@ class _GenerationPass:
             for name in self.unresolved_allocation_fields
         ]
 
-        def _is_regular_catalog_field(field_name: str) -> bool:
-            field = next(
-                (
-                    item
-                    for item in self.gen.compiler.catalog.fields
-                    if item.name == field_name
-                ),
-                None,
-            )
-            return field is None or getattr(field, "is_event", False) is not True
-
         self.regular_allocation_candidate_fields = [
             name
             for name in self.allocation_candidate_fields
-            if _is_regular_catalog_field(name)
+            if self._is_regular_catalog_field(name)
         ]
         self.event_allocation_fields = [
             name
             for name in self.allocation_candidate_fields
-            if not _is_regular_catalog_field(name)
+            if not self._is_regular_catalog_field(name)
         ]
         for name in self.event_allocation_fields:
             if name not in self.unresolved_allocation_fields:
@@ -494,7 +483,7 @@ class _GenerationPass:
             )
             if self.binding_is_supported:
                 for name in self.resolved:
-                    if not _is_regular_catalog_field(name):
+                    if not self._is_regular_catalog_field(name):
                         if name not in self.incompatible_required_intent_fields:
                             self.incompatible_required_intent_fields.append(name)
                         continue
@@ -647,7 +636,7 @@ class _GenerationPass:
             self.resolved_regular = [
                 name
                 for name in self.resolved
-                if _is_regular_catalog_field(name)
+                if self._is_regular_catalog_field(name)
                 and (
                     not self.allowed_context_fields
                     or name in self.allowed_context_fields
@@ -1355,26 +1344,6 @@ class _GenerationPass:
         self.rejection_diagnostics: list[dict[str, str]] = []
         self.diagnostic_sample_limit = 8
 
-        def _record_rejection(
-            expression: str | None,
-            reason: str,
-            detail: str | None = None,
-        ) -> None:
-            self.rejection_reasons[reason] = self.rejection_reasons.get(reason, 0) + 1
-            if expression is not None:
-                self.rejected.append(expression)
-            if len(self.rejection_diagnostics) >= self.diagnostic_sample_limit:
-                return
-            item = {"reason": reason}
-            if expression is not None:
-                item["expression"] = str(expression)[:600]
-            if detail:
-                item["detail"] = str(detail)[:512]
-            self.rejection_diagnostics.append(item)
-
-        def _record_reason(reason: str, detail: str | None = None) -> None:
-            _record_rejection(None, reason, detail)
-
         self.seen: set[str] = set()
         self.raw_expressions = (
             [str(expr) for expr in self.response.expressions]
@@ -1486,15 +1455,6 @@ class _GenerationPass:
                             self.structural_fingerprint
                         )
 
-        def _is_historical_expression(expression: str) -> bool:
-            self.validation = self.gen.compiler.validate(expression)
-            if not self.validation.valid:
-                return False
-            self.fingerprint = hashlib.sha256(
-                self.validation.normalized_expression.encode("utf-8")
-            ).hexdigest()
-            return self.fingerprint in self.historical_fingerprints
-
         # The live model can satisfy the semantic contract with an unstable
 
         # Derive catalog operator families/categories
@@ -1536,28 +1496,17 @@ class _GenerationPass:
             or f.name in ("subindustry", "sector", "industry", "market")
         }
 
-        def _is_in_expression_context(expression: str) -> bool:
-            self.validation = self.gen.compiler.validate(expression)
-            if not self.validation.valid:
-                return False
-            self.referenced_fields = {
-                str(field).lower() for field in self.validation.referenced_fields
-            } - self.catalog_group_fields
-            return not self.enforce_context_fields or not (
-                self.referenced_fields - self.allowed_context_fields
-            )
-
         for self.raw_expr in self.raw_expressions:
             self.validation = self.gen.compiler.validate(self.raw_expr)
             if not self.validation.valid:
-                _record_rejection(
+                self._record_rejection(
                     self.raw_expr,
                     "invalid_syntax",
                     "; ".join(str(error) for error in self.validation.errors[:3]),
                 )
                 continue
-            if not _is_in_expression_context(self.raw_expr):
-                _record_rejection(
+            if not self._is_in_expression_context(self.raw_expr):
+                self._record_rejection(
                     self.raw_expr,
                     "out_of_context",
                     "referenced field is outside the active prompt/intent/allocation scope",
@@ -1567,7 +1516,7 @@ class _GenerationPass:
             self.norm_expr = self.validation.normalized_expression
             self.fp = hashlib.sha256(self.norm_expr.encode("utf-8")).hexdigest()
             if self.fp in self.seen_raw_fingerprints:
-                _record_rejection(
+                self._record_rejection(
                     self.raw_expr,
                     "duplicate_raw",
                     "duplicate normalized expression in provider batch",
@@ -1583,14 +1532,14 @@ class _GenerationPass:
                 self.norm_expr
             )
             if self.nesting_depth > 2:
-                _record_rejection(
+                self._record_rejection(
                     self.norm_expr,
                     "hygiene",
                     f"excessive nested rank depth (depth {self.nesting_depth} > 2 distorting signal distribution)",
                 )
                 continue
             if self.parallel_count > 5:
-                _record_rejection(
+                self._record_rejection(
                     self.norm_expr,
                     "hygiene",
                     f"excessive parallel rank count ({self.parallel_count} > 5 distinct rank transforms)",
@@ -1600,7 +1549,7 @@ class _GenerationPass:
                 "subtract(close,open)" in self.norm_expr
                 or "close-open" in self.norm_expr
             ):
-                _record_rejection(
+                self._record_rejection(
                     self.norm_expr,
                     "hygiene",
                     "unstable close/open spread topology",
@@ -1658,7 +1607,7 @@ class _GenerationPass:
                 ):
                     self.semantically_admitted.append(expression)
                 else:
-                    _record_rejection(
+                    self._record_rejection(
                         expression,
                         "semantic_rejection",
                         "; ".join(self.result.reasons[:4]),
@@ -1670,7 +1619,7 @@ class _GenerationPass:
                         extract_signal_structural_fingerprint(expression)
                         in self.historical_structural_fingerprints
                     ):
-                        _record_rejection(
+                        self._record_rejection(
                             expression,
                             "structural_repeat",
                             "provider expression matches a historical structural fingerprint",
@@ -1680,13 +1629,13 @@ class _GenerationPass:
                 if self.novel_provider_exprs:
                     self.selected_exprs = self.novel_provider_exprs
                 else:
-                    _record_reason(
+                    self._record_reason(
                         "structural_repeat_exhausted",
                         "all provider expressions match historical structural fingerprints",
                     )
                     self.selected_exprs = []
             else:
-                _record_reason(
+                self._record_reason(
                     "semantic_admission_failed",
                     "no provider expressions passed semantic feasibility admission",
                 )
@@ -1787,6 +1736,58 @@ class _GenerationPass:
             compatibility_score=self.compat_score,
             is_supported=self.is_supported,
             expression_coverage=self.expression_coverage,
+        )
+
+    def _is_regular_catalog_field(self, field_name: str) -> bool:
+        field = next(
+            (
+                item
+                for item in self.gen.compiler.catalog.fields
+                if item.name == field_name
+            ),
+            None,
+        )
+        return field is None or getattr(field, "is_event", False) is not True
+
+    def _record_rejection(
+        self,
+        expression: str | None,
+        reason: str,
+        detail: str | None = None,
+    ) -> None:
+        self.rejection_reasons[reason] = self.rejection_reasons.get(reason, 0) + 1
+        if expression is not None:
+            self.rejected.append(expression)
+        if len(self.rejection_diagnostics) >= self.diagnostic_sample_limit:
+            return
+        item = {"reason": reason}
+        if expression is not None:
+            item["expression"] = str(expression)[:600]
+        if detail:
+            item["detail"] = str(detail)[:512]
+        self.rejection_diagnostics.append(item)
+
+    def _record_reason(self, reason: str, detail: str | None = None) -> None:
+        self._record_rejection(None, reason, detail)
+
+    def _is_historical_expression(self, expression: str) -> bool:
+        validation = self.gen.compiler.validate(expression)
+        if not validation.valid:
+            return False
+        fingerprint = hashlib.sha256(
+            validation.normalized_expression.encode("utf-8")
+        ).hexdigest()
+        return fingerprint in self.historical_fingerprints
+
+    def _is_in_expression_context(self, expression: str) -> bool:
+        validation = self.gen.compiler.validate(expression)
+        if not validation.valid:
+            return False
+        referenced_fields = {
+            str(field).lower() for field in validation.referenced_fields
+        } - self.catalog_group_fields
+        return not self.enforce_context_fields or not (
+            referenced_fields - self.allowed_context_fields
         )
 
 
