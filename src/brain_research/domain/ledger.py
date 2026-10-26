@@ -143,6 +143,284 @@ class GlobalLedgerReport(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class _TrialAccounting:
+    """Method-object form of `GlobalExperimentLedger.compute_trial_accounting`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "GlobalExperimentLedger") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        policy: TrialAccountingPolicy | None = None,
+        *,
+        scope_run_id: str | None = None,
+    ) -> TrialAccountingResult:
+        self.policy = policy
+        self.scope_run_id = scope_run_id
+        self._count_trials()
+
+        self.method = self.active_policy.method
+        if self.method == TrialAccountingMethod.RAW_ATTEMPTS:
+            self.n_eff = max(1, self.n_raw)
+            self.assumptions.append(
+                "Treating all raw attempts as statistically independent."
+            )
+        elif self.method == TrialAccountingMethod.UNIQUE_CANDIDATES:
+            self.n_eff = max(1, self.n_unique)
+            self.assumptions.append(
+                "Treating all unique deduplicated candidates as independent."
+            )
+        elif self.method == TrialAccountingMethod.SIMULATED_TRIALS:
+            self.n_eff = max(1, self.n_sim)
+            self.assumptions.append("Counting only completed simulation trials.")
+        elif self.method in {
+            TrialAccountingMethod.FAMILY_CORRELATION,
+            TrialAccountingMethod.CONSERVATIVE_ADAPTIVE,
+        }:
+            # Cluster by factor family
+            self._family_adjusted_trials()
+        else:
+            self.n_eff = max(1, self.n_unique)
+
+        # Region/Universe assumption
+        self.universes = {e.universe for e in self.target_entries if e.universe}
+        self.regions = {e.region for e in self.target_entries if e.region}
+        self.sel_univ = f"{'/'.join(sorted(self.regions)) or 'USA'}:{'/'.join(sorted(self.universes)) or 'TOP3000'}"
+
+        return TrialAccountingResult(
+            raw_attempts=self.n_raw,
+            unique_candidates=self.n_unique,
+            simulation_trials=self.n_sim,
+            effective_trials=self.n_eff,
+            trial_method=self.method,
+            selection_universe=self.sel_univ,
+            average_family_correlation=self.active_policy.default_intra_family_correlation,
+            assumptions=self.assumptions,
+        )
+
+    def _count_trials(self) -> None:
+        """Count raw, unique and simulated trials for the scope."""
+        self.active_policy = self.policy or TrialAccountingPolicy()
+        self.target_entries = (
+            [e for e in self.owner.entries if e.run_id == self.scope_run_id]
+            if self.scope_run_id
+            else self.owner.entries
+        )
+
+        # 1. N_raw: Candidate generations + parameter variations
+        self.raw_gen_entries = [
+            e
+            for e in self.target_entries
+            if e.event_type
+            in {
+                LedgerEventType.CANDIDATE_GENERATED,
+                LedgerEventType.PARAMETER_VARIATION_GENERATED,
+            }
+        ]
+        self.n_raw = (
+            len(self.raw_gen_entries)
+            if self.raw_gen_entries
+            else len(self.target_entries)
+        )
+
+        # 2. N_unique: Distinct valid expressions / fingerprints
+        self.unique_fps = {
+            e.fingerprint or e.expression
+            for e in self.target_entries
+            if (e.fingerprint or e.expression)
+            and e.event_type
+            not in {
+                LedgerEventType.CANDIDATE_DUPLICATE,
+                LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION,
+            }
+        }
+        self.n_unique = max(1, len(self.unique_fps)) if self.target_entries else 0
+
+        # 3. N_sim: Completed/Attempted simulations
+        self.sim_entries = [
+            e
+            for e in self.target_entries
+            if e.event_type == LedgerEventType.SIMULATION_COMPLETED
+        ]
+        self.n_sim = len(self.sim_entries)
+
+        # 4. N_eff calculation based on policy method
+        self.assumptions: list[str] = [
+            f"Policy method: {self.active_policy.method.value}",
+            "LLM-guided search is non-IID; candidate expressions cluster in factor categories.",
+        ]
+
+    def _family_adjusted_trials(self) -> None:
+        """Discount trials within a family by the intra-family correlation."""
+        self.family_counts: Counter[str] = Counter()
+        for e in self.target_entries:
+            if e.fingerprint or e.expression:
+                self.fam = e.factor_family or "UNSPECIFIED"
+                self.family_counts[self.fam] += 1
+
+        self.rho = self.active_policy.default_intra_family_correlation
+        self.n_eff_float = 0.0
+        for self.fam, self.count in self.family_counts.items():
+            if self.count > 0:
+                # Breeden & López de Prado style effective trial reduction per cluster:
+                # N_eff_cluster = 1 + (N - 1) * (1 - rho)
+                self.cluster_eff = 1.0 + (self.count - 1.0) * (1.0 - self.rho)
+                self.n_eff_float += self.cluster_eff
+
+        if self.n_eff_float <= 0.0:
+            self.n_eff_float = float(max(1, self.n_unique))
+
+        if self.method == TrialAccountingMethod.CONSERVATIVE_ADAPTIVE:
+            self.mult = self.active_policy.adaptive_search_penalty_multiplier
+            self.n_eff_float *= self.mult
+            self.assumptions.append(
+                f"Applied adaptive LLM search exploitation penalty multiplier x{self.mult:.2f}."
+            )
+
+        self.n_eff = max(
+            self.active_policy.min_effective_trials,
+            int(math.ceil(self.n_eff_float)),
+        )
+        self.assumptions.append(
+            f"Factored intra-family correlation (rho={self.rho:.2f}) across {len(self.family_counts)} factor categories."
+        )
+
+
+class _LedgerDiagnostics:
+    """Method-object form of `GlobalExperimentLedger.compute_diagnostics`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "GlobalExperimentLedger") -> None:
+        self.owner = owner
+
+    def run(self, scope_run_id: str | None = None) -> LedgerDiagnostics:
+        self.scope_run_id = scope_run_id
+        self._count_funnel()
+
+        self._compute_rates()
+
+        # Explore vs Exploit ratio:
+        # Explore = new hypothesis generation, new factor family
+        # Exploit = parameter variation, mutation, sweep
+        self._compute_explore_exploit()
+
+        return LedgerDiagnostics(
+            total_runs=len(self.runs),
+            funnel_counts={
+                "raw_generated": self.n_raw,
+                "rejected_before_simulation": self.n_rejected_pre_sim,
+                "compiled_valid": self.n_compiled,
+                "duplicates": self.n_dup,
+                "simulations_attempted": self.n_sim_attempt,
+                "simulations_completed": self.n_sim_complete,
+                "simulations_failed": self.n_sim_fail,
+                "promoted": self.n_promoted,
+            },
+            stage_acceptance_rates=self.rates,
+            hypothesis_to_alpha_conversion_rate=self.hyp_conversion,
+            duplicate_rate=self.duplicate_rate,
+            simulation_failure_rate=self.sim_fail_rate,
+            exploration_vs_exploitation_ratio=self.ratio,
+            factor_family_saturation=dict(self.family_counts),
+            budget_consumption={
+                "events_recorded": float(len(self.target)),
+                "unique_expressions": float(
+                    len({e.expression for e in self.target if e.expression})
+                ),
+            },
+        )
+
+    def _count_funnel(self) -> None:
+        """Count ledger events per funnel stage for the scope."""
+        self.target = (
+            [e for e in self.owner.entries if e.run_id == self.scope_run_id]
+            if self.scope_run_id
+            else self.owner.entries
+        )
+
+        self.runs = {e.run_id for e in self.target}
+
+        self.counts: Counter[str] = Counter()
+        for e in self.target:
+            self.counts[e.event_type.value] += 1
+
+        self.n_raw = (
+            self.counts[LedgerEventType.CANDIDATE_GENERATED.value]
+            + self.counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value]
+        )
+        self.n_compiled = self.counts[LedgerEventType.CANDIDATE_COMPILED.value]
+        self.n_dup = self.counts[LedgerEventType.CANDIDATE_DUPLICATE.value]
+        self.n_sim_attempt = self.counts[LedgerEventType.SIMULATION_ATTEMPTED.value]
+        self.n_sim_complete = self.counts[LedgerEventType.SIMULATION_COMPLETED.value]
+        self.n_sim_fail = self.counts[LedgerEventType.SIMULATION_FAILED.value]
+        self.n_promoted = self.counts[LedgerEventType.CANDIDATE_PROMOTED.value]
+        self.n_hyp_gen = self.counts[LedgerEventType.HYPOTHESIS_GENERATED.value]
+        self.n_rejected_pre_sim = self.counts[
+            LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION.value
+        ]
+
+        self.n_unique = max(0, self.n_compiled - self.n_dup)
+
+    def _compute_rates(self) -> None:
+        """Compute stage conversion, duplicate and simulation-failure rates."""
+        self.rates: dict[str, float] = {
+            "generation_to_compilation": (
+                round(self.n_compiled / self.n_raw, 4) if self.n_raw > 0 else 1.0
+            ),
+            "compilation_to_unique": (
+                round(self.n_unique / self.n_compiled, 4)
+                if self.n_compiled > 0
+                else 1.0
+            ),
+            "unique_to_simulation": (
+                round(self.n_sim_complete / self.n_unique, 4)
+                if self.n_unique > 0
+                else 1.0
+            ),
+            "simulation_success": (
+                round(self.n_sim_complete / (self.n_sim_complete + self.n_sim_fail), 4)
+                if (self.n_sim_complete + self.n_sim_fail) > 0
+                else 1.0
+            ),
+            "promotion_rate": (
+                round(self.n_promoted / self.n_sim_complete, 4)
+                if self.n_sim_complete > 0
+                else 0.0
+            ),
+        }
+
+        self.hyp_conversion = (
+            round(self.n_promoted / self.n_hyp_gen, 4) if self.n_hyp_gen > 0 else 0.0
+        )
+        self.duplicate_rate = (
+            round(self.n_dup / (self.n_compiled + self.n_dup), 4)
+            if (self.n_compiled + self.n_dup) > 0
+            else 0.0
+        )
+        self.sim_fail_rate = (
+            round(self.n_sim_fail / (self.n_sim_complete + self.n_sim_fail), 4)
+            if (self.n_sim_complete + self.n_sim_fail) > 0
+            else 0.0
+        )
+
+    def _compute_explore_exploit(self) -> None:
+        """Compute the explore/exploit ratio and per-family attempt counts."""
+        self.n_explore = (
+            self.counts[LedgerEventType.HYPOTHESIS_GENERATED.value]
+            + self.counts[LedgerEventType.FACTOR_FAMILY_EXPLORED.value]
+        )
+        self.n_exploit = (
+            self.counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value]
+            + self.counts[LedgerEventType.ROBUSTNESS_VARIANT_TESTED.value]
+        )
+        self.ratio = round(self.n_explore / max(1, self.n_exploit), 3)
+
+        # Factor family saturation
+        self.family_counts: Counter[str] = Counter()
+        for e in self.target:
+            if e.factor_family:
+                self.family_counts[e.factor_family] += 1
+
+
 class GlobalExperimentLedger(StrictModel):
     """Domain aggregate managing cross-run search evidence and accounting."""
 
@@ -161,224 +439,11 @@ class GlobalExperimentLedger(StrictModel):
         scope_run_id: str | None = None,
     ) -> TrialAccountingResult:
         """Derive hierarchical trial counts (N_raw, N_unique, N_sim, N_eff)."""
-        active_policy = policy or TrialAccountingPolicy()
-        target_entries = (
-            [e for e in self.entries if e.run_id == scope_run_id]
-            if scope_run_id
-            else self.entries
-        )
-
-        # 1. N_raw: Candidate generations + parameter variations
-        raw_gen_entries = [
-            e
-            for e in target_entries
-            if e.event_type
-            in {
-                LedgerEventType.CANDIDATE_GENERATED,
-                LedgerEventType.PARAMETER_VARIATION_GENERATED,
-            }
-        ]
-        n_raw = len(raw_gen_entries) if raw_gen_entries else len(target_entries)
-
-        # 2. N_unique: Distinct valid expressions / fingerprints
-        unique_fps = {
-            e.fingerprint or e.expression
-            for e in target_entries
-            if (e.fingerprint or e.expression)
-            and e.event_type
-            not in {
-                LedgerEventType.CANDIDATE_DUPLICATE,
-                LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION,
-            }
-        }
-        n_unique = max(1, len(unique_fps)) if target_entries else 0
-
-        # 3. N_sim: Completed/Attempted simulations
-        sim_entries = [
-            e
-            for e in target_entries
-            if e.event_type == LedgerEventType.SIMULATION_COMPLETED
-        ]
-        n_sim = len(sim_entries)
-
-        # 4. N_eff calculation based on policy method
-        assumptions: list[str] = [
-            f"Policy method: {active_policy.method.value}",
-            "LLM-guided search is non-IID; candidate expressions cluster in factor categories.",
-        ]
-
-        method = active_policy.method
-        if method == TrialAccountingMethod.RAW_ATTEMPTS:
-            n_eff = max(1, n_raw)
-            assumptions.append(
-                "Treating all raw attempts as statistically independent."
-            )
-        elif method == TrialAccountingMethod.UNIQUE_CANDIDATES:
-            n_eff = max(1, n_unique)
-            assumptions.append(
-                "Treating all unique deduplicated candidates as independent."
-            )
-        elif method == TrialAccountingMethod.SIMULATED_TRIALS:
-            n_eff = max(1, n_sim)
-            assumptions.append("Counting only completed simulation trials.")
-        elif method in {
-            TrialAccountingMethod.FAMILY_CORRELATION,
-            TrialAccountingMethod.CONSERVATIVE_ADAPTIVE,
-        }:
-            # Cluster by factor family
-            family_counts: Counter[str] = Counter()
-            for e in target_entries:
-                if e.fingerprint or e.expression:
-                    fam = e.factor_family or "UNSPECIFIED"
-                    family_counts[fam] += 1
-
-            rho = active_policy.default_intra_family_correlation
-            n_eff_float = 0.0
-            for fam, count in family_counts.items():
-                if count > 0:
-                    # Breeden & López de Prado style effective trial reduction per cluster:
-                    # N_eff_cluster = 1 + (N - 1) * (1 - rho)
-                    cluster_eff = 1.0 + (count - 1.0) * (1.0 - rho)
-                    n_eff_float += cluster_eff
-
-            if n_eff_float <= 0.0:
-                n_eff_float = float(max(1, n_unique))
-
-            if method == TrialAccountingMethod.CONSERVATIVE_ADAPTIVE:
-                mult = active_policy.adaptive_search_penalty_multiplier
-                n_eff_float *= mult
-                assumptions.append(
-                    f"Applied adaptive LLM search exploitation penalty multiplier x{mult:.2f}."
-                )
-
-            n_eff = max(active_policy.min_effective_trials, int(math.ceil(n_eff_float)))
-            assumptions.append(
-                f"Factored intra-family correlation (rho={rho:.2f}) across {len(family_counts)} factor categories."
-            )
-        else:
-            n_eff = max(1, n_unique)
-
-        # Region/Universe assumption
-        universes = {e.universe for e in target_entries if e.universe}
-        regions = {e.region for e in target_entries if e.region}
-        sel_univ = f"{'/'.join(sorted(regions)) or 'USA'}:{'/'.join(sorted(universes)) or 'TOP3000'}"
-
-        return TrialAccountingResult(
-            raw_attempts=n_raw,
-            unique_candidates=n_unique,
-            simulation_trials=n_sim,
-            effective_trials=n_eff,
-            trial_method=method,
-            selection_universe=sel_univ,
-            average_family_correlation=active_policy.default_intra_family_correlation,
-            assumptions=assumptions,
-        )
+        return _TrialAccounting(self).run(policy=policy, scope_run_id=scope_run_id)
 
     def compute_diagnostics(self, scope_run_id: str | None = None) -> LedgerDiagnostics:
         """Calculate search process diagnostics and stage conversion rates."""
-        target = (
-            [e for e in self.entries if e.run_id == scope_run_id]
-            if scope_run_id
-            else self.entries
-        )
-
-        runs = {e.run_id for e in target}
-
-        counts: Counter[str] = Counter()
-        for e in target:
-            counts[e.event_type.value] += 1
-
-        n_raw = (
-            counts[LedgerEventType.CANDIDATE_GENERATED.value]
-            + counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value]
-        )
-        n_compiled = counts[LedgerEventType.CANDIDATE_COMPILED.value]
-        n_dup = counts[LedgerEventType.CANDIDATE_DUPLICATE.value]
-        n_sim_attempt = counts[LedgerEventType.SIMULATION_ATTEMPTED.value]
-        n_sim_complete = counts[LedgerEventType.SIMULATION_COMPLETED.value]
-        n_sim_fail = counts[LedgerEventType.SIMULATION_FAILED.value]
-        n_promoted = counts[LedgerEventType.CANDIDATE_PROMOTED.value]
-        n_hyp_gen = counts[LedgerEventType.HYPOTHESIS_GENERATED.value]
-        n_rejected_pre_sim = counts[
-            LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION.value
-        ]
-
-        n_unique = max(0, n_compiled - n_dup)
-
-        rates: dict[str, float] = {
-            "generation_to_compilation": (
-                round(n_compiled / n_raw, 4) if n_raw > 0 else 1.0
-            ),
-            "compilation_to_unique": (
-                round(n_unique / n_compiled, 4) if n_compiled > 0 else 1.0
-            ),
-            "unique_to_simulation": (
-                round(n_sim_complete / n_unique, 4) if n_unique > 0 else 1.0
-            ),
-            "simulation_success": (
-                round(n_sim_complete / (n_sim_complete + n_sim_fail), 4)
-                if (n_sim_complete + n_sim_fail) > 0
-                else 1.0
-            ),
-            "promotion_rate": (
-                round(n_promoted / n_sim_complete, 4) if n_sim_complete > 0 else 0.0
-            ),
-        }
-
-        hyp_conversion = round(n_promoted / n_hyp_gen, 4) if n_hyp_gen > 0 else 0.0
-        duplicate_rate = (
-            round(n_dup / (n_compiled + n_dup), 4) if (n_compiled + n_dup) > 0 else 0.0
-        )
-        sim_fail_rate = (
-            round(n_sim_fail / (n_sim_complete + n_sim_fail), 4)
-            if (n_sim_complete + n_sim_fail) > 0
-            else 0.0
-        )
-
-        # Explore vs Exploit ratio:
-        # Explore = new hypothesis generation, new factor family
-        # Exploit = parameter variation, mutation, sweep
-        n_explore = (
-            counts[LedgerEventType.HYPOTHESIS_GENERATED.value]
-            + counts[LedgerEventType.FACTOR_FAMILY_EXPLORED.value]
-        )
-        n_exploit = (
-            counts[LedgerEventType.PARAMETER_VARIATION_GENERATED.value]
-            + counts[LedgerEventType.ROBUSTNESS_VARIANT_TESTED.value]
-        )
-        ratio = round(n_explore / max(1, n_exploit), 3)
-
-        # Factor family saturation
-        family_counts: Counter[str] = Counter()
-        for e in target:
-            if e.factor_family:
-                family_counts[e.factor_family] += 1
-
-        return LedgerDiagnostics(
-            total_runs=len(runs),
-            funnel_counts={
-                "raw_generated": n_raw,
-                "rejected_before_simulation": n_rejected_pre_sim,
-                "compiled_valid": n_compiled,
-                "duplicates": n_dup,
-                "simulations_attempted": n_sim_attempt,
-                "simulations_completed": n_sim_complete,
-                "simulations_failed": n_sim_fail,
-                "promoted": n_promoted,
-            },
-            stage_acceptance_rates=rates,
-            hypothesis_to_alpha_conversion_rate=hyp_conversion,
-            duplicate_rate=duplicate_rate,
-            simulation_failure_rate=sim_fail_rate,
-            exploration_vs_exploitation_ratio=ratio,
-            factor_family_saturation=dict(family_counts),
-            budget_consumption={
-                "events_recorded": float(len(target)),
-                "unique_expressions": float(
-                    len({e.expression for e in target if e.expression})
-                ),
-            },
-        )
+        return _LedgerDiagnostics(self).run(scope_run_id=scope_run_id)
 
     def extract_historical_sharpes(self) -> list[float]:
         """Extract finite Sharpe ratios from all completed simulations."""
