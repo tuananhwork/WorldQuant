@@ -19,6 +19,53 @@ InputT = TypeVar("InputT", bound=StrictContractModel)
 OutputT = TypeVar("OutputT", bound=StrictContractModel)
 
 
+def _discovered_field_buckets(observations: list[Any]) -> list[list[tuple[str, str]]]:
+    """Per-observation (name, prompt line) pairs for valid discovered catalog fields."""
+    per_obs_lines: list[list[tuple[str, str]]] = []
+    for obs in observations:
+        obs_bucket: list[tuple[str, str]] = []
+        items = obs if isinstance(obs, list) else [obs]
+        for item in items:
+            if isinstance(item, dict) and "name" in item:
+                if item.get("is_valid_catalog_field") is False or "error" in item:
+                    continue
+                fname = str(item["name"]).strip()
+                cat = str(item.get("category", "") or "").strip()
+                ds = str(item.get("dataset_id", "") or "").strip()
+                desc = str(item.get("description", "") or "").strip()[:120]
+                if not cat and not ds and not desc:
+                    continue
+                obs_bucket.append(
+                    (
+                        fname,
+                        f"- {fname} [category={cat}, dataset={ds}, description={desc}]",
+                    )
+                )
+            elif isinstance(item, str) and item.strip():
+                obs_bucket.append((item.strip(), f"- {item.strip()}"))
+        if obs_bucket:
+            per_obs_lines.append(obs_bucket)
+    return per_obs_lines
+
+
+def _summarize_discovered_fields(observations: list[Any]) -> str:
+    """Interleave discovered fields across tool observations, deduplicated, capped at 60."""
+    per_obs_lines = _discovered_field_buckets(observations)
+    clean_lines: list[str] = []
+    seen_fnames: set[str] = set()
+    max_len = max((len(b) for b in per_obs_lines), default=0)
+    for idx in range(max_len):
+        for bucket in per_obs_lines:
+            if idx < len(bucket):
+                fname, formatted_line = bucket[idx]
+                if fname not in seen_fnames:
+                    seen_fnames.add(fname)
+                    clean_lines.append(formatted_line)
+    if not clean_lines:
+        return "No fields discovered from tool calls."
+    return "\n".join(clean_lines[:60])
+
+
 class BaseAgenticTask(Generic[InputT, OutputT], ABC):
     """Encapsulates a multi-turn ReAct loop with tools and a final structured response."""
 
@@ -68,17 +115,41 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
             {"role": "user", "content": user_prompt},
         ]
         observations: list[Any] = []
-        effective_turns = max_turns or self.max_turns
-        effective_temp = (
-            temperature if temperature is not None else self.default_temperature
+        structured = self._run_tool_turns(
+            client,
+            messages,
+            openai_tools,
+            observations,
+            turns=max_turns or self.max_turns,
+            temperature=(
+                temperature if temperature is not None else self.default_temperature
+            ),
+            metadata=metadata,
+        )
+        if structured is not None:
+            return structured
+        return self._finalize(
+            client, payload, system_prompt, user_prompt, observations, metadata
         )
 
-        for turn in range(effective_turns):
+    def _run_tool_turns(
+        self,
+        client: LLMClientProtocol,
+        messages: list[dict[str, Any]],
+        openai_tools: list[Any],
+        observations: list[Any],
+        *,
+        turns: int,
+        temperature: float,
+        metadata: dict[str, Any] | None,
+    ) -> OutputT | None:
+        """Alternate chat turns and tool calls until the model emits a valid contract."""
+        for turn in range(turns):
             try:
                 step_res = client.chat_turn(
                     messages=messages,
                     tools=openai_tools,
-                    temperature=effective_temp,
+                    temperature=temperature,
                     metadata={
                         **(metadata or {}),
                         "task_name": self.task_name,
@@ -97,36 +168,7 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
             if step_res.tool_calls:
                 messages.append(step_res.assistant_message)
                 for tc in step_res.tool_calls:
-                    fn_name = tc.get("name", "")
-                    fn_args = tc.get("arguments", {})
-                    tc_id = tc.get("id", f"call_{turn}")
-                    tool = self.tools.get(fn_name)
-
-                    if not tool:
-                        obs = {"error": f"Tool '{fn_name}' not registered"}
-                    else:
-                        try:
-                            obs = tool.execute_raw(
-                                json.loads(fn_args)
-                                if isinstance(fn_args, str)
-                                else fn_args
-                            )
-                            observations.append(obs)
-                        except Exception as tool_exc:
-                            obs = {"error": f"Tool execution failed: {tool_exc}"}
-
-                    # Bound observations to avoid token overflow
-                    obs_str = json.dumps(obs)
-                    if len(obs_str) > 2000:
-                        obs_str = obs_str[:2000] + "... [truncated]"
-
-                    messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": tc_id,
-                            "content": obs_str,
-                        }
-                    )
+                    self._execute_tool_call(tc, turn, messages, observations)
                 continue
 
             if step_res.content:
@@ -137,50 +179,50 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                     return self.output_schema.model_validate_json(clean_content)
                 except Exception:
                     logger.debug("Suppressed exception in execute()", exc_info=True)
-                    pass
+        return None
 
-        # If loop exited without structured output, execute structured completion with diagnostic reprompt
-        per_obs_lines: list[list[tuple[str, str]]] = []
-        for obs in observations:
-            obs_bucket: list[tuple[str, str]] = []
-            items = obs if isinstance(obs, list) else [obs]
-            for item in items:
-                if isinstance(item, dict) and "name" in item:
-                    if item.get("is_valid_catalog_field") is False or "error" in item:
-                        continue
-                    fname = str(item["name"]).strip()
-                    cat = str(item.get("category", "") or "").strip()
-                    ds = str(item.get("dataset_id", "") or "").strip()
-                    desc = str(item.get("description", "") or "").strip()[:120]
-                    if not cat and not ds and not desc:
-                        continue
-                    obs_bucket.append(
-                        (
-                            fname,
-                            f"- {fname} [category={cat}, dataset={ds}, description={desc}]",
-                        )
-                    )
-                elif isinstance(item, str) and item.strip():
-                    obs_bucket.append((item.strip(), f"- {item.strip()}"))
-            if obs_bucket:
-                per_obs_lines.append(obs_bucket)
+    def _execute_tool_call(
+        self,
+        tc: dict[str, Any],
+        turn: int,
+        messages: list[dict[str, Any]],
+        observations: list[Any],
+    ) -> None:
+        """Run one requested tool and append its bounded observation as a tool message."""
+        fn_name = tc.get("name", "")
+        fn_args = tc.get("arguments", {})
+        tc_id = tc.get("id", f"call_{turn}")
+        tool = self.tools.get(fn_name)
 
-        clean_lines: list[str] = []
-        seen_fnames: set[str] = set()
-        max_len = max((len(b) for b in per_obs_lines), default=0)
-        for idx in range(max_len):
-            for bucket in per_obs_lines:
-                if idx < len(bucket):
-                    fname, formatted_line = bucket[idx]
-                    if fname not in seen_fnames:
-                        seen_fnames.add(fname)
-                        clean_lines.append(formatted_line)
+        if not tool:
+            obs: Any = {"error": f"Tool '{fn_name}' not registered"}
+        else:
+            try:
+                obs = tool.execute_raw(
+                    json.loads(fn_args) if isinstance(fn_args, str) else fn_args
+                )
+                observations.append(obs)
+            except Exception as tool_exc:
+                obs = {"error": f"Tool execution failed: {tool_exc}"}
 
-        summary_obs = (
-            "\n".join(clean_lines[:60])
-            if clean_lines
-            else "No fields discovered from tool calls."
-        )
+        # Bound observations to avoid token overflow
+        obs_str = json.dumps(obs)
+        if len(obs_str) > 2000:
+            obs_str = obs_str[:2000] + "... [truncated]"
+
+        messages.append({"role": "tool", "tool_call_id": tc_id, "content": obs_str})
+
+    def _finalize(
+        self,
+        client: LLMClientProtocol,
+        payload: InputT,
+        system_prompt: str,
+        user_prompt: str,
+        observations: list[Any],
+        metadata: dict[str, Any] | None,
+    ) -> OutputT:
+        """Structured completion with a diagnostic reprompt, then the fail-closed fallback."""
+        summary_obs = _summarize_discovered_fields(observations)
         base_fallback_user = (
             f"{user_prompt}\n\nDISCOVERED CANDIDATE CATALOG FIELDS FROM TOOL CALLS:\n{summary_obs}\n\n"
             f"Formulate the authoritative final contract strictly matching {self.output_schema.__name__}. "
@@ -201,12 +243,11 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                     metadata=metadata,
                     name=f"llm:{self.task_name}:finalize",
                 )
-                validated_res = (
+                return (
                     res_fallback
                     if isinstance(res_fallback, self.output_schema)
                     else self.output_schema.model_validate(res_fallback)
                 )
-                return validated_res
             except Exception as val_exc:
                 last_error = str(val_exc)
                 logger.warning(
