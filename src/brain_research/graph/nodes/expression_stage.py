@@ -61,6 +61,8 @@ class ExpressionGenerationStage:
         self.generator = generator
         self.alpha_agent = alpha_agent
         self.generated: Any = None
+        self.rejected: list[Any] = []
+        self.bound_candidate: AlphaCandidate | None = None
         self.state: GraphState
         self.packet_to_use: ResearchPacket
         self.current: GraphStateModel
@@ -228,1127 +230,40 @@ class ExpressionGenerationStage:
     def _generate_candidates(self) -> GraphState | None:
         """Generate candidates via the LLM (queue-first, recovery on failure)."""
         assert self.current.research_packet is not None
-        self.packet_to_use = self.current.research_packet
-        if self.current.current_hypothesis is not None:
-            self.hyp_cats = list(
-                getattr(self.current.current_hypothesis, "target_categories", [])
-                or getattr(self.current.research_packet, "target_categories", [])
-            )[:16]
-            self.hyp_kws = list(
-                getattr(self.current.current_hypothesis, "target_field_keywords", [])
-                or getattr(self.current.research_packet, "target_field_keywords", [])
-            )[:32]
-            self.hyp_descs = list(
-                getattr(self.current.current_hypothesis, "target_data_descriptions", [])
-                or getattr(self.current.research_packet, "target_data_descriptions", [])
-            )[:16]
-            self.packet_to_use = self.packet_to_use.model_copy(
-                update={
-                    "hypothesis": self.current.current_hypothesis.statement[:8192],
-                    "mechanism": self.current.current_hypothesis.mechanism
-                    or getattr(self.current.research_packet, "mechanism", None),
-                    "claims": self.current.research_packet.claims,
-                    "source_manifest": self.current.research_packet.source_manifest,
-                    "provenance_refs": getattr(
-                        self.current.research_packet, "provenance_refs", []
-                    ),
-                    "conditioning": list(self.current.current_hypothesis.conditioning)[
-                        :64
-                    ],
-                    "formula_patterns": list(
-                        getattr(self.current.research_packet, "formula_patterns", [])
-                    ),
-                    "target_categories": self.hyp_cats,
-                    "target_field_keywords": self.hyp_kws,
-                    "target_data_descriptions": self.hyp_descs,
-                }
-            )
-        self.target_reg = (
-            (
-                self.current.experiment_plan.target_region
-                if self.current.experiment_plan
-                else None
-            )
-            or (
-                self.current.simulation_settings.get("region")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_region
-                if self.current.research_goal
-                else "USA"
-            )
-        )
-        self.target_univ = (
-            (
-                self.current.experiment_plan.target_universe
-                if self.current.experiment_plan
-                else None
-            )
-            or (
-                self.current.simulation_settings.get("universe")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_universe
-                if self.current.research_goal
-                else "TOP3000"
-            )
-        )
-        self.raw_del = (
-            self.current.simulation_settings.get("delay")
-            if self.current.simulation_settings
-            else None
-        ) or (
-            self.current.research_goal.target_delay
-            if self.current.research_goal
-            else "1"
-        )
-        self.target_del = int(self.raw_del) if str(self.raw_del).isdigit() else 1
-        self.target_kws = list(self.packet_to_use.target_field_keywords)
-        self.target_cats = list(self.packet_to_use.target_categories)
+        early = self._prepare_generation_packet()
+        if early is not None:
+            return early
         try:
-            self.memory_obj = (
-                _research_memory_from_payload(self.current.research_memory)
-                if self.current.research_memory
-                else None
-            )
-            self.cartography_obj = self.current.data_cartography_contract or (
-                self.memory_obj.cartography if self.memory_obj else None
-            )
-            self.force_subspace = self.current.dedup_consecutive_failures >= 2
-            self.dynamic_temp = (
-                self.current.dynamic_temperature
-                if self.current.dynamic_temperature > 0
-                else 0.6
-            )
-            if (
-                (
-                    self.current.experiment_plan
-                    and self.current.experiment_plan.experiment_type
-                    in (
-                        ExperimentType.ROBUSTNESS_TEST,
-                        ExperimentType.MUTATION,
-                        ExperimentType.MUTATION_SEARCH,
-                        ExperimentType.CROSSOVER,
-                        ExperimentType.PARAMETER_OPTIMIZATION,
-                    )
-                )
-                or self.current.workflow_mode == "exploitation"
-            ) and (
-                self.current.current_experiment is not None
-                or self.current.parent_candidate is not None
-            ):
-                self.mode = "exploitation"
-            else:
-                self.mode = "exploration"
+            early = self._select_generation_mode()
+            if early is not None:
+                return early
 
             # Queue-First Consumption: consume remaining valid candidates from batch before calling LLM
-            if (
-                self.mode == "exploration"
-                and self.current.candidate_queue
-                and not self.force_subspace
-                and (
-                    self.current.experiment_plan is None
-                    or self.current.experiment_plan.experiment_type
-                    == ExperimentType.INITIAL_ALPHA
-                )
-            ):
-                self.compiler = ExpressionCompiler(
-                    resolve_active_catalog(self.current.catalog)
-                )
-                self.valid_queue: list[AlphaCandidate] = []
-                for self.qc in self.current.candidate_queue:
-                    self.cand_obj = (
-                        AlphaCandidate.model_validate(self.qc)
-                        if isinstance(self.qc, dict)
-                        else self.qc
-                    )
-                    if (
-                        self.current.current_hypothesis
-                        and self.cand_obj.hypothesis_id
-                        and self.cand_obj.hypothesis_id
-                        != self.current.current_hypothesis.hypothesis_id
-                    ):
-                        continue
-                    self.v = self.compiler.validate(self.cand_obj.expression)
-                    if not self.v.valid:
-                        continue
-                    self.bound_candidate: AlphaCandidate | None = (
-                        _bind_candidate_to_current_contract(
-                            self.current,
-                            self.cand_obj,
-                            active_intent_map=self.active_intent_map,
-                        )
-                        or self.cand_obj
-                    )
-                    if self.bound_candidate is not None:
-                        self.valid_queue.append(self.bound_candidate)
-                if self.valid_queue:
-                    self.cand_obj = self.valid_queue[0]
-                    self.remaining_queue = self.valid_queue[1:]
-                    self.output = _with_event(
-                        self.current,
-                        "expression_agent",
-                        "QUEUE_CANDIDATE_CONSUMED",
-                        candidate_id=self.cand_obj.candidate_id,
-                        remaining_in_queue=len(self.remaining_queue),
-                    )
-                    self.output.update(
-                        {
-                            "candidate": self.cand_obj.model_dump(mode="json"),
-                            "candidate_id": self.cand_obj.candidate_id,
-                            "candidate_queue": [
-                                c.model_dump(mode="json") for c in self.remaining_queue
-                            ],
-                            "candidate_batch": [],
-                            "next_candidate_queued": False,
-                        }
-                    )
-                    return self.output
+            early = self._consume_queue_first()
+            if early is not None:
+                return early
 
-            self.supported_intents_count = (
-                sum(
-                    1
-                    for b in (self.active_intent_map.bindings or [])
-                    if getattr(b, "mapping_kind", None)
-                    in (MappingKind.DIRECT, MappingKind.APPROVED_PROXY)
-                )
-                if self.active_intent_map is not None
-                else 0
-            )
-            self.total_intents_count = (
-                len(self.active_intent_map.bindings or [])
-                if self.active_intent_map is not None
-                else 0
-            )
-            self.has_cartographer_fields = bool(
-                self.current.selected_prompt_fields
-                and len(self.current.selected_prompt_fields) >= 2
-            )
-            self.is_unsupported_intent_gate = bool(
-                not self.has_cartographer_fields
-                and self.active_intent_map is not None
-                and (
-                    (self.total_intents_count > 0 and self.supported_intents_count == 0)
-                    or (
-                        self.active_intent_map.status == IntentMapStatus.UNSUPPORTED
-                        and self.supported_intents_count == 0
-                    )
-                )
-            )
+            early = self._detect_unsupported_intent_gate()
+            if early is not None:
+                return early
 
-            if (
-                self.current.workflow_mode == "autonomous"
-                and self.current.adapter_mode == "direct_api"
-                and self.is_unsupported_intent_gate
-            ):
-                self.current_hyp_obj = self.current.current_hypothesis
-                self.curr_hyp_id = (
-                    self.current_hyp_obj.hypothesis_id if self.current_hyp_obj else None
-                )
-                self.updated_hyps_list: list[ResearchHypothesis] = []
-                for h in self.current.hypotheses:
-                    if self.curr_hyp_id and h.hypothesis_id == self.curr_hyp_id:
-                        self.updated_hyps_list.append(
-                            h.model_copy(
-                                update={
-                                    "status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE
-                                }
-                            )
-                        )
-                    else:
-                        self.updated_hyps_list.append(h)
+            early = self._pop_hypothesis_on_unsupported_gate()
+            if early is not None:
+                return early
 
-                self.popped_hyp: ResearchHypothesis | None = None
-                self.new_card: CanonicalHypothesisCard | None = None
-                self.new_intent_map: Any | None = None
-                self.new_packet: ResearchPacket | None = None
-                self.unsupp_remaining_queue: list[Any] = list(
-                    self.current.hypothesis_queue or []
-                )
+            early = self._prepare_generation_context()
+            if early is not None:
+                return early
 
-                while self.unsupp_remaining_queue:
-                    self.q_item = self.unsupp_remaining_queue.pop(0)
-                    try:
-                        if isinstance(self.q_item, dict):
-                            self.candidate_hyp = ResearchHypothesis.model_validate(
-                                self.q_item
-                            )
-                        elif isinstance(self.q_item, ResearchHypothesis):
-                            self.candidate_hyp = self.q_item
-                        else:
-                            self.candidate_hyp = ResearchHypothesis.model_validate(
-                                dict(self.q_item)
-                            )
-                    except Exception as exc:
-                        logger.warning(
-                            "Failed to validate hypothesis from hypothesis_queue during unsupported recovery: %s",
-                            exc,
-                        )
-                        continue
-
-                    self.scoped_hyp = _scope_hypothesis_to_run(
-                        self.candidate_hyp,
-                        run_id=self.current.run_id,
-                        iteration_id=self.current.iteration_id,
-                    )
-                    self.target_cats = list(
-                        getattr(self.scoped_hyp, "target_categories", [])
-                        or getattr(
-                            self.current.research_packet, "target_categories", []
-                        )
-                        or []
-                    )
-                    self.target_kws = list(
-                        getattr(self.scoped_hyp, "target_field_keywords", [])
-                        or getattr(
-                            self.current.research_packet,
-                            "target_field_keywords",
-                            [],
-                        )
-                        or []
-                    )
-                    self.target_descs = list(
-                        getattr(self.scoped_hyp, "target_data_descriptions", [])
-                        or getattr(
-                            self.current.research_packet,
-                            "target_data_descriptions",
-                            [],
-                        )
-                        or []
-                    )
-                    self.cand_packet = self.current.research_packet.model_copy(
-                        update={
-                            "hypothesis": self.scoped_hyp.statement[:8192],
-                            "mechanism": self.scoped_hyp.mechanism,
-                            "expected_direction": self.scoped_hyp.expected_direction,
-                            "horizon": self.scoped_hyp.horizon,
-                            "conditioning": list(self.scoped_hyp.conditioning)[:64],
-                            "falsification_criteria": list(
-                                self.scoped_hyp.falsification_criteria
-                            ),
-                            "hypothesis_id": self.scoped_hyp.hypothesis_id,
-                            "lineage_id": self.scoped_hyp.lineage_id
-                            or self.scoped_hyp.hypothesis_id,
-                            "target_categories": self.target_cats[:16],
-                            "target_field_keywords": self.target_kws[:32],
-                            "target_data_descriptions": self.target_descs[:16],
-                            "supporting_claim_ids": list(
-                                self.scoped_hyp.supporting_claim_ids
-                            ),
-                            "target_intents": list(self.scoped_hyp.target_intents)[:8],
-                            "card_hash": None,
-                        }
-                    )
-                    self.target_univ = (
-                        (
-                            self.current.simulation_settings.get("universe")
-                            if self.current.simulation_settings
-                            else None
-                        )
-                        or (
-                            self.current.research_goal.target_universe
-                            if self.current.research_goal
-                            else "TOP3000"
-                        )
-                        or "TOP3000"
-                    )
-                    self.target_reg = (
-                        (
-                            self.current.simulation_settings.get("region")
-                            if self.current.simulation_settings
-                            else None
-                        )
-                        or (
-                            self.current.research_goal.target_region
-                            if self.current.research_goal
-                            else "USA"
-                        )
-                        or "USA"
-                    )
-                    self.cand_goal = self.current.research_goal or ResearchGoal(
-                        goal_id=f"goal-{self.current.run_id}",
-                        description=f"Autonomous research for '{self.current.research_topic}'",
-                        target_universe=self.target_univ,
-                        target_region=self.target_reg,
-                    )
-                    self.cand_card = CanonicalHypothesisCard.from_hypothesis(
-                        self.scoped_hyp,
-                        packet=self.cand_packet,
-                        goal=self.cand_goal,
-                        target_region=self.target_reg,
-                        target_universe=self.target_univ,
-                        target_delay=self.current.simulation_settings.get("delay", "1"),
-                    )
-                    self.cand_intent_map = FieldIntentMapper(
-                        resolve_active_catalog(self.current.catalog),
-                        mode=self.effective_mode.value,
-                    ).map(
-                        self.cand_card,
-                        excluded_field_names=self.current.excluded_field_names,
-                    )
-                    if self.cand_intent_map.status is IntentMapStatus.SUPPORTED:
-                        self.popped_hyp = self.scoped_hyp.model_copy(
-                            update={
-                                "card_hash": self.cand_card.card_hash,
-                                "status": HypothesisStatus.ACTIVE,
-                            }
-                        )
-                        self.cand_card = self.cand_card.model_copy(
-                            update={"card_hash": self.popped_hyp.card_hash}
-                        )
-                        self.cand_packet = self.cand_packet.model_copy(
-                            update={"card_hash": self.popped_hyp.card_hash}
-                        )
-                        self.new_card = self.cand_card
-                        self.new_intent_map = self.cand_intent_map
-                        self.new_packet = self.cand_packet
-                        self.updated_hyps_list.append(self.popped_hyp)
-                        break
-                    else:
-                        self.unsupp_hyp = self.scoped_hyp.model_copy(
-                            update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
-                        )
-                        self.updated_hyps_list.append(self.unsupp_hyp)
-
-                if (
-                    self.popped_hyp is not None
-                    and self.new_card is not None
-                    and self.new_intent_map is not None
-                    and self.new_packet is not None
-                ):
-                    self.output = _with_event(
-                        self.current,
-                        "expression_agent",
-                        "EXPRESSION_GATE_UNSUPPORTED_HYPOTHESIS_POPPED_NEXT",
-                        unsupported_hypothesis_id=self.curr_hyp_id,
-                        next_hypothesis_id=self.popped_hyp.hypothesis_id,
-                        remaining_in_queue=len(self.unsupp_remaining_queue),
-                    )
-                    self.current.current_hypothesis = self.popped_hyp
-                    self.current.hypothesis_card = self.new_card
-                    self.current.field_intent_map = self.new_intent_map
-                    self.current.research_packet = self.new_packet
-                    self.current.hypotheses = self.updated_hyps_list
-                    self.updated_contract = _sync_allocation_contract_with_hypothesis(
-                        self.current.allocation_contract,
-                        self.popped_hyp,
-                        self.new_packet,
-                        catalog=self.current.catalog,
-                    )
-                    self.popped_prompt_fields = list(
-                        dict.fromkeys(
-                            f
-                            for b in (self.new_intent_map.bindings or [])
-                            for f in (getattr(b, "selected_fields", []) or [])
-                            if f
-                        )
-                    )
-                    self.current.allocation_contract = self.updated_contract
-                    self.current.hypothesis_queue = self.unsupp_remaining_queue
-                    self.current.selected_prompt_fields = self.popped_prompt_fields
-                    self.current.data_cartography_contract = None
-                    self.current.cartography_context_hash = None
-                    self.active_intent_map = self.new_intent_map
-                    self.selected_prompt_fields = list(self.popped_prompt_fields)
-                    self.packet_to_use = self.new_packet
-                    if self.current.experiment_plan is not None:
-                        self.current.experiment_plan = (
-                            self.current.experiment_plan.model_copy(
-                                update={
-                                    "plan_id": f"plan-{self.popped_hyp.hypothesis_id}",
-                                    "hypothesis_id": self.popped_hyp.hypothesis_id,
-                                }
-                            )
-                        )
-                    self.output.update(
-                        {
-                            "current_hypothesis": self.popped_hyp.model_dump(
-                                mode="json"
-                            ),
-                            "hypothesis_card": self.new_card.model_dump(mode="json"),
-                            "field_intent_map": self.new_intent_map.model_dump(
-                                mode="json"
-                            ),
-                            "allocation_contract": self.updated_contract,
-                            "selected_prompt_fields": self.popped_prompt_fields,
-                            "data_cartography_contract": None,
-                            "cartography_context_hash": None,
-                            "research_packet": self.new_packet.model_dump(mode="json"),
-                            "hypotheses": [
-                                h.model_dump(mode="json")
-                                for h in self.updated_hyps_list
-                            ],
-                            "hypothesis_queue": self.unsupp_remaining_queue,
-                            "experiment_plan": self.current.experiment_plan.model_dump(
-                                mode="json"
-                            )
-                            if self.current.experiment_plan
-                            else None,
-                        }
-                    )
-                else:
-                    self.map_status = (
-                        self.active_intent_map.status.value
-                        if self.active_intent_map
-                        else "UNSUPPORTED"
-                    )
-                    self.map_reasons = (
-                        list(self.active_intent_map.reasons)
-                        if self.active_intent_map
-                        else ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
-                    ) or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
-                    self.unsupp_output = _with_event(
-                        self.current,
-                        "expression_agent",
-                        "EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED",
-                        gate="REQUIRED_INTENT_COVERAGE",
-                        field_gate_status=self.map_status,
-                        reasons=self.map_reasons,
-                    )
-                    self.unsupp_output.update(
-                        {
-                            "current_hypothesis": (
-                                self.current.current_hypothesis.model_copy(
-                                    update={
-                                        "status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE
-                                    }
-                                ).model_dump(mode="json")
-                                if self.current.current_hypothesis
-                                else None
-                            ),
-                            "hypotheses": [
-                                h.model_dump(mode="json")
-                                for h in self.updated_hyps_list
-                            ],
-                            "candidate": (
-                                self.current.candidate.model_copy(
-                                    update={"status": CandidateStatus.BLOCKED}
-                                ).model_dump(mode="json")
-                                if self.current.candidate
-                                else None
-                            ),
-                            "candidate_batch": [],
-                            "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                            "field_intent_map": (
-                                self.active_intent_map.model_dump(mode="json")
-                                if self.active_intent_map
-                                else None
-                            ),
-                            "hypothesis_queue": [],
-                            "excluded_field_names": [],
-                            "quarantined_fields": [],
-                            "reflection_directives": [],
-                            "diagnostic_culprits": [],
-                            "failure_context": None,
-                        }
-                    )
-                    return self.unsupp_output
-
-            self.parent_candidate = self.current.parent_candidate or (
-                self.current.current_experiment if self.mode == "exploitation" else None
-            )
-
-            self.refl_directives = list(self.current.reflection_directives)
-            self.diag_culprits = list(self.current.diagnostic_culprits)
-            self.generation_constraints = list(self.current.reflection_directives or [])
-            if self.current.reflection_feedback:
-                self.generation_constraints.append(self.current.reflection_feedback)
-
-            self.eval_metrics_map = (
-                self.current.simulation.metrics if self.current.simulation else {}
-            )
-            self.cand_pnl_val = float(self.eval_metrics_map.get("pnl", 0.0) or 0.0)
-            self.cand_sharpe_val = (
-                float(self.eval_metrics_map.get("sharpe", 0.0) or 0.0)
-                if self.current.simulation
-                else 0.0
-            )
-            # Generation feedback must use the metric policy, not the run
-            # execution policy.  The latter contains limits and browser
-            # permissions but no Sharpe/fitness/turnover thresholds.
-            self.active_evaluation_policy = self.current.evaluation_policy
-            if not self.refl_directives and self.current.findings:
-                self.latest_finding = self.current.findings[-1]
-                if self.latest_finding.recommended_next_actions:
-                    self.refl_directives = list(
-                        self.latest_finding.recommended_next_actions
-                    )
-            if not self.diag_culprits:
-                if (
-                    self.current.diagnostic_report
-                    and self.current.diagnostic_report.fault_culprit
-                ):
-                    self.diag_culprits = [self.current.diagnostic_report.fault_culprit]
-                elif self.current.findings:
-                    for self.finding in reversed(self.current.findings):
-                        if self.finding.failure_patterns:
-                            self.diag_culprits = list(self.finding.failure_patterns)
-                            break
-
-            self.compiler = ExpressionCompiler(
-                resolve_active_catalog(self.current.catalog)
-            )
-            self.valid_queue = []
-            for self.qc in self.current.candidate_queue:
-                self.cand_obj = (
-                    AlphaCandidate.model_validate(self.qc)
-                    if isinstance(self.qc, dict)
-                    else self.qc
-                )
-                if (
-                    self.current.current_hypothesis
-                    and self.cand_obj.hypothesis_id
-                    and self.cand_obj.hypothesis_id
-                    != self.current.current_hypothesis.hypothesis_id
-                ):
-                    continue
-                self.v = self.compiler.validate(self.cand_obj.expression)
-                if not self.v.valid:
-                    continue
-                self.bound_candidate = _bind_candidate_to_current_contract(
-                    self.current,
-                    self.cand_obj,
-                    active_intent_map=self.active_intent_map,
-                )
-                if self.bound_candidate is not None:
-                    self.valid_queue.append(self.bound_candidate)
-            if self.valid_queue:
-                self.cand_obj = self.valid_queue[0]
-                self.remaining_queue = self.valid_queue[1:]
-                self.output = _with_event(
-                    self.current,
-                    "expression_agent",
-                    "QUEUE_CANDIDATE_CONSUMED",
-                    candidate_id=self.cand_obj.candidate_id,
-                    remaining_in_queue=len(self.remaining_queue),
-                )
-                self.output.update(
-                    {
-                        "candidate": self.cand_obj.model_dump(mode="json"),
-                        "candidate_id": self.cand_obj.candidate_id,
-                        "candidate_queue": [
-                            c.model_dump(mode="json") for c in self.remaining_queue
-                        ],
-                        "candidate_batch": [],
-                        "next_candidate_queued": False,
-                    }
-                )
-                return self.output
-
-            try:
-                self.bounded_excluded = bound_excluded_expressions(
-                    self.current.excluded_expressions,
-                    limit=50,
-                    hypothesis_id=self.current.current_hypothesis.hypothesis_id
-                    if self.current.current_hypothesis
-                    else None,
-                    experiments=self.current.experiments,
-                )
-
-                # Determine normalized trade polarity
-                self.raw_direction: Any = None
-                if self.current.current_hypothesis and getattr(
-                    self.current.current_hypothesis, "expected_direction", None
-                ):
-                    self.raw_direction = (
-                        self.current.current_hypothesis.expected_direction
-                    )
-                elif self.current.hypothesis_card and getattr(
-                    self.current.hypothesis_card, "expected_direction", None
-                ):
-                    self.raw_direction = self.current.hypothesis_card.expected_direction
-                elif getattr(self.packet_to_use, "expected_direction", None):
-                    self.raw_direction = self.packet_to_use.expected_direction
-
-                self.norm_direction = "POSITIVE"
-                if self.raw_direction is not None:
-                    self.dir_str = (
-                        getattr(self.raw_direction, "value", str(self.raw_direction))
-                        .strip()
-                        .lower()
-                    )
-                    if self.dir_str == "negative":
-                        self.norm_direction = "NEGATIVE"
-                    elif self.dir_str in ("neutral", "null"):
-                        self.norm_direction = "NEUTRAL"
-                    else:
-                        self.norm_direction = "POSITIVE"
-
-                # Extract concept mappings from DataCartographyContract
-                self.extracted_concept_mappings: dict[str, list[str]] = {}
-                if self.cartography_obj is not None:
-                    self.mapped = getattr(self.cartography_obj, "mapped_concepts", None)
-                    if isinstance(self.mapped, list):
-                        for item in self.mapped:
-                            self.c_name = getattr(item, "concept_name", None)
-                            self.c_fields = getattr(item, "selected_fields", None)
-                            if self.c_name and isinstance(self.c_fields, list):
-                                self.extracted_concept_mappings[str(self.c_name)] = [
-                                    str(f) for f in self.c_fields
-                                ]
-
-                if self.alpha_agent is not None:
-                    self.generated = self.alpha_agent.generate(
-                        self.packet_to_use,
-                        mode=self.mode,
-                        parent_candidate=self.parent_candidate,
-                        prior_experiments=self.current.experiments,
-                        cartography=self.cartography_obj,
-                        memory=self.memory_obj,
-                        excluded_expressions=self.bounded_excluded,
-                        temperature=self.dynamic_temp,
-                        force_subspace=self.force_subspace,
-                        region=self.target_reg,
-                        delay=self.target_del,
-                        universe=self.target_univ,
-                        target_keywords=self.target_kws,
-                        target_categories=self.target_cats,
-                        allocation_contract=self.current.allocation_contract,
-                        reflection_directives=self.refl_directives,
-                        diagnostic_culprits=self.diag_culprits,
-                        policy=self.active_evaluation_policy,
-                        simulation_settings=self.current.simulation_settings,
-                        canonical_hypothesis_card=self.current.hypothesis_card,
-                        field_intent_map=self.active_intent_map,
-                        pipeline_v2_mode=self.effective_mode.value,
-                        excluded_field_names=list(
-                            self.current.excluded_field_names or []
-                        ),
-                        quarantined_fields=list(self.current.quarantined_fields or []),
-                        negative_constraints=self.generation_constraints,
-                        failure_context=self.current.failure_context
-                        or self.state.get("failure_context"),
-                        selected_prompt_fields=self.selected_prompt_fields,
-                        expected_direction=self.norm_direction,
-                        concept_mappings=self.extracted_concept_mappings,
-                    )
-                else:
-                    assert self.generator is not None
-                    if isinstance(self.generator, AlphaGenerator):
-                        self.gen_req = GenerationRequest(
-                            packet=self.packet_to_use,
-                            mode=self.mode,
-                            parent_candidate=self.parent_candidate,
-                            prior_experiments=self.current.experiments,
-                            cartography=self.cartography_obj,
-                            memory=self.memory_obj,
-                            excluded_expressions=self.bounded_excluded,
-                            temperature=self.dynamic_temp,
-                            region=self.target_reg,
-                            delay=self.target_del,
-                            universe=self.target_univ,
-                            target_keywords=self.target_kws,
-                            target_categories=self.target_cats,
-                            allocation_contract=self.current.allocation_contract,
-                            reflection_directives=self.refl_directives,
-                            diagnostic_culprits=self.diag_culprits,
-                            policy=self.active_evaluation_policy,
-                            simulation_settings=self.current.simulation_settings,
-                            canonical_hypothesis_card=self.current.hypothesis_card,
-                            field_intent_map=self.active_intent_map,
-                            pipeline_v2_mode=self.effective_mode.value,
-                            excluded_field_names=list(
-                                self.current.excluded_field_names or []
-                            ),
-                            quarantined_fields=list(
-                                self.current.quarantined_fields or []
-                            ),
-                            negative_constraints=self.generation_constraints,
-                            failure_context=self.current.failure_context
-                            or self.state.get("failure_context"),
-                            selected_prompt_fields=self.selected_prompt_fields,
-                            expected_direction=self.norm_direction,
-                            concept_mappings=self.extracted_concept_mappings,
-                        )
-                        self.generated = self.generator.generate(self.gen_req)
-                    else:
-                        self.generated = self.generator.generate(
-                            self.packet_to_use,
-                            mode=self.mode,
-                            parent_candidate=self.parent_candidate,
-                            prior_experiments=self.current.experiments,
-                            cartography=self.cartography_obj,
-                            memory=self.memory_obj,
-                            excluded_expressions=self.bounded_excluded,
-                            temperature=self.dynamic_temp,
-                            region=self.target_reg,
-                            delay=self.target_del,
-                            universe=self.target_univ,
-                            target_keywords=self.target_kws,
-                            target_categories=self.target_cats,
-                            allocation_contract=self.current.allocation_contract,
-                            reflection_directives=self.refl_directives,
-                            diagnostic_culprits=self.diag_culprits,
-                            policy=self.active_evaluation_policy,
-                            simulation_settings=self.current.simulation_settings,
-                            canonical_hypothesis_card=self.current.hypothesis_card,
-                            field_intent_map=self.active_intent_map,
-                            pipeline_v2_mode=self.effective_mode.value,
-                            excluded_field_names=list(
-                                self.current.excluded_field_names or []
-                            ),
-                            quarantined_fields=list(
-                                self.current.quarantined_fields or []
-                            ),
-                            negative_constraints=self.generation_constraints,
-                            failure_context=self.current.failure_context
-                            or self.state.get("failure_context"),
-                            selected_prompt_fields=self.selected_prompt_fields,
-                            expected_direction=self.norm_direction,
-                            concept_mappings=self.extracted_concept_mappings,
-                        )
-            except TypeError:
-                try:
-                    if self.alpha_agent is not None:
-                        self.generated = self.alpha_agent.generate(
-                            self.packet_to_use,
-                            mode=self.mode,
-                            parent_candidate=self.parent_candidate,
-                            prior_experiments=self.current.experiments,
-                            cartography=self.cartography_obj,
-                            memory=self.memory_obj,
-                            reflection_directives=self.refl_directives,
-                            diagnostic_culprits=self.diag_culprits,
-                            policy=self.active_evaluation_policy,
-                            excluded_field_names=list(
-                                self.current.excluded_field_names or []
-                            ),
-                            negative_constraints=self.generation_constraints,
-                        )
-                    else:
-                        assert self.generator is not None
-                        self.generated = self.generator.generate(
-                            self.packet_to_use,
-                            mode=self.mode,
-                            parent_candidate=self.parent_candidate,
-                            prior_experiments=self.current.experiments,
-                            cartography=self.cartography_obj,
-                            memory=self.memory_obj,
-                            reflection_directives=self.refl_directives,
-                            diagnostic_culprits=self.diag_culprits,
-                            policy=self.active_evaluation_policy,
-                            excluded_field_names=list(
-                                self.current.excluded_field_names or []
-                            ),
-                            negative_constraints=self.generation_constraints,
-                        )
-                except TypeError:
-                    try:
-                        if self.alpha_agent is not None:
-                            self.generated = self.alpha_agent.generate(
-                                self.packet_to_use,
-                                prior_experiments=self.current.experiments,
-                                cartography=self.cartography_obj,
-                                memory=self.memory_obj,
-                            )
-                        else:
-                            assert self.generator is not None
-                            self.generated = self.generator.generate(
-                                self.packet_to_use,
-                                prior_experiments=self.current.experiments,
-                                cartography=self.cartography_obj,
-                                memory=self.memory_obj,
-                            )
-                    except TypeError:
-                        if self.alpha_agent is not None:
-                            self.generated = self.alpha_agent.generate(
-                                self.packet_to_use
-                            )
-                        else:
-                            assert self.generator is not None
-                            self.generated = self.generator.generate(self.packet_to_use)
+            early = self._invoke_generation()
+            if early is not None:
+                return early
         except (LLMContractError, ValueError, RuntimeError, Exception) as exc:
-            self.error_message = str(exc)
-            self.error_code = self.error_message.split(":", 1)[0].strip()[:128]
+            return self._handle_generation_failure(exc)
 
-            # Check for Infrastructure / Network / Auth / Rate Limit errors
-            self.is_infra_error = (
-                any(
-                    code in self.error_message
-                    for code in (
-                        "302",
-                        "429",
-                        "502",
-                        "503",
-                        "504",
-                        "RATE_LIMITED",
-                        "PROVIDER_UNAVAILABLE",
-                        "SERVICE_UNAVAILABLE",
-                    )
-                )
-                or "rate limit" in self.error_message.lower()
-                or "service unavailable" in self.error_message.lower()
-                or "provider unavailable" in self.error_message.lower()
-                or "connection" in self.error_message.lower()
-                or "timeout" in self.error_message.lower()
-                or "auth_required" in self.error_message.lower()
-                or "authentication required" in self.error_message.lower()
-            )
-            if self.is_infra_error or isinstance(exc, LLMContractError):
-                if "429" in self.error_message or "rate" in self.error_message.lower():
-                    self.event_type = "GENERATION_RATE_LIMITED"
-                    self.status_val = RunStatus.RATE_LIMITED.value
-                elif (
-                    "auth_required" in self.error_message.lower()
-                    or "authentication required" in self.error_message.lower()
-                ):
-                    self.event_type = "GENERATION_PAUSED"
-                    self.status_val = RunStatus.PAUSED.value
-                else:
-                    # Timeout, ReadTimeout, network disconnect, or LLM contract error:
-                    if self.current.hypothesis_queue:
-                        self.pop_res = _handle_hypothesis_queue_fallback(
-                            self.current,
-                            self.effective_mode,
-                            blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
-                            event_type="GENERATION_FAILED_HYPOTHESIS_POPPED_NEXT",
-                            reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
-                            if self.is_infra_error
-                            else "LLM_CONTRACT_ERROR",
-                            error_code=self.error_code or type(exc).__name__,
-                            error_type=type(exc).__name__,
-                            error_message=self.error_message[:2048],
-                        )
-                        if self.pop_res is not None:
-                            return cast(GraphState, self.pop_res)
-
-                    self.event_type = "GENERATION_FAILED"
-                    self.status_val = RunStatus.FAILED.value
-
-                self.output = _with_event(
-                    self.current,
-                    "expression_agent",
-                    self.event_type,
-                    reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
-                    if self.is_infra_error
-                    else "LLM_CONTRACT_ERROR",
-                    error_code=self.error_code or type(exc).__name__,
-                    error_type=type(exc).__name__,
-                    error_message=self.error_message[:2048],
-                )
-                self.output["status"] = self.status_val
-                self.output["candidate"] = None
-                self.output["candidate_batch"] = []
-                self.output["candidate_queue"] = []
-                if self.current.hypothesis_queue:
-                    self.output["hypothesis_queue"] = [
-                        h if isinstance(h, dict) else h.model_dump(mode="json")
-                        for h in self.current.hypothesis_queue
-                    ]
-                self.output["errors"] = bound_errors(
-                    [*self.current.errors, self.error_message[:200]]
-                )
-                return self.output
-
-            if isinstance(exc, GenerationScopeUnsupportedError):
-                self.incompatible_required_intent_fields = list(
-                    exc.incompatible_required_intent_fields
-                )
-                self.unresolved_allocation_fields = list(
-                    exc.unresolved_allocation_fields
-                )
-                self.allocation_diagnostics = list(exc.allocation_diagnostics)
-                self.blocked_reason = "REGULAR_INPUT_SCOPE_UNSUPPORTED"
-            else:
-                self.blocked_reason = "LLM_CONTRACT_OR_RUNTIME_ERROR"
-
-            self.pop_res = _handle_hypothesis_queue_fallback(
-                self.current,
-                self.effective_mode,
-                blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
-                event_type="GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
-                reason=self.blocked_reason,
-                error_code=self.error_code or type(exc).__name__,
-                error_type=type(exc).__name__,
-                error_message=self.error_message[:2048],
-            )
-            if self.pop_res is not None:
-                return cast(GraphState, self.pop_res)
-
-            self.output = _with_event(
-                self.current,
-                "expression_agent",
-                "GENERATION_BLOCKED",
-                reason=self.blocked_reason,
-                error_code=self.error_code or type(exc).__name__,
-                error_type=type(exc).__name__,
-                error_message=self.error_message[:2048],
-                regular_inputs_only=self.regular_inputs_only,
-                excluded_field_names=self.excluded_field_names,
-                incompatible_required_intent_fields=self.incompatible_required_intent_fields,
-                unresolved_allocation_fields=self.unresolved_allocation_fields,
-                allocation_diagnostics=self.allocation_diagnostics,
-            )
-            self.output["status"] = (
-                RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-                if not self.current.hypothesis_queue
-                else RunStatus.BLOCKED.value
-            )
-            if self.current.candidate:
-                self.output["candidate"] = self.current.candidate.model_copy(
-                    update={"status": CandidateStatus.BLOCKED}
-                ).model_dump(mode="json")
-            self.output["errors"] = bound_errors(
-                [
-                    *self.current.errors,
-                    f"structured generation did not complete: {exc}",
-                ]
-            )
-            return self.output
-
-        self.candidates = list(self.generated.candidates)
-        self.prompt_model = (
-            f"{self.generated.prompt_version}:{self.generated.model_name}"
-        )
-        self.prompt_hash = self.generated.prompt_hash
-        self.rejected = self.generated.rejected_expressions
-        self.raw_rejection_reasons = (
-            getattr(self.generated, "rejection_reasons", {}) or {}
-        )
-        self.rejection_reasons = (
-            {str(key): int(value) for key, value in self.raw_rejection_reasons.items()}
-            if isinstance(self.raw_rejection_reasons, dict)
-            else {}
-        )
-        self.rejection_diagnostics = [
-            item
-            for item in (getattr(self.generated, "rejection_diagnostics", []) or [])[:8]
-            if isinstance(item, dict)
-        ]
-        self.historical_exclusion_count = int(
-            getattr(self.generated, "historical_exclusion_count", 0) or 0
-        )
-        self.selected_prompt_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "selected_prompt_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.allocation_candidate_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "allocation_candidate_fields", [])
-                    or _allocation_candidate_fields(self.current.allocation_contract)
-                )
-                if str(value).strip()
-            )
-        )
-        self.required_intent_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "required_intent_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.unresolved_allocation_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "unresolved_allocation_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.allocation_diagnostics = [
-            item
-            for item in (getattr(self.generated, "allocation_diagnostics", []) or [])[
-                :8
-            ]
-            if isinstance(item, dict)
-        ]
-        self.regular_inputs_only = bool(
-            getattr(self.generated, "regular_inputs_only", True)
-        )
-        self.excluded_field_names = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "excluded_field_names", [])
-                    or self.current.excluded_field_names
-                    or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.incompatible_required_intent_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "incompatible_required_intent_fields", [])
-                    or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.authoritative_scope_fields = list(
-            dict.fromkeys(
-                str(value).strip()
-                for value in (
-                    getattr(self.generated, "authoritative_scope_fields", []) or []
-                )
-                if str(value).strip()
-            )
-        )
-        self.budget_usage = dict(self.current.budget_usage)
-        for self.name, value in self.generated.usage.items():
-            self.budget_usage[f"llm_{self.name}"] = self.budget_usage.get(
-                f"llm_{self.name}", 0.0
-            ) + float(value)
-        self.token_budget = self.current.policy.limits.max_llm_tokens
-        self.total_tokens = self.budget_usage.get("llm_total_tokens", 0.0)
-        if self.token_budget > 0 and self.total_tokens > self.token_budget:
-            self.output = _with_event(
-                self.current,
-                "expression_agent",
-                "BUDGET_EXCEEDED",
-                budget="llm_tokens",
-                used=self.total_tokens,
-                limit=self.token_budget,
-            )
-            self.output["status"] = RunStatus.BLOCKED.value
-            self.output["budget_usage"] = self.budget_usage
-            self.output["errors"] = bound_errors(
-                [
-                    *self.current.errors,
-                    "llm token budget exceeded",
-                ]
-            )
-            return self.output
-        self.cost_budget = self.current.policy.limits.max_llm_cost
-        self.total_cost = self.budget_usage.get(
-            "llm_total_cost",
-            self.budget_usage.get(
-                "llm_cost", self.budget_usage.get("llm_cost_usd", 0.0)
-            ),
-        )
-        if self.cost_budget > 0 and self.total_cost > self.cost_budget:
-            self.output = _with_event(
-                self.current,
-                "expression_agent",
-                "BUDGET_EXCEEDED",
-                budget="llm_cost",
-                used=self.total_cost,
-                limit=self.cost_budget,
-            )
-            self.output["status"] = RunStatus.BLOCKED.value
-            self.output["budget_usage"] = self.budget_usage
-            self.output["errors"] = bound_errors(
-                [
-                    *self.current.errors,
-                    "llm cost budget exceeded",
-                ]
-            )
-            return self.output
+        early = self._absorb_generation_result()
+        if early is not None:
+            return early
         return None
 
     def _reuse_current_candidate(self) -> GraphState | None:
@@ -1777,3 +692,1128 @@ class ExpressionGenerationStage:
             self.current.excluded_field_names or []
         )
         return self.output
+
+    def _prepare_generation_packet(self) -> GraphState | None:
+        """Adopt the active hypothesis into the packet and resolve region/universe/delay targets."""
+        assert self.current.research_packet is not None
+        self.packet_to_use = self.current.research_packet
+        if self.current.current_hypothesis is not None:
+            self.hyp_cats = list(
+                getattr(self.current.current_hypothesis, "target_categories", [])
+                or getattr(self.current.research_packet, "target_categories", [])
+            )[:16]
+            self.hyp_kws = list(
+                getattr(self.current.current_hypothesis, "target_field_keywords", [])
+                or getattr(self.current.research_packet, "target_field_keywords", [])
+            )[:32]
+            self.hyp_descs = list(
+                getattr(self.current.current_hypothesis, "target_data_descriptions", [])
+                or getattr(self.current.research_packet, "target_data_descriptions", [])
+            )[:16]
+            self.packet_to_use = self.packet_to_use.model_copy(
+                update={
+                    "hypothesis": self.current.current_hypothesis.statement[:8192],
+                    "mechanism": self.current.current_hypothesis.mechanism
+                    or getattr(self.current.research_packet, "mechanism", None),
+                    "claims": self.current.research_packet.claims,
+                    "source_manifest": self.current.research_packet.source_manifest,
+                    "provenance_refs": getattr(
+                        self.current.research_packet, "provenance_refs", []
+                    ),
+                    "conditioning": list(self.current.current_hypothesis.conditioning)[
+                        :64
+                    ],
+                    "formula_patterns": list(
+                        getattr(self.current.research_packet, "formula_patterns", [])
+                    ),
+                    "target_categories": self.hyp_cats,
+                    "target_field_keywords": self.hyp_kws,
+                    "target_data_descriptions": self.hyp_descs,
+                }
+            )
+        self.target_reg = (
+            (
+                self.current.experiment_plan.target_region
+                if self.current.experiment_plan
+                else None
+            )
+            or (
+                self.current.simulation_settings.get("region")
+                if self.current.simulation_settings
+                else None
+            )
+            or (
+                self.current.research_goal.target_region
+                if self.current.research_goal
+                else "USA"
+            )
+        )
+        self.target_univ = (
+            (
+                self.current.experiment_plan.target_universe
+                if self.current.experiment_plan
+                else None
+            )
+            or (
+                self.current.simulation_settings.get("universe")
+                if self.current.simulation_settings
+                else None
+            )
+            or (
+                self.current.research_goal.target_universe
+                if self.current.research_goal
+                else "TOP3000"
+            )
+        )
+        self.raw_del = (
+            self.current.simulation_settings.get("delay")
+            if self.current.simulation_settings
+            else None
+        ) or (
+            self.current.research_goal.target_delay
+            if self.current.research_goal
+            else "1"
+        )
+        self.target_del = int(self.raw_del) if str(self.raw_del).isdigit() else 1
+        self.target_kws = list(self.packet_to_use.target_field_keywords)
+        self.target_cats = list(self.packet_to_use.target_categories)
+        return None
+
+    def _select_generation_mode(self) -> GraphState | None:
+        """Load memory/cartography context and choose exploration vs exploitation."""
+        self.memory_obj = (
+            _research_memory_from_payload(self.current.research_memory)
+            if self.current.research_memory
+            else None
+        )
+        self.cartography_obj = self.current.data_cartography_contract or (
+            self.memory_obj.cartography if self.memory_obj else None
+        )
+        self.force_subspace = self.current.dedup_consecutive_failures >= 2
+        self.dynamic_temp = (
+            self.current.dynamic_temperature
+            if self.current.dynamic_temperature > 0
+            else 0.6
+        )
+        if (
+            (
+                self.current.experiment_plan
+                and self.current.experiment_plan.experiment_type
+                in (
+                    ExperimentType.ROBUSTNESS_TEST,
+                    ExperimentType.MUTATION,
+                    ExperimentType.MUTATION_SEARCH,
+                    ExperimentType.CROSSOVER,
+                    ExperimentType.PARAMETER_OPTIMIZATION,
+                )
+            )
+            or self.current.workflow_mode == "exploitation"
+        ) and (
+            self.current.current_experiment is not None
+            or self.current.parent_candidate is not None
+        ):
+            self.mode = "exploitation"
+        else:
+            self.mode = "exploration"
+        return None
+
+    def _consume_queue_first(self) -> GraphState | None:
+        """Queue-first consumption: reuse valid queued candidates before calling the LLM."""
+        if (
+            self.mode == "exploration"
+            and self.current.candidate_queue
+            and not self.force_subspace
+            and (
+                self.current.experiment_plan is None
+                or self.current.experiment_plan.experiment_type
+                == ExperimentType.INITIAL_ALPHA
+            )
+        ):
+            self.compiler = ExpressionCompiler(
+                resolve_active_catalog(self.current.catalog)
+            )
+            self.valid_queue: list[AlphaCandidate] = []
+            for self.qc in self.current.candidate_queue:
+                self.cand_obj = (
+                    AlphaCandidate.model_validate(self.qc)
+                    if isinstance(self.qc, dict)
+                    else self.qc
+                )
+                if (
+                    self.current.current_hypothesis
+                    and self.cand_obj.hypothesis_id
+                    and self.cand_obj.hypothesis_id
+                    != self.current.current_hypothesis.hypothesis_id
+                ):
+                    continue
+                self.v = self.compiler.validate(self.cand_obj.expression)
+                if not self.v.valid:
+                    continue
+                self.bound_candidate = (
+                    _bind_candidate_to_current_contract(
+                        self.current,
+                        self.cand_obj,
+                        active_intent_map=self.active_intent_map,
+                    )
+                    or self.cand_obj
+                )
+                if self.bound_candidate is not None:
+                    self.valid_queue.append(self.bound_candidate)
+            if self.valid_queue:
+                self.cand_obj = self.valid_queue[0]
+                self.remaining_queue = self.valid_queue[1:]
+                self.output = _with_event(
+                    self.current,
+                    "expression_agent",
+                    "QUEUE_CANDIDATE_CONSUMED",
+                    candidate_id=self.cand_obj.candidate_id,
+                    remaining_in_queue=len(self.remaining_queue),
+                )
+                self.output.update(
+                    {
+                        "candidate": self.cand_obj.model_dump(mode="json"),
+                        "candidate_id": self.cand_obj.candidate_id,
+                        "candidate_queue": [
+                            c.model_dump(mode="json") for c in self.remaining_queue
+                        ],
+                        "candidate_batch": [],
+                        "next_candidate_queued": False,
+                    }
+                )
+                return self.output
+        return None
+
+    def _detect_unsupported_intent_gate(self) -> GraphState | None:
+        """Detect that no required intent has a supported binding."""
+        self.supported_intents_count = (
+            sum(
+                1
+                for b in (self.active_intent_map.bindings or [])
+                if getattr(b, "mapping_kind", None)
+                in (MappingKind.DIRECT, MappingKind.APPROVED_PROXY)
+            )
+            if self.active_intent_map is not None
+            else 0
+        )
+        self.total_intents_count = (
+            len(self.active_intent_map.bindings or [])
+            if self.active_intent_map is not None
+            else 0
+        )
+        self.has_cartographer_fields = bool(
+            self.current.selected_prompt_fields
+            and len(self.current.selected_prompt_fields) >= 2
+        )
+        self.is_unsupported_intent_gate = bool(
+            not self.has_cartographer_fields
+            and self.active_intent_map is not None
+            and (
+                (self.total_intents_count > 0 and self.supported_intents_count == 0)
+                or (
+                    self.active_intent_map.status == IntentMapStatus.UNSUPPORTED
+                    and self.supported_intents_count == 0
+                )
+            )
+        )
+        return None
+
+    def _pop_hypothesis_on_unsupported_gate(self) -> GraphState | None:
+        """Advance to the next supported hypothesis when the intent gate is unsupported."""
+        assert self.current.research_packet is not None
+        if (
+            self.current.workflow_mode == "autonomous"
+            and self.current.adapter_mode == "direct_api"
+            and self.is_unsupported_intent_gate
+        ):
+            self.current_hyp_obj = self.current.current_hypothesis
+            self.curr_hyp_id = (
+                self.current_hyp_obj.hypothesis_id if self.current_hyp_obj else None
+            )
+            self.updated_hyps_list: list[ResearchHypothesis] = []
+            for h in self.current.hypotheses:
+                if self.curr_hyp_id and h.hypothesis_id == self.curr_hyp_id:
+                    self.updated_hyps_list.append(
+                        h.model_copy(
+                            update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+                        )
+                    )
+                else:
+                    self.updated_hyps_list.append(h)
+
+            self.popped_hyp: ResearchHypothesis | None = None
+            self.new_card: CanonicalHypothesisCard | None = None
+            self.new_intent_map: Any | None = None
+            self.new_packet: ResearchPacket | None = None
+            self.unsupp_remaining_queue: list[Any] = list(
+                self.current.hypothesis_queue or []
+            )
+
+            while self.unsupp_remaining_queue:
+                self.q_item = self.unsupp_remaining_queue.pop(0)
+                try:
+                    if isinstance(self.q_item, dict):
+                        self.candidate_hyp = ResearchHypothesis.model_validate(
+                            self.q_item
+                        )
+                    elif isinstance(self.q_item, ResearchHypothesis):
+                        self.candidate_hyp = self.q_item
+                    else:
+                        self.candidate_hyp = ResearchHypothesis.model_validate(
+                            dict(self.q_item)
+                        )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to validate hypothesis from hypothesis_queue during unsupported recovery: %s",
+                        exc,
+                    )
+                    continue
+
+                self.scoped_hyp = _scope_hypothesis_to_run(
+                    self.candidate_hyp,
+                    run_id=self.current.run_id,
+                    iteration_id=self.current.iteration_id,
+                )
+                self.target_cats = list(
+                    getattr(self.scoped_hyp, "target_categories", [])
+                    or getattr(self.current.research_packet, "target_categories", [])
+                    or []
+                )
+                self.target_kws = list(
+                    getattr(self.scoped_hyp, "target_field_keywords", [])
+                    or getattr(
+                        self.current.research_packet,
+                        "target_field_keywords",
+                        [],
+                    )
+                    or []
+                )
+                self.target_descs = list(
+                    getattr(self.scoped_hyp, "target_data_descriptions", [])
+                    or getattr(
+                        self.current.research_packet,
+                        "target_data_descriptions",
+                        [],
+                    )
+                    or []
+                )
+                self.cand_packet = self.current.research_packet.model_copy(
+                    update={
+                        "hypothesis": self.scoped_hyp.statement[:8192],
+                        "mechanism": self.scoped_hyp.mechanism,
+                        "expected_direction": self.scoped_hyp.expected_direction,
+                        "horizon": self.scoped_hyp.horizon,
+                        "conditioning": list(self.scoped_hyp.conditioning)[:64],
+                        "falsification_criteria": list(
+                            self.scoped_hyp.falsification_criteria
+                        ),
+                        "hypothesis_id": self.scoped_hyp.hypothesis_id,
+                        "lineage_id": self.scoped_hyp.lineage_id
+                        or self.scoped_hyp.hypothesis_id,
+                        "target_categories": self.target_cats[:16],
+                        "target_field_keywords": self.target_kws[:32],
+                        "target_data_descriptions": self.target_descs[:16],
+                        "supporting_claim_ids": list(
+                            self.scoped_hyp.supporting_claim_ids
+                        ),
+                        "target_intents": list(self.scoped_hyp.target_intents)[:8],
+                        "card_hash": None,
+                    }
+                )
+                self.target_univ = (
+                    (
+                        self.current.simulation_settings.get("universe")
+                        if self.current.simulation_settings
+                        else None
+                    )
+                    or (
+                        self.current.research_goal.target_universe
+                        if self.current.research_goal
+                        else "TOP3000"
+                    )
+                    or "TOP3000"
+                )
+                self.target_reg = (
+                    (
+                        self.current.simulation_settings.get("region")
+                        if self.current.simulation_settings
+                        else None
+                    )
+                    or (
+                        self.current.research_goal.target_region
+                        if self.current.research_goal
+                        else "USA"
+                    )
+                    or "USA"
+                )
+                self.cand_goal = self.current.research_goal or ResearchGoal(
+                    goal_id=f"goal-{self.current.run_id}",
+                    description=f"Autonomous research for '{self.current.research_topic}'",
+                    target_universe=self.target_univ,
+                    target_region=self.target_reg,
+                )
+                self.cand_card = CanonicalHypothesisCard.from_hypothesis(
+                    self.scoped_hyp,
+                    packet=self.cand_packet,
+                    goal=self.cand_goal,
+                    target_region=self.target_reg,
+                    target_universe=self.target_univ,
+                    target_delay=self.current.simulation_settings.get("delay", "1"),
+                )
+                self.cand_intent_map = FieldIntentMapper(
+                    resolve_active_catalog(self.current.catalog),
+                    mode=self.effective_mode.value,
+                ).map(
+                    self.cand_card,
+                    excluded_field_names=self.current.excluded_field_names,
+                )
+                if self.cand_intent_map.status is IntentMapStatus.SUPPORTED:
+                    self.popped_hyp = self.scoped_hyp.model_copy(
+                        update={
+                            "card_hash": self.cand_card.card_hash,
+                            "status": HypothesisStatus.ACTIVE,
+                        }
+                    )
+                    self.cand_card = self.cand_card.model_copy(
+                        update={"card_hash": self.popped_hyp.card_hash}
+                    )
+                    self.cand_packet = self.cand_packet.model_copy(
+                        update={"card_hash": self.popped_hyp.card_hash}
+                    )
+                    self.new_card = self.cand_card
+                    self.new_intent_map = self.cand_intent_map
+                    self.new_packet = self.cand_packet
+                    self.updated_hyps_list.append(self.popped_hyp)
+                    break
+                else:
+                    self.unsupp_hyp = self.scoped_hyp.model_copy(
+                        update={"status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE}
+                    )
+                    self.updated_hyps_list.append(self.unsupp_hyp)
+
+            if (
+                self.popped_hyp is not None
+                and self.new_card is not None
+                and self.new_intent_map is not None
+                and self.new_packet is not None
+            ):
+                self.output = _with_event(
+                    self.current,
+                    "expression_agent",
+                    "EXPRESSION_GATE_UNSUPPORTED_HYPOTHESIS_POPPED_NEXT",
+                    unsupported_hypothesis_id=self.curr_hyp_id,
+                    next_hypothesis_id=self.popped_hyp.hypothesis_id,
+                    remaining_in_queue=len(self.unsupp_remaining_queue),
+                )
+                self.current.current_hypothesis = self.popped_hyp
+                self.current.hypothesis_card = self.new_card
+                self.current.field_intent_map = self.new_intent_map
+                self.current.research_packet = self.new_packet
+                self.current.hypotheses = self.updated_hyps_list
+                self.updated_contract = _sync_allocation_contract_with_hypothesis(
+                    self.current.allocation_contract,
+                    self.popped_hyp,
+                    self.new_packet,
+                    catalog=self.current.catalog,
+                )
+                self.popped_prompt_fields = list(
+                    dict.fromkeys(
+                        f
+                        for b in (self.new_intent_map.bindings or [])
+                        for f in (getattr(b, "selected_fields", []) or [])
+                        if f
+                    )
+                )
+                self.current.allocation_contract = self.updated_contract
+                self.current.hypothesis_queue = self.unsupp_remaining_queue
+                self.current.selected_prompt_fields = self.popped_prompt_fields
+                self.current.data_cartography_contract = None
+                self.current.cartography_context_hash = None
+                self.active_intent_map = self.new_intent_map
+                self.selected_prompt_fields = list(self.popped_prompt_fields)
+                self.packet_to_use = self.new_packet
+                if self.current.experiment_plan is not None:
+                    self.current.experiment_plan = (
+                        self.current.experiment_plan.model_copy(
+                            update={
+                                "plan_id": f"plan-{self.popped_hyp.hypothesis_id}",
+                                "hypothesis_id": self.popped_hyp.hypothesis_id,
+                            }
+                        )
+                    )
+                self.output.update(
+                    {
+                        "current_hypothesis": self.popped_hyp.model_dump(mode="json"),
+                        "hypothesis_card": self.new_card.model_dump(mode="json"),
+                        "field_intent_map": self.new_intent_map.model_dump(mode="json"),
+                        "allocation_contract": self.updated_contract,
+                        "selected_prompt_fields": self.popped_prompt_fields,
+                        "data_cartography_contract": None,
+                        "cartography_context_hash": None,
+                        "research_packet": self.new_packet.model_dump(mode="json"),
+                        "hypotheses": [
+                            h.model_dump(mode="json") for h in self.updated_hyps_list
+                        ],
+                        "hypothesis_queue": self.unsupp_remaining_queue,
+                        "experiment_plan": self.current.experiment_plan.model_dump(
+                            mode="json"
+                        )
+                        if self.current.experiment_plan
+                        else None,
+                    }
+                )
+            else:
+                self.map_status = (
+                    self.active_intent_map.status.value
+                    if self.active_intent_map
+                    else "UNSUPPORTED"
+                )
+                self.map_reasons = (
+                    list(self.active_intent_map.reasons)
+                    if self.active_intent_map
+                    else ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
+                ) or ["ACTIVE_CATALOG_INTENT_MAP_NOT_SUPPORTED"]
+                self.unsupp_output = _with_event(
+                    self.current,
+                    "expression_agent",
+                    "EXPRESSION_GATE_UNSUPPORTED_QUEUE_EXHAUSTED",
+                    gate="REQUIRED_INTENT_COVERAGE",
+                    field_gate_status=self.map_status,
+                    reasons=self.map_reasons,
+                )
+                self.unsupp_output.update(
+                    {
+                        "current_hypothesis": (
+                            self.current.current_hypothesis.model_copy(
+                                update={
+                                    "status": HypothesisStatus.UNSUPPORTED_CATALOG_GATE
+                                }
+                            ).model_dump(mode="json")
+                            if self.current.current_hypothesis
+                            else None
+                        ),
+                        "hypotheses": [
+                            h.model_dump(mode="json") for h in self.updated_hyps_list
+                        ],
+                        "candidate": (
+                            self.current.candidate.model_copy(
+                                update={"status": CandidateStatus.BLOCKED}
+                            ).model_dump(mode="json")
+                            if self.current.candidate
+                            else None
+                        ),
+                        "candidate_batch": [],
+                        "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                        "field_intent_map": (
+                            self.active_intent_map.model_dump(mode="json")
+                            if self.active_intent_map
+                            else None
+                        ),
+                        "hypothesis_queue": [],
+                        "excluded_field_names": [],
+                        "quarantined_fields": [],
+                        "reflection_directives": [],
+                        "diagnostic_culprits": [],
+                        "failure_context": None,
+                    }
+                )
+                return self.unsupp_output
+        return None
+
+    def _prepare_generation_context(self) -> GraphState | None:
+        """Collect reflection directives, culprits and metrics; consume valid queued candidates."""
+        self.parent_candidate = self.current.parent_candidate or (
+            self.current.current_experiment if self.mode == "exploitation" else None
+        )
+
+        self.refl_directives = list(self.current.reflection_directives)
+        self.diag_culprits = list(self.current.diagnostic_culprits)
+        self.generation_constraints = list(self.current.reflection_directives or [])
+        if self.current.reflection_feedback:
+            self.generation_constraints.append(self.current.reflection_feedback)
+
+        self.eval_metrics_map = (
+            self.current.simulation.metrics if self.current.simulation else {}
+        )
+        self.cand_pnl_val = float(self.eval_metrics_map.get("pnl", 0.0) or 0.0)
+        self.cand_sharpe_val = (
+            float(self.eval_metrics_map.get("sharpe", 0.0) or 0.0)
+            if self.current.simulation
+            else 0.0
+        )
+        # Generation feedback must use the metric policy, not the run
+        # execution policy.  The latter contains limits and browser
+        # permissions but no Sharpe/fitness/turnover thresholds.
+        self.active_evaluation_policy = self.current.evaluation_policy
+        if not self.refl_directives and self.current.findings:
+            self.latest_finding = self.current.findings[-1]
+            if self.latest_finding.recommended_next_actions:
+                self.refl_directives = list(
+                    self.latest_finding.recommended_next_actions
+                )
+        if not self.diag_culprits:
+            if (
+                self.current.diagnostic_report
+                and self.current.diagnostic_report.fault_culprit
+            ):
+                self.diag_culprits = [self.current.diagnostic_report.fault_culprit]
+            elif self.current.findings:
+                for self.finding in reversed(self.current.findings):
+                    if self.finding.failure_patterns:
+                        self.diag_culprits = list(self.finding.failure_patterns)
+                        break
+
+        self.compiler = ExpressionCompiler(resolve_active_catalog(self.current.catalog))
+        self.valid_queue = []
+        for self.qc in self.current.candidate_queue:
+            self.cand_obj = (
+                AlphaCandidate.model_validate(self.qc)
+                if isinstance(self.qc, dict)
+                else self.qc
+            )
+            if (
+                self.current.current_hypothesis
+                and self.cand_obj.hypothesis_id
+                and self.cand_obj.hypothesis_id
+                != self.current.current_hypothesis.hypothesis_id
+            ):
+                continue
+            self.v = self.compiler.validate(self.cand_obj.expression)
+            if not self.v.valid:
+                continue
+            self.bound_candidate = _bind_candidate_to_current_contract(
+                self.current,
+                self.cand_obj,
+                active_intent_map=self.active_intent_map,
+            )
+            if self.bound_candidate is not None:
+                self.valid_queue.append(self.bound_candidate)
+        if self.valid_queue:
+            self.cand_obj = self.valid_queue[0]
+            self.remaining_queue = self.valid_queue[1:]
+            self.output = _with_event(
+                self.current,
+                "expression_agent",
+                "QUEUE_CANDIDATE_CONSUMED",
+                candidate_id=self.cand_obj.candidate_id,
+                remaining_in_queue=len(self.remaining_queue),
+            )
+            self.output.update(
+                {
+                    "candidate": self.cand_obj.model_dump(mode="json"),
+                    "candidate_id": self.cand_obj.candidate_id,
+                    "candidate_queue": [
+                        c.model_dump(mode="json") for c in self.remaining_queue
+                    ],
+                    "candidate_batch": [],
+                    "next_candidate_queued": False,
+                }
+            )
+            return self.output
+        return None
+
+    def _invoke_generation(self) -> GraphState | None:
+        """Call the alpha agent / generator and record the generated batch."""
+        try:
+            self.bounded_excluded = bound_excluded_expressions(
+                self.current.excluded_expressions,
+                limit=50,
+                hypothesis_id=self.current.current_hypothesis.hypothesis_id
+                if self.current.current_hypothesis
+                else None,
+                experiments=self.current.experiments,
+            )
+
+            # Determine normalized trade polarity
+            self.raw_direction: Any = None
+            if self.current.current_hypothesis and getattr(
+                self.current.current_hypothesis, "expected_direction", None
+            ):
+                self.raw_direction = self.current.current_hypothesis.expected_direction
+            elif self.current.hypothesis_card and getattr(
+                self.current.hypothesis_card, "expected_direction", None
+            ):
+                self.raw_direction = self.current.hypothesis_card.expected_direction
+            elif getattr(self.packet_to_use, "expected_direction", None):
+                self.raw_direction = self.packet_to_use.expected_direction
+
+            self.norm_direction = "POSITIVE"
+            if self.raw_direction is not None:
+                self.dir_str = (
+                    getattr(self.raw_direction, "value", str(self.raw_direction))
+                    .strip()
+                    .lower()
+                )
+                if self.dir_str == "negative":
+                    self.norm_direction = "NEGATIVE"
+                elif self.dir_str in ("neutral", "null"):
+                    self.norm_direction = "NEUTRAL"
+                else:
+                    self.norm_direction = "POSITIVE"
+
+            # Extract concept mappings from DataCartographyContract
+            self.extracted_concept_mappings: dict[str, list[str]] = {}
+            if self.cartography_obj is not None:
+                self.mapped = getattr(self.cartography_obj, "mapped_concepts", None)
+                if isinstance(self.mapped, list):
+                    for item in self.mapped:
+                        self.c_name = getattr(item, "concept_name", None)
+                        self.c_fields = getattr(item, "selected_fields", None)
+                        if self.c_name and isinstance(self.c_fields, list):
+                            self.extracted_concept_mappings[str(self.c_name)] = [
+                                str(f) for f in self.c_fields
+                            ]
+
+            if self.alpha_agent is not None:
+                self.generated = self.alpha_agent.generate(
+                    self.packet_to_use,
+                    mode=self.mode,
+                    parent_candidate=self.parent_candidate,
+                    prior_experiments=self.current.experiments,
+                    cartography=self.cartography_obj,
+                    memory=self.memory_obj,
+                    excluded_expressions=self.bounded_excluded,
+                    temperature=self.dynamic_temp,
+                    force_subspace=self.force_subspace,
+                    region=self.target_reg,
+                    delay=self.target_del,
+                    universe=self.target_univ,
+                    target_keywords=self.target_kws,
+                    target_categories=self.target_cats,
+                    allocation_contract=self.current.allocation_contract,
+                    reflection_directives=self.refl_directives,
+                    diagnostic_culprits=self.diag_culprits,
+                    policy=self.active_evaluation_policy,
+                    simulation_settings=self.current.simulation_settings,
+                    canonical_hypothesis_card=self.current.hypothesis_card,
+                    field_intent_map=self.active_intent_map,
+                    pipeline_v2_mode=self.effective_mode.value,
+                    excluded_field_names=list(self.current.excluded_field_names or []),
+                    quarantined_fields=list(self.current.quarantined_fields or []),
+                    negative_constraints=self.generation_constraints,
+                    failure_context=self.current.failure_context
+                    or self.state.get("failure_context"),
+                    selected_prompt_fields=self.selected_prompt_fields,
+                    expected_direction=self.norm_direction,
+                    concept_mappings=self.extracted_concept_mappings,
+                )
+            else:
+                assert self.generator is not None
+                if isinstance(self.generator, AlphaGenerator):
+                    self.gen_req = GenerationRequest(
+                        packet=self.packet_to_use,
+                        mode=self.mode,
+                        parent_candidate=self.parent_candidate,
+                        prior_experiments=self.current.experiments,
+                        cartography=self.cartography_obj,
+                        memory=self.memory_obj,
+                        excluded_expressions=self.bounded_excluded,
+                        temperature=self.dynamic_temp,
+                        region=self.target_reg,
+                        delay=self.target_del,
+                        universe=self.target_univ,
+                        target_keywords=self.target_kws,
+                        target_categories=self.target_cats,
+                        allocation_contract=self.current.allocation_contract,
+                        reflection_directives=self.refl_directives,
+                        diagnostic_culprits=self.diag_culprits,
+                        policy=self.active_evaluation_policy,
+                        simulation_settings=self.current.simulation_settings,
+                        canonical_hypothesis_card=self.current.hypothesis_card,
+                        field_intent_map=self.active_intent_map,
+                        pipeline_v2_mode=self.effective_mode.value,
+                        excluded_field_names=list(
+                            self.current.excluded_field_names or []
+                        ),
+                        quarantined_fields=list(self.current.quarantined_fields or []),
+                        negative_constraints=self.generation_constraints,
+                        failure_context=self.current.failure_context
+                        or self.state.get("failure_context"),
+                        selected_prompt_fields=self.selected_prompt_fields,
+                        expected_direction=self.norm_direction,
+                        concept_mappings=self.extracted_concept_mappings,
+                    )
+                    self.generated = self.generator.generate(self.gen_req)
+                else:
+                    self.generated = self.generator.generate(
+                        self.packet_to_use,
+                        mode=self.mode,
+                        parent_candidate=self.parent_candidate,
+                        prior_experiments=self.current.experiments,
+                        cartography=self.cartography_obj,
+                        memory=self.memory_obj,
+                        excluded_expressions=self.bounded_excluded,
+                        temperature=self.dynamic_temp,
+                        region=self.target_reg,
+                        delay=self.target_del,
+                        universe=self.target_univ,
+                        target_keywords=self.target_kws,
+                        target_categories=self.target_cats,
+                        allocation_contract=self.current.allocation_contract,
+                        reflection_directives=self.refl_directives,
+                        diagnostic_culprits=self.diag_culprits,
+                        policy=self.active_evaluation_policy,
+                        simulation_settings=self.current.simulation_settings,
+                        canonical_hypothesis_card=self.current.hypothesis_card,
+                        field_intent_map=self.active_intent_map,
+                        pipeline_v2_mode=self.effective_mode.value,
+                        excluded_field_names=list(
+                            self.current.excluded_field_names or []
+                        ),
+                        quarantined_fields=list(self.current.quarantined_fields or []),
+                        negative_constraints=self.generation_constraints,
+                        failure_context=self.current.failure_context
+                        or self.state.get("failure_context"),
+                        selected_prompt_fields=self.selected_prompt_fields,
+                        expected_direction=self.norm_direction,
+                        concept_mappings=self.extracted_concept_mappings,
+                    )
+        except TypeError:
+            try:
+                if self.alpha_agent is not None:
+                    self.generated = self.alpha_agent.generate(
+                        self.packet_to_use,
+                        mode=self.mode,
+                        parent_candidate=self.parent_candidate,
+                        prior_experiments=self.current.experiments,
+                        cartography=self.cartography_obj,
+                        memory=self.memory_obj,
+                        reflection_directives=self.refl_directives,
+                        diagnostic_culprits=self.diag_culprits,
+                        policy=self.active_evaluation_policy,
+                        excluded_field_names=list(
+                            self.current.excluded_field_names or []
+                        ),
+                        negative_constraints=self.generation_constraints,
+                    )
+                else:
+                    assert self.generator is not None
+                    self.generated = self.generator.generate(
+                        self.packet_to_use,
+                        mode=self.mode,
+                        parent_candidate=self.parent_candidate,
+                        prior_experiments=self.current.experiments,
+                        cartography=self.cartography_obj,
+                        memory=self.memory_obj,
+                        reflection_directives=self.refl_directives,
+                        diagnostic_culprits=self.diag_culprits,
+                        policy=self.active_evaluation_policy,
+                        excluded_field_names=list(
+                            self.current.excluded_field_names or []
+                        ),
+                        negative_constraints=self.generation_constraints,
+                    )
+            except TypeError:
+                try:
+                    if self.alpha_agent is not None:
+                        self.generated = self.alpha_agent.generate(
+                            self.packet_to_use,
+                            prior_experiments=self.current.experiments,
+                            cartography=self.cartography_obj,
+                            memory=self.memory_obj,
+                        )
+                    else:
+                        assert self.generator is not None
+                        self.generated = self.generator.generate(
+                            self.packet_to_use,
+                            prior_experiments=self.current.experiments,
+                            cartography=self.cartography_obj,
+                            memory=self.memory_obj,
+                        )
+                except TypeError:
+                    if self.alpha_agent is not None:
+                        self.generated = self.alpha_agent.generate(self.packet_to_use)
+                    else:
+                        assert self.generator is not None
+                        self.generated = self.generator.generate(self.packet_to_use)
+        return None
+
+    def _handle_generation_failure(self, exc: Any) -> GraphState | None:
+        """Map a generation exception to a blocked/failed output."""
+        self.error_message = str(exc)
+        self.error_code = self.error_message.split(":", 1)[0].strip()[:128]
+
+        # Check for Infrastructure / Network / Auth / Rate Limit errors
+        self.is_infra_error = (
+            any(
+                code in self.error_message
+                for code in (
+                    "302",
+                    "429",
+                    "502",
+                    "503",
+                    "504",
+                    "RATE_LIMITED",
+                    "PROVIDER_UNAVAILABLE",
+                    "SERVICE_UNAVAILABLE",
+                )
+            )
+            or "rate limit" in self.error_message.lower()
+            or "service unavailable" in self.error_message.lower()
+            or "provider unavailable" in self.error_message.lower()
+            or "connection" in self.error_message.lower()
+            or "timeout" in self.error_message.lower()
+            or "auth_required" in self.error_message.lower()
+            or "authentication required" in self.error_message.lower()
+        )
+        if self.is_infra_error or isinstance(exc, LLMContractError):
+            if "429" in self.error_message or "rate" in self.error_message.lower():
+                self.event_type = "GENERATION_RATE_LIMITED"
+                self.status_val = RunStatus.RATE_LIMITED.value
+            elif (
+                "auth_required" in self.error_message.lower()
+                or "authentication required" in self.error_message.lower()
+            ):
+                self.event_type = "GENERATION_PAUSED"
+                self.status_val = RunStatus.PAUSED.value
+            else:
+                # Timeout, ReadTimeout, network disconnect, or LLM contract error:
+                if self.current.hypothesis_queue:
+                    self.pop_res = _handle_hypothesis_queue_fallback(
+                        self.current,
+                        self.effective_mode,
+                        blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+                        event_type="GENERATION_FAILED_HYPOTHESIS_POPPED_NEXT",
+                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
+                        if self.is_infra_error
+                        else "LLM_CONTRACT_ERROR",
+                        error_code=self.error_code or type(exc).__name__,
+                        error_type=type(exc).__name__,
+                        error_message=self.error_message[:2048],
+                    )
+                    if self.pop_res is not None:
+                        return cast(GraphState, self.pop_res)
+
+                self.event_type = "GENERATION_FAILED"
+                self.status_val = RunStatus.FAILED.value
+
+            self.output = _with_event(
+                self.current,
+                "expression_agent",
+                self.event_type,
+                reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
+                if self.is_infra_error
+                else "LLM_CONTRACT_ERROR",
+                error_code=self.error_code or type(exc).__name__,
+                error_type=type(exc).__name__,
+                error_message=self.error_message[:2048],
+            )
+            self.output["status"] = self.status_val
+            self.output["candidate"] = None
+            self.output["candidate_batch"] = []
+            self.output["candidate_queue"] = []
+            if self.current.hypothesis_queue:
+                self.output["hypothesis_queue"] = [
+                    h if isinstance(h, dict) else h.model_dump(mode="json")
+                    for h in self.current.hypothesis_queue
+                ]
+            self.output["errors"] = bound_errors(
+                [*self.current.errors, self.error_message[:200]]
+            )
+            return self.output
+
+        if isinstance(exc, GenerationScopeUnsupportedError):
+            self.incompatible_required_intent_fields = list(
+                exc.incompatible_required_intent_fields
+            )
+            self.unresolved_allocation_fields = list(exc.unresolved_allocation_fields)
+            self.allocation_diagnostics = list(exc.allocation_diagnostics)
+            self.blocked_reason = "REGULAR_INPUT_SCOPE_UNSUPPORTED"
+        else:
+            self.blocked_reason = "LLM_CONTRACT_OR_RUNTIME_ERROR"
+
+        self.pop_res = _handle_hypothesis_queue_fallback(
+            self.current,
+            self.effective_mode,
+            blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
+            event_type="GENERATION_BLOCKED_HYPOTHESIS_POPPED_NEXT",
+            reason=self.blocked_reason,
+            error_code=self.error_code or type(exc).__name__,
+            error_type=type(exc).__name__,
+            error_message=self.error_message[:2048],
+        )
+        if self.pop_res is not None:
+            return cast(GraphState, self.pop_res)
+
+        self.output = _with_event(
+            self.current,
+            "expression_agent",
+            "GENERATION_BLOCKED",
+            reason=self.blocked_reason,
+            error_code=self.error_code or type(exc).__name__,
+            error_type=type(exc).__name__,
+            error_message=self.error_message[:2048],
+            regular_inputs_only=self.regular_inputs_only,
+            excluded_field_names=self.excluded_field_names,
+            incompatible_required_intent_fields=self.incompatible_required_intent_fields,
+            unresolved_allocation_fields=self.unresolved_allocation_fields,
+            allocation_diagnostics=self.allocation_diagnostics,
+        )
+        self.output["status"] = (
+            RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            if not self.current.hypothesis_queue
+            else RunStatus.BLOCKED.value
+        )
+        if self.current.candidate:
+            self.output["candidate"] = self.current.candidate.model_copy(
+                update={"status": CandidateStatus.BLOCKED}
+            ).model_dump(mode="json")
+        self.output["errors"] = bound_errors(
+            [
+                *self.current.errors,
+                f"structured generation did not complete: {exc}",
+            ]
+        )
+        return self.output
+
+    def _absorb_generation_result(self) -> GraphState | None:
+        """Copy generator output into stage state and enforce token/cost budgets."""
+        self.candidates = list(self.generated.candidates)
+        self.prompt_model = (
+            f"{self.generated.prompt_version}:{self.generated.model_name}"
+        )
+        self.prompt_hash = self.generated.prompt_hash
+        self.rejected = self.generated.rejected_expressions
+        self.raw_rejection_reasons = (
+            getattr(self.generated, "rejection_reasons", {}) or {}
+        )
+        self.rejection_reasons = (
+            {str(key): int(value) for key, value in self.raw_rejection_reasons.items()}
+            if isinstance(self.raw_rejection_reasons, dict)
+            else {}
+        )
+        self.rejection_diagnostics = [
+            item
+            for item in (getattr(self.generated, "rejection_diagnostics", []) or [])[:8]
+            if isinstance(item, dict)
+        ]
+        self.historical_exclusion_count = int(
+            getattr(self.generated, "historical_exclusion_count", 0) or 0
+        )
+        self.selected_prompt_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "selected_prompt_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.allocation_candidate_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "allocation_candidate_fields", [])
+                    or _allocation_candidate_fields(self.current.allocation_contract)
+                )
+                if str(value).strip()
+            )
+        )
+        self.required_intent_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "required_intent_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.unresolved_allocation_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "unresolved_allocation_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.allocation_diagnostics = [
+            item
+            for item in (getattr(self.generated, "allocation_diagnostics", []) or [])[
+                :8
+            ]
+            if isinstance(item, dict)
+        ]
+        self.regular_inputs_only = bool(
+            getattr(self.generated, "regular_inputs_only", True)
+        )
+        self.excluded_field_names = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "excluded_field_names", [])
+                    or self.current.excluded_field_names
+                    or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.incompatible_required_intent_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "incompatible_required_intent_fields", [])
+                    or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.authoritative_scope_fields = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in (
+                    getattr(self.generated, "authoritative_scope_fields", []) or []
+                )
+                if str(value).strip()
+            )
+        )
+        self.budget_usage = dict(self.current.budget_usage)
+        for self.name, value in self.generated.usage.items():
+            self.budget_usage[f"llm_{self.name}"] = self.budget_usage.get(
+                f"llm_{self.name}", 0.0
+            ) + float(value)
+        self.token_budget = self.current.policy.limits.max_llm_tokens
+        self.total_tokens = self.budget_usage.get("llm_total_tokens", 0.0)
+        if self.token_budget > 0 and self.total_tokens > self.token_budget:
+            self.output = _with_event(
+                self.current,
+                "expression_agent",
+                "BUDGET_EXCEEDED",
+                budget="llm_tokens",
+                used=self.total_tokens,
+                limit=self.token_budget,
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            self.output["budget_usage"] = self.budget_usage
+            self.output["errors"] = bound_errors(
+                [
+                    *self.current.errors,
+                    "llm token budget exceeded",
+                ]
+            )
+            return self.output
+        self.cost_budget = self.current.policy.limits.max_llm_cost
+        self.total_cost = self.budget_usage.get(
+            "llm_total_cost",
+            self.budget_usage.get(
+                "llm_cost", self.budget_usage.get("llm_cost_usd", 0.0)
+            ),
+        )
+        if self.cost_budget > 0 and self.total_cost > self.cost_budget:
+            self.output = _with_event(
+                self.current,
+                "expression_agent",
+                "BUDGET_EXCEEDED",
+                budget="llm_cost",
+                used=self.total_cost,
+                limit=self.cost_budget,
+            )
+            self.output["status"] = RunStatus.BLOCKED.value
+            self.output["budget_usage"] = self.budget_usage
+            self.output["errors"] = bound_errors(
+                [
+                    *self.current.errors,
+                    "llm cost budget exceeded",
+                ]
+            )
+            return self.output
+        return None
