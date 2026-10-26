@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -36,7 +35,6 @@ from brain_research.application.llm import LLMContractError
 from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     FieldIntentMapper,
-    semantic_signature,
 )
 from brain_research.domain.alpha import (
     ExpressionCompiler,
@@ -44,7 +42,6 @@ from brain_research.domain.alpha import (
 )
 from brain_research.domain.models import (
     AlphaCandidate,
-    AuditEvent,
     CandidateStatus,
     CanonicalHypothesisCard,
     ExperimentDecision,
@@ -53,7 +50,6 @@ from brain_research.domain.models import (
     HypothesisStatus,
     IntentMapStatus,
     MappingKind,
-    PipelineV2Mode,
     ResearchGoal,
     ResearchHypothesis,
     ResearchPacket,
@@ -69,6 +65,7 @@ from brain_research.graph.nodes.common import (
     logger,
     typed_node,
 )
+from brain_research.graph.nodes.dedupe_service import CandidateDeduper
 from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
     _scope_hypothesis_to_run,
@@ -83,7 +80,6 @@ from brain_research.graph.state import (
 
 # Denominator stabilization mutations removed for LLM formula sovereignty
 from brain_research.graph.workflow import _run_budget_expired
-from brain_research.persistence.simulation_cache import compute_settings_hash
 
 
 def _expression_agent(
@@ -2030,458 +2026,8 @@ def _dedupe(
 
     @typed_node
     def node(current: GraphStateModel) -> dict[str, Any]:
-
-        def _is_in_audit(fp: str) -> bool:
-            for e in current.audit_events:
-                ev_type = (
-                    e.event_type
-                    if isinstance(e, AuditEvent)
-                    else (e.get("event_type") if isinstance(e, dict) else None)
-                )
-                if ev_type in ("CANDIDATE_UNIQUE", "CANDIDATE_DUPLICATE"):
-                    payload = (
-                        e.payload
-                        if isinstance(e, AuditEvent)
-                        else (e.get("payload") if isinstance(e, dict) else None)
-                    )
-                    if isinstance(payload, dict) and payload.get("fingerprint") == fp:
-                        return True
-            return False
-
-        def _check_external_duplicate(cand: AlphaCandidate) -> bool:
-            if duplicate_check is None:
-                return False
-            try:
-                sig = inspect.signature(duplicate_check)
-                params = list(sig.parameters.values())
-                has_varargs = any(
-                    p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
-                )
-                pos_params = [
-                    p
-                    for p in params
-                    if p.kind
-                    in (
-                        inspect.Parameter.POSITIONAL_ONLY,
-                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                    )
-                ]
-                kw: dict[str, Any] = {}
-                if "exclude_candidate_id" in sig.parameters or any(
-                    p.kind == inspect.Parameter.VAR_KEYWORD for p in params
-                ):
-                    kw["exclude_candidate_id"] = cand.candidate_id
-                if has_varargs or len(pos_params) >= 3:
-                    return duplicate_check(
-                        current.run_id, cand.fingerprint, cand.expression, **kw
-                    )
-                return duplicate_check(current.run_id, cand.fingerprint, **kw)
-            except ValueError, TypeError:
-                try:
-                    return duplicate_check(
-                        current.run_id,
-                        cand.fingerprint,
-                        cand.expression,
-                        exclude_candidate_id=cand.candidate_id,
-                    )
-                except TypeError:
-                    try:
-                        return duplicate_check(
-                            current.run_id, cand.fingerprint, cand.expression
-                        )
-                    except TypeError:
-                        return duplicate_check(current.run_id, cand.fingerprint)
-
-        def _semantic_duplicate(cand: AlphaCandidate) -> bool:
-            """Detect AST/field/operator duplicates before external simulation."""
-            if current.hypothesis_card is None:
-                return False
-            mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-            if mode is PipelineV2Mode.SHADOW:
-                return False
-            signature = cand.semantic_signature or semantic_signature(
-                cand.expression,
-                card=current.hypothesis_card,
-                catalog=resolve_active_catalog(current.catalog),
-                settings=current.simulation_settings,
-            )
-            for experiment in current.experiments:
-                prior_signature = experiment.semantic_signature
-                if not prior_signature:
-                    prior_signature = semantic_signature(
-                        experiment.expression,
-                        card=current.hypothesis_card,
-                        catalog=resolve_active_catalog(current.catalog),
-                        settings=current.simulation_settings,
-                    )
-                if signature == prior_signature:
-                    return True
-            return False
-
-        def _is_settings_mutation(cand: AlphaCandidate) -> bool:
-            if getattr(cand, "is_settings_mutation", False):
-                return True
-            cand_id = getattr(cand, "candidate_id", "") or ""
-            if "smut" in cand_id or "settings_mutation" in cand_id:
-                return True
-            lineage = getattr(cand, "lineage", []) or []
-            if any(
-                isinstance(x, str) and ("smut" in x or "settings_mutation" in x)
-                for x in lineage
-            ):
-                return True
-            set_hash = compute_settings_hash(current.simulation_settings)
-            parent_fp = (
-                getattr(current.parent_candidate, "fingerprint", None)
-                if current.parent_candidate is not None
-                else None
-            )
-            if parent_fp is None and isinstance(current.parent_candidate, dict):
-                parent_fp = current.parent_candidate.get("fingerprint")
-            if parent_fp is not None and cand.fingerprint == parent_fp:
-                parent_settings = (
-                    getattr(current.parent_candidate, "simulation_settings", None)
-                    if current.parent_candidate is not None
-                    else None
-                )
-                if parent_settings is None and isinstance(
-                    current.parent_candidate, dict
-                ):
-                    parent_settings = current.parent_candidate.get(
-                        "simulation_settings"
-                    )
-                if (
-                    parent_settings
-                    and compute_settings_hash(parent_settings) != set_hash
-                ):
-                    return True
-            for exp in current.experiments:
-                if exp.candidate.fingerprint == cand.fingerprint:
-                    exp_settings = getattr(exp, "simulation_settings", None) or (
-                        exp.simulation.settings
-                        if hasattr(exp, "simulation") and exp.simulation
-                        else None
-                    )
-                    if exp_settings and compute_settings_hash(exp_settings) != set_hash:
-                        return True
-            return False
-
-        def _get_effective_fingerprint(cand: AlphaCandidate) -> str:
-            if _is_settings_mutation(cand):
-                set_hash = compute_settings_hash(current.simulation_settings)
-                return f"{cand.fingerprint}:{set_hash}"
-            return cand.fingerprint
-
-        def _get_submitted_alphas_pool() -> list[Any]:
-            mem = current.research_memory
-            if hasattr(mem, "submitted_alphas") and mem.submitted_alphas:
-                return list(mem.submitted_alphas)
-            if isinstance(mem, dict) and mem.get("submitted_alphas"):
-                return list(mem["submitted_alphas"])
-            if hasattr(mem, "submitted_alpha_exprs") and mem.submitted_alpha_exprs:
-                return list(mem.submitted_alpha_exprs)
-            if isinstance(mem, dict) and mem.get("submitted_alpha_exprs"):
-                return list(mem["submitted_alpha_exprs"])
-            return []
-
-        def _check_submitted_decorrelation(
-            cand: AlphaCandidate,
-        ) -> tuple[bool, str | None, float]:
-            """Check in-memory field decorrelation against submitted OS alphas (ADR-215)."""
-            submitted_pool = _get_submitted_alphas_pool()
-            if not submitted_pool or not cand.expression:
-                return True, None, 0.0
-
-            try:
-                from brain_research.domain.ast_evaluator import (
-                    extract_field_nodes,
-                    parse_ast,
-                )
-
-                tree = parse_ast(cand.expression)
-                cand_fields = [
-                    f.name
-                    for f in extract_field_nodes(tree)
-                    if f.name
-                    and f.name.lower()
-                    not in {
-                        "subindustry",
-                        "industry",
-                        "sector",
-                        "country",
-                        "market",
-                        "exchange",
-                    }
-                ]
-            except Exception:
-                return True, None, 0.0
-
-            if not cand_fields:
-                return True, None, 0.0
-
-            from brain_research.domain.decorrelation import (
-                check_in_memory_decorrelation,
-            )
-
-            max_jaccard = 0.60
-            if current.evaluation_policy:
-                pol_jaccard = getattr(
-                    current.evaluation_policy, "max_self_correlation", None
-                )
-                if isinstance(pol_jaccard, (int, float)):
-                    max_jaccard = float(pol_jaccard)
-
-            decorr = check_in_memory_decorrelation(
-                cand_fields, submitted_pool, max_allowed_jaccard=max_jaccard
-            )
-            if not decorr.passed:
-                return False, decorr.correlated_alpha_id, decorr.max_jaccard_similarity
-            return True, None, decorr.max_jaccard_similarity
-
-        def _is_duplicate(cand: AlphaCandidate) -> bool:
-            if current.research_decision in {
-                ExperimentDecision.ROBUSTNESS_TEST,
-                ExperimentDecision.ROBUSTNESS_TEST.value,
-            } or (
-                current.experiment_plan
-                and current.experiment_plan.experiment_type
-                in {
-                    ExperimentType.ROBUSTNESS_TEST,
-                    ExperimentType.PARAMETER_TUNING,
-                    ExperimentType.PARAMETER_OPTIMIZATION,
-                    ExperimentType.DECAY_TEST,
-                    ExperimentType.SMOOTHING,
-                }
-            ):
-                return False
-
-            is_smut = _is_settings_mutation(cand)
-            eff_fp = _get_effective_fingerprint(cand)
-            key = (current.run_id, eff_fp)
-            if key in seen:
-                return True
-
-            set_hash = compute_settings_hash(current.simulation_settings)
-            for exp in current.experiments:
-                if exp.candidate.fingerprint == cand.fingerprint:
-                    if is_smut:
-                        exp_settings = getattr(exp, "simulation_settings", None) or (
-                            exp.simulation.settings
-                            if hasattr(exp, "simulation") and exp.simulation
-                            else None
-                        )
-                        exp_set_hash = compute_settings_hash(exp_settings)
-                        if exp_set_hash == set_hash:
-                            return True
-                    else:
-                        return True
-
-            if is_smut:
-                return _is_in_audit(eff_fp)
-
-            if (
-                _is_in_audit(eff_fp)
-                or _semantic_duplicate(cand)
-                or _check_external_duplicate(cand)
-            ):
-                return True
-
-            # [GUARD:PRE_SIM_DECORRELATION_GATE] Reject candidate if field usage duplicates submitted OS alpha
-            is_decorr, corr_id, sim_val = _check_submitted_decorrelation(cand)
-            if not is_decorr:
-                logger.info(
-                    "Pre-simulation decorrelation rejected candidate %s: Jaccard=%.2f > 0.60 with submitted alpha %s",
-                    cand.candidate_id,
-                    sim_val,
-                    corr_id,
-                )
-                return True
-
-            return False
-
-        def _traced_duplicate_check(
-            cand: AlphaCandidate,
-            *,
-            duplicate_in_batch: bool = False,
-        ) -> bool:
-            return duplicate_in_batch or _is_duplicate(cand)
-
-        has_active_batch = bool(current.candidate_batch) and (
-            current.candidate is not None
-            and any(
-                c.candidate_id == current.candidate.candidate_id
-                for c in current.candidate_batch
-            )
-        )
-        if has_active_batch:
-            unique_batch: list[AlphaCandidate] = []
-            duplicate_fps: list[str] = []
-            batch_fps: set[str] = set()
-            for cand in current.candidate_batch:
-                if _traced_duplicate_check(
-                    cand,
-                    duplicate_in_batch=cand.fingerprint in batch_fps,
-                ):
-                    duplicate_fps.append(cand.fingerprint)
-                else:
-                    batch_fps.add(cand.fingerprint)
-                    unique_batch.append(cand)
-
-            temp_scale = [0.60, 0.75, 0.85, 0.95]
-            if not unique_batch:
-                new_excluded = list(current.excluded_expressions)
-                for cand in current.candidate_batch:
-                    if cand.expression and cand.expression not in new_excluded:
-                        new_excluded.append(cand.expression)
-                if (
-                    current.candidate
-                    and current.candidate.expression
-                    and current.candidate.expression not in new_excluded
-                ):
-                    new_excluded.append(current.candidate.expression)
-                new_excluded = bound_excluded_expressions(
-                    new_excluded,
-                    limit=50,
-                    hypothesis_id=current.current_hypothesis.hypothesis_id
-                    if current.current_hypothesis
-                    else None,
-                    experiments=current.experiments,
-                )
-                new_failures = current.dedup_consecutive_failures + 1
-                dyn_temp = temp_scale[min(new_failures, len(temp_scale) - 1)]
-
-                output = _with_event(
-                    current,
-                    "dedupe",
-                    "CANDIDATE_DUPLICATE",
-                    fingerprints=duplicate_fps,
-                )
-                output["candidate"] = (
-                    current.candidate.model_copy(
-                        update={"status": CandidateStatus.DUPLICATE}
-                    ).model_dump(mode="json")
-                    if current.candidate
-                    else None
-                )
-                output["candidate_batch"] = []
-                output["candidate_queue"] = []
-                output["next_candidate_queued"] = False
-                output["consecutive_duplicates"] = current.consecutive_duplicates + 1
-                output["excluded_expressions"] = new_excluded
-                output["dedup_consecutive_failures"] = new_failures
-                output["dynamic_temperature"] = dyn_temp
-                return dict(output)
-
-            seen.add((current.run_id, _get_effective_fingerprint(unique_batch[0])))
-            if persist is not None:
-                for cand in unique_batch:
-                    cand_valid = cand.model_copy(
-                        update={"status": CandidateStatus.STATIC_VALID}
-                    )
-                    p_state = current.to_state()
-                    p_state["candidate"] = cand_valid.model_dump(mode="json")
-                    p_state["evaluation"] = None
-                    p_state["simulation"] = None
-                    try:
-                        persist(GraphStateModel.from_state(p_state))
-                    except Exception:
-                        logger.debug("Suppressed exception in node()", exc_info=True)
-                        pass
-            output = _with_event(
-                current,
-                "dedupe",
-                "CANDIDATE_UNIQUE",
-                fingerprint=unique_batch[0].fingerprint,
-                unique_count=len(unique_batch),
-                duplicate_count=len(duplicate_fps),
-            )
-            output["candidate"] = unique_batch[0].model_dump(mode="json")
-            output["candidate_id"] = unique_batch[0].candidate_id
-            output["candidate_batch"] = [
-                c.model_dump(mode="json") for c in unique_batch
-            ]
-            output["candidate_queue"] = [
-                c.model_dump(mode="json") for c in unique_batch[1:]
-            ]
-            output["next_candidate_queued"] = False
-            output["consecutive_duplicates"] = 0
-            output["dedup_consecutive_failures"] = 0
-            output["dynamic_temperature"] = 0.60
-            return dict(output)
-
-        if current.candidate is None:
-            output = _with_event(
-                current,
-                "dedupe",
-                "DEDUPE_SKIPPED_NO_CANDIDATE",
-            )
-            output["candidate"] = None
-            output["candidate_batch"] = []
-            output["next_candidate_queued"] = False
-            return dict(output)
-
-        active_candidate = current.candidate
-        temp_scale = [0.60, 0.75, 0.85, 0.95]
-        key = (current.run_id, _get_effective_fingerprint(active_candidate))
-        duplicate = _traced_duplicate_check(active_candidate)
-        if duplicate:
-            new_excluded = list(current.excluded_expressions)
-            if (
-                active_candidate.expression
-                and active_candidate.expression not in new_excluded
-            ):
-                new_excluded.append(active_candidate.expression)
-            new_excluded = bound_excluded_expressions(
-                new_excluded,
-                limit=50,
-                hypothesis_id=current.current_hypothesis.hypothesis_id
-                if current.current_hypothesis
-                else None,
-                experiments=current.experiments,
-            )
-            new_failures = current.dedup_consecutive_failures + 1
-            dyn_temp = temp_scale[min(new_failures, len(temp_scale) - 1)]
-
-            output = _with_event(
-                current,
-                "dedupe",
-                "CANDIDATE_DUPLICATE",
-                fingerprint=active_candidate.fingerprint,
-            )
-            output["candidate"] = active_candidate.model_copy(
-                update={"status": CandidateStatus.DUPLICATE}
-            ).model_dump(mode="json")
-            output["candidate_batch"] = []
-            output["next_candidate_queued"] = False
-            output["consecutive_duplicates"] = current.consecutive_duplicates + 1
-            output["excluded_expressions"] = new_excluded
-            output["dedup_consecutive_failures"] = new_failures
-            output["dynamic_temperature"] = dyn_temp
-            return dict(output)
-        seen.add(key)
-        cand_valid = active_candidate.model_copy(
-            update={"status": CandidateStatus.STATIC_VALID}
-        )
-        if persist is not None:
-            p_state = current.to_state()
-            p_state["candidate"] = cand_valid.model_dump(mode="json")
-            try:
-                persist(GraphStateModel.from_state(p_state))
-            except Exception:
-                logger.debug("Suppressed exception in node()", exc_info=True)
-                pass
-        output = _with_event(
-            current,
-            "dedupe",
-            "CANDIDATE_UNIQUE",
-            fingerprint=active_candidate.fingerprint,
-        )
-        output["candidate"] = cand_valid.model_dump(mode="json")
-        output["candidate_batch"] = []
-        output["next_candidate_queued"] = False
-        output["consecutive_duplicates"] = 0
-        output["dedup_consecutive_failures"] = 0
-        output["dynamic_temperature"] = 0.60
-        return dict(output)
+        return CandidateDeduper(
+            current, duplicate_check=duplicate_check, persist=persist, seen=seen
+        ).run()
 
     return node
