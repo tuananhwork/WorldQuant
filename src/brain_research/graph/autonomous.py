@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver as BaseCheckpointSaver
@@ -573,6 +574,22 @@ from brain_research.persistence.runtime import (
 )
 
 
+def _optimize_node(
+    browser: BrowserAdapter,
+    optimizer_engine: AlphaOptimizerEngine | None,
+    catalog: BrainCatalog,
+    alpha_agent: AlphaAgent | None,
+) -> Callable[[GraphState], GraphState]:
+    """Bind the optimizer node to the alpha agent's modeler when available."""
+    return _optimize_agent(
+        browser,
+        optimizer_engine,
+        catalog,
+        modeler=getattr(alpha_agent, "modeler", None) if alpha_agent else None,
+        alpha_agent=alpha_agent,
+    )
+
+
 def build_autonomous_workflow(
     *,
     browser: BrowserAdapter,
@@ -604,276 +621,207 @@ def build_autonomous_workflow(
     active_exp_planner = experiment_planner or ExperimentPlanner(
         catalog=selected_catalog
     )
-
-    builder: StateGraph[GraphState] = StateGraph(GraphState)
-    builder.add_node(
-        "load_policy",
-        cast(Any, traced_graph_node("load_policy", "span")(_load_policy)),
-    )
-    builder.add_node(
-        "load_catalog",
-        cast(
-            Any,
-            traced_graph_node("load_catalog", "span")(_load_catalog(selected_catalog)),
-        ),
-    )
-    builder.add_node(
-        "research_agent",
-        cast(
-            Any,
-            traced_graph_node("research_agent", "agent")(
-                _research_agent(research_provider, seed_packet, research_agent)
-            ),
-        ),
-    )
-    builder.add_node(
-        "research_manager",
-        cast(
-            Any,
-            traced_graph_node("research_manager", "agent")(
-                _research_manager(research_manager)
-            ),
-        ),
-    )
-    builder.add_node(
-        "hypothesis_agent",
-        cast(
-            Any,
-            traced_graph_node("hypothesis_agent", "agent")(
-                lambda s: _hypothesis_agent(s, llm_client=llm_client)
-            ),
-        ),
-    )
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 
-    builder.add_node(
-        "data_cartographer_agent",
-        cast(
-            Any,
-            traced_graph_node("data_cartographer_agent", "agent")(
-                lambda s: _data_cartographer_agent(llm_client=llm_client)(s)
+    builder: StateGraph[GraphState] = StateGraph(GraphState)
+    node_specs: list[tuple[str, str, Callable[[GraphState], GraphState]]] = [
+        ("load_policy", "span", _load_policy),
+        ("load_catalog", "span", _load_catalog(selected_catalog)),
+        (
+            "research_agent",
+            "agent",
+            _research_agent(research_provider, seed_packet, research_agent),
+        ),
+        ("research_manager", "agent", _research_manager(research_manager)),
+        (
+            "hypothesis_agent",
+            "agent",
+            lambda s: _hypothesis_agent(s, llm_client=llm_client),
+        ),
+        (
+            "data_cartographer_agent",
+            "agent",
+            lambda s: _data_cartographer_agent(llm_client=llm_client)(s),
+        ),
+        ("planner_agent", "agent", _planner_agent(active_exp_planner)),
+        ("expression_agent", "agent", _expression_agent(generator, alpha_agent)),
+        ("static_validate", "span", _static_validate),
+        ("dedupe", "span", _dedupe(duplicate_check, persist=persist)),
+        ("screening_simulate", "agent", _screening_simulate(browser)),
+        ("screening_evaluate", "agent", _screening_evaluate(screening_policy)),
+        ("browser_simulate", "agent", _browser_simulate(browser)),
+        (
+            "evaluate",
+            "agent",
+            lambda state: _evaluate(state, evaluation_agent, browser=browser),
+        ),
+        ("analyze", "agent", _analyze_node(generator)),
+        (
+            "research_decision",
+            "agent",
+            lambda state: _research_decision(
+                state, alpha_agent=alpha_agent, planner=active_exp_planner
             ),
         ),
-    )
-    builder.add_node(
-        "planner_agent",
-        cast(
-            Any,
-            traced_graph_node("planner_agent", "agent")(
-                _planner_agent(active_exp_planner)
-            ),
+        (
+            "optimize_agent",
+            "agent",
+            _optimize_node(browser, optimizer_engine, selected_catalog, alpha_agent),
         ),
-    )
-    builder.add_node(
-        "expression_agent",
-        cast(
-            Any,
-            traced_graph_node("expression_agent", "agent")(
-                _expression_agent(generator, alpha_agent)
-            ),
+        (
+            "robustness_agent",
+            "agent",
+            _robustness_agent(browser, robustness_service, selected_catalog),
         ),
-    )
-    builder.add_node(
-        "static_validate",
-        cast(Any, traced_graph_node("static_validate", "span")(_static_validate)),
-    )
-    builder.add_node(
-        "dedupe",
-        cast(
-            Any,
-            traced_graph_node("dedupe", "span")(
-                _dedupe(duplicate_check, persist=persist)
-            ),
+        (
+            "promotion_agent",
+            "agent",
+            _promotion_agent(portfolio_intelligence, promotion_service, store),
         ),
-    )
-    builder.add_node(
-        "screening_simulate",
-        cast(
-            Any,
-            traced_graph_node("screening_simulate", "agent")(
-                _screening_simulate(browser)
-            ),
-        ),
-    )
-    builder.add_node(
-        "screening_evaluate",
-        cast(
-            Any,
-            traced_graph_node("screening_evaluate", "agent")(
-                _screening_evaluate(screening_policy)
-            ),
-        ),
-    )
-    builder.add_node(
-        "browser_simulate",
-        cast(
-            Any,
-            traced_graph_node("browser_simulate", "agent")(_browser_simulate(browser)),
-        ),
-    )
-    builder.add_node(
-        "evaluate",
-        cast(
-            Any,
-            traced_graph_node("evaluate", "agent")(
-                lambda state: _evaluate(state, evaluation_agent, browser=browser)
-            ),
-        ),
-    )
-    builder.add_node(
-        "analyze",
-        cast(Any, traced_graph_node("analyze", "agent")(_analyze_node(generator))),
-    )
-    builder.add_node(
-        "research_decision",
-        cast(
-            Any,
-            traced_graph_node("research_decision", "agent")(
-                lambda state: _research_decision(
-                    state, alpha_agent=alpha_agent, planner=active_exp_planner
-                )
-            ),
-        ),
-    )
-    builder.add_node(
-        "optimize_agent",
-        cast(
-            Any,
-            traced_graph_node("optimize_agent", "agent")(
-                _optimize_agent(
-                    browser,
-                    optimizer_engine,
-                    selected_catalog,
-                    modeler=getattr(alpha_agent, "modeler", None)
-                    if alpha_agent
-                    else None,
-                    alpha_agent=alpha_agent,
-                )
-            ),
-        ),
-    )
-    builder.add_node(
-        "robustness_agent",
-        cast(
-            Any,
-            traced_graph_node("robustness_agent", "agent")(
-                _robustness_agent(browser, robustness_service, selected_catalog)
-            ),
-        ),
-    )
-    builder.add_node(
-        "promotion_agent",
-        cast(
-            Any,
-            traced_graph_node("promotion_agent", "agent")(
-                _promotion_agent(portfolio_intelligence, promotion_service, store)
-            ),
-        ),
-    )
-    builder.add_node(
-        "submit_preflight",
-        cast(
-            Any,
-            traced_graph_node("submit_preflight", "span")(
-                _make_submit_preflight_node(store)
-            ),
-        ),
-    )
-    builder.add_node(
-        "browser_submit",
-        cast(
-            Any,
-            traced_graph_node("browser_submit", "agent")(
-                _browser_submit(browser, store)
-            ),
-        ),
-    )
-    builder.add_node(
-        "reconcile",
-        cast(Any, traced_graph_node("reconcile", "span")(_reconcile)),
-    )
-    builder.add_node(
-        "persist_memory",
-        cast(
-            Any,
-            traced_graph_node("persist_memory", "span")(_persist_memory(persist)),
-        ),
-    )
+        ("submit_preflight", "span", _make_submit_preflight_node(store)),
+        ("browser_submit", "agent", _browser_submit(browser, store)),
+        ("reconcile", "span", _reconcile),
+        ("persist_memory", "span", _persist_memory(persist)),
+    ]
+    for name, kind, node in node_specs:
+        builder.add_node(name, cast(Any, traced_graph_node(name, kind)(node)))
 
-    builder.add_edge(START, "load_policy")
-    builder.add_conditional_edges(
-        "load_policy",
-        _route_after_policy,
-        {"load_catalog": "load_catalog", "browser_simulate": "browser_simulate"},
-    )
-    builder.add_edge("load_catalog", "research_agent")
-    builder.add_conditional_edges(
-        "research_agent",
-        _route_after_research,
-        {
-            "research_manager": "research_manager",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "research_manager",
-        _route_after_manager,
-        {
-            "expression_agent": "expression_agent",
-            "hypothesis_agent": "hypothesis_agent",
-            "robustness_agent": "robustness_agent",
-            "submit_preflight": "submit_preflight",
-            "static_validate": "static_validate",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_edge("hypothesis_agent", "data_cartographer_agent")
-    builder.add_conditional_edges(
-        "data_cartographer_agent",
-        lambda state: (
-            "persist_memory" if state.get("status") == "BLOCKED" else "planner_agent"
-        ),
-        {"persist_memory": "persist_memory", "planner_agent": "planner_agent"},
-    )
+    _wire_edges(builder, enable_screening=enable_screening)
+    return builder.compile(checkpointer=checkpointer)
+
+
+def _route_after_cartography(state: GraphState) -> str:
+    return "persist_memory" if state.get("status") == "BLOCKED" else "planner_agent"
+
+
+def _route_after_planner(state: GraphState) -> str:
     from brain_research.application.cartography_context import (
         cartography_context_identity,
     )
 
-    def route_after_planner(state: GraphState) -> str:
-        current = GraphStateModel.from_state(state)
-        if current.status.value == "BLOCKED":
-            return "persist_memory"
-        if current.cartography_context_hash and current.current_hypothesis is not None:
-            expected = cartography_context_identity(
-                current.current_hypothesis,
-                current.hypothesis_card,
-                resolve_active_catalog(current.catalog),
-                current.simulation_settings,
-                [*current.excluded_field_names, *current.quarantined_fields],
-            )
-            if expected != current.cartography_context_hash:
-                return "data_cartographer_agent"
-        return "expression_agent"
+    current = GraphStateModel.from_state(state)
+    if current.status.value == "BLOCKED":
+        return "persist_memory"
+    if current.cartography_context_hash and current.current_hypothesis is not None:
+        expected = cartography_context_identity(
+            current.current_hypothesis,
+            current.hypothesis_card,
+            resolve_active_catalog(current.catalog),
+            current.simulation_settings,
+            [*current.excluded_field_names, *current.quarantined_fields],
+        )
+        if expected != current.cartography_context_hash:
+            return "data_cartographer_agent"
+    return "expression_agent"
 
-    builder.add_conditional_edges(
+
+_ROUTED_EDGES: list[tuple[str, Callable[[GraphState], str], list[str]]] = [
+    ("load_policy", _route_after_policy, ["load_catalog", "browser_simulate"]),
+    (
+        "research_agent",
+        _route_after_research,
+        ["research_manager", "persist_memory"],
+    ),
+    (
+        "research_manager",
+        _route_after_manager,
+        [
+            "expression_agent",
+            "hypothesis_agent",
+            "robustness_agent",
+            "submit_preflight",
+            "static_validate",
+            "persist_memory",
+        ],
+    ),
+    (
+        "data_cartographer_agent",
+        _route_after_cartography,
+        ["persist_memory", "planner_agent"],
+    ),
+    (
         "planner_agent",
-        route_after_planner,
-        {
-            "persist_memory": "persist_memory",
-            "expression_agent": "expression_agent",
-            "data_cartographer_agent": "data_cartographer_agent",
-        },
-    )
-    builder.add_conditional_edges(
+        _route_after_planner,
+        ["persist_memory", "expression_agent", "data_cartographer_agent"],
+    ),
+    (
         "expression_agent",
         _route_after_expression,
-        {"static_validate": "static_validate", "persist_memory": "persist_memory"},
-    )
-    builder.add_conditional_edges(
-        "static_validate",
-        _route_after_static_validate,
-        {"dedupe": "dedupe", "persist_memory": "persist_memory"},
-    )
+        ["static_validate", "persist_memory"],
+    ),
+    ("static_validate", _route_after_static_validate, ["dedupe", "persist_memory"]),
+    (
+        "screening_evaluate",
+        _route_after_screening_evaluate,
+        ["browser_simulate", "persist_memory"],
+    ),
+    (
+        "browser_simulate",
+        _route_after_simulation,
+        ["evaluate", "reconcile", "persist_memory"],
+    ),
+    ("evaluate", _route_after_evaluation, ["analyze", "persist_memory"]),
+    ("analyze", _route_after_analyze, ["research_decision", "persist_memory"]),
+    (
+        "research_decision",
+        _route_after_research_decision,
+        [
+            "expression_agent",
+            "optimize_agent",
+            "robustness_agent",
+            "promotion_agent",
+            "submit_preflight",
+            "static_validate",
+            "hypothesis_agent",
+            "research_agent",
+            "data_cartographer_agent",
+            "persist_memory",
+        ],
+    ),
+    (
+        "optimize_agent",
+        _route_after_optimize,
+        ["robustness_agent", "persist_memory"],
+    ),
+    (
+        "robustness_agent",
+        _route_after_robustness,
+        ["promotion_agent", "persist_memory"],
+    ),
+    (
+        "promotion_agent",
+        _route_after_promotion,
+        ["submit_preflight", "persist_memory"],
+    ),
+    (
+        "submit_preflight",
+        _route_after_preflight,
+        ["browser_submit", "persist_memory"],
+    ),
+    (
+        "persist_memory",
+        _route_after_persist,
+        [
+            "static_validate",
+            "hypothesis_agent",
+            "research_agent",
+            "expression_agent",
+            "research_decision",
+            END,
+        ],
+    ),
+]
+
+
+def _wire_edges(builder: StateGraph[GraphState], *, enable_screening: bool) -> None:
+    """Connect the autonomous graph: fixed edges first, then routed edges."""
+    builder.add_edge(START, "load_policy")
+    builder.add_edge("load_catalog", "research_agent")
+    builder.add_edge("hypothesis_agent", "data_cartographer_agent")
+    builder.add_edge("screening_simulate", "screening_evaluate")
+    builder.add_edge("browser_submit", "reconcile")
+    builder.add_edge("reconcile", "persist_memory")
+
     builder.add_conditional_edges(
         "dedupe",
         lambda state: _route_after_dedupe(state, force_screening=enable_screening),
@@ -883,101 +831,7 @@ def build_autonomous_workflow(
             "persist_memory": "persist_memory",
         },
     )
-    builder.add_edge("screening_simulate", "screening_evaluate")
-    builder.add_conditional_edges(
-        "screening_evaluate",
-        _route_after_screening_evaluate,
-        {
-            "browser_simulate": "browser_simulate",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "browser_simulate",
-        _route_after_simulation,
-        {
-            "evaluate": "evaluate",
-            "reconcile": "reconcile",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "evaluate",
-        _route_after_evaluation,
-        {
-            "analyze": "analyze",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "analyze",
-        _route_after_analyze,
-        {
-            "research_decision": "research_decision",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "research_decision",
-        _route_after_research_decision,
-        {
-            "expression_agent": "expression_agent",
-            "optimize_agent": "optimize_agent",
-            "robustness_agent": "robustness_agent",
-            "promotion_agent": "promotion_agent",
-            "submit_preflight": "submit_preflight",
-            "static_validate": "static_validate",
-            "hypothesis_agent": "hypothesis_agent",
-            "research_agent": "research_agent",
-            "data_cartographer_agent": "data_cartographer_agent",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "optimize_agent",
-        _route_after_optimize,
-        {
-            "robustness_agent": "robustness_agent",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "robustness_agent",
-        _route_after_robustness,
-        {
-            "promotion_agent": "promotion_agent",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "promotion_agent",
-        _route_after_promotion,
-        {
-            "submit_preflight": "submit_preflight",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_conditional_edges(
-        "submit_preflight",
-        _route_after_preflight,
-        {
-            "browser_submit": "browser_submit",
-            "persist_memory": "persist_memory",
-        },
-    )
-    builder.add_edge("browser_submit", "reconcile")
-    builder.add_edge("reconcile", "persist_memory")
-    builder.add_conditional_edges(
-        "persist_memory",
-        _route_after_persist,
-        {
-            "static_validate": "static_validate",
-            "hypothesis_agent": "hypothesis_agent",
-            "research_agent": "research_agent",
-            "expression_agent": "expression_agent",
-            "research_decision": "research_decision",
-            END: END,
-        },
-    )
-
-    return builder.compile(checkpointer=checkpointer)
+    for source, router, targets in _ROUTED_EDGES:
+        builder.add_conditional_edges(
+            source, router, {target: target for target in targets}
+        )
