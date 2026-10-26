@@ -623,3 +623,75 @@ def test_real_mode_no_read_catalog_method_fails_closed_before_generation(
             service.run_once(run_id="test-cat-nocat")
     finally:
         service.close()
+
+
+def test_run_loop_stops_when_duration_budget_exhausted(tmp_path, monkeypatch):
+    import time
+
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'dur.db'}",
+            research_loop_enabled=True,
+            research_max_iterations=5,
+            research_max_duration_seconds=1,
+        )
+    )
+    calls: list[str] = []
+
+    def fake_run_once(*, iteration_id, run_id=None, **kwargs):
+        calls.append(iteration_id)
+        time.sleep(1.1)
+        return GraphStateModel(
+            run_id=run_id or "run-dur",
+            iteration_id=iteration_id,
+            status=RunStatus.COMPLETED,
+        )
+
+    monkeypatch.setattr(service, "run_once", fake_run_once)
+    try:
+        results = service.run_loop(run_id="run-dur", max_iterations=5)
+    finally:
+        service.close()
+
+    assert calls == ["iteration-1"]
+    assert len(results) == 1
+
+
+
+def test_run_loop_stops_when_daily_simulation_quota_exhausted(tmp_path, monkeypatch):
+    """run_loop must check QuotaGuard and stop cleanly before cycle when daily simulations quota is exhausted."""
+    from brain_research.persistence.runtime import QuotaGuard, initialize_database
+
+    db_path = tmp_path / "quota_loop.db"
+    settings = Settings(
+        database_url=f"sqlite:///{db_path}",
+        research_loop_enabled=True,
+        research_max_iterations=5,
+        wqb_adapter_mode="direct_api",
+        wqb_daily_simulation_limit=10,
+    )
+    service = AutonomousRunService(settings)
+    initialize_database(service.engine)
+
+    guard = QuotaGuard(service.engine)
+    # Fill quota to limit
+    guard.reserve(counter_key="simulation", limit=10, amount=10)
+
+    calls: list[str] = []
+
+    def fake_run_once(*, iteration_id, run_id=None, **kwargs):
+        calls.append(iteration_id)
+        return GraphStateModel(
+            run_id=run_id or "run-qloop",
+            iteration_id=iteration_id,
+            status=RunStatus.COMPLETED,
+        )
+
+    monkeypatch.setattr(service, "run_once", fake_run_once)
+    try:
+        results = service.run_loop(run_id="run-qloop", max_iterations=5)
+    finally:
+        service.close()
+
+    assert calls == []
+    assert len(results) == 0

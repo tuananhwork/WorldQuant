@@ -468,6 +468,8 @@ class SemanticResearchDeduplicator:
         self,
         idea: LLMResearchIdea,
         existing_items: Sequence[Any] | None = None,
+        *,
+        memory: Any | None = None,
     ) -> DeduplicationResult:
         """Compare candidate embedding against historical hypotheses and findings in memory using dual-band matching."""
         cand_vec = self.compute_idea_embedding(idea)
@@ -481,9 +483,10 @@ class SemanticResearchDeduplicator:
         }
 
         items_to_check: list[tuple[str, str, str, str, np.ndarray, set[str]]] = []
+        active_mem = memory if memory is not None else self.memory
 
         # 1. Hypotheses in Memory
-        for h in getattr(self.memory, "hypotheses", []) or []:
+        for h in _safe_get_list(active_mem, "hypotheses"):
             h_id = getattr(h, "hypothesis_id", "") or (
                 h.get("hypothesis_id", "") if isinstance(h, dict) else ""
             )
@@ -518,7 +521,7 @@ class SemanticResearchDeduplicator:
             )
 
         # 2. Findings in Memory
-        for f in getattr(self.memory, "findings", []) or []:
+        for f in _safe_get_list(active_mem, "findings"):
             f_id = getattr(f, "finding_id", "") or (
                 f.get("finding_id", "") if isinstance(f, dict) else ""
             )
@@ -683,10 +686,11 @@ class SemanticResearchDeduplicator:
                 experiments=experiments,
             )
             last_idea = idea
-            dedup_res = self.check_similarity(idea)
+            dedup_res = self.check_similarity(idea, memory=effective_mem)
             last_result = dedup_res
 
             if dedup_res.is_unique:
+                self.existing_items.append(idea)
                 logger.info(
                     "Synthesized unique orthogonal research thesis: '%s' (max_sim=%.3f <= %.2f)",
                     idea.anomaly_name,

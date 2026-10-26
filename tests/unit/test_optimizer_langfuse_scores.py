@@ -82,3 +82,153 @@ def test_optimizer_records_evaluation_scores_to_langfuse():
         assert "evaluation_passed" in recorded_score_names
         assert "evaluation_verdict" in recorded_score_names
         assert "sharpe_ratio" in recorded_score_names
+
+
+
+def test_optimizer_uses_simulate_batch_for_single_item_batch():
+    """Verify optimizer uses browser.simulate_batch even when batch size is 1."""
+    catalog = default_catalog()
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-test-opt-s1v0",
+            expression="group_neutralize(ts_decay_linear(group_rank(ts_backfill(sales, 60), subindustry), 8), subindustry)",
+            fingerprint="fp-opt-test-v0",
+        )
+    ]
+    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
+
+    cand = AlphaCandidate(
+        candidate_id="cand-opt-test",
+        expression="group_neutralize(ts_decay_linear(group_rank(ts_backfill(sales, 60), subindustry), 5), subindustry)",
+        fingerprint="fp-opt-test",
+        lineage=["test"],
+    )
+
+    init_sim = SimulationResult(
+        operation_key="sim-init-1",
+        candidate_id=cand.candidate_id,
+        status="SUCCEEDED",
+        execution_mode="REAL",
+        alpha_id="alpha-init",
+        expression=cand.expression,
+        metrics={"sharpe": 1.30, "fitness": 0.85, "turnover": 0.25, "pnl": 2000000.0},
+    )
+
+    init_eval = EvaluationDecision(
+        candidate_id=cand.candidate_id,
+        policy_version="eval-v1",
+        passed=False,
+        rejection_reasons=["THRESHOLD_FAILED:fitness"],
+        scorecard=init_sim.metrics,
+    )
+
+    mock_browser = MagicMock()
+    mock_sim_result = SimulationResult(
+        operation_key="sim-var-1",
+        candidate_id="cand-opt-test-opt-s1v0",
+        status="SUCCEEDED",
+        execution_mode="REAL",
+        alpha_id="alpha-var",
+        expression=cand.expression,
+        metrics={"sharpe": 1.45, "fitness": 1.05, "turnover": 0.18, "returns": 0.08, "margin": 0.0012, "pnl": 3000000.0},
+    )
+    mock_browser.simulate_batch.return_value = [mock_sim_result]
+
+    engine.optimize(
+        candidate=cand,
+        initial_evaluation=init_eval,
+        initial_simulation=init_sim,
+        browser=mock_browser,
+        evaluation_policy=EvaluationPolicy(
+            version="eval-v1", min_sharpe=1.25, min_fitness=1.00
+        ),
+        run_id="run-test-batch-sim",
+        max_simulations=1,
+    )
+
+    # Must call simulate_batch, not fallback simulate
+    assert mock_browser.simulate_batch.called
+    assert mock_browser.simulate.call_count == 0
+
+
+def test_optimizer_variant_span_records_returns_turnover_margin():
+    """Verify optimizer:variant span output contains full metrics: returns, turnover, and margin."""
+    catalog = default_catalog()
+    mock_modeler = MagicMock()
+    mock_modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(
+            candidate_id="cand-opt-test-opt-s1v0",
+            expression="group_neutralize(ts_decay_linear(group_rank(ts_backfill(sales, 60), subindustry), 8), subindustry)",
+            fingerprint="fp-opt-test-v0",
+        )
+    ]
+    engine = AlphaOptimizerEngine(catalog=catalog, max_steps=1, modeler=mock_modeler)
+
+    cand = AlphaCandidate(
+        candidate_id="cand-opt-test",
+        expression="group_neutralize(ts_decay_linear(group_rank(ts_backfill(sales, 60), subindustry), 5), subindustry)",
+        fingerprint="fp-opt-test",
+        lineage=["test"],
+    )
+
+    init_sim = SimulationResult(
+        operation_key="sim-init-1",
+        candidate_id=cand.candidate_id,
+        status="SUCCEEDED",
+        execution_mode="REAL",
+        alpha_id="alpha-init",
+        expression=cand.expression,
+        metrics={"sharpe": 1.30, "fitness": 0.85, "turnover": 0.25, "pnl": 2000000.0},
+    )
+
+    init_eval = EvaluationDecision(
+        candidate_id=cand.candidate_id,
+        policy_version="eval-v1",
+        passed=False,
+        rejection_reasons=["THRESHOLD_FAILED:fitness"],
+        scorecard=init_sim.metrics,
+    )
+
+    mock_browser = MagicMock()
+    mock_sim_result = SimulationResult(
+        operation_key="sim-var-1",
+        candidate_id="cand-opt-test-opt-s1v0",
+        status="SUCCEEDED",
+        execution_mode="REAL",
+        alpha_id="alpha-var",
+        expression=cand.expression,
+        metrics={"sharpe": 1.45, "fitness": 1.05, "turnover": 0.18, "returns": 0.085, "margin": 0.0015, "pnl": 3000000.0},
+    )
+    mock_browser.simulate_batch.return_value = [mock_sim_result]
+
+    captured_updates = []
+
+    class MockSpan:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def update(self, output=None, metadata=None):
+            if output:
+                captured_updates.append(output)
+
+    with patch("brain_research.application.tracing.LangfuseTracer.trace_span", return_value=MockSpan()):
+        engine.optimize(
+            candidate=cand,
+            initial_evaluation=init_eval,
+            initial_simulation=init_sim,
+            browser=mock_browser,
+            evaluation_policy=EvaluationPolicy(
+                version="eval-v1", min_sharpe=1.25, min_fitness=1.00
+            ),
+            run_id="run-test-span-metrics",
+            max_simulations=1,
+        )
+
+    variant_updates = [u for u in captured_updates if u.get("candidate_id") == "cand-opt-test-opt-s1v0"]
+    assert len(variant_updates) >= 1
+    v_out = variant_updates[0]
+    assert v_out.get("returns") == 0.085
+    assert v_out.get("turnover") == 0.18
+    assert v_out.get("margin") == 0.0015

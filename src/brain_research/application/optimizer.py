@@ -139,12 +139,24 @@ class AlphaOptimizerEngine:
         unique_variants: list[str] = []
         seen = {val.normalized_expression, expression}
 
-        # If we have an active LLM modeler, prioritize LLM structural refinement variants
+        # Extract observed metrics for diagnostic-informed allocation
+        sim_metrics: dict[str, Any] = {}
+        if simulation is not None and simulation.metrics:
+            sim_metrics.update(simulation.metrics)
+        if observed_sharpe is not None:
+            sim_metrics["sharpe"] = observed_sharpe
+        if observed_turnover is not None:
+            sim_metrics["turnover"] = observed_turnover
+        if evaluation is not None and evaluation.scorecard:
+            sim_metrics.update(evaluation.scorecard)
+        cur_sh = float(sim_metrics.get("sharpe", 0.0) or 0.0)
+        cur_to = float(sim_metrics.get("turnover", 0.0) or 0.0)
+
+        # ADR-158 & ADR-212: Prioritize 100% LLM structural refinement variants when Modeler is active
         active_modeler = modeler or self.modeler
         if (
             active_modeler is not None
             and hasattr(active_modeler, "refine_candidate_with_llm")
-            and len(unique_variants) < limit_val
         ):
             # Prepare Candidate object
             if candidate is not None:
@@ -159,48 +171,37 @@ class AlphaOptimizerEngine:
                     lineage=["opt"],
                 )
 
-            # Prepare simulation metrics & checks
-            sim_metrics: dict[str, Any] = {}
+            # Prepare checks list
             checks_list: list[dict[str, Any]] = []
-            if simulation is not None:
-                sim_metrics = dict(simulation.metrics or {})
-                if simulation.checks:
-                    if isinstance(simulation.checks, list):
-                        checks_list = [
-                            dict(c) for c in simulation.checks if isinstance(c, dict)
-                        ]
-                    elif isinstance(simulation.checks, dict):
-                        checks_list = [
-                            {
-                                "name": str(k),
-                                "result": "FAIL"
-                                if "FAIL" in str(v).upper()
-                                else "PASS",
-                            }
-                            for k, v in simulation.checks.items()
-                        ]
+            if simulation is not None and simulation.checks:
+                if isinstance(simulation.checks, list):
+                    checks_list = [
+                        dict(c) for c in simulation.checks if isinstance(c, dict)
+                    ]
+                elif isinstance(simulation.checks, dict):
+                    checks_list = [
+                        {
+                            "name": str(k),
+                            "result": "FAIL"
+                            if "FAIL" in str(v).upper()
+                            else "PASS",
+                        }
+                        for k, v in simulation.checks.items()
+                    ]
             else:
-                if observed_sharpe is not None:
-                    sim_metrics["sharpe"] = observed_sharpe
-                if observed_turnover is not None:
-                    sim_metrics["turnover"] = observed_turnover
                 for fc in failing_checks or []:
                     checks_list.append({"name": str(fc), "result": "FAIL"})
 
-            # Prepare evaluation reasons & scorecard
+            # Prepare evaluation reasons
             eval_reasons: list[str] = []
             if evaluation is not None:
                 eval_reasons = list(evaluation.rejection_reasons or [])
-                if evaluation.scorecard:
-                    sim_metrics.update(evaluation.scorecard)
             if rejection_reasons:
                 for rr in rejection_reasons:
                     if rr not in eval_reasons:
                         eval_reasons.append(rr)
 
             # ADR-207: When candidate has high Sharpe but turnover > 20%, guide turnover compression
-            cur_sh = float(sim_metrics.get("sharpe", 0.0) or 0.0)
-            cur_to = float(sim_metrics.get("turnover", 0.0) or 0.0)
             if cur_sh >= 1.25 and cur_to > 0.20:
                 compression_hint = "HIGH_TURNOVER_FITNESS_SUPPRESSION: High turnover is suppressing fitness. Consider expanding lookback horizons or smoothing signal changes to compress turnover below 20% while preserving predictive direction."
                 if compression_hint not in eval_reasons:
@@ -242,17 +243,24 @@ class AlphaOptimizerEngine:
             )
 
             remaining_slots = limit_val - len(unique_variants)
-            refined = active_modeler.refine_candidate_with_llm(
-                candidate=cand,
-                simulation=sim_obj,
-                evaluation=eval_obj,
-                failed_checks=checks_list,
-                rejection_reasons=eval_reasons,
-                hypothesis=hypothesis,
-                packet=packet,
-                policy=policy,
-                limit=remaining_slots,
-            )
+            try:
+                refined = active_modeler.refine_candidate_with_llm(
+                    candidate=cand,
+                    simulation=sim_obj,
+                    evaluation=eval_obj,
+                    failed_checks=checks_list,
+                    rejection_reasons=eval_reasons,
+                    hypothesis=hypothesis,
+                    packet=packet,
+                    policy=policy,
+                    limit=remaining_slots,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "[Optimizer] Modeler refinement failed (%s); falling back to deterministic parameter grid sweep",
+                    exc,
+                )
+                refined = []
 
             for c in refined:
                 # [GUARD:PURE_LLM] Validate refined expression without mechanical AST depth pruning (ADR-212)
@@ -273,7 +281,7 @@ class AlphaOptimizerEngine:
             grid_variants = generate_near_miss_parameter_variants(
                 val.normalized_expression,
                 catalog=self.catalog,
-                decays=(4, 6, 8, 12, 18, 25),
+                decays=(3, 5, 8, 10, 12, 15, 20),
                 groups=("subindustry", "industry"),
             )
             for gv in grid_variants:
@@ -600,7 +608,6 @@ class AlphaOptimizerEngine:
                     if (
                         hasattr(browser, "simulate_batch")
                         and callable(getattr(browser, "simulate_batch"))
-                        and len(batch) > 1
                     ):
                         try:
                             res = browser.simulate_batch(batch_requests)
@@ -782,6 +789,9 @@ class AlphaOptimizerEngine:
                                             "improved": variant_improved,
                                             "sharpe": var_metrics.get("sharpe", 0.0),
                                             "fitness": var_metrics.get("fitness", 0.0),
+                                            "returns": var_metrics.get("returns", 0.0),
+                                            "turnover": var_metrics.get("turnover", 0.0),
+                                            "margin": var_metrics.get("margin", 0.0),
                                         }
                                     )
                                 except Exception:

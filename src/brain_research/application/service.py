@@ -924,12 +924,37 @@ class AutonomousRunService:
                 if self.stop.is_set():
                     logger.info("Emergency stop is active; breaking research loop.")
                     break
+                elapsed = (datetime.now(timezone.utc) - run_started_at).total_seconds()
+                if elapsed >= self.settings.research_max_duration_seconds:
+                    logger.info(
+                        "Run duration budget exhausted (%.0fs >= %ds); stopping loop "
+                        "before cycle %d. Raise RESEARCH_MAX_DURATION_SECONDS for longer runs.",
+                        elapsed,
+                        self.settings.research_max_duration_seconds,
+                        index,
+                    )
+                    break
                 pause_control = PauseControl(self.settings.pause_path)
                 if pause_control.is_paused():  # type: ignore[attr-defined]
                     logger.info(
                         "Research loop paused by control flag; terminating cleanly."
                     )
                     break
+                daily_sim_limit = self.settings.wqb_daily_simulation_limit
+                if (
+                    self.settings.wqb_adapter_mode != "fixture"
+                    and daily_sim_limit > 0
+                ):
+                    quota_checker = QuotaGuard(self.engine)
+                    sims_used = quota_checker.simulations_used_today()
+                    if sims_used >= daily_sim_limit:
+                        logger.info(
+                            "Daily simulation quota exhausted (%d/%d used today); stopping research loop before cycle %d.",
+                            sims_used,
+                            daily_sim_limit,
+                            index,
+                        )
+                        break
                 submitted_recs: list[Any] = []
                 try:
                     if hasattr(self, "submission_store") and self.submission_store:
