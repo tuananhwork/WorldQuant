@@ -32,12 +32,6 @@ from brain_research.application.generation.formatting import (
     organize_structural_field_slots,
 )
 from brain_research.application.generation.generator import AlphaGenerator
-from brain_research.application.generation.mcts import (
-    MCTSMutationEngine,
-    MCTSNode,
-    generate_genetic_variants,
-    run_multi_generation_evolution_cycle,
-)
 from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,
     CompatibleFieldList,
@@ -84,8 +78,6 @@ __all__ = [
     "GenerationResult",
     "GenerationScopeUnsupportedError",
     "LOOKBACK_POSITIVE_DIRECTIVE",
-    "MCTSMutationEngine",
-    "MCTSNode",
     "OPERATOR_FAMILIES",
     "OpenAICompatibleClient",
     "RelevantMemoryItem",
@@ -106,11 +98,9 @@ __all__ = [
     "abstract_diagnostic_culprit",
     "build_remediation_feedback",
     "estimate_turnover_risk",
-    "generate_genetic_variants",
     "generate_taxonomy_expressions",
     "generate_technical_drivers",
     "lint_prompt_compliance",
     "lint_prompt_text",
-    "run_multi_generation_evolution_cycle",
     "synthesize_remediation_directives",
 ]

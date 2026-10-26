@@ -1,5 +1,3 @@
-from brain_research.application.generation import MCTSMutationEngine
-from brain_research.domain.alpha import default_catalog
 from brain_research.domain.memory import AlphaPopulation
 from brain_research.graph.state import GraphStateModel, initial_state
 
@@ -42,11 +40,3 @@ def test_checkpoint_preserves_replay_seed_and_audit():
     restored = GraphStateModel.from_state(state)
     assert restored.random_seed == 23
     assert restored.selection_audit == []
-
-
-def test_mcts_replays_without_global_rng():
-    engine = MCTSMutationEngine(default_catalog())
-    expression = "ts_rank(sales / assets, 10)"
-    assert engine.mutate(expression, iterations=20) == engine.mutate(
-        expression, iterations=20
-    )

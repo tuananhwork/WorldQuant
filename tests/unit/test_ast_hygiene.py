@@ -175,25 +175,6 @@ def test_compile_plan_preserves_root_wrappers() -> None:
     assert candidate.expression == "group_neutralize(rank(close),subindustry)"
 
 
-def test_mutate_alpha_on_failure_smoothing_group_neutralize_hygiene() -> None:
-    """Test mutate_expression avoids combining group_neutralize with smoothing operators."""
-    from brain_research.agents.alpha_agent import AlphaAgent
-    from brain_research.domain.alpha import default_catalog
-
-    catalog = default_catalog()
-    agent = AlphaAgent(generator=None, catalog=catalog)  # type: ignore[arg-type]
-
-    mutations = agent.mutate_expression(
-        "rank(close)", rejection_reasons=["HIGH_TURNOVER"], limit=30
-    )
-    assert len(mutations) > 0
-    for expr in mutations:
-        assert "group_neutralize(ts_decay_linear(" not in expr
-        assert "group_neutralize(ts_decay_exp_window(" not in expr
-        assert "ts_decay_linear(group_neutralize(" not in expr
-        assert "ts_decay_exp_window(group_neutralize(" not in expr
-
-
 def test_generate_neutralization_variants_skips_redundant_setting() -> None:
     """Test generate_neutralization_variants skips group_neutralize matching the baseline neutralization setting."""
     from brain_research.domain.alpha import default_catalog

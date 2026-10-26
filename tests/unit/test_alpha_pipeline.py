@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.llm import OpenAICompatibleClient, _parse_json_content
 from brain_research.config import Settings
@@ -180,46 +179,6 @@ def test_expression_fingerprint_is_stable():
     assert first.fingerprint == second.fingerprint
     assert second.expression == "rank(close)"
     assert first.status == "STATIC_VALID"
-
-
-def test_alpha_agent_bounded_multi_hop_mutation():
-    class Generator:
-        def generate(self, _packet):
-            raise AssertionError("mutation must not call the LLM")
-
-    cat = default_catalog()
-    candidate = ExpressionCompiler(cat).compile(
-        candidate_id="candidate-mutation",
-        expression="rank(close)",
-        lineage=["packet-1"],
-    )
-    agent = AlphaAgent(Generator(), catalog=cat)
-
-    # Hop 1
-    hop1 = agent.mutate(
-        candidate,
-        rejection_reasons=["THRESHOLD_FAILED:test.sharpe"],
-        max_mutation_depth=2,
-    )
-    assert len(hop1) > 0
-    assert all(any("mutation-hop-1" in x for x in item.lineage) for item in hop1)
-
-    # Hop 2 (multi-hop mutation permitted within max_mutation_depth=2)
-    hop2 = agent.mutate(
-        hop1[0],
-        rejection_reasons=["HIGH_TURNOVER"],
-        max_mutation_depth=2,
-    )
-    assert len(hop2) > 0
-    assert all(any("mutation-hop-2" in x for x in item.lineage) for item in hop2)
-
-    # Hop 3 (blocked at depth 2)
-    hop3 = agent.mutate(
-        hop2[0],
-        rejection_reasons=["HIGH_TURNOVER"],
-        max_mutation_depth=2,
-    )
-    assert hop3 == []
 
 
 def test_evaluation_policy_reports_missing_and_failed_metrics():
@@ -770,40 +729,6 @@ def test_alpha_generator_summarizes_failed_prior_experiments_concisely() -> None
     assert "Prior signal" in feedback_text
 
 
-def test_alpha_agent_dynamic_mutations_for_high_turnover_and_concentrated_weight():
-    compiler = ExpressionCompiler(default_catalog())
-    candidate = compiler.compile(
-        candidate_id="cand-base",
-        expression="rank(close)",
-    )
-    agent = AlphaAgent(
-        generator=AlphaGenerator(
-            client=OpenAICompatibleClient(Settings(llm_api_key="k")),
-            catalog=default_catalog(),
-        ),
-        catalog=default_catalog(),
-    )
-
-    # 1. Turnover error triggers smoothing mutations
-    turnover_mutations = agent.mutate(
-        candidate,
-        rejection_reasons=["WQ_CHECK_FAILED:HIGH_TURNOVER"],
-    )
-    turnover_exprs = [m.expression for m in turnover_mutations]
-    has_smoothing = any(
-        "ts_decay_linear" in expr or "ts_mean" in expr for expr in turnover_exprs
-    )
-    assert has_smoothing
-
-    # 2. Concentrated weight error triggers group ranking
-    weight_mutations = agent.mutate(
-        candidate,
-        rejection_reasons=["WQ_CHECK_FAILED:CONCENTRATED_WEIGHT"],
-    )
-    weight_exprs = [m.expression for m in weight_mutations]
-    assert any("group_rank" in expr or "group_zscore" in expr for expr in weight_exprs)
-
-
 def test_cited_formula_pattern_is_prioritized_before_llm_variants(monkeypatch):
     settings = Settings(llm_api_key="test-key")
     client = OpenAICompatibleClient(settings)
@@ -900,83 +825,6 @@ def test_llm_client_retries_transient_provider_failure(monkeypatch):
     assert result.expressions == ["rank(close)"]
     assert len(calls) == 2
     client.close()
-
-
-def test_alpha_agent_mutate_expression_targets_low_fitness_and_high_turnover():
-    agent = AlphaAgent(
-        generator=AlphaGenerator(
-            client=OpenAICompatibleClient(Settings(llm_api_key="k")),
-            catalog=default_catalog(),
-        ),
-        catalog=default_catalog(),
-    )
-
-    # 1. LOW_FITNESS failure triggers volume & volatility weighting
-    fitness_exprs = agent.mutate_expression(
-        "rank(close)",
-        rejection_reasons=["LOW_FITNESS"],
-    )
-    assert len(fitness_exprs) > 0
-    assert any(
-        "group_neutralize" in expr
-        or "group_zscore" in expr
-        or "ts_zscore" in expr
-        or "volume" in expr
-        or "vwap" in expr
-        for expr in fitness_exprs
-    )
-
-    # 2. HIGH_TURNOVER failure triggers optimal window (d=10, 20) smoothing
-    turnover_exprs = agent.mutate_expression(
-        "rank(close)",
-        rejection_reasons=["HIGH_TURNOVER"],
-    )
-    assert len(turnover_exprs) > 0
-    assert any(
-        ("ts_decay_linear" in expr or "ts_mean" in expr)
-        and ("10" in expr or "20" in expr)
-        for expr in turnover_exprs
-    )
-
-    # 3. Combined HIGH_TURNOVER and LOW_FITNESS triggers weighted + smoothed variants
-    combined_exprs = agent.mutate_expression(
-        "rank(close)",
-        rejection_reasons=["HIGH_TURNOVER", "LOW_FITNESS"],
-    )
-    assert len(combined_exprs) > 0
-    assert any(
-        (
-            "ts_decay_linear" in expr
-            or "ts_mean" in expr
-            or "ts_decay_exp_window" in expr
-        )
-        and ("volume" in expr or "ts_std_dev" in expr)
-        for expr in combined_exprs
-    )
-
-
-def test_alpha_agent_mutate_expression_rejects_invalid_expression():
-    agent = AlphaAgent(
-        generator=AlphaGenerator(
-            client=OpenAICompatibleClient(Settings(llm_api_key="k")),
-            catalog=default_catalog(),
-        ),
-        catalog=default_catalog(),
-    )
-
-    # 1. Invalid field name is rejected before generating mutations
-    invalid_field_exprs = agent.mutate_expression(
-        "unknown_field_xyz",
-        rejection_reasons=["HIGH_TURNOVER"],
-    )
-    assert invalid_field_exprs == []
-
-    # 2. Syntax error expression is rejected before generating mutations
-    syntax_error_exprs = agent.mutate_expression(
-        "rank(close, open)",
-        rejection_reasons=["LOW_FITNESS"],
-    )
-    assert syntax_error_exprs == []
 
 
 def test_raw_expressions_validated_and_deduped_before_selecting_top_n(monkeypatch):

@@ -17,6 +17,7 @@ from brain_research.application.dynamic_diagnostic import (
 from brain_research.application.generation import (
     AlphaGenerator,
 )
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import (
     default_catalog,
 )
@@ -67,7 +68,7 @@ def compute_candidate_composite_score(
     - High Sharpe (40% weight, bounded)
     - High Fitness (30% weight, bounded)
     - Positive Margin (15% weight, up to 50 bps)
-    - Low Turnover (penalty for turnover > 50%, severe penalty > 70%)
+    - Low Turnover (penalty for turnover > 50%, severe penalty above policy max_turnover)
     - Passed checks bonus (10.0 for passing all platform gates)
     - PnL bonus for profitable signals
     """
@@ -96,10 +97,11 @@ def compute_candidate_composite_score(
     fitness_score = max(-2.0, min(fitness, 5.0)) * 0.30
     margin_score = min(max(0.0, margin * 200.0), 1.0) * 0.15
 
-    # Turnover penalty: penalize turnover > 50%, severe penalty above 70%
+    # Turnover penalty: penalize turnover > 50%, severe penalty above the policy limit
+    max_turnover = resolve_policy_thresholds().max_turnover
     turnover_penalty = 0.0
-    if turnover > 0.70:
-        turnover_penalty = (turnover - 0.70) * 1.5 + 0.10
+    if turnover > max_turnover:
+        turnover_penalty = (turnover - max_turnover) * 1.5 + 0.10
     elif turnover > 0.50:
         turnover_penalty = (turnover - 0.50) * 0.50
 

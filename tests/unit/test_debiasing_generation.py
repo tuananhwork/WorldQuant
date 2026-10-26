@@ -14,7 +14,6 @@ from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import ResearchClaim, ResearchPacket
-from brain_research.domain.transformations import ASTGeneticEngine, MCTSMutationEngine
 
 
 def _sample_packet(packet_id: str, hypothesis: str) -> ResearchPacket:
@@ -238,46 +237,6 @@ def test_catalog_sync_recommended_operators_diversity() -> None:
         ("vector", "market"),
     ):
         assert _map_recommended_operators(data_type, category) == []
-
-
-def test_transformation_engines_extended_operator_mutations() -> None:
-    """Verify ASTGeneticEngine and MCTSMutationEngine cover expanded operator mutations."""
-    catalog = default_catalog()
-    genetic_engine = ASTGeneticEngine(catalog)
-    mcts_engine = MCTSMutationEngine(catalog)
-
-    # 1. ASTGeneticEngine operator perturbation covers high-order moments and robust transforms
-    variants_skew = genetic_engine.operator_perturbation("ts_skewness(returns, 20)")
-    assert any("ts_kurtosis" in v for v in variants_skew), (
-        f"Expected ts_kurtosis variant from ts_skewness: {variants_skew}"
-    )
-
-    variants_corr = genetic_engine.operator_perturbation("ts_corr(close, volume, 20)")
-    assert any("ts_covariance" in v for v in variants_corr), (
-        f"Expected ts_covariance variant from ts_corr: {variants_corr}"
-    )
-
-    variants_group = genetic_engine.operator_perturbation(
-        "group_rank(sales, subindustry)"
-    )
-    assert any("group_scale" in v or "group_zscore" in v for v in variants_group), (
-        f"Expected group_scale or group_zscore variant: {variants_group}"
-    )
-
-    # 2. MCTSMutationEngine generates step mutations across expanded operators
-    mutations = mcts_engine.generate_step_mutations(
-        "group_neutralize(sales, subindustry)", step=1
-    )
-    assert any("group_zscore" in m for m in mutations), (
-        f"Expected group_zscore in mutations: {mutations}"
-    )
-
-    step3_mutations = mcts_engine.generate_step_mutations(
-        "group_rank(sales, subindustry)", step=3
-    )
-    assert any(
-        "winsorize" in m or "ts_decay_exp_window" in m for m in step3_mutations
-    ), f"Expected winsorize or ts_decay_exp_window in step 3: {step3_mutations}"
 
 
 def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
@@ -568,106 +527,6 @@ def test_default_fields_do_not_inject_named_operator_recommendations(
             assert named_op not in matched[0].recommended_operators
     finally:
         _default_catalog_base.cache_clear()
-
-
-def test_mutate_expression_uses_catalog_derived_candidates() -> None:
-    """Verify AlphaAgent.mutate_expression dynamically selects operators and fields
-    from the provided catalog instead of falling back to hardcoded named operators.
-    """
-    from brain_research.agents.alpha_agent import AlphaAgent
-    from brain_research.domain.alpha import (
-        BrainCatalog,
-        CatalogField,
-        CatalogOperator,
-        ExpressionCompiler,
-    )
-
-    # Create restricted catalog without ts_decay_linear, rank, group_neutralize, volume, subindustry
-    custom_ops = [
-        CatalogOperator(
-            name="ts_mean",
-            min_args=2,
-            max_args=2,
-            category="Time Series",
-            output_unit="propagate",
-        ),
-        CatalogOperator(
-            name="group_scale",
-            min_args=2,
-            max_args=2,
-            category="Group",
-            output_unit="dimensionless",
-        ),
-        CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
-        CatalogOperator(name="abs", min_args=1, max_args=1, category="Arithmetic"),
-        CatalogOperator(
-            name="subtract",
-            min_args=2,
-            max_args=2,
-            category="Arithmetic",
-            input_units=["same", "same"],
-            output_unit="propagate",
-        ),
-        CatalogOperator(
-            name="add",
-            min_args=2,
-            max_args=2,
-            category="Arithmetic",
-            input_units=["same", "same"],
-            output_unit="propagate",
-        ),
-        CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(
-            name="ts_std_dev", min_args=2, max_args=2, category="Time Series"
-        ),
-    ]
-    custom_fields = [
-        CatalogField(name="close", category="price", unit="price"),
-        CatalogField(name="returns", category="price", unit="price"),
-        CatalogField(name="adv20", category="liquidity"),
-        CatalogField(name="sector", category="group"),
-    ]
-    catalog = BrainCatalog(
-        catalog_version="custom-v1", operators=custom_ops, fields=custom_fields
-    )
-    compiler = ExpressionCompiler(catalog)
-
-    class DummyGen:
-        pass
-
-    agent = AlphaAgent(generator=DummyGen(), catalog=catalog)
-    expr = "subtract(close, ts_mean(close, 10))"
-
-    # High turnover remediation
-    mutations_to = agent.mutate_expression(
-        expr, rejection_reasons=["HIGH_TURNOVER"], limit=3
-    )
-    assert len(mutations_to) > 0, (
-        "Must produce mutations using catalog-derived operators"
-    )
-    for m in mutations_to:
-        val = compiler.validate(m)
-        assert val.valid, f"Mutation '{m}' invalid under custom catalog: {val.errors}"
-        # Must not contain uncataloged operators or fields
-        assert "ts_decay_linear" not in m
-        assert "rank(" not in m
-        assert "group_neutralize" not in m
-        assert "subindustry" not in m
-    # Should use the available smoothing operator and group field
-    assert any("ts_mean" in m for m in mutations_to)
-
-    # Concentrated weight remediation
-    mutations_cw = agent.mutate_expression(
-        expr, rejection_reasons=["CONCENTRATED_WEIGHT"], limit=3
-    )
-    assert len(mutations_cw) > 0
-    for m in mutations_cw:
-        val = compiler.validate(m)
-        assert val.valid, f"Mutation '{m}' invalid under custom catalog: {val.errors}"
-        assert "subindustry" not in m
-        assert "group_neutralize" not in m
-    # Should adapt to available group operator and group field
-    assert any("group_scale" in m and "sector" in m for m in mutations_cw)
 
 
 def test_taxonomy_expressions_respects_custom_catalog() -> None:

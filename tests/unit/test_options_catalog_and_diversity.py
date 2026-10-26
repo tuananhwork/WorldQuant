@@ -4,7 +4,6 @@ from unittest.mock import patch
 
 from brain_research.agents.alpha_agent import (
     EXTENDED_DATASET_FIELDS,
-    assess_expression_diversity,
 )
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.generation import (
@@ -97,25 +96,6 @@ def test_select_prompt_fields_includes_options() -> None:
         f for f in selected if by_name.get(f) == DatasetCategory.OPTIONS.value
     ]
     assert len(options_selected) >= 1
-
-
-def test_assess_expression_diversity_with_options() -> None:
-    """Verify assess_expression_diversity captures options category and structural metrics."""
-    cat = default_catalog()
-    expressions = [
-        "group_rank(iv_skew)",
-        "ts_skewness(returns, 30)",
-        "trade_when(greater(volume, adv20), group_rank(returns), -1)",
-        "ts_regression(returns, adv20, 20, 0)",
-    ]
-
-    diversity = assess_expression_diversity(expressions, catalog=cat)
-    assert diversity["total"] == 4
-    assert diversity["category_count"] >= 2
-    assert "OPTIONS" in diversity["categories"] or "options" in diversity["categories"]
-    assert diversity["structural_diversity"] > 0.0
-    assert "non_price_field_ratio" in diversity
-    assert diversity["non_price_field_ratio"] > 0.0
 
 
 def test_prompt_expression_neutrality() -> None:

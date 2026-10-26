@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from brain_research.agents.alpha_agent import (
-    assess_expression_diversity,
     generate_taxonomy_expressions,
 )
 from brain_research.application.generation import CrossDatasetPairingEngine
@@ -102,13 +101,6 @@ def test_field_coverage_ratio_on_generated_expressions() -> None:
     """
     # Runtime taxonomy generation is explicit-input only; no fixed formulas by default.
     assert generate_taxonomy_expressions(default_catalog()) == []
-
-
-def test_diversity_diagnostic_does_not_require_extended_coverage() -> None:
-    result = assess_expression_diversity(["close", "ts_rank(close, 5)"])
-    assert result["field_coverage_ratio"] >= 0.0
-    assert "passed" not in result
-    assert result["total"] == 2
 
 
 def test_new_fields_ast_validation() -> None:

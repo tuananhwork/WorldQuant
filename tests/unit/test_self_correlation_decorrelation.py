@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import pytest
 
-from brain_research.agents.alpha_agent import AlphaAgent, ASTDecorrelator
 from brain_research.application.evaluator import (
     CorrelationFeedbackParser,
     LocalCorrelationProxy,
@@ -100,55 +99,6 @@ def test_parse_submit_non_403_returns_none() -> None:
     assert feedback is None
 
 
-def test_ast_decorrelator_swaps_denominator() -> None:
-    """Acceptance Criteria 2: Given 'divide(operating_income, cap)', returns 3 variants with denominators 'equity', 'assets', 'liabilities'."""
-    expr = "divide(operating_income, cap)"
-    variants = ASTDecorrelator.decorrelate_expression(
-        expr,
-        toxic_denominators=["cap"],
-        target_denominators=["equity", "assets", "liabilities"],
-    )
-
-    assert len(variants) == 3
-    assert "divide(operating_income, equity)" in variants
-    assert "divide(operating_income, assets)" in variants
-    assert "divide(operating_income, liabilities)" in variants
-
-
-def test_ast_decorrelator_omitted_args_do_not_inject_denominators_or_industry() -> None:
-    """Regression test: omitted toxic/target denominators return no variants
-
-    and do not inject cap/equity/assets/liabilities/industry.
-    """
-    expr = "divide(operating_income, cap)"
-    variants = ASTDecorrelator.decorrelate_expression(expr)
-    assert variants == []
-
-    forbidden = ("cap", "equity", "assets", "liabilities", "industry")
-    for variant in variants:
-        for token in forbidden:
-            assert token not in variant
-
-    slash_variants = ASTDecorrelator.decorrelate_expression("operating_income / cap")
-    assert slash_variants == []
-    for variant in slash_variants:
-        for token in forbidden:
-            assert token not in variant
-
-
-def test_ast_decorrelator_swaps_operator() -> None:
-    expr = "multiply(rank(close), rank(volume))"
-    variants = ASTDecorrelator.decorrelate_expression(expr)
-    assert any("add(" in v for v in variants)
-    assert all("group_rank(" not in v for v in variants)
-
-
-def test_ast_decorrelator_rescales_window() -> None:
-    expr = "ts_std_dev(returns, 20)"
-    variants = ASTDecorrelator.decorrelate_expression(expr)
-    assert variants == []
-
-
 def test_local_correlation_proxy_filters_high_corr() -> None:
     """Acceptance Criteria 3: Given candidate PnL series with correlation 0.85 to an OS alpha, compute_max_correlation returns 0.85."""
     os_pnl_1 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
@@ -181,30 +131,6 @@ def test_local_correlation_proxy_exact_value() -> None:
     proxy = LocalCorrelationProxy(os_alpha_pnl_history={"OS_1": x})
     corr = proxy.compute_max_correlation(y)
     assert corr == pytest.approx(0.70710678, abs=1e-5)
-
-
-def test_alpha_agent_mutate_decorrelate() -> None:
-    class DummyGenerator:
-        def generate(self, packet: str, **kwargs: object) -> object:
-            return None
-
-    agent = AlphaAgent(generator=DummyGenerator())  # type: ignore[arg-type]
-    res = agent.mutate_decorrelate("divide(operating_income, cap)")
-    assert res == []
-
-
-def test_alpha_agent_mutate_expression_with_self_correlation() -> None:
-    class DummyGenerator:
-        def generate(self, packet: str, **kwargs: object) -> object:
-            return None
-
-    agent = AlphaAgent(generator=DummyGenerator())  # type: ignore[arg-type]
-    mutations = agent.mutate_expression(
-        "divide(operating_income, cap)",
-        rejection_reasons=["SELF_CORRELATION"],
-    )
-    assert mutations
-    assert all(mutation != "divide(operating_income, cap)" for mutation in mutations)
 
 
 def test_build_correlation_feedback_negative_constraints() -> None:
@@ -257,17 +183,6 @@ def test_parse_submit_403_array_of_arrays_response() -> None:
     assert feedback.correlated_records[0].correlation == pytest.approx(0.743)
     assert feedback.correlated_records[0].sharpe == pytest.approx(1.92)
     assert feedback.correlated_records[0].fitness == pytest.approx(1.5)
-
-
-def test_ast_decorrelator_nested_parentheses() -> None:
-    """Critique 2: Ensure ASTDecorrelator parses nested parentheses without truncation."""
-    expr = "multiply(rank(divide(operating_income, cap)), rank(volume))"
-    variants = ASTDecorrelator.decorrelate_expression(expr)
-    assert all("industry" not in v for v in variants)
-    assert all(
-        "equity" not in v and "assets" not in v and "liabilities" not in v
-        for v in variants
-    )
 
 
 def test_local_correlation_proxy_auto_load() -> None:

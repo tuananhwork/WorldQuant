@@ -25,7 +25,6 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     FieldIntentMap,
     IntentMapStatus,
-    MappingKind,
     PipelineV2Mode,
     ResearchPacket,
 )
@@ -158,77 +157,6 @@ def _allocation_candidate_fields(contract: dict[str, Any] | None) -> list[str]:
     return list(
         dict.fromkeys(str(value).strip() for value in values if str(value).strip())
     )
-
-
-def _bounded_mutation_feedback_payload(
-    reflection_feedback: str | None,
-    diagnostic_culprits: list[str] | None,
-    reflection_directives: list[str] | None,
-    field_replacements: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    """Expose only bounded analyze feedback in mutation audit events."""
-
-    def bounded_items(values: list[str] | None) -> list[str]:
-        if not values:
-            return []
-        return list(
-            dict.fromkeys(
-                str(value).strip()[:256] for value in values if str(value).strip()
-            )
-        )[:8]
-
-    return {
-        "reflection_feedback": (
-            str(reflection_feedback).strip()[:2048] if reflection_feedback else ""
-        ),
-        "diagnostic_culprits": bounded_items(diagnostic_culprits),
-        "reflection_directives": bounded_items(reflection_directives),
-        "field_replacements": {
-            str(source)[:128]: str(target)[:128]
-            for source, target in sorted((field_replacements or {}).items())[:8]
-        },
-    }
-
-
-def _mutation_field_replacements(current: GraphStateModel) -> dict[str, str]:
-    """Map excluded parent fields to the active proxy for the same intent."""
-
-    if current.candidate is None or current.hypothesis_card is None:
-        return {}
-    previous_map = current.field_intent_map
-    active_map = _field_intent_map_for_state(current)
-    if previous_map is None or active_map is None:
-        return {}
-    excluded = {
-        str(value).strip()
-        for value in (current.excluded_field_names or [])
-        if str(value).strip()
-    }
-    if not excluded or active_map.status is not IntentMapStatus.SUPPORTED:
-        return {}
-    active_by_intent = {
-        binding.intent: binding
-        for binding in active_map.bindings
-        if binding.mapping_kind is not MappingKind.UNSUPPORTED
-        and binding.metadata_authoritative
-        and binding.selected_fields
-    }
-    replacements: dict[str, str] = {}
-    for binding in previous_map.bindings:
-        if binding.intent not in active_by_intent:
-            continue
-        replacement = active_by_intent[binding.intent].selected_fields[0]
-        for source in binding.selected_fields:
-            if (
-                source in excluded
-                and source != replacement
-                and re.search(
-                    rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
-                    current.candidate.expression,
-                )
-            ):
-                replacements[source] = replacement
-    return dict(sorted(replacements.items())[:8])
 
 
 def _research_memory_from_payload(payload: Any) -> ResearchMemory:

@@ -1,4 +1,4 @@
-"""Alpha Agent Facade coordinating Strategist reflection, Modeler refinement, and Mutation engines."""
+"""Alpha Agent Facade coordinating Strategist reflection and Modeler refinement."""
 
 from __future__ import annotations
 
@@ -8,13 +8,9 @@ from typing import Any, Literal, Protocol, Sequence
 
 from brain_research.agents.alpha import (
     AlphaModeler,
-    AlphaMutationEngine,
     AlphaStrategist,
-    ASTDecorrelator,
     _curate_grouping_fields,
     _resolve_thematic_fields,
-    assess_expression_diversity,
-    check_extended_field_coverage,
 )
 from brain_research.agents.alpha.utils import EXTENDED_DATASET_FIELDS
 from brain_research.application.generation import (
@@ -29,7 +25,6 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.memory import AlphaPopulation
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
@@ -41,7 +36,6 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.transformations import (
-    ASTGeneticEngine,
     apply_metric_remediation,
 )
 
@@ -128,7 +122,7 @@ def generate_taxonomy_expressions(
 
 
 class AlphaAgent:
-    """Unified Alpha Research Agent coordinating Strategist reflection, Modeler refinement, and Mutation."""
+    """Unified Alpha Research Agent coordinating Strategist reflection and Modeler refinement."""
 
     def __init__(
         self,
@@ -154,20 +148,6 @@ class AlphaAgent:
         self.modeler = AlphaModeler(
             catalog=self.catalog, client=self.client, generator=self.generator
         )
-        self.mutation_engine = AlphaMutationEngine(
-            catalog=self.catalog,
-            generator=self.generator,
-            client=self.client,
-            refine_candidate_with_llm=self.modeler.refine_candidate_with_llm,
-        )
-
-    def assess_expression_diversity(self, expressions: list[str]) -> dict[str, Any]:
-        return assess_expression_diversity(
-            expressions, catalog=self.compiler.catalog if self.compiler else None
-        )
-
-    def check_extended_field_coverage(self, expressions: list[str]) -> dict[str, Any]:
-        return self.assess_expression_diversity(expressions)
 
     def generate(
         self,
@@ -478,233 +458,8 @@ class AlphaAgent:
             lineage=lineage,
         )
 
-    def mutate_decorrelate(self, expression: str) -> list[str]:
-        return self.mutation_engine.mutate_decorrelate(expression)
-
-    def mutate_expression(
-        self,
-        expression: str,
-        *,
-        rejection_reasons: list[str] | None = None,
-        limit: int = 3,
-        explicit_candidates: list[str] | None = None,
-        **kwargs: Any,
-    ) -> list[str]:
-        return self.mutation_engine.mutate_expression(
-            expression,
-            rejection_reasons=rejection_reasons,
-            limit=limit,
-            explicit_candidates=explicit_candidates,
-        )
-
-    def mutate(
-        self,
-        candidate: AlphaCandidate,
-        *,
-        rejection_reasons: list[str],
-        reflection_feedback: str | None = None,
-        diagnostic_culprits: list[str] | None = None,
-        reflection_directives: list[str] | None = None,
-        field_replacements: dict[str, str] | None = None,
-        forbidden_unchanged_subtrees: list[str] | None = None,
-        limit: int = 3,
-        max_mutation_depth: int = 2,
-        metrics: dict[str, float] | None = None,
-        pnl: float | None = None,
-        sharpe: float | None = None,
-        **kwargs: Any,
-    ) -> list[AlphaCandidate]:
-        return self.mutation_engine.mutate(
-            candidate,
-            rejection_reasons=rejection_reasons,
-            reflection_feedback=reflection_feedback,
-            diagnostic_culprits=diagnostic_culprits,
-            reflection_directives=reflection_directives,
-            field_replacements=field_replacements,
-            forbidden_unchanged_subtrees=forbidden_unchanged_subtrees,
-            limit=limit,
-            max_mutation_depth=max_mutation_depth,
-            metrics=metrics,
-            pnl=pnl,
-            sharpe=sharpe,
-            mutate_expression_fn=self.mutate_expression,
-            **kwargs,
-        )
-
-    def crossover(
-        self,
-        parent1: AlphaCandidate | str,
-        parent2: AlphaCandidate | str,
-        *,
-        max_offspring: int = 4,
-    ) -> list[AlphaCandidate] | list[str]:
-        if self.compiler is None:
-            return []
-
-        p1 = (
-            parent1
-            if isinstance(parent1, AlphaCandidate)
-            else self.compiler.compile(
-                candidate_id="p1",
-                expression=str(parent1),
-            )
-        )
-        p2 = (
-            parent2
-            if isinstance(parent2, AlphaCandidate)
-            else self.compiler.compile(
-                candidate_id="p2",
-                expression=str(parent2),
-            )
-        )
-
-        if not isinstance(parent1, AlphaCandidate) or not isinstance(
-            parent2, AlphaCandidate
-        ):
-            res = self.mutation_engine.crossover(p1, p2, max_offspring=max_offspring)
-            return [c.expression for c in res]
-
-        genetic_engine = ASTGeneticEngine(self.compiler.catalog)
-        offspring_exprs = genetic_engine.crossover(
-            parent1.expression, parent2.expression, max_offspring=max_offspring
-        )
-
-        offspring_candidates: list[AlphaCandidate] = []
-        seen: set[str] = {parent1.fingerprint, parent2.fingerprint}
-
-        for idx, expr in enumerate(offspring_exprs):
-            val = self.compiler.validate(expr)
-            if not val.valid:
-                continue
-            cand = self.compiler.compile(
-                candidate_id=f"f1-{parent1.candidate_id}-{parent2.candidate_id}-{idx + 1}",
-                expression=val.normalized_expression,
-                lineage=[
-                    *parent1.lineage,
-                    *parent2.lineage,
-                    "ast-crossover-f1",
-                ],
-            )
-            cand = cand.model_copy(
-                update={
-                    "hypothesis_id": parent1.hypothesis_id or parent2.hypothesis_id,
-                    "card_hash": parent1.card_hash or parent2.card_hash,
-                    "field_intents": list(
-                        dict.fromkeys(
-                            (parent1.field_intents or [])
-                            + (parent2.field_intents or [])
-                        )
-                    ),
-                }
-            )
-            if cand.fingerprint not in seen:
-                seen.add(cand.fingerprint)
-                offspring_candidates.append(cand)
-
-        return offspring_candidates
-
-    def mutate_mcts(
-        self,
-        candidate: AlphaCandidate | str,
-        *,
-        depth: int = 3,
-        iterations: int = 25,
-        random_seed: int = 0,
-    ) -> AlphaCandidate | str | None:
-        if self.compiler is None:
-            return None
-
-        cand = (
-            candidate
-            if isinstance(candidate, AlphaCandidate)
-            else self.compiler.compile(
-                candidate_id="mcts-cand",
-                expression=str(candidate),
-            )
-        )
-
-        if not isinstance(candidate, AlphaCandidate):
-            res = self.mutation_engine.mutate_mcts(
-                cand,
-                depth=depth,
-                iterations=iterations,
-            )
-            return res.expression if res else None
-        from brain_research.application.generation.mcts import MCTSMutationEngine
-
-        mcts_engine = MCTSMutationEngine(self.compiler.catalog)
-        best_expr = mcts_engine.mutate(
-            candidate.expression,
-            depth=depth,
-            iterations=iterations,
-            random_seed=random_seed,
-        )
-        val = self.compiler.validate(best_expr)
-        if not val.valid:
-            return None
-
-        cand_id = f"{candidate.candidate_id}-mcts-mut"
-        if len(cand_id) > 128:
-            cand_id = cand_id[:128]
-        compiled = self.compiler.compile(
-            candidate_id=cand_id,
-            expression=val.normalized_expression,
-            lineage=[
-                *candidate.lineage,
-                candidate.candidate_id,
-                f"mcts-mutation-{depth}step",
-            ],
-        )
-        return compiled.model_copy(
-            update={
-                "hypothesis_id": candidate.hypothesis_id,
-                "card_hash": candidate.card_hash,
-                "field_intents": list(candidate.field_intents),
-            }
-        )
-
-    def run_evolution(
-        self,
-        candidate: AlphaCandidate | str,
-        population: AlphaPopulation | None = None,
-        max_generations: int = 3,
-        target_sharpe: float = 1.80,
-        evaluator_func: Any | None = None,
-        random_seed: int = 0,
-        run_id: str = "run-unknown",
-        iteration_id: str = "iteration-1",
-    ) -> tuple[AlphaPopulation, AlphaCandidate | str]:
-        from brain_research.application.generation.mcts import (
-            run_multi_generation_evolution_cycle,
-        )
-
-        pop, best_expr = run_multi_generation_evolution_cycle(
-            candidate,
-            population=population,
-            max_generations=max_generations,
-            target_sharpe=target_sharpe,
-            catalog=self.compiler.catalog if self.compiler else None,
-            evaluator_func=evaluator_func,
-            random_seed=random_seed,
-            run_id=run_id,
-            iteration_id=iteration_id,
-        )
-        if isinstance(candidate, AlphaCandidate):
-            compiled_best = (
-                self.compiler.compile(
-                    candidate_id=f"evolved-{candidate.candidate_id}",
-                    expression=best_expr,
-                    lineage=[*candidate.lineage, "multi-gen-evolution"],
-                )
-                if self.compiler
-                else candidate
-            )
-            return pop, compiled_best
-        return pop, best_expr
-
 
 __all__ = [
-    "ASTDecorrelator",
     "AlphaAgent",
     "AlphaGenerationPort",
     "EXTENDED_DATASET_FIELDS",
@@ -713,8 +468,6 @@ __all__ = [
     "_resolve_thematic_fields",
     "_safe_candidate_id",
     "apply_metric_remediation",
-    "assess_expression_diversity",
-    "check_extended_field_coverage",
     "generate_taxonomy_expressions",
     "generate_technical_drivers",
 ]
