@@ -89,6 +89,59 @@ def _route_after_research(
     )
 
 
+_BREAKER_PIVOT_REASONS = frozenset(
+    {
+        "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+        "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
+        "JUMP_CIRCUIT_BREAKER_TRIGGERED",
+    }
+)
+
+
+def _is_processed_candidate(current: GraphStateModel) -> bool:
+    """Whether the current candidate already has a simulation or evaluation record."""
+    candidate = current.candidate
+    if candidate is None:
+        return False
+    processed_statuses = {
+        "EVALUATED",
+        "SIMULATED",
+        "DUPLICATE",
+        "BLOCKED",
+        "REJECTED_EARLY",
+        "CONTRACT_GATE_BLOCKED",
+    }
+    cand_status = candidate.status
+    cand_status_str = (
+        cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+    )
+    if cand_status_str in processed_statuses:
+        return True
+    if any(
+        getattr(e.candidate, "candidate_id", None) == candidate.candidate_id
+        for e in current.experiments
+        if getattr(e, "candidate", None)
+    ):
+        return True
+    return bool(
+        current.evaluation
+        and getattr(current.evaluation, "candidate_id", None) == candidate.candidate_id
+    )
+
+
+def _has_actionable_candidate(current: GraphStateModel) -> bool:
+    """Whether the current candidate carries a concrete (non-placeholder) expression."""
+    cand_expr = (
+        getattr(current.candidate, "expression", None) if current.candidate else None
+    )
+    return bool(
+        cand_expr
+        and str(cand_expr).strip() not in ("", "PENDING_GENERATION")
+        and not str(cand_expr).strip().startswith("PENDING_")
+        and getattr(current.candidate, "candidate_id", "") != "candidate-fixture"
+    )
+
+
 def _route_after_manager(
     state: GraphState,
 ) -> Literal[
@@ -104,35 +157,7 @@ def _route_after_manager(
         and current.candidate.expression.strip() not in {"", "PENDING_GENERATION"}
         and current.candidate.candidate_id != "candidate-fixture"
     )
-    is_processed_candidate = False
-    if has_concrete_candidate and current.candidate:
-        processed_statuses = {
-            "EVALUATED",
-            "SIMULATED",
-            "DUPLICATE",
-            "BLOCKED",
-            "REJECTED_EARLY",
-            "CONTRACT_GATE_BLOCKED",
-        }
-        cand_status = current.candidate.status
-        cand_status_str = (
-            cand_status.value if hasattr(cand_status, "value") else str(cand_status)
-        )
-        if cand_status_str in processed_statuses:
-            is_processed_candidate = True
-        elif any(
-            getattr(e.candidate, "candidate_id", None) == current.candidate.candidate_id
-            for e in current.experiments
-            if getattr(e, "candidate", None)
-        ):
-            is_processed_candidate = True
-        elif (
-            getattr(current.evaluation, "candidate_id", None)
-            == current.candidate.candidate_id
-            if current.evaluation
-            else False
-        ):
-            is_processed_candidate = True
+    is_processed_candidate = has_concrete_candidate and _is_processed_candidate(current)
 
     alloc_dict = state.get("research_allocation")
     # [GUARD:TERMINATE] A blocked terminal allocation wins over candidate/decision
@@ -164,38 +189,14 @@ def _route_after_manager(
     if not alloc_dict:
         return "hypothesis_agent"
     action = alloc_dict.get("action")
-    if action == ResearchAction.RUN_ROBUSTNESS.value:
-        cand_expr = (
-            getattr(current.candidate, "expression", None)
-            if current.candidate
-            else None
-        )
-        is_concrete_cand = bool(
-            cand_expr
-            and str(cand_expr).strip() not in ("", "PENDING_GENERATION")
-            and not str(cand_expr).strip().startswith("PENDING_")
-            and getattr(current.candidate, "candidate_id", "") != "candidate-fixture"
-        )
-        if is_concrete_cand:
-            return "robustness_agent"
-        return "hypothesis_agent"
-    if action == ResearchAction.PROMOTE_ALPHA.value:
-        cand_expr = (
-            getattr(current.candidate, "expression", None)
-            if current.candidate
-            else None
-        )
-        is_concrete_cand = bool(
-            cand_expr
-            and str(cand_expr).strip() not in ("", "PENDING_GENERATION")
-            and not str(cand_expr).strip().startswith("PENDING_")
-            and getattr(current.candidate, "candidate_id", "") != "candidate-fixture"
-        )
-        if is_concrete_cand:
-            # [GUARD:PROMOTION_CERT] Promotion is the only producer of the readiness
-            # certificate; never jump straight to submit_preflight.
-            return "robustness_agent"
-        return "hypothesis_agent"
+    if action in (
+        ResearchAction.RUN_ROBUSTNESS.value,
+        ResearchAction.PROMOTE_ALPHA.value,
+    ) and _has_actionable_candidate(current):
+        # [GUARD:PROMOTION_CERT] Promotion is the only producer of the readiness
+        # certificate; never jump straight to submit_preflight.
+        return "robustness_agent"
+    return "hypothesis_agent"
     return "hypothesis_agent"
 
 
@@ -353,6 +354,29 @@ def _route_after_analyze(
     )
 
 
+def _has_stale_cartography_context(current: GraphStateModel) -> bool:
+    """Whether the cartography contract was built against a different context."""
+    if (
+        current.data_cartography_contract is None
+        or current.current_hypothesis is None
+        or not current.cartography_context_hash
+    ):
+        return False
+    from brain_research.application.cartography_context import (
+        cartography_context_identity,
+    )
+    from brain_research.domain.alpha import resolve_active_catalog
+
+    expected = cartography_context_identity(
+        current.current_hypothesis,
+        current.hypothesis_card,
+        resolve_active_catalog(current.catalog),
+        current.simulation_settings,
+        [*current.excluded_field_names, *current.quarantined_fields],
+    )
+    return expected != current.cartography_context_hash
+
+
 def _route_after_research_decision(
     state: GraphState,
 ) -> Literal[
@@ -398,11 +422,7 @@ def _route_after_research_decision(
         or (state.get("reason") if isinstance(state, dict) else None)
     )
     # [GUARD:CIRCUIT_BREAKERS] Breaker pivots take precedence over the near-pass route.
-    breaker_pivot = decision_reason in {
-        "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
-        "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
-        "JUMP_CIRCUIT_BREAKER_TRIGGERED",
-    }
+    breaker_pivot = decision_reason in _BREAKER_PIVOT_REASONS
     if not breaker_pivot and optimizer_route(current, settings) == "NEAR_PASS":
         return "optimize_agent"
 
@@ -423,29 +443,8 @@ def _route_after_research_decision(
     if decision_value in ("REMAP_FIELDS", "remap_fields"):
         return "data_cartographer_agent"
 
-    def _has_stale_cartography_context() -> bool:
-        if (
-            current.data_cartography_contract is None
-            or current.current_hypothesis is None
-            or not current.cartography_context_hash
-        ):
-            return False
-        from brain_research.application.cartography_context import (
-            cartography_context_identity,
-        )
-        from brain_research.domain.alpha import resolve_active_catalog
-
-        expected = cartography_context_identity(
-            current.current_hypothesis,
-            current.hypothesis_card,
-            resolve_active_catalog(current.catalog),
-            current.simulation_settings,
-            [*current.excluded_field_names, *current.quarantined_fields],
-        )
-        return expected != current.cartography_context_hash
-
     if decision_value in ("ORTHOGONAL_PIVOT", "orthogonal_pivot"):
-        if _has_stale_cartography_context():
+        if _has_stale_cartography_context(current):
             return "data_cartographer_agent"
         return "expression_agent"
 
@@ -458,7 +457,7 @@ def _route_after_research_decision(
         return "persist_memory"
 
     if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        if _has_stale_cartography_context():
+        if _has_stale_cartography_context(current):
             return "data_cartographer_agent"
         return "expression_agent"
 
@@ -510,102 +509,39 @@ def _should_refresh_packet_for_queue(current: GraphStateModel) -> bool:
     return False
 
 
-def _route_after_persist(
-    state: GraphState,
-) -> str:
-    current = GraphStateModel.from_state(state)
-    terminal_statuses = _TERMINAL_RUN_STATUSES
-    if current.status in terminal_statuses:
-        return END
+def _next_hypothesis_stage(current: GraphStateModel) -> str:
+    """Pick the next hypothesis source: the queue when fresh, otherwise research."""
+    if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
+        return "hypothesis_agent"
+    return "research_agent"
 
-    if current.research_decision_reason == _RESTORED_BACKLOG_REASON:
-        return "research_decision"
 
-    exps_count = len(current.experiments)
+def _max_experiments(current: GraphStateModel) -> int:
+    """Experiment ceiling from the research budget, falling back to the policy limits."""
     if current.research_budget and current.research_budget.max_total_experiments > 0:
-        max_exps = current.research_budget.max_total_experiments
-    elif current.policy.limits.max_iterations > 1:
-        max_exps = current.policy.limits.max_iterations
-    else:
-        max_exps = max(current.policy.limits.max_iterations * 4, 4)
+        return current.research_budget.max_total_experiments
+    if current.policy.limits.max_iterations > 1:
+        return current.policy.limits.max_iterations
+    return max(current.policy.limits.max_iterations * 4, 4)
 
-    if exps_count >= max_exps:
-        return END
 
-    if _run_budget_expired(current):
-        return END
+def _reconciled_simulation_count(current: GraphStateModel) -> int:
+    """Simulations accounted for by EXTERNAL_RESULT_RECONCILED audit events."""
+    total = 0
+    for event in current.audit_events:
+        if isinstance(event, AuditEvent):
+            event_type, payload = event.event_type, event.payload
+        elif isinstance(event, dict):
+            event_type, payload = event.get("event_type"), event.get("payload", {})
+        else:
+            continue
+        if event_type == "EXTERNAL_RESULT_RECONCILED":
+            total += int(payload.get("batch_count", 1))
+    return total
 
-    reconciled_simulations = sum(
-        int(
-            (
-                event.payload
-                if isinstance(event, AuditEvent)
-                else event.get("payload", {})
-            ).get("batch_count", 1)
-        )
-        for event in current.audit_events
-        if (
-            event.event_type
-            if isinstance(event, AuditEvent)
-            else event.get("event_type")
-            if isinstance(event, dict)
-            else None
-        )
-        == "EXTERNAL_RESULT_RECONCILED"
-    )
-    if reconciled_simulations >= max_exps:
-        return END
 
-    # Circuit Breaker: Nếu trùng lặp liên tiếp >= 5 lần -> Dừng an toàn để tránh vòng lặp vô hạn
-    if current.consecutive_duplicates >= 5:
-        return END
-
-    max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
-    hyps_exhausted = len(current.hypotheses) >= max_hyps
-
-    # Circuit Breaker: Nếu trùng lặp liên tiếp >= 3 lần -> Cưỡng chế đổi giả thuyết mới
-    if current.consecutive_duplicates >= 3:
-        if (
-            current.hypothesis_queue or not hyps_exhausted
-        ) and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
-
-    decision_val = (
-        current.research_decision.value
-        if isinstance(current.research_decision, ExperimentDecision)
-        else current.research_decision
-    )
-
-    # Đổi hoặc từ bỏ giả thuyết: Ưu tiên trước candidate_queue để tránh kẹt trong queue cũ
-    if decision_val in {
-        ExperimentDecision.NEW_HYPOTHESIS.value,
-        ExperimentDecision.MODIFY_HYPOTHESIS.value,
-        ExperimentDecision.ABANDON.value,
-    }:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
-
-    if (
-        decision_val
-        in {
-            ExperimentDecision.PROMOTE.value,
-            ExperimentDecision.PORTFOLIO_TEST.value,
-        }
-        and _passed_backlog_experiment(current) is None
-        # [GUARD:PROMOTE_UNPASSED] Mirrors the decision router, which downgrades an
-        # unpassed PROMOTE to CONTINUE; queued candidates must still be processed.
-        and not (current.next_candidate_queued or current.candidate_queue)
-    ):
-        return END
-
-    if current.next_candidate_queued or bool(current.candidate_queue):
-        return "static_validate"
-
-    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        return "expression_agent"
-
+def _route_by_candidate_outcome(current: GraphStateModel, decision_val: Any) -> str:
+    """Route from the last candidate/simulation outcome once decision routing found nothing."""
     cand_status = current.candidate.status if current.candidate else None
     sim_status = current.simulation.status if current.simulation else None
 
@@ -639,14 +575,10 @@ def _route_after_persist(
         if current.candidate_queue or current.next_candidate_queued:
             return "static_validate"
         # Hàng đợi trống sau khi duplicate / rejected early / blocked / failed sim -> chuyển sang sinh giả thuyết mới
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
+        return _next_hypothesis_stage(current)
 
     if decision_val == ExperimentDecision.MODIFY_HYPOTHESIS.value:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
+        return _next_hypothesis_stage(current)
 
     if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
         return "expression_agent"
@@ -655,9 +587,7 @@ def _route_after_persist(
         return "expression_agent"
 
     if not current.candidate_queue and not current.next_candidate_queued:
-        if current.hypothesis_queue and not _should_refresh_packet_for_queue(current):
-            return "hypothesis_agent"
-        return "research_agent"
+        return _next_hypothesis_stage(current)
 
     if current.status in {
         RunStatus.COMPLETED_WITHOUT_SUBMISSION,
@@ -666,6 +596,81 @@ def _route_after_persist(
         return END
 
     return END
+
+
+def _route_after_persist(
+    state: GraphState,
+) -> str:
+    current = GraphStateModel.from_state(state)
+    terminal_statuses = _TERMINAL_RUN_STATUSES
+    if current.status in terminal_statuses:
+        return END
+
+    if current.research_decision_reason == _RESTORED_BACKLOG_REASON:
+        return "research_decision"
+
+    exps_count = len(current.experiments)
+    max_exps = _max_experiments(current)
+
+    if exps_count >= max_exps:
+        return END
+
+    if _run_budget_expired(current):
+        return END
+
+    reconciled_simulations = _reconciled_simulation_count(current)
+    if reconciled_simulations >= max_exps:
+        return END
+
+    # Circuit Breaker: Nếu trùng lặp liên tiếp >= 5 lần -> Dừng an toàn để tránh vòng lặp vô hạn
+    if current.consecutive_duplicates >= 5:
+        return END
+
+    max_hyps = current.research_goal.max_hypotheses if current.research_goal else 3
+    hyps_exhausted = len(current.hypotheses) >= max_hyps
+
+    # Circuit Breaker: Nếu trùng lặp liên tiếp >= 3 lần -> Cưỡng chế đổi giả thuyết mới
+    if current.consecutive_duplicates >= 3:
+        if (
+            current.hypothesis_queue or not hyps_exhausted
+        ) and not _should_refresh_packet_for_queue(current):
+            return "hypothesis_agent"
+        return "research_agent"
+
+    decision_val = (
+        current.research_decision.value
+        if isinstance(current.research_decision, ExperimentDecision)
+        else current.research_decision
+    )
+
+    # Đổi hoặc từ bỏ giả thuyết: Ưu tiên trước candidate_queue để tránh kẹt trong queue cũ
+    if decision_val in {
+        ExperimentDecision.NEW_HYPOTHESIS.value,
+        ExperimentDecision.MODIFY_HYPOTHESIS.value,
+        ExperimentDecision.ABANDON.value,
+    }:
+        return _next_hypothesis_stage(current)
+
+    if (
+        decision_val
+        in {
+            ExperimentDecision.PROMOTE.value,
+            ExperimentDecision.PORTFOLIO_TEST.value,
+        }
+        and _passed_backlog_experiment(current) is None
+        # [GUARD:PROMOTE_UNPASSED] Mirrors the decision router, which downgrades an
+        # unpassed PROMOTE to CONTINUE; queued candidates must still be processed.
+        and not (current.next_candidate_queued or current.candidate_queue)
+    ):
+        return END
+
+    if current.next_candidate_queued or bool(current.candidate_queue):
+        return "static_validate"
+
+    if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
+        return "expression_agent"
+
+    return _route_by_candidate_outcome(current, decision_val)
 
 
 def _route_after_robustness(
@@ -745,59 +750,112 @@ def _should_restore_passed_backlog(current: GraphStateModel, status: RunStatus) 
     }
 
 
-def _persist_memory(
-    persist: PersistCallback | None,
-) -> Callable[[GraphState], GraphState]:
-    def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
-        status = (
+class _PersistMemoryStage:
+    """Phase state for one `node` pass of `_persist_memory` (method-object form)."""
+
+    def __init__(self, persist: Any) -> None:
+        self.persist = persist
+        self.restored = False
+        self.final_budget_exhausted = False
+        self.status = RunStatus.RUNNING
+        self.output: GraphState = cast(GraphState, {})
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        self._mark_submission_succeeded()
+        self._restore_passed_backlog()
+        self._apply_experiment_cap()
+        self._recover_blocked_run()
+        self._update_research_memory()
+
+        self._exclude_self_correlated_expression()
+
+        self._decide_finish_without_submission()
+
+        self._start_persist_output()
+        self._apply_decision_flags()
+
+        self._advance_candidate_queue()
+
+        # Remediation BUG-02: Terminal State Guard at end of persist_memory
+        if not self.restored and (
+            self.final_budget_exhausted
+            or self.status == RunStatus.COMPLETED_WITHOUT_SUBMISSION
+        ):
+            self.status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+            self.output["status"] = self.status.value
+            self.output["graph_status"] = self.status.value
+            self.output["next_candidate_queued"] = False
+            self.terminal_reason = (
+                "DUPLICATE_CIRCUIT_BREAKER"
+                if self.current.consecutive_duplicates >= 5
+                else "COMPLETED_WITHOUT_SUBMISSION"
+            )
+            self.output["terminal_summary"] = make_terminal_summary(
+                self.current,
+                terminal_gate="persist_memory",
+                terminal_reason=self.terminal_reason,
+                submission_attempted=False,
+                submission_status="NOT_SUBMITTED",
+            ).model_dump(mode="json")
+
+        self._save_checkpoint()
+        return self.output
+
+    def _mark_submission_succeeded(self) -> None:
+        """Mark the candidate submitted when the submission succeeded."""
+        self.status = (
             RunStatus.COMPLETED
-            if current.submission is not None
-            and current.submission.status == SubmissionStatus.SUCCEEDED
-            else current.status
+            if self.current.submission is not None
+            and self.current.submission.status == SubmissionStatus.SUCCEEDED
+            else self.current.status
         )
         if (
-            current.submission is not None
-            and current.submission.status == SubmissionStatus.SUCCEEDED
+            self.current.submission is not None
+            and self.current.submission.status == SubmissionStatus.SUCCEEDED
         ):
             if (
-                current.candidate
-                and current.candidate.status != CandidateStatus.SUBMITTED
+                self.current.candidate
+                and self.current.candidate.status != CandidateStatus.SUBMITTED
             ):
-                current = current.model_copy(
+                self.current = self.current.model_copy(
                     update={
-                        "candidate": current.candidate.model_copy(
+                        "candidate": self.current.candidate.model_copy(
                             update={
                                 "status": CandidateStatus.SUBMITTED,
-                                "alpha_id": current.submission.external_id
-                                or current.candidate.alpha_id,
+                                "alpha_id": self.current.submission.external_id
+                                or self.current.candidate.alpha_id,
                             }
                         )
                     }
                 )
-        restored_exp = (
-            _passed_backlog_experiment(current)
-            if _should_restore_passed_backlog(current, status)
+
+    def _restore_passed_backlog(self) -> None:
+        """Restore a passed backlog experiment as the active candidate."""
+        self.restored_exp = (
+            _passed_backlog_experiment(self.current)
+            if _should_restore_passed_backlog(self.current, self.status)
             else None
         )
-        restored_updates: dict[str, Any] = {}
-        if restored_exp is not None:
-            restored_cand = restored_exp.candidate.model_copy(
+        self.restored_updates: dict[str, Any] = {}
+        if self.restored_exp is not None:
+            self.restored_cand = self.restored_exp.candidate.model_copy(
                 update={"status": CandidateStatus.EVALUATED}
             )
-            restored_updates = {
+            self.restored_updates = {
                 "status": RunStatus.RUNNING,
-                "candidate": restored_cand,
+                "candidate": self.restored_cand,
                 "candidate_batch": [],
                 "candidate_queue": [
                     q
-                    for q in current.candidate_queue
-                    if q.candidate_id != restored_cand.candidate_id
+                    for q in self.current.candidate_queue
+                    if q.candidate_id != self.restored_cand.candidate_id
                 ],
                 "next_candidate_queued": False,
-                "simulation": restored_exp.simulation,
-                "evaluation": restored_exp.evaluation,
-                "current_experiment": restored_exp,
+                "simulation": self.restored_exp.simulation,
+                "evaluation": self.restored_exp.evaluation,
+                "current_experiment": self.restored_exp,
                 "optimization_report": None,
                 "robustness_report": None,
                 "promotion_decision": None,
@@ -807,43 +865,52 @@ def _persist_memory(
                 "research_decision": None,
                 "research_decision_reason": _RESTORED_BACKLOG_REASON,
             }
-            restore_events = _with_event(
-                current,
+            self.restore_events = _with_event(
+                self.current,
                 "persist_memory",
                 "PASSED_BACKLOG_RESTORED",
-                candidate_id=restored_cand.candidate_id,
-                remaining_queue=len(restored_updates["candidate_queue"]),
+                candidate_id=self.restored_cand.candidate_id,
+                remaining_queue=len(self.restored_updates["candidate_queue"]),
             )
-            restored_updates["audit_events"] = [
-                AuditEvent.model_validate(evt) for evt in restore_events["audit_events"]
+            self.restored_updates["audit_events"] = [
+                AuditEvent.model_validate(evt)
+                for evt in self.restore_events["audit_events"]
             ]
-            current = current.model_copy(update=restored_updates)
-            status = RunStatus.RUNNING
-        restored = restored_exp is not None
-        exps_count = len(current.experiments)
-        max_exps = (
-            current.research_budget.max_total_experiments
-            if current.research_budget
-            and current.research_budget.max_total_experiments > 0
-            else max(current.policy.limits.max_iterations * 4, 4)
+            self.current = self.current.model_copy(update=self.restored_updates)
+            self.status = RunStatus.RUNNING
+
+    def _apply_experiment_cap(self) -> None:
+        """Complete the run once the experiment cap is reached."""
+        self.restored = self.restored_exp is not None
+        self.exps_count = len(self.current.experiments)
+        self.max_exps = (
+            self.current.research_budget.max_total_experiments
+            if self.current.research_budget
+            and self.current.research_budget.max_total_experiments > 0
+            else max(self.current.policy.limits.max_iterations * 4, 4)
         )
         if (
-            (status == RunStatus.RUNNING)
-            and not restored
+            (self.status == RunStatus.RUNNING)
+            and not self.restored
             and (
-                exps_count >= max_exps
-                or _run_budget_expired(current)
-                or current.consecutive_duplicates >= 5
+                self.exps_count >= self.max_exps
+                or _run_budget_expired(self.current)
+                or self.current.consecutive_duplicates >= 5
                 or str(
                     getattr(
-                        current.research_decision, "value", current.research_decision
+                        self.current.research_decision,
+                        "value",
+                        self.current.research_decision,
                     )
                 ).upper()
                 in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
             )
         ):
-            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
-        _recoverable_block_events = {
+            self.status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+
+    def _recover_blocked_run(self) -> None:
+        """Resume a blocked run from the queued hypotheses when possible."""
+        self._recoverable_block_events = {
             "GENERATION_BLOCKED",
             "GENERATION_FAILED",
             "DATA_CARTOGRAPHY_FAILED",
@@ -852,32 +919,32 @@ def _persist_memory(
             "CARD_PARITY_BLOCKED",
             "TARGET_HYPOTHESIS_MISMATCH",
         }
-        _recovered_queued_hypothesis = False
+        self._recovered_queued_hypothesis = False
         if (
-            status
+            self.status
             in {
                 RunStatus.BLOCKED,
                 RunStatus.BLOCKED.value,
                 RunStatus.FAILED,
                 RunStatus.FAILED.value,
             }
-            or str(status) in ("BLOCKED", "FAILED")
+            or str(self.status) in ("BLOCKED", "FAILED")
         ) and any(
             (
                 isinstance(evt, dict)
-                and evt.get("event_type") in _recoverable_block_events
+                and evt.get("event_type") in self._recoverable_block_events
             )
-            or getattr(evt, "event_type", None) in _recoverable_block_events
-            for evt in (current.audit_events or [])
+            or getattr(evt, "event_type", None) in self._recoverable_block_events
+            for evt in (self.current.audit_events or [])
         ):
-            if current.hypothesis_queue and not (
-                exps_count >= max_exps
-                or _run_budget_expired(current)
-                or current.consecutive_duplicates >= 5
+            if self.current.hypothesis_queue and not (
+                self.exps_count >= self.max_exps
+                or _run_budget_expired(self.current)
+                or self.current.consecutive_duplicates >= 5
             ):
-                status = RunStatus.RUNNING
-                _recovered_queued_hypothesis = True
-                current = current.model_copy(
+                self.status = RunStatus.RUNNING
+                self._recovered_queued_hypothesis = True
+                self.current = self.current.model_copy(
                     update={
                         "status": RunStatus.RUNNING,
                         "research_decision": ExperimentDecision.NEW_HYPOTHESIS,
@@ -891,140 +958,166 @@ def _persist_memory(
                     }
                 )
             else:
-                status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
-        memory = (
-            _research_memory_from_payload(current.research_memory)
-            if current.research_memory
+                self.status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+
+    def _update_research_memory(self) -> None:
+        """Fold experiments, hypotheses and findings into research memory."""
+        self.memory = (
+            _research_memory_from_payload(self.current.research_memory)
+            if self.current.research_memory
             else ResearchMemory()
         )
-        for exp in current.experiments:
+        for self.exp in self.current.experiments:
             if not any(
-                e.experiment_id == exp.experiment_id for e in memory.experiments
+                e.experiment_id == self.exp.experiment_id
+                for e in self.memory.experiments
             ):
-                memory.add_experiment(exp)
-        for hyp in current.hypotheses:
-            memory.add_hypothesis(hyp)
-        if current.current_hypothesis is not None:
-            memory.add_hypothesis(current.current_hypothesis)
-        for finding in current.findings:
-            memory.add_finding(finding)
+                self.memory.add_experiment(self.exp)
+        for self.hyp in self.current.hypotheses:
+            self.memory.add_hypothesis(self.hyp)
+        if self.current.current_hypothesis is not None:
+            self.memory.add_hypothesis(self.current.current_hypothesis)
+        for self.finding in self.current.findings:
+            self.memory.add_finding(self.finding)
 
         if (
-            current.promotion_decision is not None
-            and current.promotion_decision.promoted
+            self.current.promotion_decision is not None
+            and self.current.promotion_decision.promoted
         ):
-            expr = current.candidate.expression if current.candidate else None
-            cat_val = (
-                memory.cartography.infer_category(expr or "") if expr else "general"
+            self.expr = (
+                self.current.candidate.expression if self.current.candidate else None
             )
-            memory.cartography.record_promoted_alpha(str(cat_val), expression=expr)
+            self.cat_val = (
+                self.memory.cartography.infer_category(self.expr or "")
+                if self.expr
+                else "general"
+            )
+            self.memory.cartography.record_promoted_alpha(
+                str(self.cat_val), expression=self.expr
+            )
 
+    def _exclude_self_correlated_expression(self) -> None:
+        """Record self-correlation failures of a submitted alpha."""
         if (
-            current.submission is not None
-            and current.submission.status == SubmissionStatus.FAILED
+            self.current.submission is not None
+            and self.current.submission.status == SubmissionStatus.FAILED
         ):
-            evidence_refs = current.submission.evidence_refs or []
-            refs_str = " ".join(evidence_refs)
-            is_self_corr = (
-                "selfCorrelation" in refs_str
-                or "SELF_CORRELATION" in refs_str
-                or "self_correlation" in refs_str
+            self.evidence_refs = self.current.submission.evidence_refs or []
+            self.refs_str = " ".join(self.evidence_refs)
+            self.is_self_corr = (
+                "selfCorrelation" in self.refs_str
+                or "SELF_CORRELATION" in self.refs_str
+                or "self_correlation" in self.refs_str
                 or any(
                     chk.get("name") in ("SELF_CORRELATION", "selfCorrelation")
                     and str(chk.get("result", "")).upper()
                     in ("FAIL", "FAILED", "ERROR", "WARNING")
-                    for chk in (current.submission.checks or [])
+                    for chk in (self.current.submission.checks or [])
                     if isinstance(chk, dict)
                 )
                 or (
-                    current.submission.self_correlation is not None
-                    and current.submission.self_correlation >= 0.70
+                    self.current.submission.self_correlation is not None
+                    and self.current.submission.self_correlation >= 0.70
                 )
             )
-            if is_self_corr:
-                c_expr = (
-                    current.candidate.expression
-                    if current.candidate
-                    else current.submission.expression
+            if self.is_self_corr:
+                self.c_expr = (
+                    self.current.candidate.expression
+                    if self.current.candidate
+                    else self.current.submission.expression
                 )
-                c_fp = (
-                    current.candidate.fingerprint
-                    if current.candidate
-                    else current.submission.candidate_fingerprint
+                self.c_fp = (
+                    self.current.candidate.fingerprint
+                    if self.current.candidate
+                    else self.current.submission.candidate_fingerprint
                 )
-                if c_expr:
-                    corr_val = (
-                        current.submission.self_correlation
-                        if current.submission.self_correlation is not None
+                if self.c_expr:
+                    self.corr_val = (
+                        self.current.submission.self_correlation
+                        if self.current.submission.self_correlation is not None
                         else 0.9855
                     )
-                    corr_id = (
-                        current.submission.alpha_id or current.submission.external_id
+                    self.corr_id = (
+                        self.current.submission.alpha_id
+                        or self.current.submission.external_id
                     )
-                    toxic_denoms: list[str] = []
-                    toxic_ops: list[str] = []
-                    raw_payload = current.submission.raw_payload or {}
+                    self.toxic_denoms: list[str] = []
+                    self.toxic_ops: list[str] = []
+                    self.raw_payload = self.current.submission.raw_payload or {}
                     try:
                         from brain_research.application.evaluator import (
                             CorrelationFeedbackParser,
                         )
 
-                        fb = CorrelationFeedbackParser.parse_submit_response(
-                            alpha_id=corr_id or "unknown",
+                        self.fb = CorrelationFeedbackParser.parse_submit_response(
+                            alpha_id=self.corr_id or "unknown",
                             status_code=403,
-                            response_json=raw_payload,
-                            expression=c_expr,
+                            response_json=self.raw_payload,
+                            expression=self.c_expr,
                         )
-                        if fb is not None:
-                            if fb.max_correlation > 0:
-                                corr_val = max(corr_val, fb.max_correlation)
-                            toxic_denoms = fb.detected_toxic_denominators
-                            toxic_ops = fb.detected_toxic_operators
-                            if fb.correlated_records and not corr_id:
-                                corr_id = fb.correlated_records[0].target_alpha_id
+                        if self.fb is not None:
+                            if self.fb.max_correlation > 0:
+                                self.corr_val = max(
+                                    self.corr_val, self.fb.max_correlation
+                                )
+                            self.toxic_denoms = self.fb.detected_toxic_denominators
+                            self.toxic_ops = self.fb.detected_toxic_operators
+                            if self.fb.correlated_records and not self.corr_id:
+                                self.corr_id = self.fb.correlated_records[
+                                    0
+                                ].target_alpha_id
                     except Exception:
                         logger.debug("Suppressed exception in node()", exc_info=True)
                         pass
 
-                    memory.record_actual_correlation(
-                        expression=c_expr,
-                        max_correlation=corr_val,
-                        correlated_alpha_id=corr_id,
-                        fingerprint=c_fp,
-                        toxic_denominators=toxic_denoms,
-                        toxic_operators=toxic_ops,
+                    self.memory.record_actual_correlation(
+                        expression=self.c_expr,
+                        max_correlation=self.corr_val,
+                        correlated_alpha_id=self.corr_id,
+                        fingerprint=self.c_fp,
+                        toxic_denominators=self.toxic_denoms,
+                        toxic_operators=self.toxic_ops,
                     )
 
-        cand_status = current.candidate.status if current.candidate else None
-        sim_status = current.simulation.status if current.simulation else None
-        is_cand_done = cand_status in {
+    def _decide_finish_without_submission(self) -> None:
+        """Decide whether the run finishes without a submission."""
+        self.cand_status = (
+            self.current.candidate.status if self.current.candidate else None
+        )
+        self.sim_status = (
+            self.current.simulation.status if self.current.simulation else None
+        )
+        self.is_cand_done = self.cand_status in {
             CandidateStatus.BLOCKED,
             CandidateStatus.DUPLICATE,
             CandidateStatus.EVALUATED,
             CandidateStatus.REJECTED_EARLY,
             CandidateStatus.REJECTED_PREFLIGHT,
-        } or sim_status in {
+        } or self.sim_status in {
             ExternalOperationStatus.FAILED,
             ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
             "FAILED",
             "UNKNOWN_EXTERNAL_RESULT",
         }
-        decision_value = (
-            current.research_decision.value
-            if isinstance(current.research_decision, ExperimentDecision)
-            else current.research_decision
+        self.decision_value = (
+            self.current.research_decision.value
+            if isinstance(self.current.research_decision, ExperimentDecision)
+            else self.current.research_decision
         )
-        can_finish_without_submission = (
-            not restored
-            and (is_cand_done or current.candidate is None)
-            and not current.candidate_queue
-            and not current.next_candidate_queued
+        self.can_finish_without_submission = (
+            not self.restored
+            and (self.is_cand_done or self.current.candidate is None)
+            and not self.current.candidate_queue
+            and not self.current.next_candidate_queued
             and (
                 (
-                    not current.hypothesis_queue
-                    and (exps_count >= max_exps or _run_budget_expired(current))
+                    not self.current.hypothesis_queue
+                    and (
+                        self.exps_count >= self.max_exps
+                        or _run_budget_expired(self.current)
+                    )
                 )
-                or decision_value
+                or self.decision_value
                 in {
                     ExperimentDecision.PROMOTE.value,
                     ExperimentDecision.PORTFOLIO_TEST.value,
@@ -1032,45 +1125,47 @@ def _persist_memory(
                 }
             )
             and (
-                current.submission is None
-                or current.submission.status != SubmissionStatus.SUCCEEDED
+                self.current.submission is None
+                or self.current.submission.status != SubmissionStatus.SUCCEEDED
             )
             # Fixture workflows are used to exercise queue/routing behavior;
             # keep their final graph state exploratory so callers can inspect
             # the evaluated candidate instead of treating the adapter stub as
             # a completed production run.
-            and current.adapter_mode != "fixture"
+            and self.current.adapter_mode != "fixture"
         )
-        if can_finish_without_submission:
-            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
+        if self.can_finish_without_submission:
+            self.status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
 
-        output = _with_event(
-            current, "persist_memory", "MEMORY_PERSISTED", status=status.value
+    def _start_persist_output(self) -> None:
+        """Start the persisted output and restored candidate payload."""
+        self.output = _with_event(
+            self.current, "persist_memory", "MEMORY_PERSISTED", status=self.status.value
         )
-        output["status"] = status.value
-        output["research_memory"] = memory.model_dump(mode="json")
-        if restored and current.candidate is not None:
-            output.update(
+        self.output["status"] = self.status.value
+        self.output["research_memory"] = self.memory.model_dump(mode="json")
+        if self.restored and self.current.candidate is not None:
+            self.output.update(
                 {
                     "status": RunStatus.RUNNING.value,
                     "graph_status": RunStatus.RUNNING.value,
-                    "candidate": current.candidate.model_dump(mode="json"),
-                    "candidate_id": current.candidate.candidate_id,
+                    "candidate": self.current.candidate.model_dump(mode="json"),
+                    "candidate_id": self.current.candidate.candidate_id,
                     "candidate_batch": [],
                     "candidate_queue": [
-                        c.model_dump(mode="json") for c in current.candidate_queue
+                        c.model_dump(mode="json") for c in self.current.candidate_queue
                     ],
                     "next_candidate_queued": False,
-                    "simulation": current.simulation.model_dump(mode="json")
-                    if current.simulation is not None
+                    "simulation": self.current.simulation.model_dump(mode="json")
+                    if self.current.simulation is not None
                     else cast(Any, None),
-                    "evaluation": current.evaluation.model_dump(mode="json")
-                    if current.evaluation is not None
+                    "evaluation": self.current.evaluation.model_dump(mode="json")
+                    if self.current.evaluation is not None
                     else cast(Any, None),
-                    "current_experiment": current.current_experiment.model_dump(
+                    "current_experiment": self.current.current_experiment.model_dump(
                         mode="json"
                     )
-                    if current.current_experiment is not None
+                    if self.current.current_experiment is not None
                     else None,
                     "optimization_report": None,
                     "robustness_report": None,
@@ -1081,8 +1176,11 @@ def _persist_memory(
                     "research_decision_reason": _RESTORED_BACKLOG_REASON,
                 }
             )
-        if _recovered_queued_hypothesis:
-            output.update(
+
+    def _apply_decision_flags(self) -> None:
+        """Carry the research decision and hard-stop flags into the output."""
+        if self._recovered_queued_hypothesis:
+            self.output.update(
                 {
                     "graph_status": RunStatus.RUNNING.value,
                     "current_hypothesis": None,
@@ -1095,16 +1193,16 @@ def _persist_memory(
                 }
             )
         # Remediation BUG-04: Preserve research_decision for downstream routing and history
-        if current.research_decision is not None:
-            output["research_decision"] = (
-                current.research_decision.value
-                if isinstance(current.research_decision, ExperimentDecision)
-                else str(current.research_decision)
+        if self.current.research_decision is not None:
+            self.output["research_decision"] = (
+                self.current.research_decision.value
+                if isinstance(self.current.research_decision, ExperimentDecision)
+                else str(self.current.research_decision)
             )
         else:
-            output["research_decision"] = None
+            self.output["research_decision"] = None
 
-        hard_system_stops = {
+        self.hard_system_stops = {
             RunStatus.PAUSED.value,
             RunStatus.BLOCKED.value,
             RunStatus.RATE_LIMITED.value,
@@ -1114,102 +1212,95 @@ def _persist_memory(
         # Danh sách experiments chỉ được cập nhật bởi node evaluate_candidate khi mô phỏng hoàn tất.
 
         # Remediation BUG-02: Check budget exhausted status
-        final_exps = current.experiments
-        final_exps_count = len(final_exps)
-        final_budget_exhausted = (
-            (final_exps_count >= max_exps)
-            or _run_budget_expired(current)
-            or (current.consecutive_duplicates >= 5)
+        self.final_exps = self.current.experiments
+        self.final_exps_count = len(self.final_exps)
+        self.final_budget_exhausted = (
+            (self.final_exps_count >= self.max_exps)
+            or _run_budget_expired(self.current)
+            or (self.current.consecutive_duplicates >= 5)
         )
 
+    def _advance_candidate_queue(self) -> None:
+        """Advance to the next queued candidate when the current one is done."""
         if (
-            is_cand_done
-            and not restored
-            and not current.next_candidate_queued
-            and current.candidate_queue
-            and status.value not in hard_system_stops
-            and status != RunStatus.COMPLETED_WITHOUT_SUBMISSION
-            and status.value != RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-            and not final_budget_exhausted
+            self.is_cand_done
+            and not self.restored
+            and not self.current.next_candidate_queued
+            and self.current.candidate_queue
+            and self.status.value not in self.hard_system_stops
+            and self.status != RunStatus.COMPLETED_WITHOUT_SUBMISSION
+            and self.status.value != RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
+            and not self.final_budget_exhausted
         ):
-            next_cand = current.candidate_queue[0]
-            remaining_queue = current.candidate_queue[1:]
-            status = RunStatus.RUNNING
-            output.update(
+            self.next_cand = self.current.candidate_queue[0]
+            self.remaining_queue = self.current.candidate_queue[1:]
+            self.status = RunStatus.RUNNING
+            self.output.update(
                 {
                     "status": RunStatus.RUNNING.value,
                     "graph_status": RunStatus.RUNNING.value,
-                    "candidate": next_cand.model_dump(mode="json"),
-                    "candidate_id": next_cand.candidate_id,
+                    "candidate": self.next_cand.model_dump(mode="json"),
+                    "candidate_id": self.next_cand.candidate_id,
                     "candidate_batch": [],
                     "candidate_queue": [
-                        c.model_dump(mode="json") for c in remaining_queue
+                        c.model_dump(mode="json") for c in self.remaining_queue
                     ],
                     "next_candidate_queued": True,
                     "simulation": cast(Any, None),
                     "evaluation": cast(Any, None),
                     "submission_request": cast(Any, None),
                     "failure_context": (
-                        current.failure_context.model_dump(mode="json")
-                        if current.failure_context is not None
+                        self.current.failure_context.model_dump(mode="json")
+                        if self.current.failure_context is not None
                         else None
                     ),
-                    "reflection_directives": list(current.reflection_directives or []),
-                    "diagnostic_culprits": list(current.diagnostic_culprits or []),
+                    "reflection_directives": list(
+                        self.current.reflection_directives or []
+                    ),
+                    "diagnostic_culprits": list(self.current.diagnostic_culprits or []),
                 }
             )
 
-        # Remediation BUG-02: Terminal State Guard at end of persist_memory
-        if not restored and (
-            final_budget_exhausted or status == RunStatus.COMPLETED_WITHOUT_SUBMISSION
-        ):
-            status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
-            output["status"] = status.value
-            output["graph_status"] = status.value
-            output["next_candidate_queued"] = False
-            terminal_reason = (
-                "DUPLICATE_CIRCUIT_BREAKER"
-                if current.consecutive_duplicates >= 5
-                else "COMPLETED_WITHOUT_SUBMISSION"
-            )
-            output["terminal_summary"] = make_terminal_summary(
-                current,
-                terminal_gate="persist_memory",
-                terminal_reason=terminal_reason,
-                submission_attempted=False,
-                submission_status="NOT_SUBMITTED",
-            ).model_dump(mode="json")
-
-        if persist is not None:
-            persisted_state = current.to_state()
-            persisted_state.update(output)
+    def _save_checkpoint(self) -> None:
+        """Persist the run state through the checkpoint callback."""
+        if self.persist is not None:
+            self.persisted_state = self.current.to_state()
+            self.persisted_state.update(self.output)
             with LangfuseTracer.trace_span(
                 "db:checkpoint_save",
                 input_data={
-                    "run_id": current.run_id,
-                    "iteration_id": current.iteration_id,
-                    "status": status.value,
-                    "experiment_count": len(current.experiments),
-                    "finding_count": len(current.findings),
+                    "run_id": self.current.run_id,
+                    "iteration_id": self.current.iteration_id,
+                    "status": self.status.value,
+                    "experiment_count": len(self.current.experiments),
+                    "finding_count": len(self.current.findings),
                 },
                 metadata={
-                    "run_id": current.run_id,
-                    "iteration_id": current.iteration_id,
+                    "run_id": self.current.run_id,
+                    "iteration_id": self.current.iteration_id,
                 },
-            ) as checkpoint_obs:
-                persist(GraphStateModel.from_state(persisted_state))
-                if checkpoint_obs is not None and hasattr(checkpoint_obs, "update"):
+            ) as self.checkpoint_obs:
+                self.persist(GraphStateModel.from_state(self.persisted_state))
+                if self.checkpoint_obs is not None and hasattr(
+                    self.checkpoint_obs, "update"
+                ):
                     try:
-                        checkpoint_obs.update(
+                        self.checkpoint_obs.update(
                             output={
                                 "persisted": True,
-                                "status": status.value,
-                                "experiment_count": len(current.experiments),
+                                "status": self.status.value,
+                                "experiment_count": len(self.current.experiments),
                             }
                         )
                     except Exception:
                         logger.debug("Suppressed exception in node()", exc_info=True)
                         pass
-        return output
+
+
+def _persist_memory(
+    persist: PersistCallback | None,
+) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        return _PersistMemoryStage(persist).run(state)
 
     return node
