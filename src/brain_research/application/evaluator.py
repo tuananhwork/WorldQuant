@@ -541,6 +541,37 @@ class LocalCorrelationProxy:
         return self.compute_max_correlation(candidate_pnl) <= eff_threshold
 
 
+def _read_simulation_fields(sim_result: Any) -> tuple[Any, ...]:
+    """Metrics, provenance and holdout fields from a dict- or object-shaped simulation."""
+    if isinstance(sim_result, dict):
+        return (
+            sim_result.get("metrics", {}) or sim_result,
+            sim_result.get("metric_sets"),
+            sim_result.get("metrics_source"),
+            sim_result.get("quality_grade"),
+            sim_result.get("checks", []),
+            sim_result.get("provenance"),
+            sim_result.get("fitness_mode"),
+            sim_result.get("train_dataset_id"),
+            sim_result.get("test_dataset_id"),
+            sim_result.get("execution_mode"),
+            bool(sim_result.get("holdout_is_derived", False)),
+        )
+    return (
+        getattr(sim_result, "metrics", {}) or {},
+        getattr(sim_result, "metric_sets", None),
+        getattr(sim_result, "metrics_source", None),
+        getattr(sim_result, "quality_grade", None),
+        getattr(sim_result, "checks", []) or [],
+        getattr(sim_result, "provenance", None),
+        getattr(sim_result, "fitness_mode", None),
+        getattr(sim_result, "train_dataset_id", None),
+        getattr(sim_result, "test_dataset_id", None),
+        getattr(sim_result, "execution_mode", None),
+        bool(getattr(sim_result, "holdout_is_derived", False)),
+    )
+
+
 class Evaluator:
     """Evaluator service for Alpha candidates, integrating Sub-Universe Stabilization Engine.
 
@@ -582,30 +613,19 @@ class Evaluator:
 
         risk_summary = detect_sub_universe_risk(sim_result)
 
-        if isinstance(sim_result, dict):
-            metrics = sim_result.get("metrics", {}) or sim_result
-            metric_sets = sim_result.get("metric_sets")
-            metrics_source = sim_result.get("metrics_source")
-            quality_grade = sim_result.get("quality_grade")
-            checks = sim_result.get("checks", [])
-            provenance = sim_result.get("provenance")
-            fitness_mode = sim_result.get("fitness_mode")
-            train_dataset_id = sim_result.get("train_dataset_id")
-            test_dataset_id = sim_result.get("test_dataset_id")
-            execution_mode = sim_result.get("execution_mode")
-            holdout_is_derived = bool(sim_result.get("holdout_is_derived", False))
-        else:
-            metrics = getattr(sim_result, "metrics", {}) or {}
-            metric_sets = getattr(sim_result, "metric_sets", None)
-            metrics_source = getattr(sim_result, "metrics_source", None)
-            quality_grade = getattr(sim_result, "quality_grade", None)
-            checks = getattr(sim_result, "checks", []) or []
-            provenance = getattr(sim_result, "provenance", None)
-            fitness_mode = getattr(sim_result, "fitness_mode", None)
-            train_dataset_id = getattr(sim_result, "train_dataset_id", None)
-            test_dataset_id = getattr(sim_result, "test_dataset_id", None)
-            execution_mode = getattr(sim_result, "execution_mode", None)
-            holdout_is_derived = bool(getattr(sim_result, "holdout_is_derived", False))
+        (
+            metrics,
+            metric_sets,
+            metrics_source,
+            quality_grade,
+            checks,
+            provenance,
+            fitness_mode,
+            train_dataset_id,
+            test_dataset_id,
+            execution_mode,
+            holdout_is_derived,
+        ) = _read_simulation_fields(sim_result)
 
         # Explicitly simulated fixtures may use the compatibility view for
         # exploration. Missing, unfamiliar, or external execution provenance
