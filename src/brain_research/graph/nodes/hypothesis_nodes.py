@@ -931,84 +931,7 @@ class _HypothesisStage:
                 update={"research_packet": self.updated_packet}
             )
         else:
-            self.statement = self.current_packet.hypothesis
-            self.hyp_id = (
-                f"hyp-{hashlib.sha256(self.statement.encode()).hexdigest()[:12]}"
-            )
-            self.raw_fallback_intents = list(
-                self.current_packet.target_intents or self.current_packet.conditioning
-            )
-            if not self.raw_fallback_intents:
-                self.raw_fallback_intents = list(
-                    getattr(self.current_packet, "target_field_keywords", []) or []
-                )
-            self.fallback_intents = _fallback_intents_for_packet(
-                self.current.catalog,
-                self.raw_fallback_intents,
-            )
-            self.fallback_claim = _fallback_packet_claim(self.current_packet)
-            self.claim_ids_set = {
-                claim.claim_id for claim in self.current_packet.claims
-            }
-            self.fallback_claim_ids = [
-                claim_id
-                for claim_id in self.current_packet.supporting_claim_ids
-                if claim_id in self.claim_ids_set
-            ] or [self.fallback_claim.claim_id]
-            self.target_cats = list(
-                getattr(self.current_packet, "target_categories", []) or []
-            )
-            self.target_kws = list(
-                getattr(self.current_packet, "target_field_keywords", []) or []
-            )
-            if self.valid_catalog_categories:
-                self.target_cats = _retain_supported_target_categories(
-                    self.target_cats, self.valid_catalog_categories
-                )
-            self.hyp = ResearchHypothesis(
-                hypothesis_id=self.hyp_id,
-                packet_id=self.current_packet.packet_id,
-                goal_id=self.goal.goal_id,
-                title=self.statement[:60],
-                statement=self.statement,
-                status=(
-                    HypothesisStatus.ACTIVE
-                    if self.current_packet.has_falsifiable_contract
-                    and self.current_packet.sufficient_for_promotion
-                    and self.llm_formulation_succeeded
-                    else HypothesisStatus.EXPLORATION_ONLY
-                ),
-                mechanism=self.current_packet.mechanism,
-                expected_direction=self.current_packet.expected_direction,
-                horizon=self.current_packet.horizon,
-                conditioning=list(self.current_packet.conditioning),
-                falsification_criteria=list(self.current_packet.falsification_criteria),
-                provenance_refs=list(self.current_packet.provenance_refs),
-                target_categories=self.target_cats,
-                target_field_keywords=self.target_kws,
-                supporting_claim_ids=self.fallback_claim_ids,
-                target_intents=self.fallback_intents,
-                lineage_id=self.hyp_id,
-                context_snapshot_hash=self.hypothesis_context_hash,
-                tags=["initial_hypothesis"],
-            )
-            if self.allocation_contract:
-                self.hyp = _align_hypothesis_to_allocation(
-                    self.hyp,
-                    catalog=self.current.catalog,
-                    allocation=self.allocation_contract,
-                )
-                self.target_cats = list(self.hyp.target_categories)
-                self.target_kws = list(self.hyp.target_field_keywords)
-                self.fallback_intents = list(self.hyp.target_intents)
-            self.updated_packet = self.current_packet.model_copy(
-                update={
-                    "target_categories": self.target_cats[:16],
-                    "target_field_keywords": self.target_kws[:32],
-                    "supporting_claim_ids": self.fallback_claim_ids,
-                    "target_intents": self.fallback_intents,
-                }
-            )
+            self._derive_packet_hypothesis()
 
     def _build_pivot_context(self) -> None:
         """Summarise the previous hypothesis and the catalog-backed intents."""
@@ -1118,59 +1041,7 @@ class _HypothesisStage:
                 else str(self.current.failure_context)
             )
             self.diag_feedback_lines.append(f"- Failure Context: {self.fc_val}")
-        if self.current.excluded_field_names:
-            self.diag_feedback_lines.append(
-                f"- Excluded Fields: {', '.join(str(f) for f in self.current.excluded_field_names)}"
-            )
-        self.diag_feedback_str = (
-            ("\n" + "\n".join(self.diag_feedback_lines))
-            if self.diag_feedback_lines
-            else ""
-        )
-
-        self.claims_context = ""
-        if self.current_packet and self.current_packet.claims:
-            self.rendered_claims = []
-            for self.claim_item in self.current_packet.claims[:5]:
-                self.c_id = (
-                    getattr(self.claim_item, "claim_id", "")
-                    or getattr(self.claim_item, "id", "")
-                    or "claim"
-                )
-                self.c_text = (
-                    getattr(self.claim_item, "text", "")
-                    or getattr(self.claim_item, "statement", "")
-                    or ""
-                )
-                if self.c_text:
-                    self.rendered_claims.append(f"- [{self.c_id}] {self.c_text}")
-            if self.rendered_claims:
-                self.claims_context = (
-                    "ACADEMIC / EXTERNAL RESEARCH CLAIMS:\n"
-                    + "\n".join(self.rendered_claims)
-                    + "\n\n"
-                )
-        elif self.current_packet and getattr(self.current_packet, "summary", None):
-            self.claims_context = (
-                f"RESEARCH SUMMARY: {getattr(self.current_packet, 'summary', '')}\n\n"
-            )
-
-        self.user_prompt = (
-            f"Target Universe: {self.prompt_target_univ} ({self.prompt_target_reg})\n"
-            f"{self.claims_context}"
-            f"{self.allocation_context}"
-            f"{self.policy_context}\n"
-            f"{self.historical_memory_context}"
-            f"Available Platform Categories: {', '.join(self.prompt_catalog_categories)}\n\n"
-            f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
-            f"- Statement: {_clean_boundary_truncate(self.prev_statement, 400)}\n"
-            f"- Mechanism: {_clean_boundary_truncate(self.prev_mechanism, 400)}\n"
-            f"- Falsification Criteria: {self.prev_criteria_str}"
-            f"{self.diag_feedback_str}\n\n"
-            f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
-            f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism that resolves prior failure modes "
-            f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets across the available platform categories).\n\n"
-        )
+        self._finish_pivot_prompts()
 
     def _call_pivot_llm(self) -> None:
         """Call the LLM for a pivot hypothesis and enqueue extra formulations."""
@@ -1223,63 +1094,7 @@ class _HypothesisStage:
                 logger.warning("LLM hypothesis pivot proposal rejected: %s", exc)
                 self.pivot_formulation = None
 
-        for self.extra_f in self.extra_formulations:
-            try:
-                self.extra_f = _ensure_horizon_change_reason(
-                    self.extra_f, self.current_packet
-                )
-                self.norm_extra = normalize_hypothesis_formulation(
-                    self.extra_f,
-                    build_evidence_dossier(self.current_packet),
-                    target_universe=self.prompt_target_univ,
-                )
-                self.norm_extra = _reconcile_formulation_intents(
-                    self.norm_extra, self.current.catalog
-                )
-                self.extra_h, self._ = _build_hypothesis_from_formulation(
-                    self.norm_extra,
-                    goal_id=self.goal.goal_id,
-                    packet=self.current_packet,
-                    tags=["llm_formulated_hypothesis"],
-                    policy=self.current.evaluation_policy or self.current.policy,
-                    valid_categories=self.valid_catalog_categories,
-                    allow_active=self.current_packet.sufficient_for_promotion,
-                )
-                self.extra_hypotheses_to_enqueue.append(
-                    self.extra_h.model_dump(mode="json")
-                )
-            except Exception as exc:
-                logger.warning("Failed to process extra LLM formulation: %s", exc)
-
-        if self.pivot_formulation is not None:
-            self.next_hyp, self.updated_packet = _build_hypothesis_from_formulation(
-                self.pivot_formulation,
-                goal_id=self.goal.goal_id,
-                packet=self.current_packet,
-                tags=[
-                    "llm_formulated_hypothesis",
-                    *(
-                        ["llm_pivoted_hypothesis"]
-                        if self.is_pivot
-                        else ["initial_hypothesis"]
-                    ),
-                    *(
-                        ["autonomous_opportunity"]
-                        if self.current.research_allocation
-                        and self.current.research_allocation.action
-                        == ResearchAction.EXPLORE_NEW_HYPOTHESIS
-                        else []
-                    ),
-                ],
-                policy=self.current.evaluation_policy or self.current.policy,
-                valid_categories=self.valid_catalog_categories,
-                allow_active=self.current_packet.sufficient_for_promotion,
-            )
-            self.llm_formulation_succeeded = True
-            self.current_packet = self.updated_packet
-            self.current = self.current.model_copy(
-                update={"research_packet": self.updated_packet}
-            )
+        self._adopt_pivot_formulations()
 
     def _dequeue_or_prepare_fallback(self) -> None:
         """Pop a queued hypothesis or prepare packet targets for the fallback."""
@@ -1344,61 +1159,7 @@ class _HypothesisStage:
                         f"{self.sanitized_stmt} (Orthogonal variant {len(self.current.hypotheses) + 1} "
                         "addressing cross-sectional concentration)"
                     )
-            self.hyp_id = f"hyp-{hashlib.sha256(f'{self.sanitized_stmt}-{len(self.current.hypotheses)}'.encode()).hexdigest()[:12]}"
-            self.raw_fallback_intents = list(
-                self.current_packet.target_intents or self.current_packet.conditioning
-            )
-            if not self.raw_fallback_intents:
-                self.raw_fallback_intents = list(
-                    getattr(self.current_packet, "target_field_keywords", []) or []
-                )
-            self.fallback_intents = _fallback_intents_for_packet(
-                self.current.catalog,
-                self.raw_fallback_intents,
-            )
-            self.claim_ids_set = {
-                claim.claim_id for claim in self.current_packet.claims
-            }
-            self.fallback_claim_ids = [
-                claim_id
-                for claim_id in self.current_packet.supporting_claim_ids
-                if claim_id in self.claim_ids_set
-            ]
-            if not self.fallback_claim_ids:
-                if self.fallback_claim:
-                    self.fallback_claim_ids = [self.fallback_claim.claim_id]
-                elif self.current_packet.claims:
-                    self.fallback_claim_ids = [self.current_packet.claims[0].claim_id]
-                else:
-                    self.fallback_claim_ids = list(
-                        self.current_packet.supporting_claim_ids
-                    )
-            self.next_hyp = ResearchHypothesis(
-                hypothesis_id=self.hyp_id,
-                packet_id=self.current_packet.packet_id,
-                goal_id=self.goal.goal_id,
-                title=self.sanitized_title,
-                statement=self.sanitized_stmt,
-                status=(
-                    HypothesisStatus.ACTIVE
-                    if self.current_packet.has_falsifiable_contract
-                    else HypothesisStatus.EXPLORATION_ONLY
-                ),
-                lineage_id=self.hyp_id,
-                context_snapshot_hash=self.hypothesis_context_hash,
-                mechanism=self.current_packet.mechanism,
-                expected_direction=self.current_packet.expected_direction,
-                horizon=self.current_packet.horizon,
-                conditioning=list(self.current_packet.conditioning),
-                falsification_criteria=list(self.current_packet.falsification_criteria),
-                provenance_refs=list(self.current_packet.provenance_refs),
-                target_categories=self.target_cats_source,
-                target_field_keywords=self.target_kws_source,
-                target_data_descriptions=self.target_descs_source,
-                supporting_claim_ids=self.fallback_claim_ids,
-                target_intents=self.fallback_intents[:8],
-                tags=["pivoted_hypothesis"],
-            )
+            self._derive_fallback_pivot_hypothesis()
         else:
             self.hyp_cats = list(
                 getattr(self.next_hyp, "target_categories", [])
@@ -1973,6 +1734,253 @@ class _HypothesisStage:
                 }
             )
         return self.output
+
+    def _finish_pivot_prompts(self) -> None:
+        """Second half of _build_pivot_prompts."""
+        if self.current.excluded_field_names:
+            self.diag_feedback_lines.append(
+                f"- Excluded Fields: {', '.join(str(f) for f in self.current.excluded_field_names)}"
+            )
+        self.diag_feedback_str = (
+            ("\n" + "\n".join(self.diag_feedback_lines))
+            if self.diag_feedback_lines
+            else ""
+        )
+
+        self.claims_context = ""
+        if self.current_packet and self.current_packet.claims:
+            self.rendered_claims = []
+            for self.claim_item in self.current_packet.claims[:5]:
+                self.c_id = (
+                    getattr(self.claim_item, "claim_id", "")
+                    or getattr(self.claim_item, "id", "")
+                    or "claim"
+                )
+                self.c_text = (
+                    getattr(self.claim_item, "text", "")
+                    or getattr(self.claim_item, "statement", "")
+                    or ""
+                )
+                if self.c_text:
+                    self.rendered_claims.append(f"- [{self.c_id}] {self.c_text}")
+            if self.rendered_claims:
+                self.claims_context = (
+                    "ACADEMIC / EXTERNAL RESEARCH CLAIMS:\n"
+                    + "\n".join(self.rendered_claims)
+                    + "\n\n"
+                )
+        elif self.current_packet and getattr(self.current_packet, "summary", None):
+            self.claims_context = (
+                f"RESEARCH SUMMARY: {getattr(self.current_packet, 'summary', '')}\n\n"
+            )
+
+        self.user_prompt = (
+            f"Target Universe: {self.prompt_target_univ} ({self.prompt_target_reg})\n"
+            f"{self.claims_context}"
+            f"{self.allocation_context}"
+            f"{self.policy_context}\n"
+            f"{self.historical_memory_context}"
+            f"Available Platform Categories: {', '.join(self.prompt_catalog_categories)}\n\n"
+            f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
+            f"- Statement: {_clean_boundary_truncate(self.prev_statement, 400)}\n"
+            f"- Mechanism: {_clean_boundary_truncate(self.prev_mechanism, 400)}\n"
+            f"- Falsification Criteria: {self.prev_criteria_str}"
+            f"{self.diag_feedback_str}\n\n"
+            f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
+            f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism that resolves prior failure modes "
+            f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets across the available platform categories).\n\n"
+        )
+
+    def _adopt_pivot_formulations(self) -> None:
+        """Second half of _call_pivot_llm."""
+        for self.extra_f in self.extra_formulations:
+            try:
+                self.extra_f = _ensure_horizon_change_reason(
+                    self.extra_f, self.current_packet
+                )
+                self.norm_extra = normalize_hypothesis_formulation(
+                    self.extra_f,
+                    build_evidence_dossier(self.current_packet),
+                    target_universe=self.prompt_target_univ,
+                )
+                self.norm_extra = _reconcile_formulation_intents(
+                    self.norm_extra, self.current.catalog
+                )
+                self.extra_h, self._ = _build_hypothesis_from_formulation(
+                    self.norm_extra,
+                    goal_id=self.goal.goal_id,
+                    packet=self.current_packet,
+                    tags=["llm_formulated_hypothesis"],
+                    policy=self.current.evaluation_policy or self.current.policy,
+                    valid_categories=self.valid_catalog_categories,
+                    allow_active=self.current_packet.sufficient_for_promotion,
+                )
+                self.extra_hypotheses_to_enqueue.append(
+                    self.extra_h.model_dump(mode="json")
+                )
+            except Exception as exc:
+                logger.warning("Failed to process extra LLM formulation: %s", exc)
+
+        if self.pivot_formulation is not None:
+            self.next_hyp, self.updated_packet = _build_hypothesis_from_formulation(
+                self.pivot_formulation,
+                goal_id=self.goal.goal_id,
+                packet=self.current_packet,
+                tags=[
+                    "llm_formulated_hypothesis",
+                    *(
+                        ["llm_pivoted_hypothesis"]
+                        if self.is_pivot
+                        else ["initial_hypothesis"]
+                    ),
+                    *(
+                        ["autonomous_opportunity"]
+                        if self.current.research_allocation
+                        and self.current.research_allocation.action
+                        == ResearchAction.EXPLORE_NEW_HYPOTHESIS
+                        else []
+                    ),
+                ],
+                policy=self.current.evaluation_policy or self.current.policy,
+                valid_categories=self.valid_catalog_categories,
+                allow_active=self.current_packet.sufficient_for_promotion,
+            )
+            self.llm_formulation_succeeded = True
+            self.current_packet = self.updated_packet
+            self.current = self.current.model_copy(
+                update={"research_packet": self.updated_packet}
+            )
+
+    def _derive_fallback_pivot_hypothesis(self) -> None:
+        """Create a ResearchHypothesis from the packet for the fallback pivot."""
+        self.hyp_id = f"hyp-{hashlib.sha256(f'{self.sanitized_stmt}-{len(self.current.hypotheses)}'.encode()).hexdigest()[:12]}"
+        self.raw_fallback_intents = list(
+            self.current_packet.target_intents or self.current_packet.conditioning
+        )
+        if not self.raw_fallback_intents:
+            self.raw_fallback_intents = list(
+                getattr(self.current_packet, "target_field_keywords", []) or []
+            )
+        self.fallback_intents = _fallback_intents_for_packet(
+            self.current.catalog,
+            self.raw_fallback_intents,
+        )
+        self.claim_ids_set = {claim.claim_id for claim in self.current_packet.claims}
+        self.fallback_claim_ids = [
+            claim_id
+            for claim_id in self.current_packet.supporting_claim_ids
+            if claim_id in self.claim_ids_set
+        ]
+        if not self.fallback_claim_ids:
+            if self.fallback_claim:
+                self.fallback_claim_ids = [self.fallback_claim.claim_id]
+            elif self.current_packet.claims:
+                self.fallback_claim_ids = [self.current_packet.claims[0].claim_id]
+            else:
+                self.fallback_claim_ids = list(self.current_packet.supporting_claim_ids)
+        self.next_hyp = ResearchHypothesis(
+            hypothesis_id=self.hyp_id,
+            packet_id=self.current_packet.packet_id,
+            goal_id=self.goal.goal_id,
+            title=self.sanitized_title,
+            statement=self.sanitized_stmt,
+            status=(
+                HypothesisStatus.ACTIVE
+                if self.current_packet.has_falsifiable_contract
+                else HypothesisStatus.EXPLORATION_ONLY
+            ),
+            lineage_id=self.hyp_id,
+            context_snapshot_hash=self.hypothesis_context_hash,
+            mechanism=self.current_packet.mechanism,
+            expected_direction=self.current_packet.expected_direction,
+            horizon=self.current_packet.horizon,
+            conditioning=list(self.current_packet.conditioning),
+            falsification_criteria=list(self.current_packet.falsification_criteria),
+            provenance_refs=list(self.current_packet.provenance_refs),
+            target_categories=self.target_cats_source,
+            target_field_keywords=self.target_kws_source,
+            target_data_descriptions=self.target_descs_source,
+            supporting_claim_ids=self.fallback_claim_ids,
+            target_intents=self.fallback_intents[:8],
+            tags=["pivoted_hypothesis"],
+        )
+
+    def _derive_packet_hypothesis(self) -> None:
+        """Create a ResearchHypothesis from the packet when the LLM gave none."""
+        self.statement = self.current_packet.hypothesis
+        self.hyp_id = f"hyp-{hashlib.sha256(self.statement.encode()).hexdigest()[:12]}"
+        self.raw_fallback_intents = list(
+            self.current_packet.target_intents or self.current_packet.conditioning
+        )
+        if not self.raw_fallback_intents:
+            self.raw_fallback_intents = list(
+                getattr(self.current_packet, "target_field_keywords", []) or []
+            )
+        self.fallback_intents = _fallback_intents_for_packet(
+            self.current.catalog,
+            self.raw_fallback_intents,
+        )
+        self.fallback_claim = _fallback_packet_claim(self.current_packet)
+        self.claim_ids_set = {claim.claim_id for claim in self.current_packet.claims}
+        self.fallback_claim_ids = [
+            claim_id
+            for claim_id in self.current_packet.supporting_claim_ids
+            if claim_id in self.claim_ids_set
+        ] or [self.fallback_claim.claim_id]
+        self.target_cats = list(
+            getattr(self.current_packet, "target_categories", []) or []
+        )
+        self.target_kws = list(
+            getattr(self.current_packet, "target_field_keywords", []) or []
+        )
+        if self.valid_catalog_categories:
+            self.target_cats = _retain_supported_target_categories(
+                self.target_cats, self.valid_catalog_categories
+            )
+        self.hyp = ResearchHypothesis(
+            hypothesis_id=self.hyp_id,
+            packet_id=self.current_packet.packet_id,
+            goal_id=self.goal.goal_id,
+            title=self.statement[:60],
+            statement=self.statement,
+            status=(
+                HypothesisStatus.ACTIVE
+                if self.current_packet.has_falsifiable_contract
+                and self.current_packet.sufficient_for_promotion
+                and self.llm_formulation_succeeded
+                else HypothesisStatus.EXPLORATION_ONLY
+            ),
+            mechanism=self.current_packet.mechanism,
+            expected_direction=self.current_packet.expected_direction,
+            horizon=self.current_packet.horizon,
+            conditioning=list(self.current_packet.conditioning),
+            falsification_criteria=list(self.current_packet.falsification_criteria),
+            provenance_refs=list(self.current_packet.provenance_refs),
+            target_categories=self.target_cats,
+            target_field_keywords=self.target_kws,
+            supporting_claim_ids=self.fallback_claim_ids,
+            target_intents=self.fallback_intents,
+            lineage_id=self.hyp_id,
+            context_snapshot_hash=self.hypothesis_context_hash,
+            tags=["initial_hypothesis"],
+        )
+        if self.allocation_contract:
+            self.hyp = _align_hypothesis_to_allocation(
+                self.hyp,
+                catalog=self.current.catalog,
+                allocation=self.allocation_contract,
+            )
+            self.target_cats = list(self.hyp.target_categories)
+            self.target_kws = list(self.hyp.target_field_keywords)
+            self.fallback_intents = list(self.hyp.target_intents)
+        self.updated_packet = self.current_packet.model_copy(
+            update={
+                "target_categories": self.target_cats[:16],
+                "target_field_keywords": self.target_kws[:32],
+                "supporting_claim_ids": self.fallback_claim_ids,
+                "target_intents": self.fallback_intents,
+            }
+        )
 
 
 def _hypothesis_agent(
