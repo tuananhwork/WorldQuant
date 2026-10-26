@@ -20,7 +20,7 @@ from brain_research.domain.models import (
     ResearchGoal,
     ResearchPacket,
 )
-from brain_research.graph.autonomous import _hypothesis_agent
+from brain_research.graph.nodes.hypothesis_nodes import _HypothesisStage
 
 
 def test_compact_feedback_severe_negative_drift() -> None:
@@ -121,7 +121,7 @@ def test_compact_feedback_concentrated_weight_data_sparsity() -> None:
 
 def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() -> None:
     """AC-3: System prompt for hypothesis formulation includes dual economic forces directive."""
-    source = inspect.getsource(_hypothesis_agent)
+    source = inspect.getsource(_HypothesisStage)
     assert (
         "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces:"
         in source

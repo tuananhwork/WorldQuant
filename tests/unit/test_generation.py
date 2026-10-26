@@ -49,10 +49,8 @@ from brain_research.domain.models import (
     SimulationResult,
     TransferabilityStatus,
 )
-from brain_research.graph.autonomous import (
-    _hypothesis_agent,
-    build_evaluation_reflection_feedback,
-)
+from brain_research.graph.autonomous import build_evaluation_reflection_feedback
+from brain_research.graph.nodes.hypothesis_nodes import _HypothesisStage
 
 
 def _make_packet(
@@ -759,7 +757,7 @@ def test_build_evaluation_reflection_feedback_neutralized() -> None:
 
 def test_hypothesis_system_prompt_hurdle_language() -> None:
     """Autonomous hypothesis system prompt uses policy-neutral terminology instead of hardcoded numbers."""
-    source = inspect.getsource(_hypothesis_agent)
+    source = inspect.getsource(_HypothesisStage)
     assert "(e.g. Sharpe below hurdle, Turnover above policy limit)" in source
     assert "(e.g. Sharpe < 1.25, Turnover > 0.70)" not in source
 
