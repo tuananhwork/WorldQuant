@@ -236,7 +236,27 @@ class _HypothesisStage:
         self.current_packet: ResearchPacket = self.current.research_packet
         self.extra_hypotheses_to_enqueue: list[dict[str, Any]] = []
 
-        # 1. Hypothesis Queue Consumption: pop head item if queue is non-empty
+        early = self._consume_hypothesis_queue()
+        if early is not None:
+            return early
+
+        self._init_hypothesis_context()
+        self._resolve_scope_and_allocation()
+
+        self._load_memory_findings()
+
+        self._prepare_llm_client()
+
+        self._formulate_hypothesis()
+
+        self._scope_hypothesis_and_packet()
+
+        self._build_canonical_card()
+
+        return self._emit_accepted_output()
+
+    def _consume_hypothesis_queue(self) -> GraphState | None:
+        """Pop the head of the hypothesis queue and adopt it when present. [1. Hypothesis Queue Consumption: pop head item if queue is non-empty]"""
         if self.current.hypothesis_queue:
             self.queue_item = self.current.hypothesis_queue[0]
             self.remaining_queue = [
@@ -572,7 +592,10 @@ class _HypothesisStage:
                         }
                     )
                 return self.output
+        return None
 
+    def _init_hypothesis_context(self) -> None:
+        """Initialise lineage ids and LLM metadata for hypothesis formulation."""
         if isinstance(self.current.research_memory, ResearchMemory):
             self.memory_payload = self.current.research_memory.model_dump(mode="json")
         elif isinstance(self.current.research_memory, dict):
@@ -601,10 +624,9 @@ class _HypothesisStage:
                 getattr(self.current_packet, "source_manifest", []) or []
             )[:10],
         }
-        # A hypothesis is ACTIVE only when the incoming research packet already
-        # carries an explicit, complete falsifiable contract.  Downstream pivot
-        # scaffolding may populate packet fields for exploration, but must not
-        # upgrade an incomplete source contract to ACTIVE.
+
+    def _resolve_scope_and_allocation(self) -> None:
+        """Resolve universe/region, catalog categories and the research allocation contract. [A hypothesis is ACTIVE only when the incoming research packet already carries an explicit, complete falsifiable contract.  Downstream pivot scaffolding may populate packet fields for exploration, but must not upgrade an incomplete source contract to ACTIVE.]"""
         self.packet_contract_complete = self.current_packet.has_falsifiable_contract
         self.target_univ = (
             (
@@ -704,6 +726,8 @@ class _HypothesisStage:
             self.current.research_topic or self.allocation_objective or ""
         )
 
+    def _load_memory_findings(self) -> None:
+        """Load topic-scaffolded findings from research memory into prompt context."""
         self.mem_domain: ResearchMemory | None = None
         if isinstance(self.current.research_memory, ResearchMemory):
             self.mem_domain = self.current.research_memory
@@ -793,6 +817,8 @@ class _HypothesisStage:
             "MANDATE: Exploit proven economic principles from positive seeds while avoiding repeating any falsified mechanisms.\n"
         )
 
+    def _prepare_llm_client(self) -> None:
+        """Resolve the LLM client and allocation/category mismatch signals."""
         self.goal = self.current.research_goal or ResearchGoal(
             goal_id=f"goal-{self.current.run_id}",
             description=f"Autonomous research for '{self.current.research_topic}'",
@@ -837,7 +863,8 @@ class _HypothesisStage:
             and not (set(self.current_categories) & set(self.allocation_categories))
         )
 
-        # If previous hypothesis was abandoned/rejected or new hypothesis requested
+    def _formulate_hypothesis(self) -> None:
+        """Formulate the next hypothesis via pivot or continuation. [If previous hypothesis was abandoned/rejected or new hypothesis requested]"""
         self.is_pivot = (
             self.current.research_decision
             in {
@@ -1743,8 +1770,8 @@ class _HypothesisStage:
                     update={"research_packet": self.updated_packet}
                 )
 
-        # Rebind once more at the branch boundary. This covers model-generated,
-        # proposed, and fallback hypotheses alike, including NEW_HYPOTHESIS loops.
+    def _scope_hypothesis_and_packet(self) -> None:
+        """Scope the hypothesis to the run and rebuild the research packet. [Rebind once more at the branch boundary. This covers model-generated, proposed, and fallback hypotheses alike, including NEW_HYPOTHESIS loops.]"""
         if self.allocation_contract:
             self.hyp = _align_hypothesis_to_allocation(
                 self.hyp,
@@ -1816,10 +1843,8 @@ class _HypothesisStage:
             self.hyp,
         ]
 
-        # v2 canonicalization is additive: legacy packet/hypothesis fields remain
-        # persisted, while every downstream node can now bind to one immutable
-        # card hash.  Source transferability is evaluated here so macro context or
-        # unresolved claims cannot silently become stock-level evidence.
+    def _build_canonical_card(self) -> None:
+        """Build and validate the canonical hypothesis card and source gate. [v2 canonicalization is additive: legacy packet/hypothesis fields remain persisted, while every downstream node can now bind to one immutable card hash.  Source transferability is evaluated here so macro context or unresolved claims cannot silently become stock-level evidence.]"""
         self.card = CanonicalHypothesisCard.from_hypothesis(
             self.hyp,
             packet=self.updated_packet,
@@ -1858,6 +1883,8 @@ class _HypothesisStage:
 
         self.res_mem = dict(self.memory_payload)
 
+    def _emit_accepted_output(self) -> GraphState:
+        """Emit the HYPOTHESIS_ACCEPTED output and optional pending candidate."""
         self.output = _with_event(
             self.current,
             "hypothesis_agent",
