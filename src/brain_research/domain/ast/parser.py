@@ -281,6 +281,42 @@ def _has_outer_matching_parens(expression: str) -> bool:
     return False
 
 
+_ADDITIVE_FUNCTIONS = ("add", "subtract")
+_ADDITIVE_OPS = ("+", "-")
+
+
+def _arithmetic_group(node: ASTNode) -> str | None:
+    """Return 'sum' / 'product' when the node is an add/subtract or multiply form."""
+    if node.kind == "function":
+        if node.value in _ADDITIVE_FUNCTIONS:
+            return "sum"
+        if node.value == "multiply":
+            return "product"
+    elif node.kind == "binary_op":
+        if node.value in _ADDITIVE_OPS:
+            return "sum"
+        if node.value == "*":
+            return "product"
+    return None
+
+
+def _extract_components(node: ASTNode) -> list[str]:
+    """Flatten nested same-group arithmetic combiners into their leaf operands."""
+    is_combiner = (node.kind == "function" and node.value in COMBINER_FUNCTIONS) or (
+        node.kind == "binary_op" and node.value in COMBINER_OPS
+    )
+    if not is_combiner:
+        return [node.to_expr()]
+    group = _arithmetic_group(node)
+    res: list[str] = []
+    for child in node.children:
+        if group is not None and _arithmetic_group(child) == group:
+            res.extend(_extract_components(child))
+        else:
+            res.append(child.to_expr())
+    return res
+
+
 def decompose_signal_components(expression: str) -> list[str]:
     """Decompose complex compound alpha expression into independent sub-signal components.
 
@@ -320,70 +356,7 @@ def decompose_signal_components(expression: str) -> list[str]:
                 continue
         break
 
-    def _extract(node: ASTNode) -> list[str]:
-        if node.kind == "function" and node.value in COMBINER_FUNCTIONS:
-            res: list[str] = []
-            for child in node.children:
-                if (
-                    node.value in ("add", "subtract")
-                    and child.kind == "function"
-                    and child.value in ("add", "subtract")
-                ):
-                    res.extend(_extract(child))
-                elif (
-                    node.value == "multiply"
-                    and child.kind == "function"
-                    and child.value == "multiply"
-                ):
-                    res.extend(_extract(child))
-                elif (
-                    node.value in ("add", "subtract")
-                    and child.kind == "binary_op"
-                    and child.value in ("+", "-")
-                ):
-                    res.extend(_extract(child))
-                elif (
-                    node.value == "multiply"
-                    and child.kind == "binary_op"
-                    and child.value == "*"
-                ):
-                    res.extend(_extract(child))
-                else:
-                    res.append(child.to_expr())
-            return res
-        elif node.kind == "binary_op" and node.value in COMBINER_OPS:
-            res_bin: list[str] = []
-            for child in node.children:
-                if (
-                    node.value in ("+", "-")
-                    and child.kind == "binary_op"
-                    and child.value in ("+", "-")
-                ):
-                    res_bin.extend(_extract(child))
-                elif (
-                    node.value == "*"
-                    and child.kind == "binary_op"
-                    and child.value == "*"
-                ):
-                    res_bin.extend(_extract(child))
-                elif (
-                    node.value in ("+", "-")
-                    and child.kind == "function"
-                    and child.value in ("add", "subtract")
-                ):
-                    res_bin.extend(_extract(child))
-                elif (
-                    node.value == "*"
-                    and child.kind == "function"
-                    and child.value == "multiply"
-                ):
-                    res_bin.extend(_extract(child))
-                else:
-                    res_bin.append(child.to_expr())
-            return res_bin
-        return [node.to_expr()]
-
-    components = _extract(curr)
+    components = _extract_components(curr)
     out = [c.strip() for c in components if c.strip()]
     return out or [clean]
 

@@ -399,6 +399,85 @@ def compute_ast_depth(node: ASTNode) -> int:
     return (1 if is_func else 0) + (max(child_depths) if child_depths else 0)
 
 
+def _node_label(node: ASTNode) -> str:
+    return (getattr(node, "value", "") or getattr(node, "name", "") or "").lower()
+
+
+def _is_call(node: ASTNode) -> bool:
+    return node.kind in ("function", "operator") or node.node_type == "operator"
+
+
+def _rebuilt(node: ASTNode, new_children: list[ASTNode]) -> ASTNode:
+    return ASTNode(
+        kind=node.kind,
+        value=node.value,
+        name=node.name,
+        node_type=node.node_type,
+        children=new_children,
+        args=new_children,
+    )
+
+
+def _prune_double_decay(node: ASTNode, parent_is_decay: bool = False) -> ASTNode:
+    """Collapse an inner ts_decay_linear nested directly under another one."""
+    children = node.children or node.args
+    is_decay = _node_label(node) == "ts_decay_linear" and _is_call(node)
+    if is_decay and parent_is_decay and children:
+        return _prune_double_decay(children[0], parent_is_decay=True)
+    return _rebuilt(
+        node, [_prune_double_decay(c, is_decay or parent_is_decay) for c in children]
+    )
+
+
+def _prune_nested_ranks(node: ASTNode) -> ASTNode:
+    """Collapse rank/group_rank directly wrapping another rank/group_rank."""
+    val = _node_label(node)
+    new_children = [_prune_nested_ranks(c) for c in (node.children or node.args)]
+    if val in ("rank", "group_rank") and _is_call(node) and new_children:
+        inner = new_children[0]
+        inner_children = inner.children or inner.args
+        if _node_label(inner) in ("rank", "group_rank") and inner_children:
+            if val == "group_rank" and len(new_children) >= 2:
+                return ASTNode(
+                    kind="function",
+                    value="group_rank",
+                    children=[inner_children[0], new_children[1]],
+                )
+            return ASTNode(kind="function", value="rank", children=[inner_children[0]])
+    return _rebuilt(node, new_children)
+
+
+def _unwrap_decay_under_neutralize(ast: ASTNode) -> ASTNode:
+    root_children = ast.children or ast.args
+    if _node_label(ast) == "group_neutralize" and root_children:
+        inner = root_children[0]
+        inner_children = inner.children or inner.args
+        if _node_label(inner) == "ts_decay_linear" and inner_children:
+            return ASTNode(
+                kind="function",
+                value="group_neutralize",
+                children=[inner_children[0], *root_children[1:]],
+            )
+    return ast
+
+
+_UNWRAPPABLE_ROOTS = (
+    "group_neutralize",
+    "ts_decay_linear",
+    "rank",
+    "group_scale",
+    "scale",
+)
+
+
+def _unwrap_root(ast: ASTNode, max_depth: int) -> ASTNode:
+    while compute_ast_depth(ast) > max_depth and (ast.children or ast.args):
+        if _node_label(ast) not in _UNWRAPPABLE_ROOTS:
+            break
+        ast = ast.children[0]
+    return ast
+
+
 def auto_prune_ast_depth(expression: str, max_depth: int = 9) -> str:
     """ADR-204: Prune redundant nested wrappers when AST depth exceeds max_depth.
 
@@ -411,111 +490,17 @@ def auto_prune_ast_depth(expression: str, max_depth: int = 9) -> str:
         ast = parse_fast_expr(expression)
     except Exception:
         return expression
-
-    initial_depth = compute_ast_depth(ast)
-    if initial_depth <= max_depth:
+    if compute_ast_depth(ast) <= max_depth:
         return expression
-
-    # Step 1: Simplify double decay (inner ts_decay_linear inside outer ts_decay_linear)
-    def _prune_double_decay(node: ASTNode, parent_is_decay: bool = False) -> ASTNode:
-        val = (getattr(node, "value", "") or getattr(node, "name", "") or "").lower()
-        children = node.children or node.args
-        is_decay = val == "ts_decay_linear" and (
-            node.kind in ("function", "operator") or node.node_type == "operator"
-        )
-
-        if is_decay and parent_is_decay and children:
-            return _prune_double_decay(children[0], parent_is_decay=True)
-
-        new_children = [
-            _prune_double_decay(c, is_decay or parent_is_decay) for c in children
-        ]
-        return ASTNode(
-            kind=node.kind,
-            value=node.value,
-            name=node.name,
-            node_type=node.node_type,
-            children=new_children,
-            args=new_children,
-        )
-
-    ast = _prune_double_decay(ast)
-    if compute_ast_depth(ast) <= max_depth:
-        return ast.to_expr()
-
-    # Step 2: Simplify nested rank/group_rank
-    def _prune_nested_ranks(node: ASTNode) -> ASTNode:
-        val = (getattr(node, "value", "") or getattr(node, "name", "") or "").lower()
-        children = node.children or node.args
-        new_children = [_prune_nested_ranks(c) for c in children]
-
-        if (
-            val in ("rank", "group_rank")
-            and (node.kind in ("function", "operator") or node.node_type == "operator")
-            and new_children
-        ):
-            inner = new_children[0]
-            inner_val = (
-                getattr(inner, "value", "") or getattr(inner, "name", "") or ""
-            ).lower()
-            inner_children = inner.children or inner.args
-            if inner_val in ("rank", "group_rank") and inner_children:
-                if val == "group_rank" and len(new_children) >= 2:
-                    return ASTNode(
-                        kind="function",
-                        value="group_rank",
-                        children=[inner_children[0], new_children[1]],
-                    )
-                return ASTNode(
-                    kind="function", value="rank", children=[inner_children[0]]
-                )
-
-        return ASTNode(
-            kind=node.kind,
-            value=node.value,
-            name=node.name,
-            node_type=node.node_type,
-            children=new_children,
-            args=new_children,
-        )
-
-    ast = _prune_nested_ranks(ast)
-    if compute_ast_depth(ast) <= max_depth:
-        return ast.to_expr()
-
-    # Step 3: If root has outer ts_decay_linear inside group_neutralize, unwrap ts_decay_linear
-    root_val = (getattr(ast, "value", "") or getattr(ast, "name", "") or "").lower()
-    root_children = ast.children or ast.args
-    if root_val == "group_neutralize" and root_children:
-        inner = root_children[0]
-        inner_val = (
-            getattr(inner, "value", "") or getattr(inner, "name", "") or ""
-        ).lower()
-        inner_children = inner.children or inner.args
-        if inner_val == "ts_decay_linear" and inner_children:
-            ast = ASTNode(
-                kind="function",
-                value="group_neutralize",
-                children=[inner_children[0], *root_children[1:]],
-            )
-            if compute_ast_depth(ast) <= max_depth:
-                return ast.to_expr()
-
-    # Step 4: If still exceeds max_depth, unwrap outer root wrapper
-    while compute_ast_depth(ast) > max_depth and (ast.children or ast.args):
-        r_val = (getattr(ast, "value", "") or getattr(ast, "name", "") or "").lower()
-        if r_val in (
-            "group_neutralize",
-            "ts_decay_linear",
-            "rank",
-            "group_scale",
-            "scale",
-        ):
-            ast = ast.children[0]
-        else:
-            break
-
-    return ast.to_expr()
+    for step in (
+        _prune_double_decay,
+        _prune_nested_ranks,
+        _unwrap_decay_under_neutralize,
+    ):
+        ast = step(ast)
+        if compute_ast_depth(ast) <= max_depth:
+            return ast.to_expr()
+    return _unwrap_root(ast, max_depth).to_expr()
 
 
 def auto_align_heterogeneous_quantiles(expression: str) -> str:

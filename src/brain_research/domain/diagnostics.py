@@ -55,44 +55,20 @@ class MathematicalDiagnosticContext(StrictModel):
     mathematical_directive: str
 
 
-def compute_fitness_mathematical_diagnostic(
+def _classify_fitness_bottleneck(
+    *,
     sharpe: float,
     fitness: float,
-    turnover: float,
-    returns: float,
-    *,
-    target_fitness: float | None = None,
-    target_sharpe: float | None = None,
-) -> MathematicalDiagnosticContext:
-    """Compute analytical target requirements for WorldQuant Brain Fitness mechanics (ADR-216).
-
-    WorldQuant Brain defines:
-        Fitness = Sharpe * sqrt(|Returns| / max(Turnover, 0.125))
-
-    Solving for required Annualized Return:
-        R_req = (Target_Fitness^2 * max(Turnover, 0.125)) / max(Sharpe, 0.01)^2
-
-    Solving for maximum tolerable Turnover:
-        TO_max = (Sharpe^2 * max(|Returns|, 0.001)) / Target_Fitness^2
-    """
-    thresholds = resolve_policy_thresholds()
-    target_fitness = (
-        thresholds.min_fitness if target_fitness is None else target_fitness
-    )
-    target_sharpe = thresholds.min_sharpe if target_sharpe is None else target_sharpe
-    safe_sharpe = max(float(sharpe), 0.01)
-    safe_to = max(float(turnover), 0.001)
-    effective_to = max(safe_to, 0.125)
-    safe_ret = max(float(returns), 0.0)
-
-    # 1. Exact analytical calculations
-    req_returns = (target_fitness**2 * effective_to) / (safe_sharpe**2)
-    ret_deficit = max(req_returns - safe_ret, 0.0)
-
-    max_to = (safe_sharpe**2 * max(safe_ret, 0.001)) / (target_fitness**2)
-    to_excess = max(safe_to - max_to, 0.0)
-
-    # 2. Bottleneck classification
+    target_fitness: float,
+    target_sharpe: float,
+    safe_to: float,
+    safe_ret: float,
+    req_returns: float,
+    ret_deficit: float,
+    max_to: float,
+    to_excess: float,
+) -> tuple[FitnessBottleneckType, str, str]:
+    """Classify the Fitness bottleneck and render its directive text."""
     is_healthy = fitness >= target_fitness and sharpe >= target_sharpe
     if is_healthy:
         b_type = FitnessBottleneckType.HEALTHY
@@ -147,6 +123,58 @@ def compute_fitness_mathematical_diagnostic(
             f"against the observed {safe_ret * 100:.1f}%; the turnover ceiling is {max_to * 100:.1f}% "
             f"against the observed {safe_to * 100:.1f}%."
         )
+    return b_type, title, directive
+
+
+def compute_fitness_mathematical_diagnostic(
+    sharpe: float,
+    fitness: float,
+    turnover: float,
+    returns: float,
+    *,
+    target_fitness: float | None = None,
+    target_sharpe: float | None = None,
+) -> MathematicalDiagnosticContext:
+    """Compute analytical target requirements for WorldQuant Brain Fitness mechanics (ADR-216).
+
+    WorldQuant Brain defines:
+        Fitness = Sharpe * sqrt(|Returns| / max(Turnover, 0.125))
+
+    Solving for required Annualized Return:
+        R_req = (Target_Fitness^2 * max(Turnover, 0.125)) / max(Sharpe, 0.01)^2
+
+    Solving for maximum tolerable Turnover:
+        TO_max = (Sharpe^2 * max(|Returns|, 0.001)) / Target_Fitness^2
+    """
+    thresholds = resolve_policy_thresholds()
+    target_fitness = (
+        thresholds.min_fitness if target_fitness is None else target_fitness
+    )
+    target_sharpe = thresholds.min_sharpe if target_sharpe is None else target_sharpe
+    safe_sharpe = max(float(sharpe), 0.01)
+    safe_to = max(float(turnover), 0.001)
+    effective_to = max(safe_to, 0.125)
+    safe_ret = max(float(returns), 0.0)
+
+    # 1. Exact analytical calculations
+    req_returns = (target_fitness**2 * effective_to) / (safe_sharpe**2)
+    ret_deficit = max(req_returns - safe_ret, 0.0)
+
+    max_to = (safe_sharpe**2 * max(safe_ret, 0.001)) / (target_fitness**2)
+    to_excess = max(safe_to - max_to, 0.0)
+
+    b_type, title, directive = _classify_fitness_bottleneck(
+        sharpe=sharpe,
+        fitness=fitness,
+        target_fitness=target_fitness,
+        target_sharpe=target_sharpe,
+        safe_to=safe_to,
+        safe_ret=safe_ret,
+        req_returns=req_returns,
+        ret_deficit=ret_deficit,
+        max_to=max_to,
+        to_excess=to_excess,
+    )
 
     return MathematicalDiagnosticContext(
         bottleneck=b_type,

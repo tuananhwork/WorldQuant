@@ -354,92 +354,95 @@ def search_vector_datafields(
         client = get_vector_store_client()
     if model is None:
         model = get_embedding_model()
-
     if collection_name == "wq_datafields":
-        if os.environ.get("VECTOR_STORE_PATH") == ":memory:":
-            from brain_research.domain.alpha import default_catalog
-
-            ensure_catalog_indexed(
-                catalog=default_catalog(),
-                collection_name=collection_name,
-                client=client,
-                model=model,
-                min_points=1,
-            )
-        else:
-            ensure_catalog_indexed(
-                collection_name=collection_name,
-                client=client,
-                model=model,
-                min_points=4000,
-            )
+        _ensure_default_collection(collection_name, client, model)
 
     query_vector = model.encode(query, show_progress_bar=False).tolist()
+    scored_points = _query_points(
+        client, collection_name, query_vector, top_k, filter_regular
+    )
+    return [
+        _scored_point_to_result(pt)
+        for pt in scored_points
+        if not (
+            filter_regular
+            and (getattr(pt, "payload", {}) or {}).get("is_event") is not False
+        )
+    ]
 
-    query_filter = None
-    if filter_regular:
-        query_filter = Filter(
-            must=[FieldCondition(key="is_event", match=MatchValue(value=False))]
+
+def _ensure_default_collection(
+    collection_name: str, client: QdrantClient, model: SentenceTransformer
+) -> None:
+    if os.environ.get("VECTOR_STORE_PATH") == ":memory:":
+        from brain_research.domain.alpha import default_catalog
+
+        ensure_catalog_indexed(
+            catalog=default_catalog(),
+            collection_name=collection_name,
+            client=client,
+            model=model,
+            min_points=1,
+        )
+    else:
+        ensure_catalog_indexed(
+            collection_name=collection_name,
+            client=client,
+            model=model,
+            min_points=4000,
         )
 
-    kwargs: dict[str, Any] = {"limit": top_k}
-    if query_filter is not None:
-        kwargs["query_filter"] = query_filter
 
+def _query_points(
+    client: QdrantClient,
+    collection_name: str,
+    query_vector: list[float],
+    top_k: int,
+    filter_regular: bool,
+) -> Any:
+    """Run the nearest-neighbour query, retrying without the payload filter on failure."""
+    kwargs: dict[str, Any] = {"limit": top_k}
+    if filter_regular:
+        kwargs["query_filter"] = Filter(
+            must=[FieldCondition(key="is_event", match=MatchValue(value=False))]
+        )
     if hasattr(client, "query_points"):
         try:
-            response = client.query_points(
-                collection_name=collection_name,
-                query=query_vector,
-                **kwargs,
-            )
-            scored_points = response.points
+            return client.query_points(
+                collection_name=collection_name, query=query_vector, **kwargs
+            ).points
         except Exception:
-            response = client.query_points(
-                collection_name=collection_name,
-                query=query_vector,
-                limit=top_k,
-            )
-            scored_points = response.points
-    else:
-        search_fn = getattr(client, "search")
-        try:
-            scored_points = search_fn(
-                collection_name=collection_name,
-                query_vector=query_vector,
-                **kwargs,
-            )
-        except Exception:
-            scored_points = search_fn(
-                collection_name=collection_name,
-                query_vector=query_vector,
-                limit=top_k,
-            )
+            return client.query_points(
+                collection_name=collection_name, query=query_vector, limit=top_k
+            ).points
+    search_fn = getattr(client, "search")
+    try:
+        return search_fn(
+            collection_name=collection_name, query_vector=query_vector, **kwargs
+        )
+    except Exception:
+        return search_fn(
+            collection_name=collection_name, query_vector=query_vector, limit=top_k
+        )
 
-    results: list[dict[str, Any]] = []
-    for pt in scored_points:
-        p_dict = getattr(pt, "payload", {}) or {}
-        if filter_regular and p_dict.get("is_event") is not False:
-            continue
-        name = p_dict.get("name") or p_dict.get("field_name") or ""
-        item = {
-            "id": pt.id,
-            "score": float(pt.score),
-            "payload": p_dict,
-            "name": name,
-            "category": p_dict.get("category", ""),
-            "description": p_dict.get("description", ""),
-            "field_role": p_dict.get("field_role"),
-            "data_type": p_dict.get("data_type", ""),
-            "is_event": p_dict.get("is_event"),
-            "coverage": p_dict.get("coverage"),
-            "delay": p_dict.get("delay"),
-            "region": p_dict.get("region"),
-            "universe": p_dict.get("universe"),
-        }
-        results.append(item)
 
-    return results
+def _scored_point_to_result(pt: Any) -> dict[str, Any]:
+    p_dict = getattr(pt, "payload", {}) or {}
+    return {
+        "id": pt.id,
+        "score": float(pt.score),
+        "payload": p_dict,
+        "name": p_dict.get("name") or p_dict.get("field_name") or "",
+        "category": p_dict.get("category", ""),
+        "description": p_dict.get("description", ""),
+        "field_role": p_dict.get("field_role"),
+        "data_type": p_dict.get("data_type", ""),
+        "is_event": p_dict.get("is_event"),
+        "coverage": p_dict.get("coverage"),
+        "delay": p_dict.get("delay"),
+        "region": p_dict.get("region"),
+        "universe": p_dict.get("universe"),
+    }
 
 
 def batch_search_field_descriptions(

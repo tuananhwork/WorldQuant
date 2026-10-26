@@ -148,6 +148,57 @@ class AlphaAgent:
             catalog=self.catalog, client=self.client, generator=self.generator
         )
 
+    def _ensure_generator(self) -> AlphaGenerationPort:
+        if self.generator is not None:
+            return self.generator
+        from brain_research.application.generation import AlphaGenerator
+        from brain_research.application.llm import OpenAICompatibleClient
+        from brain_research.config import load_settings
+
+        self.generator = AlphaGenerator(
+            client=self.client or OpenAICompatibleClient(load_settings()),
+            catalog=self.catalog,
+        )
+        return self.generator
+
+    @staticmethod
+    def _guidance_constraints(has_exclusions: bool, force_subspace: bool) -> list[str]:
+        constraints: list[str] = []
+        if has_exclusions:
+            constraints.append(
+                "CREATIVE FACTOR SYNTHESIS GUIDANCE:\n"
+                "Focus on novel orthogonal factor synthesis and clear economic causation derived directly from the provided hypothesis and catalog metadata. "
+                "Combine required economic intents across mapped fields dynamically."
+            )
+        if force_subspace:
+            constraints.append(
+                "DIVERSITY EXPLORATION GUIDANCE:\n"
+                "Prior results indicate that additional structural diversity is warranted. "
+                "Explore the catalog freely and select structures based on the economic mechanism, "
+                "observed diagnostics, and valid field/operator contracts; do not assume a preferred domain or operator family."
+            )
+        return constraints
+
+    def _excluded_fields(
+        self, diagnostic_culprits: list[str] | None, existing: Any
+    ) -> list[str]:
+        """Catalog fields named by diagnostic culprits plus caller-supplied exclusions."""
+        excluded: set[str] = set()
+        catalog = self.compiler.catalog if self.compiler is not None else None
+        known = (
+            {f.name.lower() for f in catalog.fields} if catalog is not None else set()
+        )
+        for culprit in diagnostic_culprits or []:
+            for t in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", culprit):
+                if known and t.lower() in known:
+                    excluded.add(t)
+        if existing:
+            if isinstance(existing, (list, tuple, set, frozenset)):
+                excluded.update(existing)
+            elif isinstance(existing, str):
+                excluded.add(existing)
+        return sorted(excluded)
+
     def generate(
         self,
         packet: ResearchPacket,
@@ -165,59 +216,17 @@ class AlphaAgent:
         diagnostic_culprits: list[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult:
-        if self.generator is None:
-            from brain_research.application.generation import AlphaGenerator
-            from brain_research.application.llm import OpenAICompatibleClient
-            from brain_research.config import load_settings
-
-            self.generator = AlphaGenerator(
-                client=self.client or OpenAICompatibleClient(load_settings()),
-                catalog=self.catalog,
-            )
-
-        if temperature is not None and hasattr(self.generator, "temperature"):
+        generator = self._ensure_generator()
+        if temperature is not None and hasattr(generator, "temperature"):
             try:
-                self.generator.temperature = max(0.0, min(float(temperature), 2.0))
+                generator.temperature = max(0.0, min(float(temperature), 2.0))
             except Exception:
                 logger.debug("Suppressed exception in generate()", exc_info=True)
-                pass
-
-        negative_constraints: list[str] = []
-        if excluded_expressions:
-            negative_constraints.append(
-                "CREATIVE FACTOR SYNTHESIS GUIDANCE:\n"
-                "Focus on novel orthogonal factor synthesis and clear economic causation derived directly from the provided hypothesis and catalog metadata. "
-                "Combine required economic intents across mapped fields dynamically."
-            )
-        if force_subspace:
-            negative_constraints.append(
-                "DIVERSITY EXPLORATION GUIDANCE:\n"
-                "Prior results indicate that additional structural diversity is warranted. "
-                "Explore the catalog freely and select structures based on the economic mechanism, "
-                "observed diagnostics, and valid field/operator contracts; do not assume a preferred domain or operator family."
-            )
-
-        excluded_field_names: set[str] = set()
-        catalog = self.compiler.catalog if self.compiler is not None else None
-        known_field_names = (
-            {f.name.lower() for f in catalog.fields} if catalog is not None else set()
-        )
-
-        if diagnostic_culprits:
-            for culprit in diagnostic_culprits:
-                tokens = re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", culprit)
-                for t in tokens:
-                    if known_field_names and t.lower() in known_field_names:
-                        excluded_field_names.add(t)
-
-        existing_excluded_fields = kwargs.get("excluded_field_names")
-        if existing_excluded_fields:
-            if isinstance(existing_excluded_fields, (list, tuple, set, frozenset)):
-                excluded_field_names.update(existing_excluded_fields)
-            elif isinstance(existing_excluded_fields, str):
-                excluded_field_names.add(existing_excluded_fields)
 
         gen_kwargs = dict(kwargs)
+        negative_constraints = self._guidance_constraints(
+            bool(excluded_expressions), force_subspace
+        )
         if negative_constraints:
             existing_neg = gen_kwargs.get("negative_constraints")
             if existing_neg:
@@ -230,14 +239,16 @@ class AlphaAgent:
                 gen_kwargs["negative_constraints"] = combined_neg
             else:
                 gen_kwargs["negative_constraints"] = "\n\n".join(negative_constraints)
-        gen_kwargs["excluded_field_names"] = sorted(excluded_field_names)
+        gen_kwargs["excluded_field_names"] = self._excluded_fields(
+            diagnostic_culprits, kwargs.get("excluded_field_names")
+        )
 
         if reflection_directives:
             reflection_directives = synthesize_remediation_directives(
                 reflection_directives
             )
 
-        return self.generator.generate(
+        return generator.generate(
             packet,
             mode=mode,
             parent_candidate=parent_candidate,
