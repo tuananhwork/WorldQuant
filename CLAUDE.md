@@ -143,7 +143,7 @@ All engineering activities must adhere strictly to canonical standards under `do
 - **Specialized Agents (`src/brain_research/agents/`)**:
   - `research_agent.py`: Pure LLM quantitative ideation producing structured market anomalies and research packets (fail-closed on LLM failure).
   - `data_cartographer/`: Explores and maps catalog datafields to hypothesis concepts via autonomous tools.
-  - `alpha/`: Modeler (FASTEXPR compilation, AST repair, mutation) and Strategist (reflection and disposition decisions).
+  - `alpha/`: Modeler (FASTEXPR compilation, AST repair, LLM refinement; no rule-based mutation per ADR-219) and Strategist (reflection and disposition decisions).
   - `browser_agent.py`: Simulation polling, gated submission, post-action state verification.
   - `evaluation_agent.py`: Multi-metric evaluation against versioned policy.
 - **Application Services (`src/brain_research/application/`)**: LLM client (`llm.py`), generator (`generation/`), optimizer (`optimizer.py`), analysis (`analysis.py`), robustness suite (`robustness.py`), tracing (`tracing.py`).

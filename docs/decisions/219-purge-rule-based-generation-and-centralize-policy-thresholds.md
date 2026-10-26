@@ -1,0 +1,38 @@
+# Quyết định Kiến trúc 219: Thanh Trừng Sinh Biểu Thức Rule-Based & Tập Trung Hóa Ngưỡng Policy
+
+**Trạng thái:** ACTIVE  
+**Ngày cập nhật:** 2026-10-26  
+**Tác giả / Agent:** Claude Code  
+**Mục tiêu:** Thực thi triệt để ADR-76 / ADR-212 (Pure LLM Sovereignty, Fail-Closed) bằng cách xóa các nhánh sinh/biến đổi biểu thức rule-based còn sót, loại bỏ câu chữ chỉ định phương pháp (prescriptive remediation) khỏi ngữ cảnh LLM, và gom mọi ngưỡng Sharpe/Fitness/Turnover về một điểm duy nhất.
+
+**Nguồn tham chiếu:**
+- `docs/decisions/76-eliminate-offline-formula-fallbacks-and-enforce-fail-closed-pure-llm.md`
+- `docs/decisions/212-pure-llm-sovereignty-fail-closed-and-diagnostic-reprompt.md`
+- `docs/decisions/84-centralize-hardcoded-quantitative-thresholds-into-unified-config.md`
+- `docs/dev_rules/LLM_PROMPT_RULES.md` (mục 2.3, 4)
+- `docs/dev_rules/CODEBASE_DESIGN_RULES.md` (Zero-Residue Purge)
+
+## 1. Bối cảnh
+
+Audit sau PR #2 cho thấy ADR-76/212 chưa được thực thi hết: `AlphaGenerator` vẫn gọi `_catalog_fallback_expressions` ở chế độ `enforced`; `AlphaMutationEngine`, `ASTGeneticEngine`, MCTS và `ExperimentPlanner` vẫn sinh biểu thức từ template (`ts_decay_linear(...)`, `group_neutralize(..., subindustry)`); các thông điệp phản hồi gửi LLM chỉ định toán tử/phương pháp; ngưỡng `1.25 / 0.70 / 1.0` bị lặp ở hàng chục nơi và lệch nhau (`min_fitness` 0.70 vs 1.0).
+
+## 2. Quyết định
+
+1. **Xóa sinh biểu thức rule-based**: `_catalog_fallback_expressions`, `agents/alpha/mutation.py`, `domain/ast/genetic.py`, hai engine MCTS, các wrapper `AlphaAgent.mutate*/crossover/run_evolution`, các nhánh offline `client is None` của `research_decision` (mutate, stagnation-jump, AST-crossover). Khi LLM không trả đầu ra hợp lệ, pipeline fail-closed.
+2. **`ExperimentPlanner` chỉ phát chỉ thị**: các plan `SMOOTHING`, `NEUTRALIZATION`, `MUTATION`, `CROSSOVER`, `EXPLORATION_JUMP` có `proposed_expression=None`; LLM tự viết biểu thức. `ROBUSTNESS_TEST`/`PORTFOLIO_TEST` giữ biểu thức mục tiêu nguyên trạng.
+3. **Ngữ cảnh LLM chỉ chứa quan sát**: xóa `OperatorFamilyRecommendation` và toàn bộ gợi ý họ toán tử; các nhãn `Fix:` trong compact feedback, lesson của semantic memory, hint của validator được thay bằng `Diagnostic:` nêu số liệu quan sát so với ngưỡng policy. Con số trong văn bản prompt lấy từ policy, không hardcode.
+4. **Một nguồn ngưỡng**: `domain/policy_thresholds.resolve_policy_thresholds(policy, settings)` (policy → Settings → default của field). Kết quả chỉ-theo-Settings được cache theo biến môi trường `EVALUATION_*`/`ALPHA_INVERSION_MAX_SHARPE` và mtime `.env`. Thêm `Settings.alpha_inversion_max_sharpe` và dải “promising” (`PROMISING_MARGIN`).
+5. **Không nuốt lỗi âm thầm**: mọi `except Exception: pass/continue` ghi `logger.debug(..., exc_info=True)`.
+6. **Node mỏng**: `data_cartographer`, `planner_agent`, `dedupe`, `static_validate` ≤ 100 dòng; logic nằm trong helper/service (`CandidateDeduper`, `StaticCandidateValidator`).
+
+## 3. Hệ quả
+
+- **Tích cực**: 100% biểu thức vào mô phỏng là sản phẩm của LLM đã qua validator; ngữ cảnh LLM không còn chỉ định toán tử/phương pháp; đổi policy không cần sửa nhiều file; log đủ để chẩn đoán nhánh best-effort.
+- **Đánh đổi**: khi không có LLM hoặc LLM thất bại, hệ thống dừng/đổi giả thuyết thay vì tự thoát bằng rule; plan của `ExperimentPlanner` chỉ là chỉ thị cho các nhánh failure-mode.
+- **Test**: xóa các test chuyên cho khái niệm đã chết (fallback, mutation engine, MCTS, AST crossover/jump, operator families); cập nhật các test còn lại sang hợp đồng mới.
+
+## 4. Nợ kỹ thuật còn lại (chưa thuộc ADR này)
+
+- `_expression_agent.node` (~1.600 dòng), `_inner_research_decision_impl`, `_hypothesis_agent`, `AlphaGenerator.generate` và ~100 hàm > 150 dòng cần tách theo pha trong các thay đổi riêng, mỗi lần một hàm kèm test hồi quy.
+- `AlphaPromotionPolicy` vẫn có default riêng (`min_fitness=0.70`) khác Settings; cần quyết định nghiệp vụ.
+- Trường `ResearchMemory.catalog_operators` giữ lại vì schema persisted (`extra="forbid"`).

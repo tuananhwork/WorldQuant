@@ -1,9 +1,11 @@
 # Nhật ký Quyết định Kiến trúc & Vận hành (Decision Log)
 
 **Trạng thái:** ACTIVE  
-**Ngày cập nhật:** 2026-10-14  
+**Ngày cập nhật:** 2026-10-26  
 **Mục tiêu:** Cung cấp dòng thời gian (timeline) và bảng tra cứu tập trung cho toàn bộ các quyết định kiến trúc, công nghệ và vận hành quan trọng của WorldQuant BRAIN Alpha Factory.  
 **Nguyên tắc:** Mỗi quyết định lớn phải có 1 file tài liệu độc lập trong thư mục này và bắt buộc phải được ghi nhận vào bảng Timeline dưới đây.
+
+---
 
 ---
 
@@ -218,6 +220,7 @@
 | **2026-10-14** | [`216-mathematical-fitness-diagnostics-deterministic-optimizer-and-anchoring-purge.md`](216-mathematical-fitness-diagnostics-deterministic-optimizer-and-anchoring-purge.md) | **ACTIVE** | Định lượng hóa chẩn đoán toán học Fitness ($R_{req}$), bổ sung Deterministic AST Grid Search cho Optimizer, phân vùng giải phóng bẫy mỏ neo trong Research Synthesis, tinh gọn Modeler Prompt và luân chuyển Category tự động trong loop. | `diagnostics.py`, `research_synthesis.py`, `modeler.py`, `optimizer.py`, `service.py`, `tests/` |
 | **2026-10-14** | [`217-test-suite-cleanup-and-tech-debt-eradication.md`](217-test-suite-cleanup-and-tech-debt-eradication.md) | **ACTIVE** | Dọn dẹp toàn diện nợ kỹ thuật kiểm thử, triệt tiêu lỗi chí mạng SIGSEGV checkpointing, thanh trừng test HTML UI tĩnh đã deprecated, và hiện đại hóa test suite đồng bộ với chuỗi ADR-210..216. | `tests/unit/`, CI/CD, Test Suite |
 | **2026-10-14** | [`218-complete-and-irreversible-eradication-of-theme-architecture.md`](218-complete-and-irreversible-eradication-of-theme-architecture.md) | **ACTIVE** | Thanh trừng triệt để 100% kiến trúc Theme: Khai tử vĩnh viễn 2 file rác (`theme_diversification.py`, `thematic_research.py`), 2 Enums (`FactorTheme`, `InvestmentThemeEnum`), 2 Classes (`ThemeBanditEngine`, `ThemeSelector`), xóa bỏ bẫy fallback mớm bài `discover_theme_catalog_anchors`, và giải phóng 100% LLM prompts. | `domain/`, `application/`, `graph/nodes/`, `prompts.py`, `main.py`, `tests/` |
+| **2026-10-26** | [`219-purge-rule-based-generation-and-centralize-policy-thresholds.md`](219-purge-rule-based-generation-and-centralize-policy-thresholds.md) | **ACTIVE** | Thực thi triệt để ADR-76 / ADR-212 (Pure LLM Sovereignty, Fail-Closed) bằng cách xóa các nhánh sinh/biến đổi biểu thức rule-based còn sót, loại bỏ câu chữ chỉ định phương pháp (prescriptive remediation) khỏi ngữ cảnh LLM, và gom mọi ngưỡng Sharpe/Fitness/Turnover về một điểm duy nhất. | Core |
 
 ---
 
