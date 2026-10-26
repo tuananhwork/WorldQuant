@@ -1946,6 +1946,50 @@ def _hypothesis_agent(
     return _HypothesisStage(llm_client).run(state)
 
 
+def _fallback_experiment_plan(
+    current: GraphStateModel,
+    hypothesis: ResearchHypothesis,
+    card: CanonicalHypothesisCard,
+    allocation_contract: dict[str, Any],
+) -> ExperimentPlan:
+    """Plan for a hypothesis popped from the queue, reusing the current plan when present."""
+    objective = f"Formulate and test alpha for hypothesis: {hypothesis.title or hypothesis.hypothesis_id}"
+    plan_id = f"plan-fallback-{hypothesis.hypothesis_id[:12]}"
+    plan_params = dict(
+        current.experiment_plan.parameters or {} if current.experiment_plan else {}
+    )
+    plan_params.update(
+        {
+            "allocation_contract": dict(allocation_contract),
+            "hypothesis_id": hypothesis.hypothesis_id,
+            "card_hash": card.card_hash,
+            "required_intents": list(card.required_intents),
+        }
+    )
+    if current.experiment_plan is not None:
+        return current.experiment_plan.model_copy(
+            update={
+                "plan_id": plan_id,
+                "hypothesis_id": hypothesis.hypothesis_id,
+                "objective": objective,
+                "parameters": plan_params,
+                "card_hash": card.card_hash,
+                "required_intents": list(card.required_intents),
+            }
+        )
+    return ExperimentPlan(
+        plan_id=plan_id,
+        hypothesis_id=hypothesis.hypothesis_id,
+        objective=objective,
+        parameters=plan_params,
+        card_hash=card.card_hash,
+        required_intents=list(card.required_intents),
+        target_region=(current.simulation_settings or {}).get("region", "USA"),
+        target_universe=(current.simulation_settings or {}).get("universe", "TOP200"),
+        settings=current.simulation_settings or {},
+    )
+
+
 def _handle_hypothesis_queue_fallback(
     current: GraphStateModel,
     effective_mode: Any,
@@ -2001,43 +2045,9 @@ def _handle_hypothesis_queue_fallback(
         if new_intent_map is not None
         else []
     )
-    new_plan: ExperimentPlan
-    if current.experiment_plan is not None:
-        plan_params = dict(current.experiment_plan.parameters or {})
-        plan_params["allocation_contract"] = dict(updated_contract)
-        plan_params["hypothesis_id"] = popped_hyp.hypothesis_id
-        plan_params["card_hash"] = new_card.card_hash
-        plan_params["required_intents"] = list(new_card.required_intents)
-        new_plan = current.experiment_plan.model_copy(
-            update={
-                "plan_id": f"plan-fallback-{popped_hyp.hypothesis_id[:12]}",
-                "hypothesis_id": popped_hyp.hypothesis_id,
-                "objective": f"Formulate and test alpha for hypothesis: {popped_hyp.title or popped_hyp.hypothesis_id}",
-                "parameters": plan_params,
-                "card_hash": new_card.card_hash,
-                "required_intents": list(new_card.required_intents),
-            }
-        )
-    else:
-        plan_params = {
-            "allocation_contract": dict(updated_contract),
-            "hypothesis_id": popped_hyp.hypothesis_id,
-            "card_hash": new_card.card_hash,
-            "required_intents": list(new_card.required_intents),
-        }
-        new_plan = ExperimentPlan(
-            plan_id=f"plan-fallback-{popped_hyp.hypothesis_id[:12]}",
-            hypothesis_id=popped_hyp.hypothesis_id,
-            objective=f"Formulate and test alpha for hypothesis: {popped_hyp.title or popped_hyp.hypothesis_id}",
-            parameters=plan_params,
-            card_hash=new_card.card_hash,
-            required_intents=list(new_card.required_intents),
-            target_region=(current.simulation_settings or {}).get("region", "USA"),
-            target_universe=(current.simulation_settings or {}).get(
-                "universe", "TOP200"
-            ),
-            settings=current.simulation_settings or {},
-        )
+    new_plan = _fallback_experiment_plan(
+        current, popped_hyp, new_card, updated_contract
+    )
     pop_event.update(
         {
             "current_hypothesis": popped_hyp.model_dump(mode="json"),

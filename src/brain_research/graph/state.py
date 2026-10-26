@@ -186,6 +186,75 @@ def pipeline_mode_for_run(
     return PipelineV2Mode.CANARY if bucket < 10 else PipelineV2Mode.SHADOW
 
 
+def _scoped_terminal_records(
+    state: "GraphStateModel", hypothesis_id: str | None, candidate_id: str | None
+) -> tuple[list[Any], Any, Any]:
+    """Experiments, simulation and submission restricted to the active hypothesis/candidate."""
+    scoped_experiments = [
+        experiment
+        for experiment in state.experiments
+        if (hypothesis_id is None or experiment.hypothesis_id == hypothesis_id)
+        and (candidate_id is None or experiment.candidate.candidate_id == candidate_id)
+    ]
+    scoped_candidate_ids = {item.candidate.candidate_id for item in scoped_experiments}
+    if candidate_id:
+        scoped_candidate_ids.add(candidate_id)
+    simulation = state.simulation
+    if (
+        simulation
+        and (hypothesis_id or candidate_id)
+        and simulation.candidate_id not in scoped_candidate_ids
+    ):
+        simulation = None
+    submission = state.submission
+    if (
+        submission
+        and (hypothesis_id or candidate_id)
+        and submission.candidate_id not in scoped_candidate_ids
+    ):
+        submission = None
+    return scoped_experiments, simulation, submission
+
+
+def _simulation_metrics_completeness(simulations: list[Any]) -> str:
+    """Metric completeness label over the successful simulations."""
+    successful = [
+        item for item in simulations if item.status == ExternalOperationStatus.SUCCEEDED
+    ]
+    if not successful or not all(
+        bool(item.metrics) and bool(item.metric_sets) for item in successful
+    ):
+        return "unknown"
+    return (
+        "AUTHORITATIVE_HOLDOUT_DERIVED"
+        if any(item.holdout_is_derived for item in successful)
+        else "COMPLETE"
+    )
+
+
+def _terminal_identity(
+    state: "GraphStateModel", latest_experiment: Any
+) -> tuple[str | None, str | None]:
+    """Hypothesis id and card hash for the summary, falling back to the latest experiment."""
+    hypothesis_id: str | None
+    if state.current_hypothesis is not None:
+        hypothesis_id = state.current_hypothesis.hypothesis_id
+    elif latest_experiment is not None and latest_experiment.hypothesis_id:
+        hypothesis_id = latest_experiment.hypothesis_id
+    else:
+        hypothesis_id = (
+            state.hypothesis_card.hypothesis_id if state.hypothesis_card else None
+        )
+    card_hash: str | None
+    if state.hypothesis_card:
+        card_hash = state.hypothesis_card.card_hash
+    elif latest_experiment is not None and latest_experiment.candidate.card_hash:
+        card_hash = latest_experiment.candidate.card_hash
+    else:
+        card_hash = None
+    return hypothesis_id, card_hash
+
+
 def make_terminal_summary(
     state: "GraphStateModel",
     *,
@@ -213,29 +282,9 @@ def make_terminal_summary(
         else None
     )
     candidate_id = state.candidate.candidate_id if state.candidate else None
-    scoped_experiments = [
-        experiment
-        for experiment in state.experiments
-        if (hypothesis_id is None or experiment.hypothesis_id == hypothesis_id)
-        and (candidate_id is None or experiment.candidate.candidate_id == candidate_id)
-    ]
-    scoped_candidate_ids = {item.candidate.candidate_id for item in scoped_experiments}
-    if candidate_id:
-        scoped_candidate_ids.add(candidate_id)
-    simulation = state.simulation
-    if (
-        simulation
-        and (hypothesis_id or candidate_id)
-        and simulation.candidate_id not in scoped_candidate_ids
-    ):
-        simulation = None
-    submission = state.submission
-    if (
-        submission
-        and (hypothesis_id or candidate_id)
-        and submission.candidate_id not in scoped_candidate_ids
-    ):
-        submission = None
+    scoped_experiments, simulation, submission = _scoped_terminal_records(
+        state, hypothesis_id, candidate_id
+    )
     latest_experiment = scoped_experiments[-1] if scoped_experiments else None
     experiment_simulations = [
         experiment.simulation
@@ -255,86 +304,37 @@ def make_terminal_summary(
     )
     if simulation_attempted is None:
         simulation_attempted = bool(simulation or experiment_simulations)
-    if (
-        simulation_attempted
-        and simulation_status is None
-        and aggregate_simulation is not None
-    ):
-        simulation_status = getattr(
-            aggregate_simulation.status, "value", aggregate_simulation.status
+    if simulation_attempted and simulation_status is None:
+        last_simulation = aggregate_simulation or (
+            experiment_simulations[-1] if experiment_simulations else None
         )
-    if simulation_attempted and simulation_status is None and experiment_simulations:
-        simulation_status = getattr(
-            experiment_simulations[-1].status,
-            "value",
-            experiment_simulations[-1].status,
-        )
+        if last_simulation is not None:
+            simulation_status = getattr(
+                last_simulation.status, "value", last_simulation.status
+            )
     if evaluation_status is None and simulation is not None and simulation_attempted:
         evaluation_status = state.evaluation_status
-    if (
-        simulation_attempted
-        and evaluation_status is None
-        and aggregate_evaluation is not None
-    ):
-        evaluation_status = "PASSED" if aggregate_evaluation.passed else "FAILED"
-    if simulation_attempted and evaluation_status is None and experiment_evaluations:
-        evaluation_status = "PASSED" if experiment_evaluations[-1].passed else "FAILED"
-    successful_simulations = [
-        item
-        for item in experiment_simulations
-        if item.status == ExternalOperationStatus.SUCCEEDED
-    ]
-    if (
-        metrics_completeness == "unknown"
-        and simulation_attempted
-        and successful_simulations
-    ):
-        has_metrics = all(
-            bool(item.metrics) and bool(item.metric_sets)
-            for item in successful_simulations
+    if simulation_attempted and evaluation_status is None:
+        last_evaluation = aggregate_evaluation or (
+            experiment_evaluations[-1] if experiment_evaluations else None
         )
-        if has_metrics:
-            metrics_completeness = (
-                "AUTHORITATIVE_HOLDOUT_DERIVED"
-                if any(item.holdout_is_derived for item in successful_simulations)
-                else "COMPLETE"
-            )
-    raw_decision: Any = state.research_decision
-    decision_value = (
-        getattr(raw_decision, "value", raw_decision)
-        if raw_decision is not None
-        else None
-    )
+        if last_evaluation is not None:
+            evaluation_status = "PASSED" if last_evaluation.passed else "FAILED"
+    if metrics_completeness == "unknown" and simulation_attempted:
+        metrics_completeness = _simulation_metrics_completeness(experiment_simulations)
+    decision_value = getattr(state.research_decision, "value", state.research_decision)
     if queue_remaining is None:
         queue_remaining = len(state.candidate_queue)
     if resumable is None:
         resumable = queue_remaining > 0
+    terminal_hypothesis_id, terminal_card_hash = _terminal_identity(
+        state, latest_experiment
+    )
     return TerminalSummary(
         terminal_gate=terminal_gate,
         terminal_reason=terminal_reason,
-        hypothesis_id=(
-            state.current_hypothesis.hypothesis_id
-            if state.current_hypothesis is not None
-            else (
-                latest_experiment.hypothesis_id
-                if latest_experiment is not None and latest_experiment.hypothesis_id
-                else (
-                    state.hypothesis_card.hypothesis_id
-                    if state.hypothesis_card
-                    else None
-                )
-            )
-        ),
-        card_hash=(
-            state.hypothesis_card.card_hash
-            if state.hypothesis_card
-            else (
-                latest_experiment.candidate.card_hash
-                if latest_experiment is not None
-                and latest_experiment.candidate.card_hash
-                else None
-            )
-        ),
+        hypothesis_id=terminal_hypothesis_id,
+        card_hash=terminal_card_hash,
         field_gate_status=field_gate_status
         or (state.field_intent_map.status.value if state.field_intent_map else None),
         candidate_disposition=candidate_disposition
