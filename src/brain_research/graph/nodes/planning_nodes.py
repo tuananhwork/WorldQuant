@@ -43,7 +43,12 @@ from brain_research.domain.models import (
     ResearchPacket,
     RunStatus,
 )
-from brain_research.graph.nodes.common import _with_event, logger, typed_node
+from brain_research.graph.nodes.common import (
+    _target_scope,
+    _with_event,
+    logger,
+    typed_node,
+)
 from brain_research.graph.nodes.hypothesis_nodes import (
     _fallback_packet_claim,
     _scope_hypothesis_to_run,
@@ -466,19 +471,6 @@ def _packet_for_hypothesis(
             "card_hash": None,
         }
     )
-
-
-def _target_scope(current: GraphStateModel) -> tuple[str, str]:
-    """Target universe and region from simulation settings, then the research goal."""
-    settings = current.simulation_settings or {}
-    goal = current.research_goal
-    universe = (
-        settings.get("universe")
-        or (goal.target_universe if goal else "TOP3000")
-        or "TOP3000"
-    )
-    region = settings.get("region") or (goal.target_region if goal else "USA") or "USA"
-    return universe, region
 
 
 def _card_for_queued_hypothesis(

@@ -35,6 +35,7 @@ from brain_research.graph.nodes.common import (
     _allocation_candidate_fields,
     _bind_candidate_to_current_contract,
     _research_memory_from_payload,
+    _target_scope,
     _with_event,
     logger,
 )
@@ -1261,32 +1262,7 @@ class ExpressionGenerationStage:
                 "card_hash": None,
             }
         )
-        self.target_univ = (
-            (
-                self.current.simulation_settings.get("universe")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_universe
-                if self.current.research_goal
-                else "TOP3000"
-            )
-            or "TOP3000"
-        )
-        self.target_reg = (
-            (
-                self.current.simulation_settings.get("region")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_region
-                if self.current.research_goal
-                else "USA"
-            )
-            or "USA"
-        )
+        self.target_univ, self.target_reg = _target_scope(self.current)
         self.cand_goal = self.current.research_goal or ResearchGoal(
             goal_id=f"goal-{self.current.run_id}",
             description=f"Autonomous research for '{self.current.research_topic}'",

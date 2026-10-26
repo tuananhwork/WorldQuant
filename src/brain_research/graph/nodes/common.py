@@ -315,6 +315,50 @@ def _field_intent_map_for_state(
     )
 
 
+def _is_processed_candidate(current: GraphStateModel) -> bool:
+    """Whether the current candidate already has a simulation or evaluation record."""
+    candidate = current.candidate
+    if candidate is None:
+        return False
+    processed_statuses = {
+        "EVALUATED",
+        "SIMULATED",
+        "DUPLICATE",
+        "BLOCKED",
+        "REJECTED_EARLY",
+        "CONTRACT_GATE_BLOCKED",
+    }
+    cand_status = candidate.status
+    cand_status_str = (
+        cand_status.value if hasattr(cand_status, "value") else str(cand_status)
+    )
+    if cand_status_str in processed_statuses:
+        return True
+    if any(
+        getattr(e.candidate, "candidate_id", None) == candidate.candidate_id
+        for e in current.experiments
+        if getattr(e, "candidate", None)
+    ):
+        return True
+    return bool(
+        current.evaluation
+        and getattr(current.evaluation, "candidate_id", None) == candidate.candidate_id
+    )
+
+
+def _target_scope(current: GraphStateModel) -> tuple[str, str]:
+    """Target universe and region from simulation settings, then the research goal."""
+    settings = current.simulation_settings or {}
+    goal = current.research_goal
+    universe = (
+        settings.get("universe")
+        or (goal.target_universe if goal else "TOP3000")
+        or "TOP3000"
+    )
+    region = settings.get("region") or (goal.target_region if goal else "USA") or "USA"
+    return universe, region
+
+
 def _resolve_contract_intent_map(
     current: GraphStateModel,
     card: CanonicalHypothesisCard,

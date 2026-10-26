@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any, cast
 
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.manager import ResearchManager
@@ -12,6 +13,7 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     ExperimentDecision,
     ResearchGoal,
+    ResearchHypothesis,
     ResearchPacket,
     RunStatus,
     SubmissionStatus,
@@ -19,7 +21,9 @@ from brain_research.domain.models import (
 from brain_research.graph.nodes.common import (
     ResearchProvider,
     _inject_memory_lessons_into_packet,
+    _is_processed_candidate,
     _research_memory_from_payload,
+    _target_scope,
     _with_event,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _materialize_allocation_contract
@@ -53,6 +57,116 @@ def _load_catalog(
     return node
 
 
+def _research_goal(
+    current: GraphStateModel, target_univ: str, target_reg: str
+) -> ResearchGoal:
+    """The active research goal, or an autonomous default scoped to the target."""
+    return current.research_goal or ResearchGoal(
+        goal_id=f"goal-{current.run_id}",
+        description=(
+            f"Autonomous quantitative research for '{current.research_topic}'"
+            if current.research_topic
+            else "Autonomous data-driven quantitative alpha research"
+        ),
+        target_universe=target_univ,
+        target_region=target_reg,
+    )
+
+
+def _fresh_packet_reset() -> dict[str, Any]:
+    """State fields cleared when a new research packet supersedes the hypothesis."""
+    return {
+        "current_hypothesis": None,
+        "hypothesis_card": None,
+        "field_intent_map": None,
+        "data_cartography_contract": None,
+        "cartography_context_hash": None,
+        "selected_prompt_fields": [],
+        "excluded_field_names": [],
+        "quarantined_fields": [],
+        "research_decision": None,
+    }
+
+
+def _rebind_hypothesis_claims(
+    curr_hyp: ResearchHypothesis, packet: ResearchPacket
+) -> ResearchHypothesis | None:
+    """Re-point the hypothesis at the packet's claims when none of its own resolve."""
+    packet_claim_ids = (
+        [c.claim_id for c in packet.claims]
+        if packet.claims
+        else list(packet.supporting_claim_ids)
+    )
+    valid_claim_ids = set(packet_claim_ids)
+    if packet_claim_ids and (
+        not curr_hyp.supporting_claim_ids
+        or not any(cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids)
+    ):
+        return curr_hyp.model_copy(
+            update={
+                "supporting_claim_ids": packet_claim_ids[:8],
+                "target_categories": list(packet.target_categories[:16])
+                if packet.target_categories
+                else curr_hyp.target_categories,
+                "target_field_keywords": list(packet.target_field_keywords[:32])
+                if packet.target_field_keywords
+                else curr_hyp.target_field_keywords,
+            }
+        )
+    return None
+
+
+def _resolve_research_packet(
+    current: GraphStateModel,
+    goal: ResearchGoal,
+    mem_dict: Any,
+    provider: ResearchProvider | None,
+    seed_packet: ResearchPacket | None,
+    research_agent: ResearchAgent | None,
+) -> ResearchPacket | None:
+    """Resolve the research packet via the research agent or the seed/provider."""
+    if research_agent is not None:
+        eval_reasons = (
+            current.evaluation.rejection_reasons if current.evaluation else None
+        )
+        return research_agent.resolve_packet(
+            existing=current.research_packet,
+            seed=seed_packet,
+            topic=current.research_topic,
+            provider=provider,
+            rejection_reasons=eval_reasons or current.errors,
+            memory=mem_dict or current.research_memory,
+            goal=goal,
+            catalog=current.catalog,
+        )
+    packet = seed_packet or current.research_packet
+    if packet is None and provider is not None:
+        packet = provider(current.research_topic)
+    return packet
+
+
+def _reconcile_current_hypothesis(
+    current: GraphStateModel, packet: ResearchPacket, output: GraphState
+) -> None:
+    """Reset or re-bind the active hypothesis against the accepted packet."""
+    curr_hyp = current.current_hypothesis
+    if curr_hyp is None:
+        return
+    is_fresh_packet = bool(
+        (curr_hyp.packet_id and curr_hyp.packet_id != packet.packet_id)
+        or (
+            current.research_packet is not None
+            and current.research_packet.packet_id != packet.packet_id
+        )
+    )
+    if is_fresh_packet:
+        output.update(cast(Any, _fresh_packet_reset()))
+        return
+    updated_hyp = _rebind_hypothesis_claims(curr_hyp, packet)
+    if updated_hyp is not None:
+        output["current_hypothesis"] = updated_hyp.model_dump(mode="json")
+
+
 def _research_agent(
     provider: ResearchProvider | None,
     seed_packet: ResearchPacket | None,
@@ -63,57 +177,11 @@ def _research_agent(
         import brain_research.graph.autonomous as auto
 
         mem_dict = auto._ensure_research_memory_loaded(current)
-        target_univ = (
-            (
-                current.simulation_settings.get("universe")
-                if current.simulation_settings
-                else None
-            )
-            or (
-                current.research_goal.target_universe
-                if current.research_goal
-                else "TOP3000"
-            )
-            or "TOP3000"
+        target_univ, target_reg = _target_scope(current)
+        goal = _research_goal(current, target_univ, target_reg)
+        packet = _resolve_research_packet(
+            current, goal, mem_dict, provider, seed_packet, research_agent
         )
-        target_reg = (
-            (
-                current.simulation_settings.get("region")
-                if current.simulation_settings
-                else None
-            )
-            or (current.research_goal.target_region if current.research_goal else "USA")
-            or "USA"
-        )
-        goal = current.research_goal or ResearchGoal(
-            goal_id=f"goal-{current.run_id}",
-            description=(
-                f"Autonomous quantitative research for '{current.research_topic}'"
-                if current.research_topic
-                else "Autonomous data-driven quantitative alpha research"
-            ),
-            target_universe=target_univ,
-            target_region=target_reg,
-        )
-
-        if research_agent is not None:
-            eval_reasons = (
-                current.evaluation.rejection_reasons if current.evaluation else None
-            )
-            packet = research_agent.resolve_packet(
-                existing=current.research_packet,
-                seed=seed_packet,
-                topic=current.research_topic,
-                provider=provider,
-                rejection_reasons=eval_reasons or current.errors,
-                memory=mem_dict or current.research_memory,
-                goal=goal,
-                catalog=current.catalog,
-            )
-        else:
-            packet = seed_packet or current.research_packet
-            if packet is None and provider is not None:
-                packet = provider(current.research_topic)
         if packet is None:
             output = _with_event(
                 current, "research_agent", "RESEARCH_BLOCKED", reason="NO_PACKET"
@@ -123,7 +191,7 @@ def _research_agent(
                 output["research_memory"] = mem_dict
             return output
 
-        if mem_dict and packet is not None:
+        if mem_dict:
             packet = _inject_memory_lessons_into_packet(packet, mem_dict)
 
         output = _with_event(
@@ -143,61 +211,63 @@ def _research_agent(
                 "research_goal": goal.model_dump(mode="json"),
             }
         )
-        if current.current_hypothesis and packet:
-            curr_hyp = current.current_hypothesis
-            is_fresh_packet = bool(
-                (curr_hyp.packet_id and curr_hyp.packet_id != packet.packet_id)
-                or (
-                    current.research_packet is not None
-                    and current.research_packet.packet_id != packet.packet_id
-                )
-            )
-            if is_fresh_packet:
-                output.update(
-                    {
-                        "current_hypothesis": None,
-                        "hypothesis_card": None,
-                        "field_intent_map": None,
-                        "data_cartography_contract": None,
-                        "cartography_context_hash": None,
-                        "selected_prompt_fields": [],
-                        "excluded_field_names": [],
-                        "quarantined_fields": [],
-                        "research_decision": None,
-                    }
-                )
-            else:
-                packet_claim_ids = (
-                    [c.claim_id for c in packet.claims]
-                    if packet.claims
-                    else list(packet.supporting_claim_ids)
-                )
-                valid_claim_ids = set(packet_claim_ids)
-                if packet_claim_ids and (
-                    not curr_hyp.supporting_claim_ids
-                    or not any(
-                        cid in valid_claim_ids for cid in curr_hyp.supporting_claim_ids
-                    )
-                ):
-                    updated_hyp = curr_hyp.model_copy(
-                        update={
-                            "supporting_claim_ids": packet_claim_ids[:8],
-                            "target_categories": list(packet.target_categories[:16])
-                            if packet.target_categories
-                            else curr_hyp.target_categories,
-                            "target_field_keywords": list(
-                                packet.target_field_keywords[:32]
-                            )
-                            if packet.target_field_keywords
-                            else curr_hyp.target_field_keywords,
-                        }
-                    )
-                    output["current_hypothesis"] = updated_hyp.model_dump(mode="json")
+        _reconcile_current_hypothesis(current, packet, output)
         if mem_dict:
             output["research_memory"] = mem_dict
         return output
 
     return node
+
+
+def _raw_memory_dict(current: GraphStateModel) -> dict[str, Any]:
+    """Research memory as a plain dict, whatever its stored representation."""
+    if isinstance(current.research_memory, ResearchMemory):
+        return current.research_memory.model_dump(mode="json")
+    if isinstance(current.research_memory, dict):
+        return dict(current.research_memory)
+    return {}
+
+
+def _memory_experiment_count(raw_memory: dict[str, Any], run_id: str) -> int:
+    """Experiments recorded for this run, ignoring other runs' memory."""
+    raw_exps = raw_memory.get("experiments", []) if raw_memory else []
+    if not isinstance(raw_exps, list):
+        return 0
+
+    def run_of(entry: Any) -> Any:
+        return (
+            entry.get("run_id")
+            if isinstance(entry, dict)
+            else getattr(entry, "run_id", None)
+        )
+
+    current_run = [e for e in raw_exps if run_of(e) == run_id]
+    if current_run:
+        return len(current_run)
+    other_runs = [e for e in raw_exps if run_of(e) and run_of(e) != run_id]
+    return 0 if other_runs else len(raw_exps)
+
+
+def _manager_budget(
+    current: GraphStateModel, goal: ResearchGoal, raw_memory: dict[str, Any]
+) -> ResearchBudget:
+    """The research budget with consumed experiments reconciled against state and memory."""
+    prior_consumed = (
+        current.research_budget.experiments_consumed if current.research_budget else 0
+    )
+    consumed_exps = max(
+        len(current.experiments),
+        _memory_experiment_count(raw_memory, current.run_id),
+        prior_consumed,
+    )
+    budget = current.research_budget or ResearchBudget(
+        max_total_experiments=max(current.policy.limits.max_iterations * 5, 500),
+        experiments_consumed=consumed_exps,
+        max_hypotheses=goal.max_hypotheses,
+        per_hypothesis_budget=goal.max_experiments_per_hypothesis,
+    )
+    object.__setattr__(budget, "experiments_consumed", consumed_exps)
+    return budget
 
 
 def _research_manager(
@@ -213,65 +283,13 @@ def _research_manager(
                 else "Autonomous data-driven quantitative alpha research"
             ),
         )
-        prior_consumed = (
-            current.research_budget.experiments_consumed
-            if current.research_budget
-            else 0
-        )
-        if isinstance(current.research_memory, ResearchMemory):
-            raw_memory = current.research_memory.model_dump(mode="json")
-        elif isinstance(current.research_memory, dict):
-            raw_memory = dict(current.research_memory)
-        else:
-            raw_memory = {}
+        raw_memory = _raw_memory_dict(current)
         memory_counts = {
             key: len(value) if isinstance(value, list) else 0
             for key, value in raw_memory.items()
             if key in {"findings", "hypotheses", "experiments", "known_correlations"}
         }
-        memory_exps_count = 0
-        if raw_memory:
-            raw_exps = raw_memory.get("experiments", [])
-            if isinstance(raw_exps, list):
-                current_run_matches = [
-                    e
-                    for e in raw_exps
-                    if (isinstance(e, dict) and e.get("run_id") == current.run_id)
-                    or (hasattr(e, "run_id") and getattr(e, "run_id") == current.run_id)
-                ]
-                other_run_matches = [
-                    e
-                    for e in raw_exps
-                    if (
-                        isinstance(e, dict)
-                        and e.get("run_id")
-                        and e.get("run_id") != current.run_id
-                    )
-                    or (
-                        hasattr(e, "run_id")
-                        and getattr(e, "run_id")
-                        and getattr(e, "run_id") != current.run_id
-                    )
-                ]
-                if current_run_matches:
-                    memory_exps_count = len(current_run_matches)
-                elif other_run_matches:
-                    memory_exps_count = 0
-                else:
-                    memory_exps_count = len(raw_exps)
-
-        consumed_exps = max(
-            len(current.experiments),
-            memory_exps_count,
-            prior_consumed,
-        )
-        budget = current.research_budget or ResearchBudget(
-            max_total_experiments=max(current.policy.limits.max_iterations * 5, 500),
-            experiments_consumed=consumed_exps,
-            max_hypotheses=goal.max_hypotheses,
-            per_hypothesis_budget=goal.max_experiments_per_hypothesis,
-        )
-        object.__setattr__(budget, "experiments_consumed", consumed_exps)
+        budget = _manager_budget(current, goal, raw_memory)
 
         active_manager = manager or ResearchManager(
             memory=_research_memory_from_payload(current.research_memory)
@@ -333,37 +351,9 @@ def _research_manager(
                 "research_memory": preserved_memory,
             }
         )
-        if current.candidate:
-            processed_statuses = {
-                "EVALUATED",
-                "SIMULATED",
-                "DUPLICATE",
-                "BLOCKED",
-                "REJECTED_EARLY",
-                "CONTRACT_GATE_BLOCKED",
-            }
-            cand_status = current.candidate.status
-            cand_status_str = (
-                cand_status.value if hasattr(cand_status, "value") else str(cand_status)
-            )
-            is_processed = (
-                cand_status_str in processed_statuses
-                or any(
-                    getattr(e.candidate, "candidate_id", None)
-                    == current.candidate.candidate_id
-                    for e in current.experiments
-                    if getattr(e, "candidate", None)
-                )
-                or (
-                    getattr(current.evaluation, "candidate_id", None)
-                    == current.candidate.candidate_id
-                    if current.evaluation
-                    else False
-                )
-            )
-            if is_processed:
-                output["candidate"] = None
-                output["candidate_id"] = None
+        if current.candidate and _is_processed_candidate(current):
+            output["candidate"] = None
+            output["candidate_id"] = None
         if alloc.action == ResearchAction.TERMINATE:
             output["status"] = (
                 RunStatus.COMPLETED.value

@@ -31,6 +31,7 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.nodes.common import (
     PersistCallback,
+    _is_processed_candidate,
     _research_memory_from_payload,
     _with_event,
 )
@@ -96,37 +97,6 @@ _BREAKER_PIVOT_REASONS = frozenset(
         "JUMP_CIRCUIT_BREAKER_TRIGGERED",
     }
 )
-
-
-def _is_processed_candidate(current: GraphStateModel) -> bool:
-    """Whether the current candidate already has a simulation or evaluation record."""
-    candidate = current.candidate
-    if candidate is None:
-        return False
-    processed_statuses = {
-        "EVALUATED",
-        "SIMULATED",
-        "DUPLICATE",
-        "BLOCKED",
-        "REJECTED_EARLY",
-        "CONTRACT_GATE_BLOCKED",
-    }
-    cand_status = candidate.status
-    cand_status_str = (
-        cand_status.value if hasattr(cand_status, "value") else str(cand_status)
-    )
-    if cand_status_str in processed_statuses:
-        return True
-    if any(
-        getattr(e.candidate, "candidate_id", None) == candidate.candidate_id
-        for e in current.experiments
-        if getattr(e, "candidate", None)
-    ):
-        return True
-    return bool(
-        current.evaluation
-        and getattr(current.evaluation, "candidate_id", None) == candidate.candidate_id
-    )
 
 
 def _has_actionable_candidate(current: GraphStateModel) -> bool:

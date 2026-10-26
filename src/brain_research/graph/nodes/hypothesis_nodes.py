@@ -46,6 +46,7 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.nodes.common import (
     _research_memory_from_payload,
+    _target_scope,
     _with_event,
     logger,
 )
@@ -305,32 +306,7 @@ class _HypothesisStage:
     def _resolve_scope_and_allocation(self) -> None:
         """Resolve universe/region, catalog categories and the research allocation contract. [A hypothesis is ACTIVE only when the incoming research packet already carries an explicit, complete falsifiable contract.  Downstream pivot scaffolding may populate packet fields for exploration, but must not upgrade an incomplete source contract to ACTIVE.]"""
         self.packet_contract_complete = self.current_packet.has_falsifiable_contract
-        self.target_univ = (
-            (
-                self.current.simulation_settings.get("universe")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_universe
-                if self.current.research_goal
-                else "TOP3000"
-            )
-            or "TOP3000"
-        )
-        self.target_reg = (
-            (
-                self.current.simulation_settings.get("region")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_region
-                if self.current.research_goal
-                else "USA"
-            )
-            or "USA"
-        )
+        self.target_univ, self.target_reg = _target_scope(self.current)
         self.valid_catalog_categories = _extract_available_catalog_categories(
             self.current.catalog,
             packet_categories=list(
@@ -1517,32 +1493,7 @@ class _HypothesisStage:
 
     def _build_queued_card(self) -> None:
         """Build and validate the canonical card for the queued hypothesis."""
-        self.target_univ = (
-            (
-                self.current.simulation_settings.get("universe")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_universe
-                if self.current.research_goal
-                else "TOP3000"
-            )
-            or "TOP3000"
-        )
-        self.target_reg = (
-            (
-                self.current.simulation_settings.get("region")
-                if self.current.simulation_settings
-                else None
-            )
-            or (
-                self.current.research_goal.target_region
-                if self.current.research_goal
-                else "USA"
-            )
-            or "USA"
-        )
+        self.target_univ, self.target_reg = _target_scope(self.current)
         self.goal = self.current.research_goal or ResearchGoal(
             goal_id=f"goal-{self.current.run_id}",
             description=f"Autonomous research for '{self.current.research_topic}'",
