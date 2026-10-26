@@ -136,9 +136,7 @@ class AlphaOptimizerEngine:
 
         app_settings = load_settings()
         limit_val: int = int(
-            max_variants
-            or getattr(app_settings, "optimizer_max_variants_per_step", 6)
-            or 6
+            max_variants or app_settings.optimizer_max_variants_per_step
         )
 
         unique_variants: list[str] = []
@@ -612,7 +610,7 @@ class AlphaOptimizerEngine:
             batch_size = (
                 parallel_workers
                 if parallel_workers is not None
-                else getattr(app_settings, "optimizer_parallel_simulations", 4)
+                else app_settings.optimizer_parallel_simulations
             )
 
             with LangfuseTracer.trace_span(

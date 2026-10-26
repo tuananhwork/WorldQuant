@@ -1181,9 +1181,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
             deadline = time.monotonic() + timeout
 
             # Exponential Backoff Async Polling Loop
-            poll_interval = getattr(
-                self.settings, "wqb_simulation_poll_interval_seconds", 1.0
-            )
+            poll_interval = self.settings.wqb_simulation_poll_interval_seconds
             if poll_interval <= 0:
                 poll_interval = 1.0
             current_interval = min(1.0, poll_interval)
@@ -1554,9 +1552,7 @@ class BrainDirectApiAdapter(BrowserAdapter):
         concurrency = max(1, min(concurrency, len(requests_to_execute)))
 
         # 4. Worker simulation with error isolation, staggered initiation, and 429 backoff
-        poll_interval = getattr(
-            self.settings, "wqb_simulation_poll_interval_seconds", 1.0
-        )
+        poll_interval = self.settings.wqb_simulation_poll_interval_seconds
         initial_backoff = (
             0.05
             if (

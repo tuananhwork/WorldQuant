@@ -243,7 +243,7 @@ def _optimize_agent(
                     current, candidate
                 ),
                 deadline_at=deadline_at,
-                parallel_workers=getattr(settings, "optimizer_parallel_simulations", 4),
+                parallel_workers=settings.optimizer_parallel_simulations,
                 hypothesis=(
                     getattr(current, "current_hypothesis", None)
                     or (

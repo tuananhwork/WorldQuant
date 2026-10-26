@@ -87,7 +87,7 @@ class SourceCollector:
         self.enable_cache = (
             enable_cache
             if enable_cache is not None
-            else getattr(settings, "research_cache_enabled", False)
+            else settings.research_cache_enabled
         )
         self.max_retries = max_retries
         self.backoff_factor = backoff_factor
