@@ -155,6 +155,127 @@ class _GenerationPass:
         self.failure_context = failure_context
         self.kwargs = kwargs
         self.actual_packet: ResearchPacket
+        self._unpack_request()
+
+        self._init_generation_context()
+
+        self._resolve_allocation_fields()
+        # ADR-131: Enforce hard minimum coverage (0.65 for TOP3000 / standard universes)
+        # to eliminate low-coverage datafields that cause NaN dropping on large cross-sections.
+        self._resolve_field_scope()
+
+        self._select_prompt_fields()
+        self._read_intent_bindings()
+
+        self._apply_intent_compatibility()
+        self._derive_allowed_context_fields()
+        self._build_intent_contract_section()
+
+        self._build_feedback_sections()
+
+        self._build_failure_and_catalog_sections()
+
+        self._build_allocation_section()
+
+        self._assemble_runtime_prompt()
+
+        # Determine normalized trade polarity (ADR-202)
+        self._append_polarity_directive()
+
+        # Concept-to-Datafield Interaction Mapping (ADR-202)
+        self._append_concept_sections()
+
+        self._append_feedback_sections()
+
+        self._finalize_prompt()
+        # The selector/compiler is the sole compatibility authority. Never
+        # recompute from selected fields here: doing so can erase mandatory
+        # driver failures (for example an unsupported SHORT_INTEREST category).
+        self._normalize_compatibility()
+
+        # ADR-205: Execute via typed AlphaGenerationTask with reprompting
+        self._build_prompt_metadata()
+        self._run_generation_task()
+        self._collect_historical_expressions()
+
+        # Historical structural fingerprints (topology skeletons) should only track
+        # prior experiments belonging to the active hypothesis scope.
+        # Global excluded_expressions from unrelated historical packets/categories must not ban
+        # standard group_neutralize/decay wrappers for a brand new hypothesis exploring fresh datafields!
+        self._collect_structural_fingerprints()
+
+        # The live model can satisfy the semantic contract with an unstable
+
+        # Derive catalog operator families/categories
+        self._validate_response_expressions()
+
+        # Preserve LLM candidate ranking order for hygienic expressions
+        self._filter_hygienic_expressions()
+
+        # In real rollout modes, semantic admission is evaluated across the
+        # whole LLM batch before the first candidate is exposed downstream.
+        # This prevents a syntactically valid but partial first expression
+        # from hiding a later compliant expression.
+        self._apply_semantic_gate()
+
+        self._compile_candidates()
+
+        return self._build_result()
+
+    def _is_regular_catalog_field(self, field_name: str) -> bool:
+        field = next(
+            (
+                item
+                for item in self.gen.compiler.catalog.fields
+                if item.name == field_name
+            ),
+            None,
+        )
+        return field is None or getattr(field, "is_event", False) is not True
+
+    def _record_rejection(
+        self,
+        expression: str | None,
+        reason: str,
+        detail: str | None = None,
+    ) -> None:
+        self.rejection_reasons[reason] = self.rejection_reasons.get(reason, 0) + 1
+        if expression is not None:
+            self.rejected.append(expression)
+        if len(self.rejection_diagnostics) >= self.diagnostic_sample_limit:
+            return
+        item = {"reason": reason}
+        if expression is not None:
+            item["expression"] = str(expression)[:600]
+        if detail:
+            item["detail"] = str(detail)[:512]
+        self.rejection_diagnostics.append(item)
+
+    def _record_reason(self, reason: str, detail: str | None = None) -> None:
+        self._record_rejection(None, reason, detail)
+
+    def _is_historical_expression(self, expression: str) -> bool:
+        validation = self.gen.compiler.validate(expression)
+        if not validation.valid:
+            return False
+        fingerprint = hashlib.sha256(
+            validation.normalized_expression.encode("utf-8")
+        ).hexdigest()
+        return fingerprint in self.historical_fingerprints
+
+    def _is_in_expression_context(self, expression: str) -> bool:
+        validation = self.gen.compiler.validate(expression)
+        if not validation.valid:
+            return False
+        referenced_fields = {
+            str(field).lower() for field in validation.referenced_fields
+        } - self.catalog_group_fields
+        return not self.enforce_context_fields or not (
+            referenced_fields - self.allowed_context_fields
+        )
+
+    def _unpack_request(self) -> None:
+        """Unpack a GenerationRequest into the pass parameters."""
         if isinstance(self.packet, GenerationRequest):
             self.req = self.packet
             self.actual_packet = self.req.packet
@@ -196,6 +317,8 @@ class _GenerationPass:
         else:
             self.actual_packet = self.packet
 
+    def _init_generation_context(self) -> None:
+        """Resolve hooks, lineage, simulation targets, horizon and topic flags."""
         import brain_research.application.generation as _pkg
 
         self.raw_select = self.kwargs.get("select_prompt_fields_fn") or getattr(
@@ -299,6 +422,8 @@ class _GenerationPass:
             )
         )
 
+    def _resolve_allocation_fields(self) -> None:
+        """Resolve allocation candidate fields and split regular/event fields."""
         self.allocation_candidate_fields, self.unresolved_allocation_fields = (
             _resolve_catalog_fields(
                 self.gen.compiler.catalog,
@@ -346,8 +471,9 @@ class _GenerationPass:
             self.allocation_diagnostics.append(
                 {"field": name, "reason": "event_field_excluded"}
             )
-        # ADR-131: Enforce hard minimum coverage (0.65 for TOP3000 / standard universes)
-        # to eliminate low-coverage datafields that cause NaN dropping on large cross-sections.
+
+    def _resolve_field_scope(self) -> None:
+        """Resolve coverage floor, exclusions and the custom prompt-field selection."""
         self.default_min_cov = (
             0.65
             if str(self.sim_universe).upper()
@@ -412,6 +538,8 @@ class _GenerationPass:
                 if str(f).strip().lower() not in self.effective_lower
             ]
 
+    def _select_prompt_fields(self) -> None:
+        """Choose the prompt fields from the custom selection or the field selector."""
         if self.filtered_custom:
             # Sovereign DataCartographer Primacy (ADR-182):
             # Directly consume verified fields from DataCartographyContract after purging exclusions.
@@ -443,6 +571,9 @@ class _GenerationPass:
                 ),
                 regular_inputs_only=True,
             )
+
+    def _read_intent_bindings(self) -> None:
+        """Read the field-intent map and resolve required/contract fields."""
         self.field_intent_map = self.kwargs.get("field_intent_map")
         self.intent_map_status = ""
         self.intent_bindings: list[Any] = []
@@ -507,6 +638,8 @@ class _GenerationPass:
                     ):
                         self.required_intent_fields.append(name)
 
+    def _apply_intent_compatibility(self) -> None:
+        """Apply intent-map authority to the prompt-field compatibility."""
         self.compatibility = dict(
             getattr(self.prompt_fields, "compatibility", {}) or {}
         )
@@ -558,6 +691,9 @@ class _GenerationPass:
                 ),
             }
         )
+
+    def _derive_allowed_context_fields(self) -> None:
+        """Cap the prompt fields and derive the allowed expression context fields."""
         self.raw_selected_prompt_fields = list(self.prompt_fields)
         # ADR-175 Pure VFR Architecture: 100% Vector RAG Primacy.
         # Completely eliminate legacy regex contract fields (FieldIntentMapper) from prompt_fields.
@@ -613,6 +749,9 @@ class _GenerationPass:
             self.allowed_context_fields |= self.canonical_market_fields & set(
                 self.gen.compiler.catalog.field_names
             )
+
+    def _build_intent_contract_section(self) -> None:
+        """Build the intent contract prompt section and infer the category."""
         self.intent_contract_lines: list[str] = []
         for self.binding in self.intent_bindings:
             self.intent = getattr(self.binding, "intent", None)
@@ -677,6 +816,8 @@ class _GenerationPass:
                 self.cartography.infer_category(" ".join(self.prompt_fields))
             )
 
+    def _build_feedback_sections(self) -> None:
+        """Build exploitation, prior-experiment, correlation and cartography sections."""
         self.parent_telemetry_section = ""
         if self.is_exploitation:
             self.parent_item = (
@@ -745,6 +886,8 @@ class _GenerationPass:
 
         self.abstract_grammar_section = build_abstract_operator_grammar_and_intuition()
 
+    def _build_failure_and_catalog_sections(self) -> None:
+        """Build the failure-context and catalog metadata sections."""
         self.failure_context_section = ""
         self.fc = (
             self.failure_context
@@ -827,6 +970,8 @@ class _GenerationPass:
                 f"\n\nCATALOG METADATA:\n{self.catalog_meta_section}"
             )
 
+    def _build_allocation_section(self) -> None:
+        """Build the immutable allocation contract section."""
         self.allocation_contract_section = ""
         if self.allocation_contract_data:
             self.raw_keywords = (
@@ -895,6 +1040,8 @@ class _GenerationPass:
                 "Preserve this contract in the generated context; use only catalog-supported fields."
             )
 
+    def _assemble_runtime_prompt(self) -> None:
+        """Assemble the base user prompt parts and the simulation runtime section."""
         self.dynamic_exploration_section = build_dynamic_exploration_guidance(
             self.gen.compiler.catalog, self.prompt_fields
         )
@@ -958,7 +1105,8 @@ class _GenerationPass:
         )
         self.user_prompt_parts.append(self.runtime_env_section)
 
-        # Determine normalized trade polarity (ADR-202)
+    def _append_polarity_directive(self) -> None:
+        """Append the trade-polarity directive for the expected direction."""
         self.raw_direction = self.kwargs.get("expected_direction")
         if self.raw_direction is None and self.actual_packet is not None:
             self.raw_direction = getattr(self.actual_packet, "expected_direction", None)
@@ -1003,7 +1151,8 @@ class _GenerationPass:
             )
         self.user_prompt_parts.append(self.polarity_directive)
 
-        # Concept-to-Datafield Interaction Mapping (ADR-202)
+    def _append_concept_sections(self) -> None:
+        """Append concept mappings, sparse-field and contract sections."""
         self.raw_concept_mappings = self.kwargs.get("concept_mappings")
         self.concept_mappings: dict[str, list[str]] = (
             dict(self.raw_concept_mappings)
@@ -1099,6 +1248,8 @@ class _GenerationPass:
             if self.options_safeguard_section:
                 self.user_prompt_parts.append(self.options_safeguard_section)
 
+    def _append_feedback_sections(self) -> None:
+        """Append feedback sections and negative constraints to the prompt."""
         if self.parent_telemetry_section:
             self.user_prompt_parts.append(self.parent_telemetry_section)
         if self.feedback_section:
@@ -1145,6 +1296,8 @@ class _GenerationPass:
             "The candidates array must not be empty."
         )
 
+    def _finalize_prompt(self) -> None:
+        """Join the prompt parts and resolve the sampling temperature."""
         self.user_prompt = "\n\n".join(self.user_prompt_parts)
 
         if self.temperature is not None:
@@ -1163,9 +1316,9 @@ class _GenerationPass:
                     self.gen.temperature if self.gen.temperature >= 0.70 else 0.75, 0.80
                 ),
             )
-        # The selector/compiler is the sole compatibility authority. Never
-        # recompute from selected fields here: doing so can erase mandatory
-        # driver failures (for example an unsupported SHORT_INTEREST category).
+
+    def _normalize_compatibility(self) -> None:
+        """Normalize compatibility telemetry and detect missing mandatory fields."""
         self.compat_dict = dict(getattr(self.prompt_fields, "compatibility", {}) or {})
         self.compat_score = getattr(self.prompt_fields, "compatibility_score", None)
         self.is_supported = getattr(self.prompt_fields, "is_supported", None)
@@ -1204,7 +1357,8 @@ class _GenerationPass:
                 f"the requested hypothesis{self.suffix}"
             )
 
-        # ADR-205: Execute via typed AlphaGenerationTask with reprompting
+    def _build_prompt_metadata(self) -> None:
+        """Build prompt metadata, field specs and safe lineage identifiers."""
         self.prompt_meta = {
             "packet_id": self.actual_packet.packet_id,
             "hypothesis_id": self.hypothesis_id,
@@ -1277,6 +1431,9 @@ class _GenerationPass:
                 [str(self.reflection_directives)] if self.reflection_directives else []
             )
         )
+
+    def _run_generation_task(self) -> None:
+        """Run the generation task and reconcile response lineage ids."""
         self.gen_input = AlphaGenerationInput(
             hypothesis_statement=str(self.actual_packet.hypothesis or ""),
             hypothesis_id=self.safe_hyp_id,
@@ -1338,6 +1495,9 @@ class _GenerationPass:
             raise ValueError(
                 "LINEAGE_MISMATCH: generated batch hypothesis does not match research context"
             )
+
+    def _collect_historical_expressions(self) -> None:
+        """Collect historical expressions and their fingerprints."""
         self.candidates: list[AlphaCandidate] = []
         self.rejected: list[str] = []
         self.rejection_reasons: dict[str, int] = {}
@@ -1392,10 +1552,8 @@ class _GenerationPass:
                     ).hexdigest()
                 )
 
-        # Historical structural fingerprints (topology skeletons) should only track
-        # prior experiments belonging to the active hypothesis scope.
-        # Global excluded_expressions from unrelated historical packets/categories must not ban
-        # standard group_neutralize/decay wrappers for a brand new hypothesis exploring fresh datafields!
+    def _collect_structural_fingerprints(self) -> None:
+        """Collect structural fingerprints of in-scope historical experiments."""
         self.active_card = self.kwargs.get("canonical_hypothesis_card")
         self.active_hyp_id = (
             getattr(self.active_card, "hypothesis_id", None)
@@ -1455,9 +1613,8 @@ class _GenerationPass:
                             self.structural_fingerprint
                         )
 
-        # The live model can satisfy the semantic contract with an unstable
-
-        # Derive catalog operator families/categories
+    def _validate_response_expressions(self) -> None:
+        """Validate response expressions, dedupe and enforce the expression context."""
         self.catalog_op_families: dict[str, set[str]] = {}
         for op in self.gen.compiler.catalog.operators:
             self.cat_key = (op.category or "").lower().replace(" ", "_")
@@ -1525,7 +1682,8 @@ class _GenerationPass:
             self.seen_raw_fingerprints.add(self.fp)
             self.valid_unique_exprs.append(self.norm_expr)
 
-        # Preserve LLM candidate ranking order for hygienic expressions
+    def _filter_hygienic_expressions(self) -> None:
+        """Drop expressions failing topology hygiene and select a diverse subset."""
         self.hygienic_valid_exprs: list[str] = []
         for self.norm_expr in self.valid_unique_exprs:
             self.nesting_depth, self.parallel_count = compute_rank_topology(
@@ -1561,10 +1719,8 @@ class _GenerationPass:
             self.hygienic_valid_exprs, self.gen.max_candidates
         )
 
-        # In real rollout modes, semantic admission is evaluated across the
-        # whole LLM batch before the first candidate is exposed downstream.
-        # This prevents a syntactically valid but partial first expression
-        # from hiding a later compliant expression.
+    def _apply_semantic_gate(self) -> None:
+        """Apply the semantic feasibility gate and structural-repeat filtering."""
         self.canonical_card = self.kwargs.get("canonical_hypothesis_card")
         self.external_simulation = bool(self.kwargs.get("external_simulation")) or (
             self.kwargs.get("simulation_settings") is not None
@@ -1641,6 +1797,8 @@ class _GenerationPass:
                 )
                 self.selected_exprs = []
 
+    def _compile_candidates(self) -> None:
+        """Compile the admitted expressions into candidates."""
         for self.index, expression in enumerate(self.selected_exprs):
             # ADR-212: Pure LLM formula sovereignty (never mechanically mutate LLM expression)
             self.val = self.gen.compiler.validate(expression)
@@ -1667,6 +1825,8 @@ class _GenerationPass:
             self.seen.add(self.candidate.fingerprint)
             self.candidates.append(self.candidate)
 
+    def _build_result(self) -> GenerationResult:
+        """Assemble usage telemetry, expression coverage and the GenerationResult."""
         self.usage_data = dict(getattr(self.gen.client, "last_usage", {}) or {})
         self.total_prompt_str = f"{self.system_prompt}\n\n{self.user_prompt}"
         self.usage_data["prompt_tokens_est"] = float(
@@ -1736,58 +1896,6 @@ class _GenerationPass:
             compatibility_score=self.compat_score,
             is_supported=self.is_supported,
             expression_coverage=self.expression_coverage,
-        )
-
-    def _is_regular_catalog_field(self, field_name: str) -> bool:
-        field = next(
-            (
-                item
-                for item in self.gen.compiler.catalog.fields
-                if item.name == field_name
-            ),
-            None,
-        )
-        return field is None or getattr(field, "is_event", False) is not True
-
-    def _record_rejection(
-        self,
-        expression: str | None,
-        reason: str,
-        detail: str | None = None,
-    ) -> None:
-        self.rejection_reasons[reason] = self.rejection_reasons.get(reason, 0) + 1
-        if expression is not None:
-            self.rejected.append(expression)
-        if len(self.rejection_diagnostics) >= self.diagnostic_sample_limit:
-            return
-        item = {"reason": reason}
-        if expression is not None:
-            item["expression"] = str(expression)[:600]
-        if detail:
-            item["detail"] = str(detail)[:512]
-        self.rejection_diagnostics.append(item)
-
-    def _record_reason(self, reason: str, detail: str | None = None) -> None:
-        self._record_rejection(None, reason, detail)
-
-    def _is_historical_expression(self, expression: str) -> bool:
-        validation = self.gen.compiler.validate(expression)
-        if not validation.valid:
-            return False
-        fingerprint = hashlib.sha256(
-            validation.normalized_expression.encode("utf-8")
-        ).hexdigest()
-        return fingerprint in self.historical_fingerprints
-
-    def _is_in_expression_context(self, expression: str) -> bool:
-        validation = self.gen.compiler.validate(expression)
-        if not validation.valid:
-            return False
-        referenced_fields = {
-            str(field).lower() for field in validation.referenced_fields
-        } - self.catalog_group_fields
-        return not self.enforce_context_fields or not (
-            referenced_fields - self.allowed_context_fields
         )
 
 
