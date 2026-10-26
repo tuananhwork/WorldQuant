@@ -41,7 +41,7 @@ def test_expression_nodes_tuple_handling_with_nonempty_auth_cands():
     tuple_cand = (mock_field, "DIRECT", 1.0, "match rationale")
 
     with patch(
-        "brain_research.graph.nodes.expression_nodes.FieldIntentMapper._authoritative_regular_candidates",
+        "brain_research.application.pipeline_contracts.FieldIntentMapper._authoritative_regular_candidates",
         return_value=[tuple_cand],
     ):
         node_fn = _expression_agent(generator=None)
