@@ -5,12 +5,10 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,7 +16,9 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from brain_research.adapters.auth import BrainAuthSession
+from brain_research.adapters.direct_api.adapter_transport import (
+    _BrainDirectApiAdapterTransport,
+)
 from brain_research.adapters.direct_api.catalog import (
     _is_rich_catalog,
     _normalize_catalog_snapshot_payload,
@@ -26,24 +26,17 @@ from brain_research.adapters.direct_api.catalog import (
     enrich_catalog_operator,
 )
 from brain_research.adapters.direct_api.client import (
-    ApiRatePacer,
     _PoolRateLimiter,
 )
 from brain_research.adapters.direct_api.simulation import (
     _finite_metrics,
     _metric_sets,
     _normalize_settings,
-    _safe_checks,
 )
-from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.contracts import (
-    BrowserAdapter,
     BrowserAuthenticationRequiredError,
     BrowserContractError,
     BrowserOperationTimeoutError,
-    LeaseRenewer,
-    SimulationStore,
-    SubmissionStore,
 )
 from brain_research.application.evaluator import (
     CorrelationFeedbackParser,
@@ -51,7 +44,6 @@ from brain_research.application.evaluator import (
 )
 from brain_research.application.submission import request_hash
 from brain_research.application.tracing import LangfuseTracer, get_active_trace_context
-from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog
 from brain_research.domain.catalog_data import (
     BRAIN_FIELDS_CATALOG,
@@ -71,15 +63,11 @@ from brain_research.domain.models import (
 )
 from brain_research.persistence.models import KnownOsDailyPnlRecord
 from brain_research.persistence.runtime import (
-    EmergencyStop,
     EmergencyStopError,
-    PauseControl,
     QuotaExceededError,
-    QuotaGuard,
     RunPausedError,
 )
 from brain_research.persistence.simulation_cache import (
-    SimulationCache,
     compute_ast_fingerprint,
     compute_settings_hash,
 )
@@ -103,17 +91,6 @@ DEFAULT_WQB_SETTINGS: dict[str, Any] = {
     "language": "FASTEXPR",
     "visualization": False,
 }
-
-
-_MAX_SLOT_RETRIES = 6
-
-
-@dataclass
-class _PostRetryState:
-    """Retry counters for a POST: ordinary attempts and concurrent-slot waits."""
-
-    attempt: int = 0
-    slot_retries: int = 0
 
 
 class _SimulationWorker:
@@ -1590,658 +1567,8 @@ class _OsPnlSync:
         return False
 
 
-def _normalize_alpha_details(item: dict[str, Any]) -> dict[str, Any]:
-    """Normalize a raw alpha payload into metrics, checks, grade and dataset ids."""
-    metric_sets = _metric_sets(item)
-    if not metric_sets:
-        is_block = item.get("is")
-        os_block = item.get("os")
-        candidate_sets: dict[str, Any] = {}
-        if isinstance(is_block, dict):
-            candidate_sets["is"] = is_block
-        if isinstance(os_block, dict):
-            candidate_sets["os"] = os_block
-        metric_sets = _metric_sets(candidate_sets)
-
-    metrics = (
-        metric_sets.get("train")
-        or metric_sets.get("is")
-        or _finite_metrics(item.get("metrics"))
-    )
-    is_block_data = item.get("is")
-    is_dict: dict[str, Any] = is_block_data if isinstance(is_block_data, dict) else {}
-    checks = _safe_checks(is_dict.get("checks") or item.get("checks"))
-    grade = _optional_text(
-        item.get("grade")
-        or item.get("quality")
-        or is_dict.get("grade")
-        or is_dict.get("quality")
-    )
-
-    return {
-        "metrics": metrics,
-        "metric_sets": metric_sets,
-        "quality_grade": grade,
-        "checks": checks,
-        "train_dataset_id": _optional_text(
-            item.get("train_dataset_id")
-            or item.get("trainDatasetId")
-            or item.get("isDatasetId")
-        ),
-        "test_dataset_id": _optional_text(
-            item.get("test_dataset_id")
-            or item.get("testDatasetId")
-            or item.get("osDatasetId")
-        ),
-        "dateSubmitted": item.get("dateSubmitted"),
-        "status": item.get("status"),
-        "stage": item.get("stage"),
-    }
-
-
-class BrainDirectApiAdapter(BrowserAdapter):
+class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
     """Direct HTTP API adapter communicating with https://api.worldquantbrain.com."""
-
-    def __init__(
-        self,
-        settings: Settings,
-        *,
-        artifact_store: FileArtifactStore | None = None,
-        quota_guard: QuotaGuard | None = None,
-        simulation_store: SimulationStore | None = None,
-        submission_store: SubmissionStore | None = None,
-        emergency_stop: EmergencyStop | None = None,
-        pause_control: PauseControl | None = None,
-        auth_session: BrainAuthSession | None = None,
-        http_client: httpx.Client | None = None,
-        lease_renewer: LeaseRenewer | None = None,
-        submit_delay_seconds: float | None = None,
-        simulation_cache: SimulationCache | None = None,
-        research_memory: Any | None = None,
-    ) -> None:
-        self.settings = settings
-        self.artifact_store = artifact_store
-        self.quota_guard = quota_guard
-        self.simulation_store = simulation_store
-        self.submission_store = submission_store
-        self.emergency_stop = emergency_stop or EmergencyStop(
-            settings.emergency_stop_path
-        )
-        self.pause_control = pause_control or PauseControl(settings.pause_path)
-        self.auth_session = auth_session or BrainAuthSession(settings)
-        self._http_client = http_client
-        self.lease_renewer = lease_renewer
-        self.research_memory = research_memory
-        self.last_correlation_feedback: Any | None = None
-        self.submit_delay_seconds = (
-            submit_delay_seconds
-            if submit_delay_seconds is not None
-            else settings.wqb_submit_delay_seconds
-        )
-        self.catalog_cache_path = settings.artifact_root / "catalog_snapshot.json"
-        self.simulation_cache = simulation_cache or SimulationCache(
-            engine=getattr(simulation_store, "engine", None)
-        )
-        self._rate_pacer = ApiRatePacer(
-            min_interval=getattr(settings, "wqb_api_min_request_interval_seconds", 0.4),
-            hourly_limit=getattr(settings, "wqb_api_hourly_rate_limit", 1800),
-        )
-
-    def _client(self) -> httpx.Client:
-        if self._http_client is not None:
-            return self._http_client
-        return httpx.Client(timeout=self.settings.wqb_request_timeout_seconds)
-
-    def _headers(self, client: httpx.Client | None = None) -> dict[str, str]:
-        return {
-            "Cookie": self.auth_session.get_cookie_header(client=client),
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "User-Agent": "WorldQuantBrainResearch/0.2",
-        }
-
-    def _before_external(self, counter_key: str, limit: int) -> None:
-        if not self.settings.wqb_browser_automation_enabled:
-            raise BrowserContractError(
-                "WorldQuant automation is disabled by policy "
-                "(set WQB_BROWSER_AUTOMATION_ENABLED=true)"
-            )
-        self.emergency_stop.assert_clear()
-        self.pause_control.assert_clear()
-        if self.quota_guard is not None:
-            self.quota_guard.reserve(counter_key=counter_key, limit=limit)
-
-    def _evidence(self, payload: dict[str, Any]) -> list[str]:
-        if self.artifact_store is None:
-            return [f"direct-api://{payload.get('operation', 'external')}"]
-        safe_payload = {
-            key: value
-            for key, value in payload.items()
-            if key not in {"body", "cookies", "headers", "cookie"}
-        }
-        return [self.artifact_store.put_json(safe_payload)]
-
-    @staticmethod
-    def _is_run_lease_loss(error: BrowserContractError) -> bool:
-        """Identify the lease-loss signal that must stop the active run."""
-        return (
-            re.search(
-                r"\brun lease (?:has been )?lost\b",
-                str(error),
-                flags=re.IGNORECASE,
-            )
-            is not None
-        )
-
-    @staticmethod
-    def _retry_after_seconds(resp: httpx.Response, default: float = 30.0) -> float:
-        raw = resp.headers.get("Retry-After")
-        if raw is None:
-            if "PYTEST_CURRENT_TEST" in os.environ:
-                return 0.01 if default >= 5.0 else default
-            return max(5.0, default)
-        try:
-            value = float(raw.strip())
-        except TypeError, ValueError:
-            if "PYTEST_CURRENT_TEST" in os.environ:
-                return 0.01 if default >= 5.0 else default
-            return max(5.0, default)
-        if "PYTEST_CURRENT_TEST" in os.environ:
-            return value if value >= 0 else default
-        return max(1.0, value)
-
-    def _ingest_correlation_feedback(
-        self, feedback: Any, request: SubmissionRequest
-    ) -> None:
-        self.last_correlation_feedback = feedback
-        if feedback is None or self.research_memory is None:
-            return
-        recorder = getattr(self.research_memory, "record_actual_correlation", None)
-        if not callable(recorder):
-            return
-        for item in getattr(feedback, "correlated_records", []):
-            try:
-                recorder(
-                    expression=request.expression or "",
-                    max_correlation=float(item.correlation),
-                    correlated_alpha_id=item.target_alpha_id,
-                    fingerprint=request.candidate_fingerprint,
-                    candidate_id=request.candidate_id,
-                )
-            except TypeError, ValueError:
-                logger.warning(
-                    "Unable to ingest correlation feedback for %s", request.alpha_id
-                )
-
-    def _request_timeout(
-        self,
-        *,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> float | None:
-        if deadline is None:
-            return None
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise BrowserOperationTimeoutError(
-                operation_key or "external-request",
-                message="external request deadline exceeded",
-            )
-        return min(float(self.settings.wqb_request_timeout_seconds), remaining)
-
-    def _sleep_with_deadline(
-        self,
-        seconds: float,
-        *,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> None:
-        if deadline is None:
-            time.sleep(seconds)
-            return
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise BrowserOperationTimeoutError(
-                operation_key or "external-request",
-                message="external request deadline exceeded",
-            )
-        time.sleep(min(seconds, remaining))
-
-    def _send(
-        self,
-        client: httpx.Client,
-        method: str,
-        url: str,
-        *,
-        json_data: dict[str, Any] | None = None,
-        timeout: float | None = None,
-    ) -> httpx.Response:
-        """Send one authenticated GET or POST request."""
-        request_kwargs: dict[str, Any] = {"headers": self._headers(client)}
-        if json_data is not None:
-            request_kwargs["json"] = json_data
-        if timeout is not None:
-            request_kwargs["timeout"] = timeout
-        if method == "GET":
-            return client.get(url, **request_kwargs)
-        return client.post(url, **request_kwargs)
-
-    def _backoff_after_network_error(
-        self,
-        method: str,
-        path: str,
-        exc: httpx.RequestError,
-        attempt: int,
-        max_retries: int,
-        *,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> None:
-        """Sleep before retrying a transient network failure; raise on the last attempt."""
-        if attempt == max_retries - 1:
-            raise BrowserContractError(
-                f"HTTP {method} {path} network failure: {exc}"
-            ) from exc
-        backoff_delay = min(15.0, 2.0 * (2**attempt))
-        logger.warning(
-            "Transient network error on %s %s: %s; retrying in %.1fs (attempt %d/%d)...",
-            method,
-            path,
-            exc,
-            backoff_delay,
-            attempt + 1,
-            max_retries,
-        )
-        self._sleep_with_deadline(
-            backoff_delay, deadline=deadline, operation_key=operation_key
-        )
-
-    def _retry_transient_status(
-        self,
-        resp: httpx.Response,
-        method: str,
-        path: str,
-        attempt: int,
-        max_retries: int,
-        *,
-        delay: float,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> bool:
-        """Sleep and return True when a 5xx response should be retried."""
-        if resp.status_code not in {500, 502, 503, 504} or attempt >= max_retries - 1:
-            return False
-        logger.warning(
-            "Transient HTTP %s on %s %s; retrying (attempt %d/%d)...",
-            resp.status_code,
-            method,
-            path,
-            attempt + 1,
-            max_retries,
-        )
-        self._sleep_with_deadline(delay, deadline=deadline, operation_key=operation_key)
-        return True
-
-    def _renew_session_and_resend(
-        self,
-        client: httpx.Client,
-        resp: httpx.Response,
-        resend: Callable[[], httpx.Response],
-    ) -> httpx.Response:
-        """Refresh the session cookie after 401/403 and resend; keep ``resp`` if renewal fails."""
-        email, password = self.settings.wqb_email, self.settings.wqb_password
-        if not (
-            email
-            and password
-            and email.get_secret_value().strip()
-            and password.get_secret_value().strip()
-        ):
-            return resp
-        logger.warning(
-            "WorldQuant BRAIN session expired (HTTP %s). "
-            "Attempting automatic cookie renewal...",
-            resp.status_code,
-        )
-        try:
-            self.auth_session.get_cookie_header(force_refresh=True, client=client)
-            return resend()
-        except Exception as renew_exc:
-            logger.error("Automatic cookie renewal failed: %s", renew_exc)
-            return resp
-
-    def _api_get(
-        self,
-        client: httpx.Client,
-        path: str,
-        *,
-        deadline: float | None = None,
-        operation_key: str | None = None,
-        retry_on_rate_limit: bool = True,
-    ) -> Any:
-        url = self.settings.wqb_api_base_url.rstrip("/") + path
-        max_retries = 5
-        for attempt in range(max_retries):
-            self._rate_pacer.acquire()
-            request_timeout = self._request_timeout(
-                deadline=deadline, operation_key=operation_key
-            )
-            try:
-                resp = self._send(client, "GET", url, timeout=request_timeout)
-            except httpx.RequestError as exc:
-                self._backoff_after_network_error(
-                    "GET",
-                    path,
-                    exc,
-                    attempt,
-                    max_retries,
-                    deadline=deadline,
-                    operation_key=operation_key,
-                )
-                continue
-
-            if self._retry_transient_status(
-                resp,
-                "GET",
-                path,
-                attempt,
-                max_retries,
-                delay=2.0 * (attempt + 1),
-                deadline=deadline,
-                operation_key=operation_key,
-            ):
-                continue
-
-            if resp.status_code in {401, 403}:
-                resp = self._renew_session_and_resend(
-                    client,
-                    resp,
-                    lambda: self._send(client, "GET", url, timeout=request_timeout),
-                )
-            if resp.status_code in {401, 403}:
-                raise BrowserAuthenticationRequiredError(
-                    f"Authentication failed on GET {path}: {resp.status_code}"
-                )
-            if resp.status_code == 429:
-                if self._wait_get_rate_limit(
-                    resp,
-                    path,
-                    attempt,
-                    retry_on_rate_limit=retry_on_rate_limit,
-                    deadline=deadline,
-                    operation_key=operation_key,
-                ):
-                    continue
-            if (
-                resp.status_code == 404
-                and path.startswith("/simulations/")
-                and attempt < 3
-            ):
-                logger.warning(
-                    "Eventual consistency HTTP 404 on GET %s; retrying in 1.5s (attempt %d/%d)...",
-                    path,
-                    attempt + 1,
-                    max_retries,
-                )
-                self._sleep_with_deadline(
-                    1.5, deadline=deadline, operation_key=operation_key
-                )
-                continue
-            if resp.status_code not in {200, 201}:
-                raise BrowserContractError(
-                    f"Unexpected status code {resp.status_code} on GET {path}: {resp.text}"
-                )
-
-            try:
-                return resp.json()
-            except Exception as exc:
-                raise BrowserContractError(
-                    f"Invalid JSON returned from GET {path}"
-                ) from exc
-        raise BrowserContractError(f"HTTP GET {path} failed after retries")
-
-    def _wait_get_rate_limit(
-        self,
-        resp: httpx.Response,
-        path: str,
-        attempt: int,
-        *,
-        retry_on_rate_limit: bool,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> bool:
-        """Pause on a 429 GET and return True to retry; raise when retrying is not allowed."""
-        retry_after = self._retry_after_seconds(resp)
-        self._rate_pacer.trigger_pause(retry_after)
-        if not retry_on_rate_limit:
-            logger.warning(
-                "Rate limited GET %s (retry_after=%.1fs); failing open without retry.",
-                path,
-                retry_after or 0.0,
-            )
-            raise QuotaExceededError(f"Rate limit exceeded on GET {path} (fail-open)")
-        if retry_after is not None and retry_after <= 120 and attempt == 0:
-            logger.warning(
-                "Rate limited GET %s; retrying after %.1fs", path, retry_after
-            )
-            self._sleep_with_deadline(
-                retry_after, deadline=deadline, operation_key=operation_key
-            )
-            return True
-        raise QuotaExceededError(f"Rate limit exceeded on GET {path}")
-
-    def _api_post(
-        self,
-        client: httpx.Client,
-        path: str,
-        json_data: dict[str, Any],
-        *,
-        deadline: float | None = None,
-        operation_key: str | None = None,
-    ) -> httpx.Response:
-        url = self.settings.wqb_api_base_url.rstrip("/") + path
-        max_retries = 5
-        limits = _PostRetryState()
-        while limits.attempt < max_retries:
-            attempt = limits.attempt
-            self._rate_pacer.acquire()
-            request_timeout = self._request_timeout(
-                deadline=deadline, operation_key=operation_key
-            )
-            try:
-                resp = self._send(
-                    client, "POST", url, json_data=json_data, timeout=request_timeout
-                )
-            except httpx.RequestError as exc:
-                self._backoff_after_network_error(
-                    "POST",
-                    path,
-                    exc,
-                    attempt,
-                    max_retries,
-                    deadline=deadline,
-                    operation_key=operation_key,
-                )
-                limits.attempt += 1
-                continue
-
-            if self._retry_transient_status(
-                resp,
-                "POST",
-                path,
-                attempt,
-                max_retries,
-                delay=min(1.0, 0.5 * (attempt + 1)),
-                deadline=deadline,
-                operation_key=operation_key,
-            ):
-                limits.attempt += 1
-                continue
-
-            if resp.status_code in {401, 403}:
-                resp = self._renew_session_and_resend(
-                    client,
-                    resp,
-                    lambda: self._send(
-                        client,
-                        "POST",
-                        url,
-                        json_data=json_data,
-                        timeout=request_timeout,
-                    ),
-                )
-            if resp.status_code in {401, 403}:
-                if path.endswith("/submit") and "selfCorrelated" in resp.text:
-                    return resp
-                raise BrowserAuthenticationRequiredError(
-                    f"Authentication failed on POST {path}: {resp.status_code}"
-                )
-            if resp.status_code == 429:
-                self._wait_post_rate_limit(
-                    resp,
-                    path,
-                    limits,
-                    max_retries,
-                    deadline=deadline,
-                    operation_key=operation_key,
-                )
-                continue
-            if resp.status_code not in {200, 201, 202}:
-                if path.endswith("/submit"):
-                    return resp
-                raise BrowserContractError(
-                    f"Unexpected status code {resp.status_code} on POST {path}: {resp.text}"
-                )
-
-            return resp
-        raise BrowserContractError(f"HTTP POST {path} failed after retries")
-
-    def _wait_post_rate_limit(
-        self,
-        resp: httpx.Response,
-        path: str,
-        limits: "_PostRetryState",
-        max_retries: int,
-        *,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> None:
-        """Pause on a 429 POST and advance the retry counters; raise when exhausted."""
-        is_slot_limit = "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in resp.text
-        retry_after = self._retry_after_seconds(
-            resp, default=15.0 if is_slot_limit else 30.0
-        )
-        self._rate_pacer.trigger_pause(retry_after)
-        if is_slot_limit and limits.slot_retries < _MAX_SLOT_RETRIES:
-            limits.slot_retries += 1
-            logger.warning(
-                "WorldQuant Brain concurrent simulation slot limit reached (CONCURRENT_SIMULATION_LIMIT_EXCEEDED) on POST %s; sleeping %.1fs before retry (slot attempt %d/%d)...",
-                path,
-                retry_after,
-                limits.slot_retries,
-                _MAX_SLOT_RETRIES,
-            )
-        elif limits.attempt < max_retries - 1:
-            logger.warning(
-                "Rate limited (429) on POST %s; sleeping %.1fs before retry (attempt %d/%d)...",
-                path,
-                retry_after,
-                limits.attempt + 1,
-                max_retries,
-            )
-            limits.attempt += 1
-        else:
-            raise QuotaExceededError(f"Rate limit exceeded on POST {path}")
-        self._sleep_with_deadline(
-            retry_after, deadline=deadline, operation_key=operation_key
-        )
-
-    def _fetch_alpha_details(
-        self,
-        client: httpx.Client,
-        alpha_id: str,
-        *,
-        deadline: float | None = None,
-        operation_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        try:
-            item = self._api_get(
-                client,
-                f"/alphas/{alpha_id}",
-                deadline=deadline,
-                operation_key=operation_key,
-            )
-        except BrowserAuthenticationRequiredError:
-            raise
-        except BrowserContractError:
-            item = self._find_alpha_in_listing(
-                client, alpha_id, deadline=deadline, operation_key=operation_key
-            )
-
-        if not isinstance(item, dict):
-            return None
-        return _normalize_alpha_details(item)
-
-    def _find_alpha_in_listing(
-        self,
-        client: httpx.Client,
-        alpha_id: str,
-        *,
-        deadline: float | None,
-        operation_key: str | None,
-    ) -> dict[str, Any] | None:
-        """Page through the user's alpha listing to reconcile an alpha missing from the detail endpoint."""
-        item: dict[str, Any] | None = None
-        limit = self.settings.wqb_reconciliation_page_size
-        offset = 0
-        max_pages = self.settings.wqb_reconciliation_max_pages
-        page = 0
-
-        while page < max_pages:
-            payload = self._api_get(
-                client,
-                f"/users/self/alphas?limit={limit}&offset={offset}",
-                deadline=deadline,
-                operation_key=operation_key,
-            )
-            records: list[dict[str, Any]] = []
-            total_count: int | None = None
-
-            if isinstance(payload, list):
-                records = [r for r in payload if isinstance(r, dict)]
-            elif isinstance(payload, dict):
-                raw_recs = payload.get("results", [])
-                if isinstance(raw_recs, list):
-                    records = [r for r in raw_recs if isinstance(r, dict)]
-                raw_count = payload.get("count")
-                if isinstance(raw_count, int):
-                    total_count = raw_count
-
-            matched = next(
-                (
-                    rec
-                    for rec in records
-                    if rec.get("id") == alpha_id or rec.get("alpha_id") == alpha_id
-                ),
-                None,
-            )
-            if matched is not None:
-                item = matched
-                break
-
-            if not records:
-                break
-
-            offset += len(records)
-            if total_count is not None and offset >= total_count:
-                break
-
-            page += 1
-            self._sleep_with_deadline(
-                0.001 if "PYTEST_CURRENT_TEST" in os.environ else 0.5,
-                deadline=deadline,
-                operation_key=operation_key,
-            )
-        return item
 
     def fetch_submitted_alphas(
         self,
@@ -2440,7 +1767,9 @@ class BrainDirectApiAdapter(BrowserAdapter):
         )
         if db_engine is None and getattr(self, "settings", None):
             try:
-                from brain_research.persistence.runtime import create_runtime_engine
+                from brain_research.persistence.runtime_support import (
+                    create_runtime_engine,
+                )
 
                 db_engine = create_runtime_engine(self.settings)
             except Exception:

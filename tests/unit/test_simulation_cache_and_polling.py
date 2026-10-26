@@ -21,8 +21,8 @@ from brain_research.domain.models import (
     SimulationRequest,
     SimulationResult,
 )
-from brain_research.persistence.runtime import (
-    QuotaGuard,
+from brain_research.persistence.runtime import QuotaGuard
+from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,
 )

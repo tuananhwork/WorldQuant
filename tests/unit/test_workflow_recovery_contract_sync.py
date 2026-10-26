@@ -35,10 +35,8 @@ from brain_research.graph.nodes.hypothesis_contract import (
 from brain_research.graph.nodes.planning_nodes import _planner_agent
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.persistence.models import Base
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
-    _iteration_record_key,
-)
+from brain_research.persistence.runtime import DomainStateRepository
+from brain_research.persistence.runtime_support import _iteration_record_key
 
 
 def test_planner_recovery_synchronizes_allocation_contract() -> None:

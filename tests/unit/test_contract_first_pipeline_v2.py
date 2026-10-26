@@ -244,7 +244,9 @@ def test_source_gate_blocks_unresolved_claim_and_macro_only_evidence() -> None:
 
 
 def test_simulation_semantic_errors_block_partial_intent_dispatch() -> None:
-    from brain_research.graph.nodes.simulation_nodes import _simulation_semantic_errors
+    from brain_research.graph.nodes.simulation_nodes_support import (
+        _simulation_semantic_errors,
+    )
 
     catalog = _catalog()
     card_data = _card().model_dump(mode="json", exclude={"card_hash"})

@@ -489,8 +489,8 @@ class ResearchAgent:
         if mem_dict is None and load_db:
             try:
                 from brain_research.config import load_settings
-                from brain_research.persistence.runtime import (
-                    DomainStateRepository,
+                from brain_research.persistence.runtime import DomainStateRepository
+                from brain_research.persistence.runtime_support import (
                     create_runtime_engine,
                 )
 

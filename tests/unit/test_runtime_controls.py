@@ -125,8 +125,8 @@ def test_local_notification_sink_writes_secret_free_jsonl(tmp_path):
 
 
 def test_run_report_returns_none_for_unknown_run(tmp_path):
-    from brain_research.persistence.runtime import (
-        DomainStateRepository,
+    from brain_research.persistence.runtime import DomainStateRepository
+    from brain_research.persistence.runtime_support import (
         create_runtime_engine,
         initialize_database,
     )
@@ -140,8 +140,8 @@ def test_run_report_returns_none_for_unknown_run(tmp_path):
 
 
 def test_run_report_aggregates_durable_experiment_metrics(tmp_path):
-    from brain_research.persistence.runtime import (
-        DomainStateRepository,
+    from brain_research.persistence.runtime import DomainStateRepository
+    from brain_research.persistence.runtime_support import (
         create_runtime_engine,
         initialize_database,
     )
@@ -206,8 +206,8 @@ def test_run_report_aggregates_durable_experiment_metrics(tmp_path):
 
 
 def test_run_report_scopes_repeated_iteration_labels_per_run(tmp_path):
-    from brain_research.persistence.runtime import (
-        DomainStateRepository,
+    from brain_research.persistence.runtime import DomainStateRepository
+    from brain_research.persistence.runtime_support import (
         create_runtime_engine,
         initialize_database,
     )
@@ -241,6 +241,8 @@ def test_reconcile_stale_simulations(tmp_path):
     from brain_research.persistence.runtime import (
         DomainStateRepository,
         RuntimeDatabase,
+    )
+    from brain_research.persistence.runtime_support import (
         create_runtime_engine,
         initialize_database,
     )

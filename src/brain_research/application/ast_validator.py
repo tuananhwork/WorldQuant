@@ -9,9 +9,9 @@ from brain_research.domain.alpha import (
     CatalogField,
     ExpressionCompiler,
     ExpressionValidation,
-    ExpressionValidationError,
     default_catalog,
 )
+from brain_research.domain.alpha_support import ExpressionValidationError
 from brain_research.domain.expression_limits import (
     MAX_GROUP_OPERATOR_NESTING,
     MAX_PARALLEL_RANKS,

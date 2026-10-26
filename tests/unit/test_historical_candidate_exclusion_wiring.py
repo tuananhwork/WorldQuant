@@ -10,10 +10,8 @@ from sqlalchemy.orm import Session
 from brain_research.application.service import AutonomousRunService
 from brain_research.domain.models import RunStatus
 from brain_research.persistence.models import CandidateRecord
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
-    initialize_database,
-)
+from brain_research.persistence.runtime import DomainStateRepository
+from brain_research.persistence.runtime_support import initialize_database
 
 
 def _repository_with_candidates() -> DomainStateRepository:

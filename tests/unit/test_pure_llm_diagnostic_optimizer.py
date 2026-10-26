@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from brain_research.application.optimizer import (
-    AlphaOptimizerEngine,
+from brain_research.application.optimizer import AlphaOptimizerEngine
+from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog

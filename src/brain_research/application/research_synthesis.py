@@ -957,7 +957,7 @@ class _LlmIdeaPacketAssembly:
 
     def _match_catalog_fields(self) -> None:
         """Match catalog fields from vector search and the target categories."""
-        from brain_research.application.context_compiler import _metric_stem
+        from brain_research.application.context_compiler_support import _metric_stem
 
         self.matched_fields: list[str] = []
         self.seen_matched_stems: set[str] = set()

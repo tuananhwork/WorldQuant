@@ -9,6 +9,8 @@ from brain_research.application.contracts import BrowserOperationTimeoutError
 from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
     OptimizationResult,
+)
+from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.domain.alpha import (
@@ -419,9 +421,12 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
 
     import brain_research.application.optimizer as optimizer_module
 
-    monkeypatch.setattr(
-        optimizer_module, "LangfuseTracer", MagicMock(trace_span=fake_trace_span)
-    )
+    import brain_research.application.optimizer_variants as variants_module
+
+    for module in (optimizer_module, variants_module):
+        monkeypatch.setattr(
+            module, "LangfuseTracer", MagicMock(trace_span=fake_trace_span)
+        )
     optimizer.optimize(
         candidate=base_cand,
         initial_evaluation=base_eval,

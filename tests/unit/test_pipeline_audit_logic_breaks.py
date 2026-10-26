@@ -2229,8 +2229,8 @@ def test_trace27_finding_quota_guard_simulations_used_today_defaults_to_simulati
 ):
     """QuotaGuard.simulations_used_today() must default to counter_key='simulation' to match _before_external."""
     from brain_research.config import Settings
-    from brain_research.persistence.runtime import (
-        QuotaGuard,
+    from brain_research.persistence.runtime import QuotaGuard
+    from brain_research.persistence.runtime_support import (
         create_runtime_engine,
         initialize_database,
     )

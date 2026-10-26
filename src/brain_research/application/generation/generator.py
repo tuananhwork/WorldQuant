@@ -29,6 +29,8 @@ from typing import Any, Callable, Literal, Sequence
 from brain_research.application.context_compiler import (
     compress_research_evidence,
     extract_academic_math_context,
+)
+from brain_research.application.context_compiler_support import (
     is_field_incompatible_with_short_horizon,
 )
 from brain_research.application.generation.formatting import (

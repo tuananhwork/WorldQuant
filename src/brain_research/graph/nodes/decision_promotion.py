@@ -16,8 +16,8 @@ from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
     SubmissionStore,
 )
-from brain_research.application.optimizer import (
-    AlphaOptimizerEngine,
+from brain_research.application.optimizer import AlphaOptimizerEngine
+from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.application.portfolio import PortfolioIntelligence
@@ -1556,7 +1556,7 @@ class _BrowserSubmitStage:
                     from brain_research.persistence.models import (
                         KnownOsDailyPnlRecord,
                     )
-                    from brain_research.persistence.runtime import (
+                    from brain_research.persistence.runtime_support import (
                         create_runtime_engine,
                     )
 

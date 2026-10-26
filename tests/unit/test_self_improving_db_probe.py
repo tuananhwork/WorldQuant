@@ -30,10 +30,8 @@ from brain_research.persistence.models import (
     ResearchFindingRecord,
     RunRecord,
 )
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
-    initialize_database,
-)
+from brain_research.persistence.runtime import DomainStateRepository
+from brain_research.persistence.runtime_support import initialize_database
 
 
 @pytest.fixture

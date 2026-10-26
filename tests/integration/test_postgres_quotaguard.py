@@ -25,11 +25,8 @@ from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.orm import Session
 
 from brain_research.persistence.models import Base, QuotaCounterRecord
-from brain_research.persistence.runtime import (
-    QuotaExceededError,
-    QuotaGuard,
-    initialize_database,
-)
+from brain_research.persistence.runtime import QuotaExceededError, QuotaGuard
+from brain_research.persistence.runtime_support import initialize_database
 
 
 def _get_postgres_engine() -> Engine | None:

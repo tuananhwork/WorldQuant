@@ -14,10 +14,10 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
-from brain_research.application.context_compiler import (
+from brain_research.application.context_compiler import retrieve_semantic_fields
+from brain_research.application.context_compiler_support import (
     COMMON_STOPWORDS,
     _metric_stem,
-    retrieve_semantic_fields,
 )
 from brain_research.domain.alpha import BrainCatalog, CatalogField, default_catalog
 from brain_research.domain.models import (

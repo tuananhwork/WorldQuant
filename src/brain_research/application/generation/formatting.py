@@ -7,9 +7,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from brain_research.application.context_compiler import (
+from brain_research.application.context_compiler import retrieve_semantic_fields
+from brain_research.application.context_compiler_support import (
     check_options_coverage_sparsity,
-    retrieve_semantic_fields,
 )
 from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,

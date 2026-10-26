@@ -1,0 +1,78 @@
+"""Shared helpers for the adapter split modules."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from brain_research.adapters.direct_api.catalog import (
+    _optional_text,
+)
+from brain_research.adapters.direct_api.simulation import (
+    _finite_metrics,
+    _metric_sets,
+    _safe_checks,
+)
+
+logger = logging.getLogger(__name__)
+
+
+_MAX_SLOT_RETRIES = 6
+
+
+@dataclass
+class _PostRetryState:
+    """Retry counters for a POST: ordinary attempts and concurrent-slot waits."""
+
+    attempt: int = 0
+    slot_retries: int = 0
+
+
+def _normalize_alpha_details(item: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a raw alpha payload into metrics, checks, grade and dataset ids."""
+    metric_sets = _metric_sets(item)
+    if not metric_sets:
+        is_block = item.get("is")
+        os_block = item.get("os")
+        candidate_sets: dict[str, Any] = {}
+        if isinstance(is_block, dict):
+            candidate_sets["is"] = is_block
+        if isinstance(os_block, dict):
+            candidate_sets["os"] = os_block
+        metric_sets = _metric_sets(candidate_sets)
+
+    metrics = (
+        metric_sets.get("train")
+        or metric_sets.get("is")
+        or _finite_metrics(item.get("metrics"))
+    )
+    is_block_data = item.get("is")
+    is_dict: dict[str, Any] = is_block_data if isinstance(is_block_data, dict) else {}
+    checks = _safe_checks(is_dict.get("checks") or item.get("checks"))
+    grade = _optional_text(
+        item.get("grade")
+        or item.get("quality")
+        or is_dict.get("grade")
+        or is_dict.get("quality")
+    )
+
+    return {
+        "metrics": metrics,
+        "metric_sets": metric_sets,
+        "quality_grade": grade,
+        "checks": checks,
+        "train_dataset_id": _optional_text(
+            item.get("train_dataset_id")
+            or item.get("trainDatasetId")
+            or item.get("isDatasetId")
+        ),
+        "test_dataset_id": _optional_text(
+            item.get("test_dataset_id")
+            or item.get("testDatasetId")
+            or item.get("osDatasetId")
+        ),
+        "dateSubmitted": item.get("dateSubmitted"),
+        "status": item.get("status"),
+        "stage": item.get("stage"),
+    }

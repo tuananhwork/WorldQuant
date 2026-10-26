@@ -142,7 +142,9 @@ def test_simulation_semantic_errors_admits_refined_candidates():
         ExpectedDirection,
         TransferabilityStatus,
     )
-    from brain_research.graph.nodes.simulation_nodes import _simulation_semantic_errors
+    from brain_research.graph.nodes.simulation_nodes_support import (
+        _simulation_semantic_errors,
+    )
     from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()

@@ -267,7 +267,7 @@ def test_persist_does_not_create_empty_experiments_pre_simulation(tmp_path):
     """Test that saving state during pre-simulation stages does not insert empty ExperimentRecord entries."""
     from brain_research.application.service import AutonomousRunService
     from brain_research.config import Settings
-    from brain_research.persistence.runtime import (
+    from brain_research.persistence.runtime_support import (
         create_runtime_engine,
         initialize_database,
     )

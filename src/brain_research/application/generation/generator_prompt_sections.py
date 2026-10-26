@@ -8,8 +8,10 @@ from typing import Any, Literal
 from brain_research.application.context_compiler import (
     build_dynamic_exploration_guidance,
     build_options_sparsity_safeguard_directive,
-    check_options_coverage_sparsity,
     extract_signal_structural_fingerprint,
+)
+from brain_research.application.context_compiler_support import (
+    check_options_coverage_sparsity,
     is_field_incompatible_with_short_horizon,
 )
 from brain_research.application.generation.feedback import (

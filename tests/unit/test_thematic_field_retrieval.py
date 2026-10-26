@@ -11,10 +11,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from brain_research.application.context_compiler import (
-    COMMON_STOPWORDS,
-    retrieve_semantic_fields,
-)
+from brain_research.application.context_compiler import retrieve_semantic_fields
+from brain_research.application.context_compiler_support import COMMON_STOPWORDS
 from brain_research.domain.alpha import (
     BrainCatalog,
     CatalogField,
@@ -334,7 +332,9 @@ def test_selection_emits_field_scores_and_quota_counters() -> None:
 
 def test_canonical_fundamental_fields_preserved_over_vendor_estimates() -> None:
     """AC-3: sales and cashflow_op are not eliminated by vendor estimate fields, swapping them if needed."""
-    from brain_research.application.context_compiler import CANONICAL_FUNDAMENTAL_FIELDS
+    from brain_research.application.context_compiler_support import (
+        CANONICAL_FUNDAMENTAL_FIELDS,
+    )
 
     assert "sales" in CANONICAL_FUNDAMENTAL_FIELDS
     assert "cashflow_op" in CANONICAL_FUNDAMENTAL_FIELDS
@@ -395,7 +395,9 @@ def test_canonical_fundamental_fields_preserved_over_vendor_estimates() -> None:
 
 def test_fundamental_quota_always_at_least_two_across_all_themes() -> None:
     """AC-3: In all themes (Alternative, PV, Fundamental, General), Fundamental quota is >= 2 fields."""
-    from brain_research.application.context_compiler import CANONICAL_FUNDAMENTAL_FIELDS
+    from brain_research.application.context_compiler_support import (
+        CANONICAL_FUNDAMENTAL_FIELDS,
+    )
 
     cat = default_catalog()
     canonical_fund = set(CANONICAL_FUNDAMENTAL_FIELDS)
@@ -429,7 +431,9 @@ def test_fundamental_quota_always_at_least_two_across_all_themes() -> None:
 
 def test_financial_phrase_tokenization_cashflow_operating_income() -> None:
     """Verify tokenizer splits compound financial concepts for matching."""
-    from brain_research.application.context_compiler import _expand_concept_tokens
+    from brain_research.application.context_compiler_support import (
+        _expand_concept_tokens,
+    )
 
     # cashflow tokenization
     cf_tokens = _expand_concept_tokens("cashflow")

@@ -2,9 +2,9 @@
 
 from datetime import datetime, timezone
 
-from brain_research.application.context_compiler import (
+from brain_research.application.context_compiler import retrieve_semantic_fields
+from brain_research.application.context_compiler_support import (
     DOMAIN_SCAFFOLDING_STOPWORDS,
-    retrieve_semantic_fields,
 )
 from brain_research.application.generation import _format_prompt_fields
 from brain_research.domain.alpha import CatalogField, default_catalog

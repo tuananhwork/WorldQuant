@@ -25,7 +25,7 @@ from brain_research.domain.models import (
     SubmissionRequest,
     SubmissionStatus,
 )
-from brain_research.persistence.runtime import (
+from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,
 )

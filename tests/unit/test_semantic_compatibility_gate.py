@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
 
-from brain_research.application.context_compiler import (
+from brain_research.application.context_compiler_support import (
     compute_semantic_compatibility,
 )
 from brain_research.application.generation import (

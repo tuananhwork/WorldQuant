@@ -31,8 +31,8 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import _browser_simulate, _route_after_simulation
 from brain_research.graph.state import GraphStateModel
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
+from brain_research.persistence.runtime import DomainStateRepository
+from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,
 )

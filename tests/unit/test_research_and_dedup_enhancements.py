@@ -6,10 +6,8 @@ from brain_research.config import Settings
 from brain_research.domain.models import AlphaCandidate, CandidateStatus
 from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
 from brain_research.persistence.models import ResearchHypothesisRecord
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
-    initialize_database,
-)
+from brain_research.persistence.runtime import DomainStateRepository
+from brain_research.persistence.runtime_support import initialize_database
 
 
 def test_hypothesis_record_stores_packet_id(tmp_path):

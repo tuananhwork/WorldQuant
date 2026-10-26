@@ -299,7 +299,7 @@ def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
 
 
 def test_metric_stem_comprehensive_lookback_and_vendor_suffixes() -> None:
-    from brain_research.application.context_compiler import _metric_stem
+    from brain_research.application.context_compiler_support import _metric_stem
 
     # Lookback horizon windows must map to canonical base stems
     assert _metric_stem("unsystematic_risk_last_30_days") == "unsystematic_risk"
@@ -451,7 +451,7 @@ def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
 
 
 def test_metric_stem_scalable_vendor_prefix_stripping() -> None:
-    from brain_research.application.context_compiler import _metric_stem
+    from brain_research.application.context_compiler_support import _metric_stem
 
     # 5 variants of EPS High across vendors, frequencies, and detail tiers must all map to 'eps'
     assert _metric_stem("anl4_afv4_eps_high") == "eps"

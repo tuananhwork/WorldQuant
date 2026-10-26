@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import cast
 from unittest.mock import MagicMock
 
-import brain_research.application.optimizer as optimizer_module
+import brain_research.application.optimizer_variants as optimizer_module
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy

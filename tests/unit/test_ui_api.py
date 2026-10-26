@@ -19,10 +19,10 @@ from brain_research.persistence.models import (
     RunRecord,
     SimulationRecord,
 )
-from brain_research.persistence.runtime import (
+from brain_research.persistence.runtime import utc_now
+from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,
-    utc_now,
 )
 
 STATIC_UI_HTML_PATH = (

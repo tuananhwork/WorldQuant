@@ -1,0 +1,70 @@
+"""_BrowserSimulateStage phase methods: base."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from brain_research.domain.manager import ResearchBudget
+from brain_research.domain.models import (
+    AlphaCandidate,
+    ExternalOperation,
+    SimulationRequest,
+    SimulationResult,
+)
+from brain_research.graph.nodes.persistence_nodes import (
+    _route_after_simulation as _route_after_simulation,  # canonical router; re-exported
+)
+from brain_research.graph.state import (
+    GraphState,
+    GraphStateModel,
+)
+
+if TYPE_CHECKING:
+    from brain_research.application.orchestration_guards import ActivityPreflightResult
+    from brain_research.domain.policy_thresholds import PolicyThresholds
+
+
+class _BrowserSimulateStageBase:
+    allocation_mismatches: list[str]
+    cand: AlphaCandidate
+    cand_dump: dict[str, Any] | None
+    cand_item: AlphaCandidate
+    candidates_to_simulate: list[AlphaCandidate]
+    clean_expr: str
+    clean_settings: dict[str, str]
+    completed_simulations: int
+    configured_budget: int
+    curr_excluded: list[str]
+    current: GraphStateModel
+    event_payload: dict[str, Any]
+    event_type: str
+    fail_fast_observation: Any
+    intent_map: Any | None
+    inversion_limits: PolicyThresholds
+    invertible_sims: list[SimulationResult]
+    is_transient_infra_error: list[SimulationResult] | bool
+    observation: Any
+    operation: ExternalOperation
+    output: GraphState
+    positive_sims: list[SimulationResult]
+    preflight: ActivityPreflightResult
+    primary_cand: AlphaCandidate
+    primary_req: SimulationRequest
+    primary_sim: SimulationResult
+    remaining_budget: int
+    remaining_queue: list[dict[str, Any]]
+    requests: list[SimulationRequest]
+    semantic_errors: list[str]
+    sim_match: SimulationResult | None
+    sim_results: list[SimulationResult]
+    sim_settings: dict[str, str]
+    simulated_ids: set[str]
+    single_res: Any
+    state: GraphState
+    succeeded_sims: list[SimulationResult]
+    updated_budget: ResearchBudget | None
+    updated_cands: list[AlphaCandidate]
+
+    def __init__(self, browser: Any, failure_controller: Any) -> None:
+        self.browser = browser
+        self.failure_controller = failure_controller

@@ -215,10 +215,8 @@ def _ensure_research_memory_loaded(current: GraphStateModel) -> dict[str, Any]:
 
     try:
         from brain_research.config import load_settings
-        from brain_research.persistence.runtime import (
-            DomainStateRepository,
-            create_runtime_engine,
-        )
+        from brain_research.persistence.runtime import DomainStateRepository
+        from brain_research.persistence.runtime_support import create_runtime_engine
 
         settings = load_settings()
         engine = create_runtime_engine(settings)

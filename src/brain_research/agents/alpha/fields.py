@@ -137,7 +137,7 @@ class _ThematicFieldResolution:
         # 1. Try vector store search if query is present
         self._vector_candidates()
 
-        from brain_research.application.context_compiler import (
+        from brain_research.application.context_compiler_support import (
             CANONICAL_FUNDAMENTAL_FIELDS,
         )
 
@@ -295,7 +295,7 @@ class _ThematicFieldResolution:
             self.target_cats.update(str(c).lower() for c in self.cats if c)
 
     def _can_add_field(self, field_name: str, field_obj: Any) -> bool:
-        from brain_research.application.context_compiler import _metric_stem
+        from brain_research.application.context_compiler_support import _metric_stem
 
         if (
             not field_name
@@ -320,7 +320,7 @@ class _ThematicFieldResolution:
         return True
 
     def _record_field(self, field_name: str, field_obj: Any) -> None:
-        from brain_research.application.context_compiler import _metric_stem
+        from brain_research.application.context_compiler_support import _metric_stem
 
         self.selected_fields.append(field_name)
         stem = _metric_stem(field_name)

@@ -107,6 +107,8 @@ from brain_research.graph.nodes.research_nodes import (
 from brain_research.graph.nodes.simulation_nodes import (
     _browser_simulate,
     _screening_simulate,
+)
+from brain_research.graph.nodes.simulation_nodes_support import (
     _simulation_semantic_errors,
 )
 

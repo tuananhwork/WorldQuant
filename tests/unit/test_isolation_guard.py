@@ -10,7 +10,7 @@ import pytest
 
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
-from brain_research.persistence.runtime import create_runtime_engine
+from brain_research.persistence.runtime_support import create_runtime_engine
 
 
 def test_isolate_test_telemetry_fixture_active() -> None:

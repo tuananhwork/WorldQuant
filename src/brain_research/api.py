@@ -18,8 +18,8 @@ from brain_research.api_routes.schemas import RunStartRequest
 from brain_research.api_routes.system import router as system_router
 from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings, load_settings
-from brain_research.persistence.runtime import (
-    DomainStateRepository,
+from brain_research.persistence.runtime import DomainStateRepository
+from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,
 )
