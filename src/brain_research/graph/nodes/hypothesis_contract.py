@@ -195,13 +195,40 @@ def _retain_supported_target_categories(
     return retained or list(valid_categories[:2])
 
 
-def _allocation_contract_targets(
-    topic: str | None = None,
-    catalog: BrainCatalog | dict[str, Any] | None = None,
-    allocation: Any | None = None,
-) -> tuple[list[str], list[str], list[str]]:
-    """Resolve exact opportunity targets, falling back to dataset guidance."""
-    valid_categories = _extract_available_catalog_categories(catalog)
+_ANALYST_TOPICS = ("analyst_consensus", "analyst")
+
+_ANALYST_CATEGORY_ALIASES = {
+    "analyst": "analyst",
+    "analyst_estimates": "analyst",
+    "analyst_consensus": "analyst",
+    "news": "news",
+    "news_sentiment": "news",
+    "sentiment": "news",
+    "social_media": "news",
+}
+
+_TOPIC_INTENT_SEEDS: dict[str, list[str]] = {
+    "analyst": ["analyst_estimates"],
+    "analyst_consensus": ["analyst_estimates"],
+    "short_interest": ["liquidity"],
+    "institutional_flow": ["earnings"],
+    "footnotes_conservatism": ["earnings", "profitability"],
+    "market_microstructure": ["liquidity", "volatility"],
+    "esg_alternative": ["sentiment_score"],
+    "fundamental_quality": ["earnings", "profitability"],
+    "fundamental": ["earnings", "profitability"],
+    "price_volume_reversion": ["volume", "returns"],
+    "price_volume": ["volume", "returns"],
+    "pv": ["volume", "returns"],
+}
+
+
+def _normalize_category(value: object) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
+
+
+def _allocation_metadata(allocation: Any | None) -> dict[str, Any]:
+    """Opportunity metadata of an allocation (dict or object), tolerating legacy shapes."""
     metadata = (
         allocation.get("metadata", {})
         if isinstance(allocation, dict)
@@ -213,49 +240,27 @@ def _allocation_contract_targets(
         for key in ("target_categories", "target_keywords", "candidate_fields")
     ):
         metadata = allocation
-    opportunity_categories = [
-        str(value).strip()
-        for value in (metadata.get("target_categories", []) or [])
-        if str(value).strip()
-    ]
-    opportunity_keywords = [
-        str(value).strip()
-        for value in (
-            metadata.get("target_keywords", [])
-            or metadata.get("candidate_fields", [])
-            or []
-        )
-        if str(value).strip()
-    ]
-    requested_categories = opportunity_categories
+    return metadata
 
-    def normalize_category(value: object) -> str:
-        return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
 
-    valid_by_key = {
-        normalize_category(category): category for category in valid_categories
-    }
+def _resolve_target_categories(
+    requested_categories: list[str],
+    valid_categories: list[str],
+    topic_lower: str,
+) -> list[str]:
+    """Map requested categories onto catalog categories, aliasing analyst topics."""
+    valid_by_key = {_normalize_category(c): c for c in valid_categories}
     categories = [
-        valid_by_key[normalize_category(category)]
+        valid_by_key[_normalize_category(category)]
         for category in requested_categories
-        if normalize_category(category) in valid_by_key
+        if _normalize_category(category) in valid_by_key
     ]
-    topic_lower = str(topic or "").lower()
-    if topic_lower in ("analyst_consensus", "analyst"):
-        category_aliases = {
-            "analyst": "analyst",
-            "analyst_estimates": "analyst",
-            "analyst_consensus": "analyst",
-            "news": "news",
-            "news_sentiment": "news",
-            "sentiment": "news",
-            "social_media": "news",
-        }
+    if topic_lower in _ANALYST_TOPICS:
         categories = []
         for requested_category in requested_categories:
             raw_category = str(requested_category).strip()
-            category_key = normalize_category(raw_category)
-            abstract_category = category_aliases.get(category_key)
+            category_key = _normalize_category(raw_category)
+            abstract_category = _ANALYST_CATEGORY_ALIASES.get(category_key)
             if abstract_category is None:
                 if (
                     category_key in valid_by_key
@@ -267,7 +272,9 @@ def _allocation_contract_targets(
                 (
                     valid_category
                     for valid_category in valid_categories
-                    if category_aliases.get(normalize_category(valid_category))
+                    if _ANALYST_CATEGORY_ALIASES.get(
+                        _normalize_category(valid_category)
+                    )
                     == abstract_category
                 ),
                 raw_category,
@@ -276,27 +283,19 @@ def _allocation_contract_targets(
                 categories.append(matching_category)
     if not categories:
         categories = requested_categories or list(valid_categories[:4])
-    keywords = opportunity_keywords[:32]
-    intent_seeds: dict[str, list[str]] = {
-        "analyst": ["analyst_estimates"],
-        "analyst_consensus": ["analyst_estimates"],
-        "short_interest": ["liquidity"],
-        "institutional_flow": ["earnings"],
-        "footnotes_conservatism": ["earnings", "profitability"],
-        "market_microstructure": ["liquidity", "volatility"],
-        "esg_alternative": ["sentiment_score"],
-        "fundamental_quality": ["earnings", "profitability"],
-        "fundamental": ["earnings", "profitability"],
-        "price_volume_reversion": ["volume", "returns"],
-        "price_volume": ["volume", "returns"],
-        "pv": ["volume", "returns"],
-    }
-    requested_intents = list(intent_seeds.get(topic_lower, []))
+    return categories
+
+
+def _seed_requested_intents(
+    topic_lower: str, categories: list[str], requested_categories: list[str]
+) -> list[str]:
+    """Seed intents from the topic, falling back to the resolved categories."""
+    requested_intents = list(_TOPIC_INTENT_SEEDS.get(topic_lower, []))
     if not requested_intents and categories:
         for cat_name in categories:
-            cat_key = normalize_category(cat_name)
-            if cat_key in intent_seeds:
-                requested_intents.extend(intent_seeds[cat_key])
+            cat_key = _normalize_category(cat_name)
+            if cat_key in _TOPIC_INTENT_SEEDS:
+                requested_intents.extend(_TOPIC_INTENT_SEEDS[cat_key])
             elif "fundamental" in cat_key:
                 requested_intents.extend(["earnings", "profitability"])
             elif "analyst" in cat_key:
@@ -306,18 +305,48 @@ def _allocation_contract_targets(
             elif "sentiment" in cat_key or "news" in cat_key:
                 requested_intents.extend(["sentiment_score"])
     requested_intents = list(dict.fromkeys(requested_intents))
-    if topic_lower in ("analyst_consensus", "analyst"):
-        category_intent_seeds = {
-            "analyst": ("analyst_estimates",),
-            "news": ("sentiment_score",),
-        }
+    if topic_lower in _ANALYST_TOPICS:
         for category in requested_categories:
-            category_key = normalize_category(category)
-            abstract_category = category_aliases.get(category_key)
+            abstract_category = _ANALYST_CATEGORY_ALIASES.get(
+                _normalize_category(category)
+            )
             if abstract_category == "analyst":
-                requested_intents.extend(category_intent_seeds["analyst"])
+                requested_intents.append("analyst_estimates")
             elif abstract_category == "news":
-                requested_intents.extend(category_intent_seeds["news"])
+                requested_intents.append("sentiment_score")
+    return requested_intents
+
+
+def _allocation_contract_targets(
+    topic: str | None = None,
+    catalog: BrainCatalog | dict[str, Any] | None = None,
+    allocation: Any | None = None,
+) -> tuple[list[str], list[str], list[str]]:
+    """Resolve exact opportunity targets, falling back to dataset guidance."""
+    valid_categories = _extract_available_catalog_categories(catalog)
+    metadata = _allocation_metadata(allocation)
+    requested_categories = [
+        str(value).strip()
+        for value in (metadata.get("target_categories", []) or [])
+        if str(value).strip()
+    ]
+    keywords = [
+        str(value).strip()
+        for value in (
+            metadata.get("target_keywords", [])
+            or metadata.get("candidate_fields", [])
+            or []
+        )
+        if str(value).strip()
+    ][:32]
+    topic_lower = str(topic or "").lower()
+    categories = _resolve_target_categories(
+        requested_categories, valid_categories, topic_lower
+    )
+    requested_intents = _seed_requested_intents(
+        topic_lower, categories, requested_categories
+    )
+    if topic_lower in _ANALYST_TOPICS:
         # Keep the abstract AND contract intact. FieldIntentMapper is the
         # authoritative gate for missing/unsupported representations; calling
         # _catalog_backed_intents here would silently drop News or inject the
@@ -405,110 +434,20 @@ def _materialize_allocation_contract(
     return contract
 
 
-def _sync_allocation_contract_with_hypothesis(
-    allocation_contract: dict[str, Any] | None,
-    hypothesis: Any | None = None,
-    packet: Any | None = None,
-    catalog: Any | None = None,
-) -> dict[str, Any]:
-    """Update allocation contract categories and keywords when switching to a new hypothesis."""
-    contract = dict(allocation_contract or {})
-    target_cats: list[str] = []
-    target_kws: list[str] = []
-    target_descs: list[str] = []
+def _clean_strings(source: Any | None, field: str) -> list[str]:
+    """Stripped, non-empty string values of ``field`` on a dict or object."""
+    if source is None:
+        return []
+    raw = (
+        source.get(field, [])
+        if isinstance(source, dict)
+        else getattr(source, field, [])
+    )
+    return [str(v).strip() for v in (raw or []) if str(v).strip()]
 
-    if hypothesis is not None:
-        if isinstance(hypothesis, dict):
-            target_cats = [
-                str(v).strip()
-                for v in hypothesis.get("target_categories", [])
-                if str(v).strip()
-            ]
-            target_kws = [
-                str(v).strip()
-                for v in hypothesis.get("target_field_keywords", [])
-                if str(v).strip()
-            ]
-            target_descs = [
-                str(v).strip()
-                for v in hypothesis.get("target_data_descriptions", [])
-                if str(v).strip()
-            ]
-        else:
-            target_cats = [
-                str(v).strip()
-                for v in (getattr(hypothesis, "target_categories", []) or [])
-                if str(v).strip()
-            ]
-            target_kws = [
-                str(v).strip()
-                for v in (getattr(hypothesis, "target_field_keywords", []) or [])
-                if str(v).strip()
-            ]
-            target_descs = [
-                str(v).strip()
-                for v in (getattr(hypothesis, "target_data_descriptions", []) or [])
-                if str(v).strip()
-            ]
 
-    if not target_cats and packet is not None:
-        if isinstance(packet, dict):
-            target_cats = [
-                str(v).strip()
-                for v in packet.get("target_categories", [])
-                if str(v).strip()
-            ]
-        else:
-            target_cats = [
-                str(v).strip()
-                for v in (getattr(packet, "target_categories", []) or [])
-                if str(v).strip()
-            ]
-
-    if not target_kws and packet is not None:
-        if isinstance(packet, dict):
-            target_kws = [
-                str(v).strip()
-                for v in packet.get("target_field_keywords", [])
-                if str(v).strip()
-            ]
-        else:
-            target_kws = [
-                str(v).strip()
-                for v in (getattr(packet, "target_field_keywords", []) or [])
-                if str(v).strip()
-            ]
-
-    if not target_descs and packet is not None:
-        if isinstance(packet, dict):
-            target_descs = [
-                str(v).strip()
-                for v in packet.get("target_data_descriptions", [])
-                if str(v).strip()
-            ]
-        else:
-            target_descs = [
-                str(v).strip()
-                for v in (getattr(packet, "target_data_descriptions", []) or [])
-                if str(v).strip()
-            ]
-
-    if target_cats:
-        contract["target_categories"] = target_cats
-    if target_kws:
-        contract["target_keywords"] = target_kws
-        if catalog and hasattr(catalog, "field_names"):
-            cat_fields_set = {str(f).lower() for f in catalog.field_names}
-            verified_candidates = [
-                k for k in target_kws if str(k).lower() in cat_fields_set
-            ]
-        else:
-            verified_candidates = target_kws
-        contract["candidate_fields"] = verified_candidates
-        contract["allocation_candidate_fields"] = verified_candidates
-    if target_descs:
-        contract["target_data_descriptions"] = target_descs
-
+def _holding_horizon_days(hypothesis: Any | None, packet: Any | None) -> Any:
+    """Holding horizon from the hypothesis, falling back to the packet horizon."""
     horizon_days = None
     if hypothesis is not None:
         horizon_days = (
@@ -530,10 +469,210 @@ def _sync_allocation_contract_with_hypothesis(
                 if h
                 else getattr(packet, "holding_horizon_days", None)
             )
+    return horizon_days
+
+
+def _sync_allocation_contract_with_hypothesis(
+    allocation_contract: dict[str, Any] | None,
+    hypothesis: Any | None = None,
+    packet: Any | None = None,
+    catalog: Any | None = None,
+) -> dict[str, Any]:
+    """Update allocation contract categories and keywords when switching to a new hypothesis."""
+    contract = dict(allocation_contract or {})
+    target_cats = _clean_strings(hypothesis, "target_categories") or _clean_strings(
+        packet, "target_categories"
+    )
+    target_kws = _clean_strings(hypothesis, "target_field_keywords") or _clean_strings(
+        packet, "target_field_keywords"
+    )
+    target_descs = _clean_strings(
+        hypothesis, "target_data_descriptions"
+    ) or _clean_strings(packet, "target_data_descriptions")
+
+    if target_cats:
+        contract["target_categories"] = target_cats
+    if target_kws:
+        contract["target_keywords"] = target_kws
+        if catalog and hasattr(catalog, "field_names"):
+            cat_fields_set = {str(f).lower() for f in catalog.field_names}
+            verified_candidates = [
+                k for k in target_kws if str(k).lower() in cat_fields_set
+            ]
+        else:
+            verified_candidates = target_kws
+        contract["candidate_fields"] = verified_candidates
+        contract["allocation_candidate_fields"] = verified_candidates
+    if target_descs:
+        contract["target_data_descriptions"] = target_descs
+
+    horizon_days = _holding_horizon_days(hypothesis, packet)
     if horizon_days is not None:
         contract["target_horizon_days"] = int(horizon_days)
 
     return contract
+
+
+def _normalized(values: Any) -> set[str]:
+    """Normalize names to lowercase underscore keys for set comparison."""
+    return {
+        re.sub(r"[^a-z0-9]+", "_", str(value).lower()).strip("_")
+        for value in (values or [])
+        if str(value).strip()
+    }
+
+
+def _event_field_keys(catalog: Any) -> set[str]:
+    """Normalized names of catalog fields flagged as event fields."""
+    catalog_fields_list = getattr(catalog, "fields", None)
+    if callable(catalog_fields_list):
+        catalog_fields_list = catalog_fields_list()
+    event_field_keys: set[str] = set()
+    for f_obj in catalog_fields_list or []:
+        f_name = getattr(f_obj, "name", None) or (
+            f_obj.get("name") if isinstance(f_obj, dict) else None
+        )
+        is_ev = (
+            getattr(f_obj, "is_event", False)
+            if not isinstance(f_obj, dict)
+            else f_obj.get("is_event", False)
+        )
+        if f_name and is_ev is True:
+            event_field_keys.update(_normalized([f_name]))
+    return event_field_keys
+
+
+def _expected_candidate_field_keys(
+    current: GraphStateModel, contract: dict[str, Any]
+) -> set[str]:
+    """Allocation fields the plan must carry: resolved, catalog-backed, non-event."""
+    allocation_hint_keys = _normalized(contract.get("candidate_fields", []))
+    unresolved_allocation_keys = _normalized(
+        contract.get("unresolved_allocation_fields", [])
+    )
+    catalog_field_names: Any = getattr(current.catalog, "field_names", set())
+    if callable(catalog_field_names):
+        catalog_field_names = catalog_field_names()
+    catalog_field_keys = _normalized(catalog_field_names)
+    event_field_keys = _event_field_keys(current.catalog)
+    if catalog_field_keys:
+        # ``candidate_fields`` is the original opportunity vocabulary.  Only
+        # names that resolve in the active catalog are required allocation
+        # fields; conceptual hints and excluded event fields must not block a run.
+        return (
+            (allocation_hint_keys & catalog_field_keys)
+            - unresolved_allocation_keys
+            - event_field_keys
+        )
+    # Legacy checkpoints may not carry a catalog snapshot.  Preserve the
+    # explicit resolved/unresolved split instead of treating every hint as
+    # an exact field name.
+    return allocation_hint_keys - unresolved_allocation_keys - event_field_keys
+
+
+def _card_and_packet_mismatches(
+    current: GraphStateModel, category_keys: set[str], keyword_keys: set[str]
+) -> list[str]:
+    """Contract gaps in the hypothesis card, hypothesis and research packet."""
+    mismatches: list[str] = []
+    hypothesis = current.current_hypothesis
+    card = current.hypothesis_card
+    if hypothesis is None or card is None:
+        mismatches.append("ALLOCATION_CONTRACT_HYPOTHESIS_CARD_MISSING")
+    else:
+        missing_categories = category_keys - _normalized(card.target_categories)
+        missing_hypothesis_keywords = keyword_keys - _normalized(
+            hypothesis.target_field_keywords
+        )
+        if missing_categories:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_CARD_CATEGORIES_MISSING:"
+                + ",".join(sorted(missing_categories))
+            )
+        if missing_hypothesis_keywords:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_HYPOTHESIS_KEYWORDS_MISSING:"
+                + ",".join(sorted(missing_hypothesis_keywords))
+            )
+    packet = current.research_packet
+    if packet is None:
+        mismatches.append("ALLOCATION_CONTRACT_PACKET_MISSING")
+    else:
+        missing_packet_keywords = keyword_keys - _normalized(
+            packet.target_field_keywords
+        )
+        if missing_packet_keywords:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PACKET_KEYWORDS_MISSING:"
+                + ",".join(sorted(missing_packet_keywords))
+            )
+    return mismatches
+
+
+def _plan_contract_mismatches(
+    current: GraphStateModel,
+    contract: dict[str, Any],
+    category_keys: set[str],
+    keyword_keys: set[str],
+    expected_field_keys: set[str],
+) -> list[str]:
+    """Contract gaps between the allocation contract and the experiment plan."""
+    mismatches: list[str] = []
+    plan = current.experiment_plan
+    plan_contract = (
+        plan.parameters.get("allocation_contract", {})
+        if plan is not None and isinstance(plan.parameters, dict)
+        else {}
+    )
+    # [GUARD:SYNC_LINEAGE] If plan belongs to a different hypothesis, synchronize plan_contract with active contract
+    if (
+        plan is not None
+        and current.current_hypothesis is not None
+        and plan.hypothesis_id != current.current_hypothesis.hypothesis_id
+    ):
+        plan_contract = dict(contract)
+    if expected_field_keys:
+        plan_fields = _normalized(plan_contract.get("candidate_fields", []))
+        if not plan_fields:
+            mismatches.append("ALLOCATION_CONTRACT_PLAN_FIELDS_MISSING")
+        else:
+            missing_plan_fields = expected_field_keys - plan_fields
+            if missing_plan_fields:
+                mismatches.append(
+                    "ALLOCATION_CONTRACT_PLAN_FIELDS_INCOMPLETE:"
+                    + ",".join(sorted(missing_plan_fields))
+                )
+        allocation_field_values = contract.get("allocation_candidate_fields")
+        if allocation_field_values is None:
+            allocation_field_values = contract.get("candidate_fields", [])
+        missing_allocation_fields = expected_field_keys - _normalized(
+            allocation_field_values
+        )
+        if missing_allocation_fields:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_ALLOCATION_FIELDS_MISSING:"
+                + ",".join(sorted(missing_allocation_fields))
+            )
+    if plan is None or not plan_contract:
+        mismatches.append("ALLOCATION_CONTRACT_PLAN_MISSING")
+    else:
+        missing_plan_categories = category_keys - _normalized(
+            plan_contract.get("target_categories", [])
+        )
+        missing_plan_keywords = keyword_keys - _normalized(
+            plan_contract.get("target_keywords", [])
+        )
+        if missing_plan_categories:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PLAN_CATEGORIES_MISSING:"
+                + ",".join(sorted(missing_plan_categories))
+            )
+        if missing_plan_keywords:
+            mismatches.append(
+                "ALLOCATION_CONTRACT_PLAN_KEYWORDS_MISSING:"
+                + ",".join(sorted(missing_plan_keywords))
+            )
+    return mismatches
 
 
 def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
@@ -551,144 +690,18 @@ def _allocation_contract_mismatches(current: GraphStateModel) -> list[str]:
     contract = current.allocation_contract
     if not contract:
         return []
-    expected_categories = list(contract.get("target_categories", []) or [])
-    expected_keywords = list(contract.get("target_keywords", []) or [])
-
-    def normalized(values: Any) -> set[str]:
-        return {
-            re.sub(r"[^a-z0-9]+", "_", str(value).lower()).strip("_")
-            for value in (values or [])
-            if str(value).strip()
-        }
-
-    expected_category_keys = normalized(expected_categories)
-    expected_keyword_keys = normalized(expected_keywords)
-    allocation_hint_keys = normalized(contract.get("candidate_fields", []))
-    unresolved_allocation_keys = normalized(
-        contract.get("unresolved_allocation_fields", [])
-    )
-    catalog_field_names: Any = getattr(current.catalog, "field_names", set())
-    if callable(catalog_field_names):
-        catalog_field_names = catalog_field_names()
-    catalog_field_keys = normalized(catalog_field_names)
-    catalog_fields_list = getattr(current.catalog, "fields", None)
-    if callable(catalog_fields_list):
-        catalog_fields_list = catalog_fields_list()
-    event_field_keys: set[str] = set()
-    if catalog_fields_list:
-        for f_obj in catalog_fields_list:
-            f_name = getattr(f_obj, "name", None) or (
-                f_obj.get("name") if isinstance(f_obj, dict) else None
-            )
-            is_ev = (
-                getattr(f_obj, "is_event", False)
-                if not isinstance(f_obj, dict)
-                else f_obj.get("is_event", False)
-            )
-            if f_name and is_ev is True:
-                event_field_keys.update(normalized([f_name]))
-    if catalog_field_keys:
-        # ``candidate_fields`` is the original opportunity vocabulary.  Only
-        # names that resolve in the active catalog are required allocation
-        # fields; conceptual hints and excluded event fields must not block a run.
-        expected_candidate_field_keys = (
-            (allocation_hint_keys & catalog_field_keys)
-            - unresolved_allocation_keys
-            - event_field_keys
-        )
-    else:
-        # Legacy checkpoints may not carry a catalog snapshot.  Preserve the
-        # explicit resolved/unresolved split instead of treating every hint as
-        # an exact field name.
-        expected_candidate_field_keys = (
-            allocation_hint_keys - unresolved_allocation_keys - event_field_keys
-        )
-    mismatches: list[str] = []
-    hypothesis = current.current_hypothesis
-    packet = current.research_packet
-    card = current.hypothesis_card
-    if hypothesis is None or card is None:
-        mismatches.append("ALLOCATION_CONTRACT_HYPOTHESIS_CARD_MISSING")
-    else:
-        missing_categories = expected_category_keys - normalized(card.target_categories)
-        missing_hypothesis_keywords = expected_keyword_keys - normalized(
-            hypothesis.target_field_keywords
-        )
-        if missing_categories:
-            mismatches.append(
-                "ALLOCATION_CONTRACT_CARD_CATEGORIES_MISSING:"
-                + ",".join(sorted(missing_categories))
-            )
-        if missing_hypothesis_keywords:
-            mismatches.append(
-                "ALLOCATION_CONTRACT_HYPOTHESIS_KEYWORDS_MISSING:"
-                + ",".join(sorted(missing_hypothesis_keywords))
-            )
-    if packet is None:
-        mismatches.append("ALLOCATION_CONTRACT_PACKET_MISSING")
-    else:
-        missing_packet_keywords = expected_keyword_keys - normalized(
-            packet.target_field_keywords
-        )
-        if missing_packet_keywords:
-            mismatches.append(
-                "ALLOCATION_CONTRACT_PACKET_KEYWORDS_MISSING:"
-                + ",".join(sorted(missing_packet_keywords))
-            )
-    plan = current.experiment_plan
-    plan_contract = (
-        plan.parameters.get("allocation_contract", {})
-        if plan is not None and isinstance(plan.parameters, dict)
-        else {}
-    )
-    # [GUARD:SYNC_LINEAGE] If plan belongs to a different hypothesis, synchronize plan_contract with active contract
-    if (
-        plan is not None
-        and current.current_hypothesis is not None
-        and plan.hypothesis_id != current.current_hypothesis.hypothesis_id
-    ):
-        plan_contract = dict(contract)
-    if expected_candidate_field_keys:
-        plan_fields = normalized(plan_contract.get("candidate_fields", []))
-        if not plan_fields:
-            mismatches.append("ALLOCATION_CONTRACT_PLAN_FIELDS_MISSING")
-        else:
-            missing_plan_fields = expected_candidate_field_keys - plan_fields
-            if missing_plan_fields:
-                mismatches.append(
-                    "ALLOCATION_CONTRACT_PLAN_FIELDS_INCOMPLETE:"
-                    + ",".join(sorted(missing_plan_fields))
-                )
-        allocation_field_values = contract.get("allocation_candidate_fields")
-        if allocation_field_values is None:
-            allocation_field_values = contract.get("candidate_fields", [])
-        allocation_fields = normalized(allocation_field_values)
-        missing_allocation_fields = expected_candidate_field_keys - allocation_fields
-        if missing_allocation_fields:
-            mismatches.append(
-                "ALLOCATION_CONTRACT_ALLOCATION_FIELDS_MISSING:"
-                + ",".join(sorted(missing_allocation_fields))
-            )
-    if plan is None or not plan_contract:
-        mismatches.append("ALLOCATION_CONTRACT_PLAN_MISSING")
-    else:
-        missing_plan_categories = expected_category_keys - normalized(
-            plan_contract.get("target_categories", [])
-        )
-        missing_plan_keywords = expected_keyword_keys - normalized(
-            plan_contract.get("target_keywords", [])
-        )
-        if missing_plan_categories:
-            mismatches.append(
-                "ALLOCATION_CONTRACT_PLAN_CATEGORIES_MISSING:"
-                + ",".join(sorted(missing_plan_categories))
-            )
-        if missing_plan_keywords:
-            mismatches.append(
-                "ALLOCATION_CONTRACT_PLAN_KEYWORDS_MISSING:"
-                + ",".join(sorted(missing_plan_keywords))
-            )
-    return mismatches
+    category_keys = _normalized(contract.get("target_categories", []) or [])
+    keyword_keys = _normalized(contract.get("target_keywords", []) or [])
+    return [
+        *_card_and_packet_mismatches(current, category_keys, keyword_keys),
+        *_plan_contract_mismatches(
+            current,
+            contract,
+            category_keys,
+            keyword_keys,
+            _expected_candidate_field_keys(current, contract),
+        ),
+    ]
 
 
 def _align_hypothesis_to_allocation(
