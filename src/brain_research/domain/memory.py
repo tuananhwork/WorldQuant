@@ -6,8 +6,6 @@ import hashlib
 import logging
 import math
 import re
-from collections import Counter
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -23,7 +21,6 @@ from brain_research.domain.manager import (
     ResearchOpportunity,
 )
 from brain_research.domain.models import (
-    AlphaCandidate,
     Experiment,
     ResearchFinding,
     ResearchHypothesis,
@@ -1468,75 +1465,6 @@ class ResearchMemory(StrictModel):
         self.updated_at = utc_now()
         return hydrated_count
 
-    def add_public_observation(self, observation: Any) -> None:
-        """Record a public observation with strict type isolation boundaries.
-
-        Raises MemoryIsolationError if the observation object contains latent ground-truth attributes
-        or originates from audit sinks / landscape evaluation classes.
-        """
-        forbidden_types = {
-            "SyntheticAlphaLandscape",
-            "GroundTruthAuditSink",
-            "LatentPerformance",
-            "CandidatePerformanceTruth",
-            "LandscapeCandidateEvaluation",
-        }
-        type_name = type(observation).__name__
-        if type_name in forbidden_types:
-            raise MemoryIsolationError(
-                f"Memory isolation violation: object of type '{type_name}' is forbidden from entering public research memory."
-            )
-
-        for attr in [
-            "true_sharpe",
-            "is_lucky",
-            "is_cliff",
-            "is_viable",
-            "true_returns",
-        ]:
-            if hasattr(observation, attr):
-                raise MemoryIsolationError(
-                    f"Memory isolation violation: attribute '{attr}' is forbidden from entering public research memory."
-                )
-
-        if isinstance(observation, PublicObservationDTO):
-            obs = observation
-        elif isinstance(observation, dict):
-            for key in [
-                "true_sharpe",
-                "is_lucky",
-                "is_cliff",
-                "is_viable",
-                "true_returns",
-            ]:
-                if key in observation:
-                    raise MemoryIsolationError(
-                        f"Memory isolation violation: key '{key}' is forbidden from entering public research memory."
-                    )
-            obs = PublicObservationDTO.model_validate(observation)
-        else:
-            raise MemoryIsolationError(
-                f"Invalid memory input type '{type_name}'. Expected PublicObservationDTO or dict."
-            )
-
-        # Primitive serialization & deep-copy to guarantee no object references are retained
-        obs_dump = obs.model_dump()
-        metrics_prim = {str(k): float(v) for k, v in obs_dump["metrics"].items()}
-        rejection_reasons_prim = [str(r) for r in obs_dump["rejection_reasons"]]
-
-        cand = AlphaCandidate(
-            candidate_id=str(obs_dump["candidate_id"]),
-            expression=str(obs_dump["expression"]),
-            fingerprint=f"fp-{obs_dump['candidate_id']}",
-        )
-        exp = Experiment(
-            candidate=cand,
-            hypothesis_id="hyp-public-obs",
-            metrics=metrics_prim,
-            rejection_reasons=rejection_reasons_prim,
-        )
-        self.add_experiment(exp)
-
     def add_finding(self, finding: ResearchFinding | dict[str, object]) -> None:
         """Record or update a structured research finding."""
         obj = (
@@ -1582,29 +1510,6 @@ class ResearchMemory(StrictModel):
             self.hypotheses.append(obj)
         self.updated_at = utc_now()
         self._semantic_retriever = None
-
-    def add_opportunity(
-        self, opportunity: ResearchOpportunity | dict[str, object]
-    ) -> None:
-        """Record or update a research opportunity."""
-        obj = (
-            opportunity
-            if isinstance(opportunity, ResearchOpportunity)
-            else ResearchOpportunity.model_validate(opportunity)
-        )
-        existing_idx = next(
-            (
-                i
-                for i, o in enumerate(self.opportunities)
-                if o.opportunity_id == obj.opportunity_id
-            ),
-            None,
-        )
-        if existing_idx is not None:
-            self.opportunities[existing_idx] = obj
-        else:
-            self.opportunities.append(obj)
-        self.updated_at = utc_now()
 
     def _determine_pass_state(
         self, obj: Experiment, raw_experiment: Experiment | dict[str, object]
@@ -1724,9 +1629,6 @@ class ResearchMemory(StrictModel):
         if pattern_text not in self.rejected_patterns:
             self.rejected_patterns.append(pattern_text)
         self.updated_at = utc_now()
-
-    def record_rejected_pattern(self, pattern: str) -> None:
-        self.record_contextual_pattern(pattern)
 
     def get_applicable_rejected_patterns(
         self,
@@ -1909,141 +1811,6 @@ class ResearchMemory(StrictModel):
     # =========================================================================
     # Strategic Manager Query Extensions
     # =========================================================================
-
-    def get_hypothesis_summary(self, hypothesis_id: str) -> dict[str, Any]:
-        """Aggregate performance and history metrics for a specific hypothesis."""
-        exps = [e for e in self.experiments if e.hypothesis_id == hypothesis_id]
-        passed_count = sum(1 for e in exps if (e.evaluation and e.evaluation.passed))
-        sharpes = [e.metrics.get("sharpe", 0.0) for e in exps if "sharpe" in e.metrics]
-        best_sharpe = max(sharpes) if sharpes else 0.0
-        avg_sharpe = sum(sharpes) / len(sharpes) if sharpes else 0.0
-
-        all_failures: list[str] = []
-        for e in exps:
-            all_failures.extend(e.rejection_reasons)
-
-        return {
-            "hypothesis_id": hypothesis_id,
-            "experiment_count": len(exps),
-            "passed_count": passed_count,
-            "best_sharpe": best_sharpe,
-            "avg_sharpe": avg_sharpe,
-            "failure_counts": dict(Counter(all_failures)),
-            "last_expression": exps[-1].expression if exps else None,
-        }
-
-    def get_branch_hierarchy(
-        self, hypothesis_id: str | None = None
-    ) -> list[dict[str, Any]]:
-        """Return parent-child experiment lineage trees."""
-        target_exps = (
-            [e for e in self.experiments if e.hypothesis_id == hypothesis_id]
-            if hypothesis_id
-            else self.experiments
-        )
-        hierarchy: list[dict[str, Any]] = []
-        for exp in target_exps:
-            hierarchy.append(
-                {
-                    "experiment_id": exp.experiment_id,
-                    "parent_id": exp.parent_experiment_id,
-                    "hypothesis_id": exp.hypothesis_id,
-                    "expression": exp.expression,
-                    "sharpe": exp.metrics.get("sharpe", 0.0),
-                    "turnover": exp.metrics.get("turnover", 0.0),
-                    "passed": exp.evaluation.passed if exp.evaluation else False,
-                }
-            )
-        return hierarchy
-
-    def get_promising_branches(
-        self, min_sharpe: float | None = None
-    ) -> list[Experiment]:
-        """Retrieve experiments with strong signal exceeding threshold."""
-        limits = resolve_policy_thresholds()
-        sharpe_floor = limits.min_sharpe if min_sharpe is None else min_sharpe
-        return [
-            e
-            for e in self.experiments
-            if e.metrics.get("sharpe", 0.0) >= sharpe_floor
-            and e.metrics.get("turnover", 1.0) <= limits.max_turnover
-        ]
-
-    def get_frequent_failure_patterns(
-        self, min_occurrences: int = 2
-    ) -> list[tuple[str, int]]:
-        """Identify recurrent failure modes across all research branches."""
-        counter: Counter[str] = Counter()
-        for e in self.experiments:
-            counter.update(e.rejection_reasons)
-        return [
-            (pat, count)
-            for pat, count in counter.most_common()
-            if count >= min_occurrences
-        ]
-
-    def get_unexplored_directions(self, catalog_fields: Sequence[str]) -> list[str]:
-        """Detect allowlisted data fields not yet explored in experiments."""
-        tested_exprs = " ".join(e.expression for e in self.experiments)
-        return [f for f in catalog_fields if f not in tested_exprs]
-
-    def find_similar_alphas(
-        self, expression: str, threshold: float = 0.7
-    ) -> list[tuple[str, float]]:
-        """Find historical expressions with high token/structural similarity."""
-        cand_tokens = set(
-            expression.replace("(", " ").replace(")", " ").replace(",", " ").split()
-        )
-        if not cand_tokens:
-            return []
-
-        results: list[tuple[str, float]] = []
-        for exp in self.experiments:
-            other_tokens = set(
-                exp.expression.replace("(", " ")
-                .replace(")", " ")
-                .replace(",", " ")
-                .split()
-            )
-            if other_tokens:
-                jaccard = len(cand_tokens & other_tokens) / len(
-                    cand_tokens | other_tokens
-                )
-                if jaccard >= threshold:
-                    results.append((exp.expression, round(jaccard, 3)))
-        return results
-
-    def get_high_confidence_findings(
-        self, min_confidence: float = 0.8
-    ) -> list[ResearchFinding]:
-        """Retrieve research findings that have high empirical backing."""
-        return [f for f in self.findings if f.confidence >= min_confidence]
-
-    def get_exhausted_hypotheses(self, max_experiments: int = 4) -> list[str]:
-        """Identify hypotheses that have exhausted budget without passing."""
-        exhausted: list[str] = []
-        for h in self.hypotheses:
-            h_exps = [e for e in self.experiments if e.hypothesis_id == h.hypothesis_id]
-            has_passed = any(e.evaluation.passed for e in h_exps if e.evaluation)
-            if len(h_exps) >= max_experiments and not has_passed:
-                exhausted.append(h.hypothesis_id)
-        return exhausted
-
-    def get_unexplored_categories(self) -> list[str]:
-        """Return categories that have zero recorded experiments."""
-        canonical_categories = [
-            "FUNDAMENTAL_VALUATION",
-            "QUALITY_PROFITABILITY",
-            "ANALYST_SENTIMENT",
-            "VOLUME_LIQUIDITY",
-            "VOLATILITY_RISK",
-            "PRICE_MOMENTUM_REVERSAL",
-        ]
-        return [
-            cat
-            for cat in canonical_categories
-            if self.cartography.get_experiment_count(cat) == 0
-        ]
 
 
 def _finite_metric(metrics: dict[str, object], *names: str) -> float | None:
@@ -2347,10 +2114,6 @@ class AlphaPopulation(StrictModel):
                 }
             )
         return parents
-
-    def advance_generation(self, keep_top: int = 20) -> None:
-        self.current_generation += 1
-        self.individuals = self.ranked_individuals()[:keep_top]
 
     def get_best_individual(self) -> AlphaIndividual | None:
         return self.ranked_individuals()[0] if self.individuals else None

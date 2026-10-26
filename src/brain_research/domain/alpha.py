@@ -374,19 +374,6 @@ def _numeric_literal(value: str) -> float | None:
         return None
 
 
-def _is_numeric_expression(value: str) -> bool:
-    """Return whether a parsed operand is composed only of numeric arithmetic."""
-    if not value:
-        return False
-    compact = value.replace(" ", "")
-    return bool(
-        re.fullmatch(
-            r"[+\-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[+\-*/][+\-]?(?:\d+(?:\.\d*)?|\.\d+))*",
-            compact,
-        )
-    )
-
-
 def _single_field(value: str) -> str | None:
     """Return a bare field token, or None for composed/non-string values."""
     if not isinstance(value, str):

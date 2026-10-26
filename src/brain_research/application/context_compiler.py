@@ -258,11 +258,6 @@ SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
 )
 
 
-def build_safe_denominator_directive() -> str:
-    """Return mandatory prompt directive requiring safe denominator protection and units consistency."""
-    return SAFE_DENOMINATOR_PROMPT_DIRECTIVE
-
-
 LONG_TENOR_SUFFIXES: tuple[str, ...] = (
     "_90",
     "_120",
@@ -323,44 +318,6 @@ def is_long_tenor_field(name: str) -> bool:
             for s in ("90", "120")
         ):
             return True
-    return False
-
-
-def is_quarterly_or_fundamental_field(name: str, meta: Any | None = None) -> bool:
-    """Check if a field has a quarterly update frequency or fundamental accounting nature."""
-    name_low = str(name).lower().strip()
-    if meta is not None:
-        cat = str(getattr(meta, "category", "") or "").upper()
-        freq = str(getattr(meta, "update_frequency", "") or "").lower()
-        nature = str(getattr(meta, "nature", "") or "").lower()
-        if "quarterly" in freq or "flow_quarterly" in nature:
-            return True
-        if cat in ("FUNDAMENTAL", "FUNDAMENTAL_BASIC") or "FUNDAMENTAL" in cat:
-            return True
-    if (
-        name_low in CANONICAL_FUNDAMENTAL_FIELDS
-        or name_low in CORE_CANONICAL_FUNDAMENTAL_FIELDS
-    ):
-        return True
-    if any(
-        term in name_low
-        for term in (
-            "totassets",
-            "inventory_turnover",
-            "working_capital",
-            "cashflow_op",
-            "cashflow",
-            "operating_income",
-            "gross_margin",
-            "net_margin",
-            "ebitda",
-            "ebit",
-            "liabilities",
-            "bookvalue",
-            "retained_earnings",
-        )
-    ):
-        return True
     return False
 
 

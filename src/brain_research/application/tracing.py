@@ -117,31 +117,6 @@ def set_active_trace_context(trace_context: Any | None) -> Generator[None, None,
                 pass
 
 
-def with_trace_context(
-    fn: Callable[..., Any],
-    trace_context: Any | None = None,
-) -> Callable[..., Any]:
-    """Wrap a callable to execute within active trace context across thread boundaries."""
-    ctx_to_use = trace_context or get_active_trace_context()
-
-    def wrapped(*args: Any, **kwargs: Any) -> Any:
-        with set_active_trace_context(ctx_to_use):
-            return fn(*args, **kwargs)
-
-    return wrapped
-
-
-def run_with_trace_context(
-    fn: Callable[..., Any],
-    trace_context: Any | None,
-    *args: Any,
-    **kwargs: Any,
-) -> Any:
-    """Execute fn with trace_context explicitly set in ContextVar for worker threads."""
-    with set_active_trace_context(trace_context):
-        return fn(*args, **kwargs)
-
-
 def _has_active_trace(client: Any, trace_context: Any | None = None) -> bool:
     """Return whether an SDK or explicitly propagated trace is available."""
     if trace_context is not None or _ACTIVE_TRACE_CONTEXT.get() is not None:

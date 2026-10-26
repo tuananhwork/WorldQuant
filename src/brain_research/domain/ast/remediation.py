@@ -95,18 +95,6 @@ class TransformationLibrary:
             return requested
         return groups[0] if groups else requested
 
-    def _default_group_operator(self, requested: str | None = None) -> str | None:
-        operators = self._group_operators()
-        if requested and requested in operators:
-            return requested
-        return operators[0] if operators else requested
-
-    def _default_smoothing_operator(self, requested: str | None = None) -> str | None:
-        operators = self._smoothing_operators()
-        if requested and requested in operators:
-            return requested
-        return operators[0] if operators else requested
-
     def _default_second_factor(
         self, requested: str | None, expression: str
     ) -> str | None:

@@ -231,15 +231,6 @@ class _GenerationPass:
     def _record_reason(self, reason: str, detail: str | None = None) -> None:
         self._record_rejection(None, reason, detail)
 
-    def _is_historical_expression(self, expression: str) -> bool:
-        validation = self.gen.compiler.validate(expression)
-        if not validation.valid:
-            return False
-        fingerprint = hashlib.sha256(
-            validation.normalized_expression.encode("utf-8")
-        ).hexdigest()
-        return fingerprint in self.historical_fingerprints
-
     def _is_in_expression_context(self, expression: str) -> bool:
         validation = self.gen.compiler.validate(expression)
         if not validation.valid:

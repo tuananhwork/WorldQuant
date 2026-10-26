@@ -154,10 +154,6 @@ class GlobalExperimentLedger(StrictModel):
         self.entries.append(entry)
         self.updated_at = utc_now()
 
-    def get_entries_by_type(self, event_type: LedgerEventType) -> list[LedgerEntry]:
-        """Filter entries matching event_type."""
-        return [e for e in self.entries if e.event_type == event_type]
-
     def compute_trial_accounting(
         self,
         policy: TrialAccountingPolicy | None = None,

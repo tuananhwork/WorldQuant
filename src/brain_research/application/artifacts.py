@@ -49,9 +49,6 @@ class FileArtifactStore:
             )
         return f"artifact://sha256/{digest}"
 
-    def put_text(self, text: str, *, media_type: str = "text/plain") -> str:
-        return self.put_bytes(text.encode("utf-8"), media_type=media_type)
-
     def put_json(
         self, value: dict[str, Any], *, media_type: str = "application/json"
     ) -> str:

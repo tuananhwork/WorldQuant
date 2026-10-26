@@ -1033,28 +1033,6 @@ class RobustnessSuite:
 
         return variants
 
-    def generate_parameter_sweep(
-        self,
-        template: str,
-        param_placeholder: str,
-        values: Sequence[int | float],
-        base_id: str = "sweep",
-        context: dict[str, Any] | None = None,
-    ) -> list[AlphaCandidate]:
-        """Generate variants across a numeric parameter grid."""
-        variants: list[AlphaCandidate] = []
-        for val in values:
-            expr = template.replace(param_placeholder, str(val))
-            val_report = self.compiler.validate(expr)
-            if val_report.valid:
-                compiled = self.compiler.compile(
-                    candidate_id=f"{base_id}-{val}",
-                    expression=val_report.normalized_expression,
-                    lineage=[base_id, f"param-{val}"],
-                )
-                variants.append(compiled)
-        return variants
-
 
 __all__ = [
     "CapabilityStatus",

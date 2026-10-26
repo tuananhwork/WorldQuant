@@ -33,7 +33,6 @@ from brain_research.domain.models import (
     FieldIntentMap,
     Horizon,
     HorizonUnit,
-    HypothesisContract,
     HypothesisStatus,
     ResearchFinding,
     ResearchGoal,
@@ -220,87 +219,6 @@ class ResearchPlanner:
     def __init__(self, memory: ResearchMemory | None = None) -> None:
         self.memory = memory or ResearchMemory()
 
-    def initialize_goal(
-        self,
-        *,
-        goal_id: str | None = None,
-        topic: str = "market-neutral price signal",
-        target_universe: str = "TOP3000",
-        target_region: str = "USA",
-        max_hypotheses: int = 5,
-        max_experiments_per_hypothesis: int = 4,
-        planner_config: PlannerConfig | None = None,
-        matrix_profile: dict[str, Any] | None = None,
-        step_index: int | None = None,
-    ) -> ResearchGoal:
-        """Create a validated ResearchGoal."""
-        reg = target_region
-        univ = target_universe
-        if planner_config or matrix_profile or step_index is not None:
-            config = planner_config or PlannerConfig()
-            dyn_reg, dyn_univ = config.select_region_universe(
-                matrix_profile=matrix_profile,
-                step_index=step_index,
-            )
-            if target_region == "USA":
-                reg = dyn_reg
-            if target_universe == "TOP3000":
-                univ = dyn_univ
-
-        thresholds = resolve_policy_thresholds()
-        return ResearchGoal(
-            goal_id=goal_id or f"goal-{uuid.uuid4().hex[:8]}",
-            description=(
-                f"Discover robust, high-Sharpe (>{thresholds.min_sharpe:.2f}), "
-                f"low-turnover (<{thresholds.max_turnover:.2f}) "
-                f"alpha signals for {topic}"
-            ),
-            target_universe=univ,
-            target_region=reg,
-            max_hypotheses=max_hypotheses,
-            max_experiments_per_hypothesis=max_experiments_per_hypothesis,
-        )
-
-    def formulate_hypothesis(
-        self,
-        *,
-        goal: ResearchGoal,
-        statement: str,
-        title: str = "",
-        rationale: str = "",
-        tags: list[str] | None = None,
-        parent_hypothesis_id: str | None = None,
-        contract: HypothesisContract | None = None,
-    ) -> ResearchHypothesis:
-        """Formulate a fresh ResearchHypothesis with cross-run memory awareness."""
-        hyp_id = f"hyp-{uuid.uuid4().hex[:8]}"
-        hyp = ResearchHypothesis(
-            hypothesis_id=hyp_id,
-            goal_id=goal.goal_id,
-            title=title or statement[:60],
-            statement=statement,
-            status=(
-                HypothesisStatus.ACTIVE
-                if contract and contract.falsification_criteria
-                else HypothesisStatus.EXPLORATION_ONLY
-            ),
-            rationale=rationale,
-            mechanism=contract.mechanism if contract else None,
-            expected_direction=contract.expected_direction if contract else None,
-            horizon=contract.horizon if contract else None,
-            conditioning=list(contract.conditioning) if contract else [],
-            falsification_criteria=list(contract.falsification_criteria)
-            if contract
-            else [],
-            provenance_refs=list(contract.provenance_refs) if contract else [],
-            tags=tags or [],
-            parent_hypothesis_id=parent_hypothesis_id,
-            created_at=utc_now(),
-            updated_at=utc_now(),
-        )
-        self.memory.add_hypothesis(hyp)
-        return hyp
-
     def formulate_hypothesis_from_opportunity(
         self,
         *,
@@ -372,17 +290,6 @@ class ResearchPlanner:
         )
         self.memory.add_hypothesis(hyp)
         return hyp
-
-    def select_active_hypothesis(
-        self,
-        hypotheses: list[ResearchHypothesis],
-        goal: ResearchGoal,
-    ) -> ResearchHypothesis | None:
-        """Select the next active hypothesis to investigate."""
-        for hyp in hypotheses:
-            if hyp.status in {HypothesisStatus.ACTIVE, HypothesisStatus.PROPOSED}:
-                return hyp
-        return None
 
 
 class ExperimentPlanner:
@@ -1140,80 +1047,6 @@ class ExperimentPlanner:
             priority=1,
             parent_experiment_id=latest_exp.experiment_id if latest_exp else None,
         )
-
-    def plan_decay_sweep(
-        self,
-        *,
-        hypothesis: ResearchHypothesis,
-        target_expression: str,
-        windows: list[int] | None = None,
-        planner_config: PlannerConfig | None = None,
-        matrix_profile: dict[str, Any] | None = None,
-        step_index: int | None = None,
-        target_region: str | None = None,
-        target_universe: str | None = None,
-    ) -> list[ExperimentPlan]:
-        """Sweep decay lookback windows d in {3, 5, 8, 10, 15, 20}."""
-        cfg = planner_config or self.config
-        if target_region is None or target_universe is None:
-            dyn_reg, dyn_univ = cfg.select_region_universe(
-                hypothesis=hypothesis,
-                matrix_profile=matrix_profile,
-                step_index=step_index,
-            )
-            reg = target_region or dyn_reg
-            univ = target_universe or dyn_univ
-        else:
-            reg = target_region
-            univ = target_universe
-
-        sim_settings = {
-            **DEFAULT_SIMULATION_SETTINGS,
-            "region": reg,
-            "universe": univ,
-        }
-
-        sweep_windows = windows or [3, 5, 8, 10, 15, 20]
-        plans: list[ExperimentPlan] = []
-        for w in sweep_windows:
-            plan_id = f"plan-{uuid.uuid4().hex[:8]}"
-            if "ts_decay_linear" in target_expression:
-                expr_w = re.sub(
-                    r"ts_decay_linear((.+),s*d+)",
-                    f"ts_decay_linear(\1, {w})",
-                    target_expression,
-                )
-            else:
-                raise ValueError(
-                    "decay sweep requires a target expression already using a catalog-supported temporal operator"
-                )
-            val = self.compiler.validate(expr_w)
-            if not val.valid:
-                raise ValueError(f"invalid robustness perturbation: {val.errors}")
-            prop = val.normalized_expression
-            p = ExperimentPlan(
-                plan_id=plan_id,
-                hypothesis_id=hypothesis.hypothesis_id,
-                objective=f"Decay window parameter sweep for w={w}",
-                experiment_type=ExperimentType.ROBUSTNESS_TEST,
-                proposed_expression=prop,
-                target_region=reg,
-                target_universe=univ,
-                settings=sim_settings,
-                parameters={
-                    "operator": "ts_decay_linear",
-                    "window": w,
-                    "target_region": reg,
-                    "target_universe": univ,
-                    "settings": sim_settings,
-                },
-                rationale=(f"Evaluating alpha stability across decay window d={w}."),
-                expected_information_gain=0.80,
-                expected_cost=1.0,
-                priority=1,
-            )
-            plans.append(p)
-        return plans
 
 
 def create_research_plan(

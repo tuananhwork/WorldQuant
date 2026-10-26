@@ -134,17 +134,6 @@ class CalibrationMetrics:
             "calibrated": False if not self.paired else None,
         }
 
-    def observe_prediction_outcome(
-        self, prediction: float | None, outcome: float | None
-    ) -> None:
-        """Record whichever observable side exists; pair only when both exist."""
-        if prediction is not None and outcome is not None:
-            self.observe_pair(prediction, outcome)
-        elif prediction is not None:
-            self.observe_prediction()
-        elif outcome is not None:
-            self.observe_outcome()
-
 
 @dataclass(frozen=True)
 class DecisionAudit:

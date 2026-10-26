@@ -590,12 +590,6 @@ def compute_llm_exponential_backoff(
     return min(max_backoff, clamped_delay)
 
 
-def _bounded_backoff(attempt: int) -> None:
-    """Keep transient retries short and deterministic for the run budget."""
-    delay = compute_llm_exponential_backoff(attempt)
-    time.sleep(delay)
-
-
 def _first_cli_proxy_api_key(path: Path) -> str | None:
     """Read only the API-key list from local cli-proxy config in memory."""
 

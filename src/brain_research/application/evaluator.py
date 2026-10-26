@@ -395,15 +395,6 @@ class LocalCorrelationProxy:
             recs = submission_store.get_submitted_alphas()
             self.load_os_pnl_from_records(recs)
 
-    def load_os_pnl_from_direct_api(self, direct_api_adapter: Any) -> None:
-        """Load OS Alpha PnL series from direct API reconciliation data / submitted alphas."""
-        if hasattr(direct_api_adapter, "get_known_submitted_alphas"):
-            recs = direct_api_adapter.get_known_submitted_alphas()
-            self.load_os_pnl_from_records(recs)
-        elif hasattr(direct_api_adapter, "fetch_submitted_alphas"):
-            recs = direct_api_adapter.fetch_submitted_alphas()
-            self.load_os_pnl_from_records(recs)
-
     def load_os_daily_pnl_from_db(self, engine_or_session: Any) -> int:
         """Load all OS daily PnL series from known_os_daily_pnl table."""
         loaded_count = 0

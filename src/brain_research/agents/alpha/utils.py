@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any
 
 import httpx
 
@@ -83,57 +82,3 @@ def _bound_feedback_items(values: list[str] | None) -> list[str]:
         if len(bounded) >= _MUTATION_FEEDBACK_MAX_ITEMS:
             break
     return bounded
-
-
-def sanitize_lineage(lineage: Any) -> list[str]:
-    """Ensure candidate.lineage array only contains candidate IDs and brief action codes <= 128 chars.
-    Strips raw diagnostic feedback text (ANALYZE_FEEDBACK, reflection_feedback, long prose)
-    to prevent context rot.
-    """
-    clean: list[str] = []
-    if not lineage:
-        return clean
-    for item in lineage:
-        if not item or not isinstance(item, str):
-            continue
-        s = item.strip()
-        if not s:
-            continue
-        if (
-            "ANALYZE_FEEDBACK:" in s
-            or "reflection_feedback:" in s
-            or "REFLECTION_DIRECTIVE:" in s
-            or len(s) > 128
-        ):
-            prefix = s.split(":")[0] if ":" in s else "remediation"
-            if len(prefix) <= 64 and prefix not in clean:
-                clean.append(prefix)
-            continue
-        if s not in clean:
-            clean.append(s)
-    return clean
-
-
-def _bound_mutation_feedback(
-    reflection_feedback: str | None,
-    diagnostic_culprits: list[str] | None,
-    reflection_directives: list[str] | None,
-) -> tuple[str | None, list[str], list[str]]:
-    """Build a small, deterministic context for existing mutation logic."""
-
-    feedback = (
-        str(reflection_feedback).strip()[:_MUTATION_FEEDBACK_MAX_CHARS]
-        if reflection_feedback
-        else ""
-    )
-    culprits = _bound_feedback_items(diagnostic_culprits)
-    directives = _bound_feedback_items(reflection_directives)
-    sections = []
-    if feedback:
-        sections.append(f"reflection_feedback: {feedback}")
-    if culprits:
-        sections.append(f"diagnostic_culprits: {', '.join(culprits)}")
-    if directives:
-        sections.append(f"reflection_directives: {', '.join(directives)}")
-    context = "\n".join(sections)[:_MUTATION_FEEDBACK_MAX_CHARS]
-    return (context or None), culprits, directives

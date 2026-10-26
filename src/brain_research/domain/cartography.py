@@ -230,18 +230,6 @@ class FactorCartography(StrictModel):
             return "PRICE_MOMENTUM_REVERSAL"
         return ""
 
-    def record_expression_exposure(
-        self, expression: str, category: str | None = None
-    ) -> None:
-        """Record portfolio exposure for an expression across primary, sub-category, and archetype."""
-        key = str(category) if category else self.infer_category(expression)
-        arch = self.get_archetype(expression)
-        sub = self.get_sub_category(expression)
-
-        self.sub_category_coverage[sub] = self.sub_category_coverage.get(sub, 0) + 1
-        self.archetype_coverage[arch] = self.archetype_coverage.get(arch, 0) + 1
-        self.record_promoted_alpha(key, expression=expression)
-
     @property
     def saturated_categories(self) -> list[str]:
         """Return list of saturated factor categories based on sample size and failure rate.

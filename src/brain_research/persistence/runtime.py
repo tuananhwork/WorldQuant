@@ -231,19 +231,6 @@ def initialize_database(
         enable_sqlite_foreign_keys(engine)
 
 
-def initialize_engine(
-    settings: Settings | str,
-    *,
-    enable_foreign_keys: bool = False,
-) -> Engine:
-    """Convenience helper to create an engine and initialize schema with optional FK enforcement."""
-    if isinstance(settings, str):
-        settings = Settings(database_url=settings)
-    engine = create_runtime_engine(settings, enable_foreign_keys=enable_foreign_keys)
-    initialize_database(engine, enable_foreign_keys=enable_foreign_keys)
-    return engine
-
-
 class QuotaExceededError(Exception):
     """Raised before an external action would exceed a daily quota."""
 
@@ -1752,24 +1739,6 @@ class DomainStateRepository:
             iter_stmt = select(func.count()).select_from(IterationRecord)
             iter_count = session.scalar(iter_stmt)
             return int(iter_count or 0)
-
-    def get_completed_run_categories(self) -> list[str]:
-        """Return list of factor categories explored in past runs."""
-        with Session(self.engine) as session:
-            rows = (
-                session.execute(
-                    select(RunRecord.state_json).order_by(RunRecord.created_at)
-                )
-                .scalars()
-                .all()
-            )
-            categories: list[str] = []
-            for state in rows:
-                if isinstance(state, dict):
-                    t = state.get("category") or state.get("research_topic")
-                    if t and isinstance(t, str):
-                        categories.append(t)
-            return categories
 
     def get_category_exploration_counts(self) -> dict[str, int]:
         """Return exploration frequency count per category from past findings and runs."""

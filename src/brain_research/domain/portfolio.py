@@ -921,10 +921,6 @@ class PortfolioManager:
                 self._known_portfolio_expressions[f"port_alpha_{i}"] = expr
         return len(self._known_portfolio_expressions)
 
-    def get_known_portfolio_expressions(self) -> dict[str, str]:
-        """Return the dictionary of known submitted portfolio expressions."""
-        return dict(self._known_portfolio_expressions)
-
     def prefilter_candidate_offline(
         self,
         candidate_expr: str,
@@ -952,10 +948,6 @@ class PortfolioManager:
         )
         self._returns_cache[key_or_id] = arr
         return arr
-
-    def get_cached_returns(self, key_or_id: str) -> np.ndarray[Any, Any] | None:
-        """Retrieve cached return array if present."""
-        return self._returns_cache.get(key_or_id)
 
     @staticmethod
     def compute_vectorized_pearson(

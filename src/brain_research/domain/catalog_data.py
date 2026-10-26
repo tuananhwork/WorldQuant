@@ -1679,10 +1679,6 @@ BRAIN_FIELDS_CATALOG: list[dict[str, Any]] = [
 ]
 
 
-def get_all_catalog_operators() -> list[dict[str, Any]]:
-    return BRAIN_OPERATORS_CATALOG
-
-
 def get_catalog_subset(topic: str | None = None, limit: int = 50) -> list[str]:
     """ADR-201, ADR-213: Return dynamic subset of catalog fields matching topic query from full 4,367 active catalog."""
     from brain_research.domain.alpha import resolve_active_catalog
@@ -1725,10 +1721,6 @@ def get_catalog_subset(topic: str | None = None, limit: int = 50) -> list[str]:
         if matched:
             return matched[:limit]
     return all_fields[:limit]
-
-
-def get_all_catalog_fields() -> list[dict[str, Any]]:
-    return BRAIN_FIELDS_CATALOG
 
 
 def infer_field_frequency(name: str) -> str:
