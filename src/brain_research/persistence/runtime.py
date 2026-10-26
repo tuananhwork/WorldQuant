@@ -374,7 +374,7 @@ class QuotaGuard:
                 time.sleep(0.01 * (attempt + 1))
         raise QuotaExceededError(f"quota system busy: {counter_key}")
 
-    def simulations_used_today(self, counter_key: str = "daily_simulations") -> int:
+    def simulations_used_today(self, counter_key: str = "simulation") -> int:
         current_time = (self.now or utc_now()).astimezone(timezone.utc)
         day = current_time.date().isoformat()
         with Session(self.engine) as session:
@@ -383,7 +383,16 @@ class QuotaGuard:
                 .where(QuotaCounterRecord.counter_key == counter_key)
                 .where(QuotaCounterRecord.quota_day == day)
             ).scalar_one_or_none()
-            return row.used if row is not None else 0
+            if row is not None:
+                return row.used
+            if counter_key == "simulation":
+                legacy_row = session.execute(
+                    select(QuotaCounterRecord)
+                    .where(QuotaCounterRecord.counter_key == "daily_simulations")
+                    .where(QuotaCounterRecord.quota_day == day)
+                ).scalar_one_or_none()
+                return legacy_row.used if legacy_row is not None else 0
+            return 0
 
 
 class RunLeaseManager:
@@ -1376,7 +1385,7 @@ class DomainStateRepository:
 
         findings = []
         legacy_key = "".join(["th", "eme"])
-        for r in findings_records:
+        for r in reversed(findings_records):
             f_json = dict(r.finding_json or {})
             if legacy_key in f_json:
                 legacy_val = f_json.pop(legacy_key)
@@ -1397,7 +1406,7 @@ class DomainStateRepository:
                 }
             )
         hypotheses = []
-        for r, p in hyp_rows:
+        for r, p in reversed(hyp_rows):
             h_dict = {
                 "hypothesis_id": r.hypothesis_id,
                 "goal_id": r.goal_id,
