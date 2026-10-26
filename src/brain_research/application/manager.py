@@ -36,6 +36,342 @@ from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
 logger = logging.getLogger(__name__)
 
 
+class _OpportunityDiscovery:
+    """Method-object form of `ResearchOpportunityEngine.discover_and_rank`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "ResearchOpportunityEngine") -> None:
+        self.owner = owner
+
+    def _read_category_stats(self) -> None:
+        """Read experiment, failure and portfolio statistics for the category."""
+        self.exp_count = self.cartography.get_experiment_count(self.cat)
+        self.failure_rate = self.cartography.get_failure_rate(self.cat)
+        self.rejection_patterns = self.cartography.category_failure_patterns.get(
+            self.cat, []
+        )
+        self.portfolio_count = self.cartography.get_effective_portfolio_count(self.cat)
+
+        # Select datasets for this category
+        self.cat_datasets = [d for d in self.datasets if d.category == self.cat]
+        if not self.cat_datasets:
+            self.cat_datasets = list(self.datasets)
+
+    def _select_candidate_fields(self) -> bool | None:
+        """Select candidate fields for the category; skip it when none exist."""
+        self.cand_fields: list[str] = []
+        self.matched_descriptors: list[Any] = []
+
+        if self.catalog is not None and self.avail_fields:
+            self.cat_norms = {self.cat.lower()}
+            for self.f_obj in self.field_objs:
+                self.f_name = getattr(self.f_obj, "name", None) or (
+                    self.f_obj.get("name") if isinstance(self.f_obj, dict) else None
+                )
+                if not self.f_name:
+                    continue
+                self.f_cat_raw = (
+                    getattr(self.f_obj, "category", None)
+                    or (
+                        self.f_obj.get("category")
+                        if isinstance(self.f_obj, dict)
+                        else None
+                    )
+                    or ""
+                )
+                self.f_cat = (
+                    str(
+                        self.f_cat_raw.value
+                        if hasattr(self.f_cat_raw, "value")
+                        else self.f_cat_raw
+                    )
+                    .lower()
+                    .replace("-", "_")
+                    .replace(" ", "_")
+                )
+                if any(tc in self.f_cat for tc in self.cat_norms) or not self.cat_norms:
+                    if self.f_name not in self.cand_fields:
+                        self.cand_fields.append(str(self.f_name))
+                        self.matched_descriptors.append(self.f_obj)
+
+            if self.cand_fields:
+                self.cand_fields = [
+                    f for f in self.cand_fields if f in self.avail_fields
+                ]
+
+        if not self.cand_fields and self.avail_fields:
+            self.cand_fields = sorted(self.avail_fields)[:20]
+
+        if not self.cand_fields:
+            self.cand_fields = [d.dataset_id for d in self.cat_datasets[:2]]
+
+        if not self.cand_fields:
+            return False
+        return None
+
+    def _compute_penalties(self) -> None:
+        """Penalize categories with failure history or portfolio satiation."""
+        self.failure_penalty = 0.0
+        if self.exp_count > 0:
+            self.failure_penalty = min(1.0, self.failure_rate * 0.50)
+            if self.exp_count >= 3 and self.failure_rate >= 0.80:
+                self.failure_penalty = min(
+                    1.0, self.failure_penalty + 0.35 + 0.10 * (self.exp_count - 3)
+                )
+            if "HIGH_TURNOVER" in self.rejection_patterns and self.exp_count >= 2:
+                self.failure_penalty = min(1.0, self.failure_penalty + 0.15)
+
+        # Satiation Penalty: Prevent over-concentration
+        self.satiation_penalty = 0.0
+        if self.portfolio_count > 0:
+            self.satiation_penalty = min(0.70, self.portfolio_count * 0.35)
+
+    def _compute_orthogonality(self) -> None:
+        """Discount categories already represented in the portfolio."""
+        self.portfolio_orthogonality = 1.0
+        if self.portfolio is not None:
+            self.existing_expressions = [
+                a.expression.lower()
+                for a in getattr(self.portfolio, "portfolio_alphas", [])
+            ]
+            self.cat_fields = [f.lower() for f in self.cand_fields]
+            self.cat_represented = any(
+                any(tf in expr for tf in self.cat_fields)
+                for expr in self.existing_expressions
+            )
+            if self.cat_represented or self.portfolio_count > 0:
+                self.sat_factor = max(1, self.portfolio_count)
+                self.portfolio_orthogonality = max(0.20, 1.0 - 0.35 * self.sat_factor)
+
+    def _score_opportunity(self) -> None:
+        """Combine value, information gain, exploration bonus and penalties."""
+        self.expected_value = 0.70
+        if self.exp_count > 0 and self.failure_rate < 0.50:
+            self.expected_value = 0.90
+        elif self.failure_penalty > 0.40:
+            self.expected_value = max(0.10, 0.40 - 0.20 * self.failure_penalty)
+
+        self.expected_info_gain = (
+            0.95 if self.exp_count == 0 else max(0.10, 0.70 - 0.15 * self.exp_count)
+        )
+
+        # UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
+        self.log_n = math.log(max(2, self.total_exps + 2))
+        self.ucb_term = (0.35 if self.exp_count == 0 else 0.25) * math.sqrt(
+            self.log_n / (self.exp_count + 1)
+        )
+
+        # Dataset Novelty Bonus: boost under-explored datasets (up to +0.10)
+        self.dataset_novelty_bonus = 0.0
+        if self.cat_datasets:
+            self.avg_alpha_count = sum(d.alpha_count for d in self.cat_datasets) / len(
+                self.cat_datasets
+            )
+            self.novelty_score = self.owner._sampler.compute_novelty_score(
+                self.cat, alpha_count=int(self.avg_alpha_count)
+            )
+            self.dataset_novelty_bonus = self.novelty_score * 0.10
+
+        # Multi-criteria score with dataset novelty
+        self.raw_score = (
+            (0.30 * self.expected_value)
+            + (0.25 * self.expected_info_gain)
+            + (0.20 * self.portfolio_orthogonality)
+            + self.ucb_term
+            + self.dataset_novelty_bonus
+            - (0.40 * self.failure_penalty)
+            - (0.35 * self.satiation_penalty)
+        )
+        self.final_score = round(max(0.01, min(1.0, self.raw_score)), 3)
+
+    def _suggest_operators(self) -> None:
+        """Collect recommended operators from the matched field descriptors."""
+        self.sugg_ops: list[str] = []
+        if self.catalog is not None:
+            for self.f_desc in self.matched_descriptors:
+                self.rec_ops = (
+                    getattr(self.f_desc, "recommended_operators", None)
+                    or (
+                        self.f_desc.get("recommended_operators")
+                        if isinstance(self.f_desc, dict)
+                        else None
+                    )
+                    or []
+                )
+                for self.op in self.rec_ops:
+                    if (
+                        not self.avail_ops or self.op in self.avail_ops
+                    ) and self.op not in self.sugg_ops:
+                        self.sugg_ops.append(self.op)
+
+    def _describe_opportunity(self) -> None:
+        """Name the opportunity and write its economic rationale."""
+        self.primary_dataset = self.cat_datasets[0] if self.cat_datasets else None
+        self.aux_dataset = self.cat_datasets[1] if len(self.cat_datasets) > 1 else None
+
+        if self.primary_dataset:
+            self.title = (
+                f"{self.primary_dataset.name} + {self.aux_dataset.name} Signal"
+                if self.aux_dataset
+                else f"{self.primary_dataset.name} Signal"
+            )
+            self.economic_rationale = (
+                self.owner._sampler.get_dataset_capabilities_brief(self.primary_dataset)
+            )
+            if self.aux_dataset:
+                self.economic_rationale += (
+                    " | "
+                    + self.owner._sampler.get_dataset_capabilities_brief(
+                        self.aux_dataset
+                    )
+                )
+        else:
+            self.title = f"{self.cat.upper()} Research Opportunity"
+            self.economic_rationale = (
+                f"Cross-sectional factor research in {self.cat} domain."
+            )
+
+    def _append_opportunity(self) -> None:
+        """Append the scored opportunity."""
+        self.target_cats = list(dict.fromkeys(d.category for d in self.cat_datasets))
+        # target_keywords: dataset IDs as allocation routing tokens
+        self.target_dataset_ids = [d.dataset_id for d in self.cat_datasets[:3]]
+
+        self.opp_id = f"opp-{self.cat.lower()[:8]}-{uuid.uuid4().hex[:6]}"
+        self.balanced_fields = (
+            enforce_non_price_field_quota(self.cand_fields, min_ratio=0.50)
+            if self.cand_fields
+            else self.cand_fields
+        )
+        self.opportunities.append(
+            ResearchOpportunity(
+                opportunity_id=self.opp_id,
+                category=self.cat,
+                title=self.title[:512],
+                economic_rationale=self.economic_rationale[:2048],
+                candidate_fields=self.balanced_fields,
+                target_categories=self.target_cats,
+                target_keywords=self.target_dataset_ids,
+                target_datasets=self.target_dataset_ids,
+                dataset_capabilities_brief=self.economic_rationale[:2048],
+                suggested_operators=self.sugg_ops,
+                expected_value=round(self.expected_value, 2),
+                expected_information_gain=round(self.expected_info_gain, 2),
+                portfolio_orthogonality=round(self.portfolio_orthogonality, 2),
+                failure_penalty=round(self.failure_penalty, 2),
+                satiation_penalty=round(self.satiation_penalty, 2),
+                score=self.final_score,
+                status="OPEN",
+            )
+        )
+
+    def _score_category(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        self._read_category_stats()
+
+        # Derive candidate fields from catalog filtered by category-relevant fields
+        early = self._select_candidate_fields()
+        if early is not None:
+            return early
+
+        # --- UCB1 + Novelty Scoring ---
+
+        # Failure Penalty: Penalize repeated structural failures
+        self._compute_penalties()
+
+        # Portfolio Orthogonality: Favor unrepresented categories
+        self._compute_orthogonality()
+
+        # Expected Value & Information Gain
+        self._score_opportunity()
+
+        # Collect suggested operators from catalog (evidence-based, never hardcoded)
+        self._suggest_operators()
+
+        # Generate title and rationale dynamically from dataset metadata
+        self._describe_opportunity()
+
+        # target_categories from actual dataset categories (not hardcoded)
+        self._append_opportunity()
+        return False
+
+    def run(
+        self,
+        *,
+        cartography: FactorCartography,
+        memory: ResearchMemory | None = None,
+        portfolio: PortfolioAssessment | None = None,
+        catalog: Any | None = None,
+    ) -> list[ResearchOpportunity]:
+        self.cartography = cartography
+        self.memory = memory
+        self.portfolio = portfolio
+        self.catalog = catalog
+        self.opportunities: list[ResearchOpportunity] = []
+        self.total_exps = sum(self.cartography.category_experiment_counts.values())
+
+        # Load available catalog fields for candidate_fields resolution
+        self.avail_fields: set[str] = set()
+        self.avail_ops: set[str] = set()
+        self.field_objs: list[Any] = []
+
+        if self.catalog is not None:
+            self.raw_field_names: Any = getattr(self.catalog, "field_names", None)
+            if callable(self.raw_field_names):
+                self.avail_fields = set(self.raw_field_names())
+            elif isinstance(self.raw_field_names, (set, list, tuple, frozenset)):
+                self.avail_fields = set(self.raw_field_names)
+            elif self.raw_field_names is not None:
+                try:
+                    self.avail_fields = set(self.raw_field_names)
+                except TypeError:
+                    pass
+
+            self.catalog_fields = getattr(self.catalog, "fields", None)
+            if callable(self.catalog_fields):
+                self.catalog_fields = self.catalog_fields()
+            if self.catalog_fields:
+                if isinstance(self.catalog_fields, dict):
+                    self.field_objs = list(self.catalog_fields.values())
+                elif isinstance(self.catalog_fields, (list, tuple, set)):
+                    self.field_objs = list(self.catalog_fields)
+                for f in self.field_objs:
+                    self.name = getattr(f, "name", None) or (
+                        f.get("name") if isinstance(f, dict) else None
+                    )
+                    if self.name:
+                        self.avail_fields.add(str(self.name))
+
+            self.raw_ops: Any = getattr(self.catalog, "operator_map", {})
+            if callable(self.raw_ops):
+                self.raw_ops = self.raw_ops()
+            self.avail_ops = set(
+                self.raw_ops.keys() if isinstance(self.raw_ops, dict) else self.raw_ops
+            )
+
+            if not self.avail_fields:
+                return []
+
+        # Load all available datasets from datasets.json
+        self.datasets = self.owner._sampler.load_datasets()
+        if not self.datasets:
+            logger.warning(
+                "ResearchOpportunityEngine: no datasets loaded from datasets.json; "
+                "returning empty opportunities list."
+            )
+            return []
+
+        # ADR-201: Discover opportunities directly from actual dataset categories.
+        # ADR-215: Discover opportunities directly from actual dataset categories
+        self.dataset_categories = sorted(list({d.category for d in self.datasets}))
+
+        for self.cat in self.dataset_categories:
+            if self._score_category():
+                break
+
+        self.opportunities.sort(key=lambda o: o.score, reverse=True)
+        return self.opportunities
+
+
 class ResearchOpportunityEngine:
     """Discovers, scores, and ranks quantitative research opportunities.
 
@@ -70,265 +406,570 @@ class ResearchOpportunityEngine:
         3. Generate ResearchOpportunity instances from dataset metadata (no templates).
         4. Return sorted by composite score (descending).
         """
-        opportunities: list[ResearchOpportunity] = []
-        total_exps = sum(cartography.category_experiment_counts.values())
+        return _OpportunityDiscovery(self).run(
+            cartography=cartography, memory=memory, portfolio=portfolio, catalog=catalog
+        )
 
-        # Load available catalog fields for candidate_fields resolution
-        avail_fields: set[str] = set()
-        avail_ops: set[str] = set()
-        field_objs: list[Any] = []
 
-        if catalog is not None:
-            raw_field_names: Any = getattr(catalog, "field_names", None)
-            if callable(raw_field_names):
-                avail_fields = set(raw_field_names())
-            elif isinstance(raw_field_names, (set, list, tuple, frozenset)):
-                avail_fields = set(raw_field_names)
-            elif raw_field_names is not None:
-                try:
-                    avail_fields = set(raw_field_names)
-                except TypeError:
-                    pass
+class _AllocationRun:
+    """Method-object form of `ResearchManager.allocate`: locals become attributes, phases become methods."""
 
-            catalog_fields = getattr(catalog, "fields", None)
-            if callable(catalog_fields):
-                catalog_fields = catalog_fields()
-            if catalog_fields:
-                if isinstance(catalog_fields, dict):
-                    field_objs = list(catalog_fields.values())
-                elif isinstance(catalog_fields, (list, tuple, set)):
-                    field_objs = list(catalog_fields)
-                for f in field_objs:
-                    name = getattr(f, "name", None) or (
-                        f.get("name") if isinstance(f, dict) else None
-                    )
-                    if name:
-                        avail_fields.add(str(name))
+    def __init__(self, owner: "ResearchManager") -> None:
+        self.owner = owner
 
-            raw_ops: Any = getattr(catalog, "operator_map", {})
-            if callable(raw_ops):
-                raw_ops = raw_ops()
-            avail_ops = set(raw_ops.keys() if isinstance(raw_ops, dict) else raw_ops)
-
-            if not avail_fields:
-                return []
-
-        # Load all available datasets from datasets.json
-        datasets = self._sampler.load_datasets()
-        if not datasets:
-            logger.warning(
-                "ResearchOpportunityEngine: no datasets loaded from datasets.json; "
-                "returning empty opportunities list."
+    def _hard_budget_gate(self) -> ResearchAllocation | None:
+        """Stop allocating when the total budget or experiment cap is exhausted."""
+        if (
+            not self.owner.budget.can_allocate_experiment(1.0)
+            or self.owner.budget.is_exhausted
+        ):
+            return ResearchAllocation(
+                allocation_id=self.alloc_id,
+                action=ResearchAction.TERMINATE,
+                objective="Terminate research run: total experiment budget exhausted.",
+                rationale=(
+                    f"Total experiments consumed ({self.owner.budget.experiments_consumed}) "
+                    f"reached hard ceiling ({self.owner.budget.max_total_experiments})."
+                ),
+                priority=10,
+                expected_value=0.0,
+                expected_information_gain=0.0,
+                estimated_cost=0.0,
             )
-            return []
+        return None
 
-        # ADR-201: Discover opportunities directly from actual dataset categories.
-        # ADR-215: Discover opportunities directly from actual dataset categories
-        dataset_categories = sorted(list({d.category for d in datasets}))
+    def _identify_passing_candidate(self) -> None:
+        """Identify the passing candidate and whether it is a ghost entry."""
+        self.cand_id = (
+            self.latest_exp.candidate.candidate_id
+            if self.latest_exp.candidate
+            else None
+        )
+        self.cand_expr = (
+            self.latest_exp.expression if self.latest_exp.candidate else None
+        )
+        # Ghost Candidate Guard: Skip robustness for pending/ghost candidates.
+        # When a new iteration starts, the candidate expression may be
+        # "PENDING_GENERATION" or start with "PENDING_" — these are ghost
+        # candidates that were never truly generated. Triggering robustness on
+        # them causes the Ghost Robustness Loop (infinite RUN_ROBUSTNESS cycles).
+        self._is_ghost_candidate = (
+            not self.cand_id
+            or not self.cand_expr
+            or self.cand_expr == "PENDING_GENERATION"
+            or (
+                isinstance(self.cand_expr, str)
+                and self.cand_expr.startswith("PENDING_")
+            )
+        )
 
-        for cat in dataset_categories:
-            exp_count = cartography.get_experiment_count(cat)
-            failure_rate = cartography.get_failure_rate(cat)
-            rejection_patterns = cartography.category_failure_patterns.get(cat, [])
-            portfolio_count = cartography.get_effective_portfolio_count(cat)
-
-            # Select datasets for this category
-            cat_datasets = [d for d in datasets if d.category == cat]
-            if not cat_datasets:
-                cat_datasets = list(datasets)
-
-            # Derive candidate fields from catalog filtered by category-relevant fields
-            cand_fields: list[str] = []
-            matched_descriptors: list[Any] = []
-
-            if catalog is not None and avail_fields:
-                cat_norms = {cat.lower()}
-                for f_obj in field_objs:
-                    f_name = getattr(f_obj, "name", None) or (
-                        f_obj.get("name") if isinstance(f_obj, dict) else None
+    def _allocate_robustness_step(self) -> ResearchAllocation | None:
+        """Allocate a robustness test for an untested passing candidate."""
+        if not self._is_ghost_candidate:
+            # Check Robustness: only allocate if this specific candidate was not yet tested
+            # and has not already yielded FRAGILE or FAILED (preventing Ghost Robustness Loop)
+            self.is_same_candidate = (
+                self.latest_robustness is not None
+                and getattr(self.latest_robustness, "candidate_id", None)
+                == self.cand_id
+            )
+            self.rob_status = (
+                getattr(self.latest_robustness, "status", None)
+                if self.is_same_candidate
+                else None
+            )
+            # ADR-193: Check if this candidate was already tested in experiments history or memory
+            self.already_tested_in_history = bool(
+                self.cand_id
+                and any(
+                    (getattr(e, "experiment_id", "") or "").startswith(
+                        f"rob-{self.cand_id}"
                     )
-                    if not f_name:
-                        continue
-                    f_cat_raw = (
-                        getattr(f_obj, "category", None)
-                        or (f_obj.get("category") if isinstance(f_obj, dict) else None)
-                        or ""
-                    )
-                    f_cat = (
-                        str(
-                            f_cat_raw.value
-                            if hasattr(f_cat_raw, "value")
-                            else f_cat_raw
+                    or (
+                        getattr(e, "candidate", None)
+                        and getattr(e.candidate, "candidate_id", "").startswith(
+                            f"rob-{self.cand_id}"
                         )
-                        .lower()
-                        .replace("-", "_")
-                        .replace(" ", "_")
                     )
-                    if any(tc in f_cat for tc in cat_norms) or not cat_norms:
-                        if f_name not in cand_fields:
-                            cand_fields.append(str(f_name))
-                            matched_descriptors.append(f_obj)
-
-                if cand_fields:
-                    cand_fields = [f for f in cand_fields if f in avail_fields]
-
-            if not cand_fields and avail_fields:
-                cand_fields = sorted(avail_fields)[:20]
-
-            if not cand_fields:
-                cand_fields = [d.dataset_id for d in cat_datasets[:2]]
-
-            if not cand_fields:
-                continue
-
-            # --- UCB1 + Novelty Scoring ---
-
-            # Failure Penalty: Penalize repeated structural failures
-            failure_penalty = 0.0
-            if exp_count > 0:
-                failure_penalty = min(1.0, failure_rate * 0.50)
-                if exp_count >= 3 and failure_rate >= 0.80:
-                    failure_penalty = min(
-                        1.0, failure_penalty + 0.35 + 0.10 * (exp_count - 3)
+                    or (
+                        isinstance(getattr(e, "experiment_config", None), dict)
+                        and getattr(e, "experiment_config", {}).get("variant_type")
+                        == "robustness"
+                        and self.cand_id in (getattr(e, "experiment_id", "") or "")
                     )
-                if "HIGH_TURNOVER" in rejection_patterns and exp_count >= 2:
-                    failure_penalty = min(1.0, failure_penalty + 0.15)
+                    for e in (
+                        list(self.experiments or [])
+                        + list(getattr(self.owner.memory, "experiments", []) or [])
+                    )
+                )
+            )
+            if (
+                not self.already_tested_in_history
+                and (
+                    self.latest_robustness is None
+                    or not self.is_same_candidate
+                    or self.rob_status == RobustnessStatus.NOT_TESTED
+                )
+                and self.rob_status
+                not in (
+                    RobustnessStatus.ROBUST,
+                    RobustnessStatus.FRAGILE,
+                    RobustnessStatus.INCONCLUSIVE,
+                    RobustnessStatus.INCOMPLETE_EVIDENCE,
+                )
+            ):
+                return ResearchAllocation(
+                    allocation_id=self.alloc_id,
+                    action=ResearchAction.RUN_ROBUSTNESS,
+                    selected_hypothesis_id=self.latest_exp.hypothesis_id,
+                    selected_branch_id=self.latest_exp.experiment_id,
+                    candidate_id=self.latest_exp.candidate.candidate_id,
+                    objective=(
+                        "Conduct multi-configuration decay and neutralization "
+                        f"robustness evaluation for '{self.latest_exp.expression}'"
+                    ),
+                    rationale=(
+                        "Alpha passed base evaluation; multi-evidence "
+                        "robustness required before promotion."
+                    ),
+                    priority=9,
+                    expected_value=0.90,
+                    expected_information_gain=0.85,
+                    estimated_cost=1.0,
+                )
+        return None
 
-            # Satiation Penalty: Prevent over-concentration
-            satiation_penalty = 0.0
-            if portfolio_count > 0:
-                satiation_penalty = min(0.70, portfolio_count * 0.35)
+    def _allocate_portfolio_step(self) -> ResearchAllocation | None:
+        """Allocate portfolio testing or promotion after robustness."""
+        if (
+            not self._is_ghost_candidate
+            and self.latest_robustness is not None
+            and self.latest_robustness.status == RobustnessStatus.ROBUST
+        ):
+            if self.latest_portfolio is None:
+                return ResearchAllocation(
+                    allocation_id=self.alloc_id,
+                    action=ResearchAction.RUN_PORTFOLIO_TEST,
+                    selected_hypothesis_id=self.latest_exp.hypothesis_id,
+                    selected_branch_id=self.latest_exp.experiment_id,
+                    candidate_id=self.latest_exp.candidate.candidate_id,
+                    objective=(
+                        "Evaluate structural novelty and portfolio fit "
+                        f"for robust alpha '{self.latest_exp.expression}'"
+                    ),
+                    rationale=(
+                        "Robustness test passed; verifying portfolio "
+                        "novelty before final promotion."
+                    ),
+                    priority=9,
+                    expected_value=0.92,
+                    expected_information_gain=0.80,
+                    estimated_cost=1.0,
+                )
+            if self.latest_portfolio.is_structurally_novel:
+                return ResearchAllocation(
+                    allocation_id=self.alloc_id,
+                    action=ResearchAction.PROMOTE_ALPHA,
+                    selected_hypothesis_id=self.latest_exp.hypothesis_id,
+                    selected_branch_id=self.latest_exp.experiment_id,
+                    candidate_id=self.latest_exp.candidate.candidate_id,
+                    objective=(
+                        f"Promote certified alpha '{self.latest_exp.expression}' "
+                        "to submission preflight"
+                    ),
+                    rationale=(
+                        "All quality, robustness, and portfolio novelty "
+                        "gates successfully validated."
+                    ),
+                    priority=10,
+                    expected_value=0.98,
+                    expected_information_gain=0.10,
+                    estimated_cost=0.0,
+                )
+        return None
 
-            # Portfolio Orthogonality: Favor unrepresented categories
-            portfolio_orthogonality = 1.0
-            if portfolio is not None:
-                existing_expressions = [
-                    a.expression.lower()
-                    for a in getattr(portfolio, "portfolio_alphas", [])
+    def _allocate_from_latest_experiment(self) -> ResearchAllocation | None:
+        """Allocate the next step from the latest experiment's outcome."""
+        if self.experiments:
+            self.latest_exp = self.experiments[-1]
+            if self.latest_exp.evaluation and self.latest_exp.evaluation.passed:
+                self._identify_passing_candidate()
+                early = self._allocate_robustness_step()
+                if early is not None:
+                    return early
+
+                # Check Portfolio fit (only for non-ghost candidates)
+                early = self._allocate_portfolio_step()
+                if early is not None:
+                    return early
+        return None
+
+    def _rank_hypotheses(self) -> None:
+        """Rank hypotheses and detect whether a fresh packet should be explored."""
+        # 3. Evaluate and rank existing hypotheses
+        # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
+        # prioritize exploring the new packet over continuing old existing hypotheses.
+        # [POLICY:HYPOTHESIS_LIFECYCLE] When Strategist requests NEW_HYPOTHESIS, do not continue old hypotheses
+        self.is_new_hypothesis_decision = (
+            str(
+                getattr(self.research_decision, "value", self.research_decision) or ""
+            ).upper()
+            == "NEW_HYPOTHESIS"
+        )
+        self.is_fresh_packet_exploration = self.is_new_hypothesis_decision
+        if (
+            not self.is_fresh_packet_exploration
+            and self.packet is not None
+            and getattr(self.packet, "packet_id", None)
+        ):
+            self.known_packet_ids = {
+                getattr(h, "packet_id", None)
+                for h in self.hypotheses
+                if getattr(h, "packet_id", None)
+            }
+            if self.packet.packet_id not in self.known_packet_ids:
+                self.is_fresh_packet_exploration = True
+
+        self.per_hyp_limit = self.goal.max_experiments_per_hypothesis
+        self.scorecards = self.owner.evaluate_hypotheses(
+            self.hypotheses, self.experiments, self.per_hyp_limit
+        )
+
+        self.actionable_cards = (
+            [c for c in self.scorecards if not c.is_exhausted and not c.is_abandoned]
+            if not self.is_fresh_packet_exploration
+            else []
+        )
+
+        # 4. If no active hypothesis remains, discover and explore new opportunity
+        self.active_hyp_count = len(
+            [
+                h
+                for h in self.hypotheses
+                if getattr(h, "status", None)
+                in (HypothesisStatus.ACTIVE, HypothesisStatus.PROPOSED)
+            ]
+        )
+
+    def _rank_opportunities(self) -> None:
+        """Rank discoverable opportunities and honour the preferred category."""
+        self.ranked_opps = self.owner.opportunity_engine.discover_and_rank(
+            cartography=self.owner.memory.cartography,
+            memory=self.owner.memory,
+            portfolio=self.latest_portfolio,
+            catalog=self.catalog,
+        )
+        self.target_pref = (
+            self.preferred_category
+            or (getattr(self.packet, "category", None) if self.packet else None)
+            or self.topic
+        )
+        if self.target_pref:
+            self.preferred_key = str(self.target_pref).strip().upper()
+            self.matched_opps = [
+                opportunity
+                for opportunity in self.ranked_opps
+                if getattr(opportunity, "category", "").upper() == self.preferred_key
+            ]
+            if self.matched_opps:
+                self.ranked_opps = self.matched_opps
+            elif self.is_fresh_packet_exploration and self.packet is not None:
+                self.packet_title = (
+                    getattr(self.packet, "title", None)
+                    or getattr(self.packet, "hypothesis", None)
+                    or "Research packet allocation"
+                )
+                self.pref_cat = self.target_pref
+                self.ranked_opps = [
+                    ResearchOpportunity(
+                        category=str(self.pref_cat),
+                        title=str(self.packet_title)[:512],
+                        economic_rationale=(
+                            getattr(self.packet, "mechanism", None)
+                            or getattr(self.packet, "hypothesis", None)
+                            or "Packet-derived research hypothesis."
+                        ),
+                        target_categories=list(
+                            getattr(self.packet, "target_categories", [])
+                        ),
+                        target_keywords=list(
+                            getattr(self.packet, "target_field_keywords", [])
+                        ),
+                        expected_value=0.5,
+                        expected_information_gain=0.5,
+                        score=0.5,
+                    )
                 ]
-                cat_fields = [f.lower() for f in cand_fields]
-                cat_represented = any(
-                    any(tf in expr for tf in cat_fields)
-                    for expr in existing_expressions
+        elif not self.preferred_category and not self.topic and self.hypotheses:
+            # Category saturation penalty - actively diversify across recent categories
+            self.recent_categories = {
+                str(
+                    getattr(h, "target_categories", [""])[0]
+                    if getattr(h, "target_categories", None)
+                    else ""
                 )
-                if cat_represented or portfolio_count > 0:
-                    sat_factor = max(1, portfolio_count)
-                    portfolio_orthogonality = max(0.20, 1.0 - 0.35 * sat_factor)
+                .strip()
+                .upper()
+                for h in self.hypotheses[-2:]
+                if getattr(h, "target_categories", None)
+            }
+            if self.recent_categories:
+                self.unrepresented = [
+                    o
+                    for o in self.ranked_opps
+                    if str(getattr(o, "category", "")).upper()
+                    not in self.recent_categories
+                ]
+                if self.unrepresented:
+                    self.ranked_opps = self.unrepresented
 
-            # Expected Value & Information Gain
-            expected_value = 0.70
-            if exp_count > 0 and failure_rate < 0.50:
-                expected_value = 0.90
-            elif failure_penalty > 0.40:
-                expected_value = max(0.10, 0.40 - 0.20 * failure_penalty)
-
-            expected_info_gain = (
-                0.95 if exp_count == 0 else max(0.10, 0.70 - 0.15 * exp_count)
+    def _summarize_top_opportunity(self) -> None:
+        """Summarize the top-ranked opportunity for the allocation."""
+        self.top_opp = self.ranked_opps[0] if self.ranked_opps else None
+        self.top_opp_id = self.top_opp.opportunity_id if self.top_opp else None
+        self.top_category = (
+            getattr(self.top_opp, "category", None)
+            or (
+                getattr(self.top_opp, "target_categories", [None])[0]
+                if getattr(self.top_opp, "target_categories", None)
+                else None
             )
+            or "general"
+        )
+        self.opp_title = self.top_opp.title if self.top_opp else "Autonomous Discovery"
+        self.exp_val = self.top_opp.expected_value if self.top_opp else 0.75
+        self.info_gain = (
+            self.top_opp.expected_information_gain if self.top_opp else 0.90
+        )
+        self.score_val = self.top_opp.score if self.top_opp else 0.80
 
-            # UCB Exploration Term: sqrt(ln(N+2) / (n_i + 1))
-            log_n = math.log(max(2, total_exps + 2))
-            ucb_term = (0.35 if exp_count == 0 else 0.25) * math.sqrt(
-                log_n / (exp_count + 1)
+        self.opp_metadata: dict[str, Any] = (
+            self.top_opp.model_dump(mode="json") if self.top_opp else {}
+        )
+
+    def _apply_packet_metadata(self) -> None:
+        """Merge the research packet's identity and categories into the metadata."""
+        if self.packet is not None:
+            self.pkt_title = getattr(self.packet, "title", None) or getattr(
+                self.packet, "hypothesis", None
             )
+            if self.pkt_title:
+                self.opp_title = str(self.pkt_title)[:80]
+            if getattr(self.packet, "packet_id", None):
+                self.opp_metadata["packet_id"] = self.packet.packet_id
+            if getattr(self.packet, "title", None):
+                self.opp_metadata["title"] = self.packet.title
+            if getattr(self.packet, "hypothesis", None):
+                self.opp_metadata["hypothesis"] = self.packet.hypothesis
 
-            # Dataset Novelty Bonus: boost under-explored datasets (up to +0.10)
-            dataset_novelty_bonus = 0.0
-            if cat_datasets:
-                avg_alpha_count = sum(d.alpha_count for d in cat_datasets) / len(
-                    cat_datasets
-                )
-                novelty_score = self._sampler.compute_novelty_score(
-                    cat, alpha_count=int(avg_alpha_count)
-                )
-                dataset_novelty_bonus = novelty_score * 0.10
-
-            # Multi-criteria score with dataset novelty
-            raw_score = (
-                (0.30 * expected_value)
-                + (0.25 * expected_info_gain)
-                + (0.20 * portfolio_orthogonality)
-                + ucb_term
-                + dataset_novelty_bonus
-                - (0.40 * failure_penalty)
-                - (0.35 * satiation_penalty)
-            )
-            final_score = round(max(0.01, min(1.0, raw_score)), 3)
-
-            # Collect suggested operators from catalog (evidence-based, never hardcoded)
-            sugg_ops: list[str] = []
-            if catalog is not None:
-                for f_desc in matched_descriptors:
-                    rec_ops = (
-                        getattr(f_desc, "recommended_operators", None)
-                        or (
-                            f_desc.get("recommended_operators")
-                            if isinstance(f_desc, dict)
-                            else None
+            # ADR-130 / ADR-137 / ADR-173: Dynamic Opportunity Enrichment
+            self.pkt_cats = getattr(self.packet, "target_categories", None)
+            self.pkt_kws = getattr(self.packet, "target_field_keywords", None)
+            self.pkt_category_explicit = bool(getattr(self.packet, "category", None))
+            if self.top_opp is not None:
+                self.opp_updates: dict[str, Any] = {}
+                # Always preserve dataset allocation tokens from top_opp
+                if self.top_opp.target_datasets:
+                    self.opp_updates["target_datasets"] = list(
+                        self.top_opp.target_datasets
+                    )
+                if self.top_opp.dataset_capabilities_brief:
+                    self.opp_updates["dataset_capabilities_brief"] = (
+                        self.top_opp.dataset_capabilities_brief
+                    )
+                if self.pkt_cats:
+                    self.combined_cats = (
+                        list(dict.fromkeys(list(self.pkt_cats)))
+                        if self.pkt_category_explicit
+                        else list(
+                            dict.fromkeys(
+                                list(self.pkt_cats)
+                                + list(self.top_opp.target_categories)
+                            )
                         )
-                        or []
                     )
-                    for op in rec_ops:
-                        if (not avail_ops or op in avail_ops) and op not in sugg_ops:
-                            sugg_ops.append(op)
-
-            # Generate title and rationale dynamically from dataset metadata
-            primary_dataset = cat_datasets[0] if cat_datasets else None
-            aux_dataset = cat_datasets[1] if len(cat_datasets) > 1 else None
-
-            if primary_dataset:
-                title = (
-                    f"{primary_dataset.name} + {aux_dataset.name} Signal"
-                    if aux_dataset
-                    else f"{primary_dataset.name} Signal"
-                )
-                economic_rationale = self._sampler.get_dataset_capabilities_brief(
-                    primary_dataset
-                )
-                if aux_dataset:
-                    economic_rationale += (
-                        " | "
-                        + self._sampler.get_dataset_capabilities_brief(aux_dataset)
+                    self.opp_updates["target_categories"] = self.combined_cats
+                if self.pkt_kws:
+                    self.combined_kws = (
+                        list(dict.fromkeys(list(self.pkt_kws)))
+                        if self.pkt_category_explicit
+                        else list(
+                            dict.fromkeys(
+                                list(self.pkt_kws) + list(self.top_opp.target_keywords)
+                            )
+                        )
                     )
-            else:
-                title = f"{cat.upper()} Research Opportunity"
-                economic_rationale = f"Cross-sectional factor research in {cat} domain."
+                    self.opp_updates["target_keywords"] = self.combined_kws
+                if self.opp_updates:
+                    self.top_opp = self.top_opp.model_copy(update=self.opp_updates)
+                    self.opp_metadata.update(self.opp_updates)
 
-            # target_categories from actual dataset categories (not hardcoded)
-            target_cats = list(dict.fromkeys(d.category for d in cat_datasets))
-            # target_keywords: dataset IDs as allocation routing tokens
-            target_dataset_ids = [d.dataset_id for d in cat_datasets[:3]]
+    def _allocate_new_hypothesis(self) -> ResearchAllocation:
+        """Allocate exploration of a new hypothesis for the selected category."""
+        self.selected_cat = self.target_pref or (
+            self.top_category if self.top_category != "general" else None
+        )
+        return ResearchAllocation(
+            allocation_id=self.alloc_id,
+            action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
+            selected_opportunity_id=self.top_opp_id,
+            category=self.selected_cat,
+            objective=f"Explore fresh research opportunity in {self.opp_title}",
+            rationale=(
+                f"Selected opportunity '{self.opp_title}' (score: "
+                f"{self.score_val:.2f}) from dynamic discovery."
+            ),
+            priority=7,
+            expected_value=self.exp_val,
+            expected_information_gain=self.info_gain,
+            estimated_cost=1.0,
+            metadata=self.opp_metadata,
+        )
 
-            opp_id = f"opp-{cat.lower()[:8]}-{uuid.uuid4().hex[:6]}"
-            balanced_fields = (
-                enforce_non_price_field_quota(cand_fields, min_ratio=0.50)
-                if cand_fields
-                else cand_fields
+    def _allocate_without_actionable_cards(self) -> ResearchAllocation | None:
+        """Allocate when no existing hypothesis is actionable."""
+        if not self.actionable_cards:
+            if self.is_fresh_packet_exploration or (
+                self.owner.budget.can_create_hypothesis()
+                and self.active_hyp_count < self.goal.max_hypotheses
+            ):
+                self._rank_opportunities()
+
+                self._summarize_top_opportunity()
+                self._apply_packet_metadata()
+
+                return self._allocate_new_hypothesis()
+
+            return ResearchAllocation(
+                allocation_id=self.alloc_id,
+                action=ResearchAction.TERMINATE,
+                objective=(
+                    "Terminate research: no viable active hypotheses "
+                    "or remaining hypothesis capacity."
+                ),
+                rationale="All tested research directions reached failure limit.",
+                priority=10,
+                expected_value=0.0,
+                expected_information_gain=0.0,
+                estimated_cost=0.0,
             )
-            opportunities.append(
-                ResearchOpportunity(
-                    opportunity_id=opp_id,
-                    category=cat,
-                    title=title[:512],
-                    economic_rationale=economic_rationale[:2048],
-                    candidate_fields=balanced_fields,
-                    target_categories=target_cats,
-                    target_keywords=target_dataset_ids,
-                    target_datasets=target_dataset_ids,
-                    dataset_capabilities_brief=economic_rationale[:2048],
-                    suggested_operators=sugg_ops,
-                    expected_value=round(expected_value, 2),
-                    expected_information_gain=round(expected_info_gain, 2),
-                    portfolio_orthogonality=round(portfolio_orthogonality, 2),
-                    failure_penalty=round(failure_penalty, 2),
-                    satiation_penalty=round(satiation_penalty, 2),
-                    score=final_score,
-                    status="OPEN",
-                )
+        return None
+
+    def _allocate_best_card(self) -> ResearchAllocation:
+        """Allocate on the best-ranked actionable hypothesis."""
+        self.best_card = self.actionable_cards[0]
+        self.selected_hyp = next(
+            h
+            for h in self.hypotheses
+            if h.hypothesis_id == self.best_card.hypothesis_id
+        )
+        self.hyp_exps = [
+            e
+            for e in self.experiments
+            if e.hypothesis_id == self.best_card.hypothesis_id
+        ]
+
+        # 5. If best hypothesis has promising leaf branch, deepen it
+        if self.best_card.is_promising and self.hyp_exps:
+            self.best_leaf = max(
+                self.hyp_exps,
+                key=lambda e: (
+                    e.metrics.get("sharpe", 0.0)
+                    - 0.5
+                    * (
+                        1.0
+                        if e.metrics.get("turnover", 0.0)
+                        > resolve_policy_thresholds().max_turnover
+                        else 0.0
+                    )
+                ),
+            )
+            return ResearchAllocation(
+                allocation_id=self.alloc_id,
+                action=ResearchAction.DEEPEN_PROMISING_BRANCH,
+                selected_hypothesis_id=self.selected_hyp.hypothesis_id,
+                selected_branch_id=self.best_leaf.experiment_id,
+                candidate_id=self.best_leaf.candidate.candidate_id,
+                objective=(
+                    f"Deepen promising branch for '{self.selected_hyp.statement[:45]}' "
+                    f"from parent experiment '{self.best_leaf.expression}'"
+                ),
+                rationale=(
+                    f"Observed peak Sharpe {self.best_card.best_sharpe:.2f} shows signal. "
+                    "Refining expression parameters and structure."
+                ),
+                priority=8,
+                expected_value=0.85,
+                expected_information_gain=0.75,
+                estimated_cost=1.0,
             )
 
-        opportunities.sort(key=lambda o: o.score, reverse=True)
-        return opportunities
+        # 6. If best hypothesis is fresh (0 experiments) or active
+        return ResearchAllocation(
+            allocation_id=self.alloc_id,
+            action=ResearchAction.CONTINUE,
+            selected_hypothesis_id=self.selected_hyp.hypothesis_id,
+            selected_branch_id=self.hyp_exps[-1].experiment_id
+            if self.hyp_exps
+            else None,
+            objective=(
+                f"Execute next experiment for hypothesis: "
+                f"'{self.selected_hyp.statement[:60]}'"
+            ),
+            rationale=(
+                f"Hypothesis active with {self.best_card.experiments_count} experiments "
+                f"and {self.best_card.remaining_hypothesis_budget} budget remaining."
+            ),
+            priority=7,
+            expected_value=0.70,
+            expected_information_gain=0.60,
+            estimated_cost=1.0,
+        )
+
+    def run(
+        self,
+        *,
+        goal: ResearchGoal,
+        hypotheses: list[ResearchHypothesis],
+        experiments: list[Experiment],
+        findings: list[ResearchFinding] | None = None,
+        latest_robustness: RobustnessReport | None = None,
+        latest_portfolio: PortfolioAssessment | None = None,
+        preferred_category: str | None = None,
+        topic: str | None = None,
+        packet: ResearchPacket | None = None,
+        catalog: Any | None = None,
+        research_decision: str | Any | None = None,
+    ) -> ResearchAllocation:
+        self.goal = goal
+        self.hypotheses = hypotheses
+        self.experiments = experiments
+        self.findings = findings
+        self.latest_robustness = latest_robustness
+        self.latest_portfolio = latest_portfolio
+        self.preferred_category = preferred_category
+        self.topic = topic
+        self.packet = packet
+        self.catalog = catalog
+        self.research_decision = research_decision
+        self.alloc_id = f"alloc-{uuid.uuid4().hex[:8]}"
+
+        # 1. HARD GATE: Total budget check
+        early = self._hard_budget_gate()
+        if early is not None:
+            return early
+
+        # 2. Check if candidate passed evaluation & needs Robustness/Portfolio/Promotion (ADR-166)
+        early = self._allocate_from_latest_experiment()
+        if early is not None:
+            return early
+
+        self._rank_hypotheses()
+        early = self._allocate_without_actionable_cards()
+        if early is not None:
+            return early
+
+        return self._allocate_best_card()
 
 
 class ResearchManager:
@@ -449,447 +1090,18 @@ class ResearchManager:
         research_decision: str | Any | None = None,
     ) -> ResearchAllocation:
         """Determine next strategic allocation with deterministic hard gates."""
-        alloc_id = f"alloc-{uuid.uuid4().hex[:8]}"
-
-        # 1. HARD GATE: Total budget check
-        if not self.budget.can_allocate_experiment(1.0) or self.budget.is_exhausted:
-            return ResearchAllocation(
-                allocation_id=alloc_id,
-                action=ResearchAction.TERMINATE,
-                objective="Terminate research run: total experiment budget exhausted.",
-                rationale=(
-                    f"Total experiments consumed ({self.budget.experiments_consumed}) "
-                    f"reached hard ceiling ({self.budget.max_total_experiments})."
-                ),
-                priority=10,
-                expected_value=0.0,
-                expected_information_gain=0.0,
-                estimated_cost=0.0,
-            )
-
-        # 2. Check if candidate passed evaluation & needs Robustness/Portfolio/Promotion (ADR-166)
-        if experiments:
-            latest_exp = experiments[-1]
-            if latest_exp.evaluation and latest_exp.evaluation.passed:
-                cand_id = (
-                    latest_exp.candidate.candidate_id if latest_exp.candidate else None
-                )
-                cand_expr = latest_exp.expression if latest_exp.candidate else None
-                # Ghost Candidate Guard: Skip robustness for pending/ghost candidates.
-                # When a new iteration starts, the candidate expression may be
-                # "PENDING_GENERATION" or start with "PENDING_" — these are ghost
-                # candidates that were never truly generated. Triggering robustness on
-                # them causes the Ghost Robustness Loop (infinite RUN_ROBUSTNESS cycles).
-                _is_ghost_candidate = (
-                    not cand_id
-                    or not cand_expr
-                    or cand_expr == "PENDING_GENERATION"
-                    or (isinstance(cand_expr, str) and cand_expr.startswith("PENDING_"))
-                )
-                if not _is_ghost_candidate:
-                    # Check Robustness: only allocate if this specific candidate was not yet tested
-                    # and has not already yielded FRAGILE or FAILED (preventing Ghost Robustness Loop)
-                    is_same_candidate = (
-                        latest_robustness is not None
-                        and getattr(latest_robustness, "candidate_id", None) == cand_id
-                    )
-                    rob_status = (
-                        getattr(latest_robustness, "status", None)
-                        if is_same_candidate
-                        else None
-                    )
-                    # ADR-193: Check if this candidate was already tested in experiments history or memory
-                    already_tested_in_history = bool(
-                        cand_id
-                        and any(
-                            (getattr(e, "experiment_id", "") or "").startswith(
-                                f"rob-{cand_id}"
-                            )
-                            or (
-                                getattr(e, "candidate", None)
-                                and getattr(e.candidate, "candidate_id", "").startswith(
-                                    f"rob-{cand_id}"
-                                )
-                            )
-                            or (
-                                isinstance(getattr(e, "experiment_config", None), dict)
-                                and getattr(e, "experiment_config", {}).get(
-                                    "variant_type"
-                                )
-                                == "robustness"
-                                and cand_id in (getattr(e, "experiment_id", "") or "")
-                            )
-                            for e in (
-                                list(experiments or [])
-                                + list(getattr(self.memory, "experiments", []) or [])
-                            )
-                        )
-                    )
-                    if (
-                        not already_tested_in_history
-                        and (
-                            latest_robustness is None
-                            or not is_same_candidate
-                            or rob_status == RobustnessStatus.NOT_TESTED
-                        )
-                        and rob_status
-                        not in (
-                            RobustnessStatus.ROBUST,
-                            RobustnessStatus.FRAGILE,
-                            RobustnessStatus.INCONCLUSIVE,
-                            RobustnessStatus.INCOMPLETE_EVIDENCE,
-                        )
-                    ):
-                        return ResearchAllocation(
-                            allocation_id=alloc_id,
-                            action=ResearchAction.RUN_ROBUSTNESS,
-                            selected_hypothesis_id=latest_exp.hypothesis_id,
-                            selected_branch_id=latest_exp.experiment_id,
-                            candidate_id=latest_exp.candidate.candidate_id,
-                            objective=(
-                                "Conduct multi-configuration decay and neutralization "
-                                f"robustness evaluation for '{latest_exp.expression}'"
-                            ),
-                            rationale=(
-                                "Alpha passed base evaluation; multi-evidence "
-                                "robustness required before promotion."
-                            ),
-                            priority=9,
-                            expected_value=0.90,
-                            expected_information_gain=0.85,
-                            estimated_cost=1.0,
-                        )
-
-                # Check Portfolio fit (only for non-ghost candidates)
-                if (
-                    not _is_ghost_candidate
-                    and latest_robustness is not None
-                    and latest_robustness.status == RobustnessStatus.ROBUST
-                ):
-                    if latest_portfolio is None:
-                        return ResearchAllocation(
-                            allocation_id=alloc_id,
-                            action=ResearchAction.RUN_PORTFOLIO_TEST,
-                            selected_hypothesis_id=latest_exp.hypothesis_id,
-                            selected_branch_id=latest_exp.experiment_id,
-                            candidate_id=latest_exp.candidate.candidate_id,
-                            objective=(
-                                "Evaluate structural novelty and portfolio fit "
-                                f"for robust alpha '{latest_exp.expression}'"
-                            ),
-                            rationale=(
-                                "Robustness test passed; verifying portfolio "
-                                "novelty before final promotion."
-                            ),
-                            priority=9,
-                            expected_value=0.92,
-                            expected_information_gain=0.80,
-                            estimated_cost=1.0,
-                        )
-                    if latest_portfolio.is_structurally_novel:
-                        return ResearchAllocation(
-                            allocation_id=alloc_id,
-                            action=ResearchAction.PROMOTE_ALPHA,
-                            selected_hypothesis_id=latest_exp.hypothesis_id,
-                            selected_branch_id=latest_exp.experiment_id,
-                            candidate_id=latest_exp.candidate.candidate_id,
-                            objective=(
-                                f"Promote certified alpha '{latest_exp.expression}' "
-                                "to submission preflight"
-                            ),
-                            rationale=(
-                                "All quality, robustness, and portfolio novelty "
-                                "gates successfully validated."
-                            ),
-                            priority=10,
-                            expected_value=0.98,
-                            expected_information_gain=0.10,
-                            estimated_cost=0.0,
-                        )
-
-        # 3. Evaluate and rank existing hypotheses
-        # If a fresh packet is provided (e.g. from research_agent during NEW_HYPOTHESIS),
-        # prioritize exploring the new packet over continuing old existing hypotheses.
-        # [POLICY:HYPOTHESIS_LIFECYCLE] When Strategist requests NEW_HYPOTHESIS, do not continue old hypotheses
-        is_new_hypothesis_decision = (
-            str(getattr(research_decision, "value", research_decision) or "").upper()
-            == "NEW_HYPOTHESIS"
-        )
-        is_fresh_packet_exploration = is_new_hypothesis_decision
-        if (
-            not is_fresh_packet_exploration
-            and packet is not None
-            and getattr(packet, "packet_id", None)
-        ):
-            known_packet_ids = {
-                getattr(h, "packet_id", None)
-                for h in hypotheses
-                if getattr(h, "packet_id", None)
-            }
-            if packet.packet_id not in known_packet_ids:
-                is_fresh_packet_exploration = True
-
-        per_hyp_limit = goal.max_experiments_per_hypothesis
-        scorecards = self.evaluate_hypotheses(hypotheses, experiments, per_hyp_limit)
-
-        actionable_cards = (
-            [c for c in scorecards if not c.is_exhausted and not c.is_abandoned]
-            if not is_fresh_packet_exploration
-            else []
-        )
-
-        # 4. If no active hypothesis remains, discover and explore new opportunity
-        active_hyp_count = len(
-            [
-                h
-                for h in hypotheses
-                if getattr(h, "status", None)
-                in (HypothesisStatus.ACTIVE, HypothesisStatus.PROPOSED)
-            ]
-        )
-        if not actionable_cards:
-            if is_fresh_packet_exploration or (
-                self.budget.can_create_hypothesis()
-                and active_hyp_count < goal.max_hypotheses
-            ):
-                ranked_opps = self.opportunity_engine.discover_and_rank(
-                    cartography=self.memory.cartography,
-                    memory=self.memory,
-                    portfolio=latest_portfolio,
-                    catalog=catalog,
-                )
-                target_pref = (
-                    preferred_category
-                    or (getattr(packet, "category", None) if packet else None)
-                    or topic
-                )
-                if target_pref:
-                    preferred_key = str(target_pref).strip().upper()
-                    matched_opps = [
-                        opportunity
-                        for opportunity in ranked_opps
-                        if getattr(opportunity, "category", "").upper() == preferred_key
-                    ]
-                    if matched_opps:
-                        ranked_opps = matched_opps
-                    elif is_fresh_packet_exploration and packet is not None:
-                        packet_title = (
-                            getattr(packet, "title", None)
-                            or getattr(packet, "hypothesis", None)
-                            or "Research packet allocation"
-                        )
-                        pref_cat = target_pref
-                        ranked_opps = [
-                            ResearchOpportunity(
-                                category=str(pref_cat),
-                                title=str(packet_title)[:512],
-                                economic_rationale=(
-                                    getattr(packet, "mechanism", None)
-                                    or getattr(packet, "hypothesis", None)
-                                    or "Packet-derived research hypothesis."
-                                ),
-                                target_categories=list(
-                                    getattr(packet, "target_categories", [])
-                                ),
-                                target_keywords=list(
-                                    getattr(packet, "target_field_keywords", [])
-                                ),
-                                expected_value=0.5,
-                                expected_information_gain=0.5,
-                                score=0.5,
-                            )
-                        ]
-                elif not preferred_category and not topic and hypotheses:
-                    # Category saturation penalty - actively diversify across recent categories
-                    recent_categories = {
-                        str(
-                            getattr(h, "target_categories", [""])[0]
-                            if getattr(h, "target_categories", None)
-                            else ""
-                        )
-                        .strip()
-                        .upper()
-                        for h in hypotheses[-2:]
-                        if getattr(h, "target_categories", None)
-                    }
-                    if recent_categories:
-                        unrepresented = [
-                            o
-                            for o in ranked_opps
-                            if str(getattr(o, "category", "")).upper()
-                            not in recent_categories
-                        ]
-                        if unrepresented:
-                            ranked_opps = unrepresented
-
-                top_opp = ranked_opps[0] if ranked_opps else None
-                top_opp_id = top_opp.opportunity_id if top_opp else None
-                top_category = (
-                    getattr(top_opp, "category", None)
-                    or (
-                        getattr(top_opp, "target_categories", [None])[0]
-                        if getattr(top_opp, "target_categories", None)
-                        else None
-                    )
-                    or "general"
-                )
-                opp_title = top_opp.title if top_opp else "Autonomous Discovery"
-                exp_val = top_opp.expected_value if top_opp else 0.75
-                info_gain = top_opp.expected_information_gain if top_opp else 0.90
-                score_val = top_opp.score if top_opp else 0.80
-
-                opp_metadata: dict[str, Any] = (
-                    top_opp.model_dump(mode="json") if top_opp else {}
-                )
-                if packet is not None:
-                    pkt_title = getattr(packet, "title", None) or getattr(
-                        packet, "hypothesis", None
-                    )
-                    if pkt_title:
-                        opp_title = str(pkt_title)[:80]
-                    if getattr(packet, "packet_id", None):
-                        opp_metadata["packet_id"] = packet.packet_id
-                    if getattr(packet, "title", None):
-                        opp_metadata["title"] = packet.title
-                    if getattr(packet, "hypothesis", None):
-                        opp_metadata["hypothesis"] = packet.hypothesis
-
-                    # ADR-130 / ADR-137 / ADR-173: Dynamic Opportunity Enrichment
-                    pkt_cats = getattr(packet, "target_categories", None)
-                    pkt_kws = getattr(packet, "target_field_keywords", None)
-                    pkt_category_explicit = bool(getattr(packet, "category", None))
-                    if top_opp is not None:
-                        opp_updates: dict[str, Any] = {}
-                        # Always preserve dataset allocation tokens from top_opp
-                        if top_opp.target_datasets:
-                            opp_updates["target_datasets"] = list(
-                                top_opp.target_datasets
-                            )
-                        if top_opp.dataset_capabilities_brief:
-                            opp_updates["dataset_capabilities_brief"] = (
-                                top_opp.dataset_capabilities_brief
-                            )
-                        if pkt_cats:
-                            combined_cats = (
-                                list(dict.fromkeys(list(pkt_cats)))
-                                if pkt_category_explicit
-                                else list(
-                                    dict.fromkeys(
-                                        list(pkt_cats) + list(top_opp.target_categories)
-                                    )
-                                )
-                            )
-                            opp_updates["target_categories"] = combined_cats
-                        if pkt_kws:
-                            combined_kws = (
-                                list(dict.fromkeys(list(pkt_kws)))
-                                if pkt_category_explicit
-                                else list(
-                                    dict.fromkeys(
-                                        list(pkt_kws) + list(top_opp.target_keywords)
-                                    )
-                                )
-                            )
-                            opp_updates["target_keywords"] = combined_kws
-                        if opp_updates:
-                            top_opp = top_opp.model_copy(update=opp_updates)
-                            opp_metadata.update(opp_updates)
-
-                selected_cat = target_pref or (
-                    top_category if top_category != "general" else None
-                )
-                return ResearchAllocation(
-                    allocation_id=alloc_id,
-                    action=ResearchAction.EXPLORE_NEW_HYPOTHESIS,
-                    selected_opportunity_id=top_opp_id,
-                    category=selected_cat,
-                    objective=f"Explore fresh research opportunity in {opp_title}",
-                    rationale=(
-                        f"Selected opportunity '{opp_title}' (score: "
-                        f"{score_val:.2f}) from dynamic discovery."
-                    ),
-                    priority=7,
-                    expected_value=exp_val,
-                    expected_information_gain=info_gain,
-                    estimated_cost=1.0,
-                    metadata=opp_metadata,
-                )
-
-            return ResearchAllocation(
-                allocation_id=alloc_id,
-                action=ResearchAction.TERMINATE,
-                objective=(
-                    "Terminate research: no viable active hypotheses "
-                    "or remaining hypothesis capacity."
-                ),
-                rationale="All tested research directions reached failure limit.",
-                priority=10,
-                expected_value=0.0,
-                expected_information_gain=0.0,
-                estimated_cost=0.0,
-            )
-
-        best_card = actionable_cards[0]
-        selected_hyp = next(
-            h for h in hypotheses if h.hypothesis_id == best_card.hypothesis_id
-        )
-        hyp_exps = [
-            e for e in experiments if e.hypothesis_id == best_card.hypothesis_id
-        ]
-
-        # 5. If best hypothesis has promising leaf branch, deepen it
-        if best_card.is_promising and hyp_exps:
-            best_leaf = max(
-                hyp_exps,
-                key=lambda e: (
-                    e.metrics.get("sharpe", 0.0)
-                    - 0.5
-                    * (
-                        1.0
-                        if e.metrics.get("turnover", 0.0)
-                        > resolve_policy_thresholds().max_turnover
-                        else 0.0
-                    )
-                ),
-            )
-            return ResearchAllocation(
-                allocation_id=alloc_id,
-                action=ResearchAction.DEEPEN_PROMISING_BRANCH,
-                selected_hypothesis_id=selected_hyp.hypothesis_id,
-                selected_branch_id=best_leaf.experiment_id,
-                candidate_id=best_leaf.candidate.candidate_id,
-                objective=(
-                    f"Deepen promising branch for '{selected_hyp.statement[:45]}' "
-                    f"from parent experiment '{best_leaf.expression}'"
-                ),
-                rationale=(
-                    f"Observed peak Sharpe {best_card.best_sharpe:.2f} shows signal. "
-                    "Refining expression parameters and structure."
-                ),
-                priority=8,
-                expected_value=0.85,
-                expected_information_gain=0.75,
-                estimated_cost=1.0,
-            )
-
-        # 6. If best hypothesis is fresh (0 experiments) or active
-        return ResearchAllocation(
-            allocation_id=alloc_id,
-            action=ResearchAction.CONTINUE,
-            selected_hypothesis_id=selected_hyp.hypothesis_id,
-            selected_branch_id=hyp_exps[-1].experiment_id if hyp_exps else None,
-            objective=(
-                f"Execute next experiment for hypothesis: "
-                f"'{selected_hyp.statement[:60]}'"
-            ),
-            rationale=(
-                f"Hypothesis active with {best_card.experiments_count} experiments "
-                f"and {best_card.remaining_hypothesis_budget} budget remaining."
-            ),
-            priority=7,
-            expected_value=0.70,
-            expected_information_gain=0.60,
-            estimated_cost=1.0,
+        return _AllocationRun(self).run(
+            goal=goal,
+            hypotheses=hypotheses,
+            experiments=experiments,
+            findings=findings,
+            latest_robustness=latest_robustness,
+            latest_portfolio=latest_portfolio,
+            preferred_category=preferred_category,
+            topic=topic,
+            packet=packet,
+            catalog=catalog,
+            research_decision=research_decision,
         )
 
 
