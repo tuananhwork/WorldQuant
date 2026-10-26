@@ -88,13 +88,8 @@ class BaseLLMTask(Generic[InputT, OutputT], ABC):
         strict_schema: bool = True,
     ) -> OutputT:
         """Execute end-to-end task with typed validation and tracing."""
-        import inspect
-
         if not isinstance(input_data, self.input_schema):
             input_data = self.input_schema.model_validate(input_data)
-
-        system_prompt = self.build_system_prompt(input_data)
-        user_prompt = self.build_user_prompt(input_data)
 
         effective_temp = (
             temperature if temperature is not None else self.default_temperature
@@ -102,48 +97,19 @@ class BaseLLMTask(Generic[InputT, OutputT], ABC):
         effective_max_tokens = (
             max_tokens if max_tokens is not None else self.default_max_tokens
         )
-        effective_metadata = {
-            "task_name": self.task_name,
-            **(metadata or {}),
-        }
-
-        call_kwargs: dict[str, Any] = {
-            "system": system_prompt,
-            "user": user_prompt,
-            "response_model": self.output_schema,
-            "temperature": effective_temp,
-        }
-
-        try:
-            params = inspect.signature(client.complete_json).parameters
-            accepts_kwargs = any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-            )
-            if accepts_kwargs or "max_tokens" in params:
-                if effective_max_tokens is not None:
-                    call_kwargs["max_tokens"] = effective_max_tokens
-            if accepts_kwargs or "metadata" in params:
-                call_kwargs["metadata"] = effective_metadata
-            if accepts_kwargs or "strict_schema" in params:
-                call_kwargs["strict_schema"] = strict_schema
-            if accepts_kwargs or "name" in params:
-                call_kwargs["name"] = f"llm:{self.task_name}"
-        except Exception:
-            call_kwargs.update(
-                {
-                    "max_tokens": effective_max_tokens,
-                    "metadata": effective_metadata,
-                    "strict_schema": strict_schema,
-                    "name": f"llm:{self.task_name}",
-                }
-            )
-
-        from typing import cast
-
-        res = client.complete_json(**call_kwargs)
-        if isinstance(res, self.output_schema) or (
-            hasattr(res, "conclusion")
-            and self.output_schema.__name__ == "SynthesisReflection"
-        ):
-            return cast(OutputT, res)
+        optional: dict[str, Any] = (
+            {} if effective_max_tokens is None else {"max_tokens": effective_max_tokens}
+        )
+        res = client.complete_json(
+            system=self.build_system_prompt(input_data),
+            user=self.build_user_prompt(input_data),
+            response_model=self.output_schema,
+            temperature=effective_temp,
+            metadata={"task_name": self.task_name, **(metadata or {})},
+            strict_schema=strict_schema,
+            name=f"llm:{self.task_name}",
+            **optional,
+        )
+        if isinstance(res, self.output_schema):
+            return res
         return self.output_schema.model_validate(res)

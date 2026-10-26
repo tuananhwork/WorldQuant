@@ -60,6 +60,32 @@ from brain_research.domain.models import (
 from brain_research.domain.research import SourceArtifact, SourceSpec
 from brain_research.llm_contracts.base import StrictContractModel
 
+MAX_INTENT_GUIDE_ENTRIES = 160
+
+
+def _sample_intent_descriptions(fields: Sequence[Any], limit: int) -> list[str]:
+    """Deduplicated field descriptions, round-robin across categories so the prompt stays bounded."""
+    by_category: dict[str, list[str]] = {}
+    seen: set[str] = set()
+    for field in fields:
+        description = (field.description or "").strip()
+        if not description or field.category in {"unknown", "account", ""}:
+            continue
+        if description.lower() in seen:
+            continue
+        seen.add(description.lower())
+        by_category.setdefault(str(field.category), []).append(description)
+    ordered: list[str] = []
+    queues = [by_category[key] for key in sorted(by_category)]
+    while queues and len(ordered) < limit:
+        for queue in list(queues):
+            ordered.append(queue.pop(0))
+            if len(ordered) >= limit:
+                break
+            if not queue:
+                queues.remove(queue)
+    return ordered
+
 
 class ResearchLane(StrEnum):
     """Orthogonal starting points for opportunity discovery."""
@@ -525,9 +551,10 @@ class ResearchLab:
             ", ".join(claim.claim_id for claim in dossier.claims) or "none"
         )
         catalog_intent_guide = "\n".join(
-            f"- {field.description.strip()}"
-            for field in self.catalog.fields
-            if field.description and field.category not in {"unknown", "account", ""}
+            f"- {description}"
+            for description in _sample_intent_descriptions(
+                self.catalog.fields, MAX_INTENT_GUIDE_ENTRIES
+            )
         )
         if not catalog_intent_guide:
             catalog_intent_guide = "- Use a concise measurable equity data concept."

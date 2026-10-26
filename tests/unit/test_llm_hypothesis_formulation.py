@@ -48,7 +48,9 @@ class DummyLLMClient:
         self.last_user = ""
 
     def complete_json(
-        self, *, system: str, user: str, response_model: type, temperature: float = 0.0
+        self, *, system: str, user: str, response_model: type, temperature: float = 0.0,
+        **_kwargs: object,
+
     ):
         self.call_count += 1
         self.last_system = system

@@ -8,9 +8,9 @@ from typing import Any
 
 from brain_research.llm_contracts.base import BaseLLMTask, LLMClientProtocol
 from brain_research.llm_contracts.refinement.prompts import (
-    REFINEMENT_SYSTEM_PROMPT,
-    SYNTAX_REPAIR_SYSTEM_PROMPT,
+    build_refinement_system_prompt,
     build_refinement_user_prompt,
+    build_syntax_repair_system_prompt,
     build_syntax_repair_user_prompt,
 )
 from brain_research.llm_contracts.refinement.schemas import (
@@ -30,7 +30,9 @@ class AlphaRefinementTask(BaseLLMTask[RefinementInput, AlphaRefinementResponse])
     default_temperature = 0.5
 
     def build_system_prompt(self, payload: RefinementInput) -> str:
-        return REFINEMENT_SYSTEM_PROMPT
+        return build_refinement_system_prompt(
+            payload.policy, payload.expression_constraints
+        )
 
     def build_user_prompt(self, payload: RefinementInput) -> str:
         return build_refinement_user_prompt(payload)
@@ -71,7 +73,7 @@ class SyntaxRepairTask(BaseLLMTask[SyntaxRepairInput, SyntaxRepairResponse]):
         return result
 
     def build_system_prompt(self, payload: SyntaxRepairInput) -> str:
-        return SYNTAX_REPAIR_SYSTEM_PROMPT
+        return build_syntax_repair_system_prompt()
 
     def build_user_prompt(self, payload: SyntaxRepairInput) -> str:
         return build_syntax_repair_user_prompt(payload)

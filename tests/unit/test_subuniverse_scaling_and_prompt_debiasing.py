@@ -17,16 +17,9 @@ from brain_research.domain.models import (
 
 def test_abstract_math_primitives_contains_subuniverse_scaling():
     """Verify ABSTRACT_MATH_PRIMITIVES contains qualitative sub-universe robustness without formula priming."""
-    assert "Sub-Universe Robustness & Anti-Size Bias" in ABSTRACT_MATH_PRIMITIVES
-    assert (
-        "Ensure alpha signal variance does not concentrate solely on large-cap stocks"
-        in ABSTRACT_MATH_PRIMITIVES
-    )
+    assert "Size bias" in ABSTRACT_MATH_PRIMITIVES
+    assert "illiquid micro-caps" in ABSTRACT_MATH_PRIMITIVES
     assert "0.75 * sqrt" not in ABSTRACT_MATH_PRIMITIVES
-    assert (
-        "size-inverting transformations on market capitalization"
-        in ABSTRACT_MATH_PRIMITIVES
-    )
 
 
 def test_abstract_operator_grammar_contains_no_magic_numbers():

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from brain_research.llm_contracts.base import BaseLLMTask
 from brain_research.llm_contracts.strategist.prompts import (
-    STRATEGIST_SYSTEM_PROMPT,
+    build_strategist_system_prompt,
     build_strategist_user_prompt,
 )
 from brain_research.llm_contracts.strategist.schemas import (
@@ -22,7 +22,7 @@ class StrategistDecisionTask(BaseLLMTask[StrategistInput, SynthesisReflectionDec
     default_temperature = 0.5
 
     def build_system_prompt(self, payload: StrategistInput) -> str:
-        return STRATEGIST_SYSTEM_PROMPT
+        return build_strategist_system_prompt(payload)
 
     def build_user_prompt(self, payload: StrategistInput) -> str:
         return build_strategist_user_prompt(payload)

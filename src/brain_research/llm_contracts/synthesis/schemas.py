@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
 from typing import Any
 
 from pydantic import Field, field_validator, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.constraints import PolicyRequirements
 
 
 class LLMResearchIdea(StrictContractModel):
@@ -141,12 +141,83 @@ class CompactExperimentSignal(StrictContractModel):
     failed_checks: list[str] = Field(default_factory=list, max_length=10)
     passed: bool = False
 
+    @classmethod
+    def from_experiment(cls, exp: Any) -> CompactExperimentSignal:
+        """Project a domain experiment object or its dict form onto the typed signal."""
+        if isinstance(exp, cls):
+            return exp
+        if isinstance(exp, dict):
+
+            def get(name: str, default: Any = None) -> Any:
+                return exp.get(name, default)
+
+            simulation: Any = exp.get("simulation")
+            passed_raw: Any = exp.get("passed", False)
+        else:
+
+            def get(name: str, default: Any = None) -> Any:
+                return getattr(exp, name, default)
+
+            simulation = getattr(exp, "simulation", None)
+            passed_raw = getattr(getattr(exp, "evaluation", None), "passed", False)
+        metrics = get("metrics", {}) or {}
+        sim_settings = (
+            simulation.get("settings")
+            if isinstance(simulation, dict)
+            else getattr(simulation, "settings", None)
+        )
+        reasons = get("rejection_reasons", None) or get("failed_checks", None) or []
+
+        def number(name: str) -> float:
+            return float(metrics.get(name, get(name, 0.0)) or 0.0)
+
+        return cls(
+            experiment_id=str(get("experiment_id", "")),
+            expression=str(get("expression", "")),
+            hypothesis_id=get("hypothesis_id"),
+            settings=dict(sim_settings or get("settings", {}) or {}),
+            sharpe=number("sharpe"),
+            fitness=number("fitness"),
+            turnover=number("turnover"),
+            failed_checks=[str(r)[:50] for r in list(reasons)[:3]],
+            passed=bool(passed_raw),
+        )
+
+
+_FORMULA_CALL = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\(")
+
+
+class PriorFindingSummary(StrictContractModel):
+    """Prior synthesized finding carried into a new reflection."""
+
+    finding_id: str
+    conclusion: str
+    failure_mode: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+    @field_validator("conclusion", mode="after")
+    @classmethod
+    def _drop_formula_sentences(cls, value: str) -> str:
+        """Prior conclusions may embed formula recipes; carry only the non-formula sentences."""
+        sentences = re.split(r"(?<=[.!?])\s+", value.strip())
+        return " ".join(s for s in sentences if not _FORMULA_CALL.search(s))
+
 
 class FindingReflectionInput(StrictContractModel):
     """Strict input contract for Finding Reflection Synthesis."""
 
+    hypothesis_id: str | None = None
     hypothesis_statement: str
-    experiments: Sequence[Any] = Field(default_factory=list)
+    hypothesis_rationale: str = ""
+    experiments: list[CompactExperimentSignal] = Field(default_factory=list)
     peak_metrics: dict[str, Any] = Field(default_factory=dict)
     failure_reasons: list[str] = Field(default_factory=list)
     candidate_expression: str = Field(default="", max_length=1024)
+    policy: PolicyRequirements | None = None
+    stability_flag: str | None = None
+    prior_findings: list[PriorFindingSummary] = Field(default_factory=list)
+
+    @field_validator("experiments", mode="before")
+    @classmethod
+    def _coerce_experiments(cls, value: Any) -> list[CompactExperimentSignal]:
+        return [CompactExperimentSignal.from_experiment(e) for e in value or []]

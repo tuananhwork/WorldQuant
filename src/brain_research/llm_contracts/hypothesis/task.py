@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from brain_research.llm_contracts.base import BaseLLMTask, LLMClientProtocol
@@ -14,6 +15,8 @@ from brain_research.llm_contracts.hypothesis.schemas import (
     HypothesisInput,
     ResearchHypothesisBatch,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch]):
@@ -42,34 +45,17 @@ class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch])
         metadata: dict[str, Any] | None,
         name: str,
     ) -> Any:
-        import inspect
-
-        kwargs: dict[str, Any] = {
-            "system": system,
-            "user": user,
-            "response_model": response_model,
-            "temperature": self.default_temperature,
-        }
-        try:
-            params = inspect.signature(client.complete_json).parameters
-            accepts_kwargs = any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-            )
-            if accepts_kwargs or "metadata" in params:
-                kwargs["metadata"] = metadata
-            if accepts_kwargs or "strict_schema" in params:
-                kwargs["strict_schema"] = False
-            if accepts_kwargs or "name" in params:
-                kwargs["name"] = name
-        except Exception:
-            kwargs.update(
-                {
-                    "metadata": metadata,
-                    "strict_schema": False,
-                    "name": name,
-                }
-            )
-        return client.complete_json(**kwargs)
+        # Hypothesis schemas contain open-ended fields, so decoding is not schema-constrained;
+        # the transport appends the JSON schema to the system prompt in that mode.
+        return client.complete_json(
+            system=system,
+            user=user,
+            response_model=response_model,
+            temperature=self.default_temperature,
+            metadata={"task_name": self.task_name, **(metadata or {})},
+            strict_schema=False,
+            name=name,
+        )
 
     def execute_with_fallback(
         self,
@@ -102,8 +88,12 @@ class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch])
                 return ResearchHypothesisBatch(
                     hypotheses=[HypothesisFormulation.model_validate(res)]
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "Hypothesis batch schema failed (%s: %s); retrying single formulation",
+                type(exc).__name__,
+                exc,
+            )
 
         # 2. Try single HypothesisFormulation fallback
         try:

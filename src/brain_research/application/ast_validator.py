@@ -12,6 +12,12 @@ from brain_research.domain.alpha import (
     ExpressionValidationError,
     default_catalog,
 )
+from brain_research.domain.expression_limits import (
+    MAX_GROUP_OPERATOR_NESTING,
+    MAX_PARALLEL_RANKS,
+    MAX_RANK_NESTING,
+    MAX_RAW_ADD_OPERATORS,
+)
 from brain_research.domain.transformations import (
     ASTNode,
     has_unconstrained_divide,
@@ -288,7 +294,7 @@ def check_add_accumulation(expression: str) -> tuple[bool, str | None]:
     try:
         ast = parse_fast_expr(expression)
         accumulative_count = _count_accumulative_adds(ast)
-        if accumulative_count >= 3:
+        if accumulative_count > MAX_RAW_ADD_OPERATORS:
             return True, (
                 f"ADDITIVE_ACCUMULATION_TRAP: expression contains {accumulative_count} 'add' operators "
                 "(limit is < 3 raw accumulated additions)"
@@ -302,7 +308,7 @@ def check_add_accumulation(expression: str) -> tuple[bool, str | None]:
             flags=re.IGNORECASE,
         )
         add_matches = re.findall(r"\badd\s*\(", cleaned, flags=re.IGNORECASE)
-        if len(add_matches) >= 3:
+        if len(add_matches) > MAX_RAW_ADD_OPERATORS:
             return True, (
                 f"ADDITIVE_ACCUMULATION_TRAP: expression contains {len(add_matches)} 'add' operators "
                 "(limit is < 3 raw accumulated additions)"
@@ -538,7 +544,7 @@ def compute_group_operator_depth(expression: str) -> int:
 
 def check_group_operator_nesting(
     expression: str,
-    max_depth: int = 2,
+    max_depth: int = MAX_GROUP_OPERATOR_NESTING,
 ) -> tuple[bool, str | None]:
     """Reject expressions nesting group operators more than max_depth levels deep.
 
@@ -1054,8 +1060,8 @@ def compute_rank_topology(expression: str) -> tuple[int, int]:
 def check_rank_hygiene(
     expression: str,
     *,
-    max_nesting: int = 2,
-    max_parallel: int = 5,
+    max_nesting: int = MAX_RANK_NESTING,
+    max_parallel: int = MAX_PARALLEL_RANKS,
 ) -> tuple[bool, str | None]:
     """Check rank hygiene rules: reject deep nested rank (> max_nesting) and excessive parallel rank (> max_parallel)."""
     depth, count = compute_rank_topology(expression)

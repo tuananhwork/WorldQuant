@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 from brain_research.agents.alpha_agent import (
     EXTENDED_DATASET_FIELDS,
     assess_expression_diversity,
@@ -136,7 +137,7 @@ def test_prompt_expression_neutrality() -> None:
     )
 
     # Capture complete_json arguments
-    mock_client.complete_json.return_value = MagicMock(
+    mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="test", expressions=["rank(returns)"]
     )
     with patch(
@@ -158,4 +159,4 @@ def test_prompt_expression_neutrality() -> None:
     # Ensure no forced named archetypes
     assert "Archetype 1" not in system_prompt
     assert "Archetype 2" not in system_prompt
-    assert "without requiring any named semantic archetype" in user_prompt
+    assert "without requiring any named archetype" in user_prompt

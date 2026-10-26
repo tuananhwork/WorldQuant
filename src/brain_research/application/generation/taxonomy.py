@@ -6,6 +6,10 @@ import re as _re
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.llm_contracts.constraints import (
+    GENERATION_DIVERSITY,
+    SEMANTIC_PRINCIPLES,
+)
 
 OPERATOR_FAMILIES: dict[str, set[str]] = {
     "smoothing_decay": {
@@ -372,31 +376,7 @@ class CrossDatasetPairingEngine:
         return [expr for expr in candidates if compiler.validate(expr).valid]
 
 
-ABSTRACT_MATH_PRIMITIVES: str = (
-    "ABSTRACT QUANTITATIVE MATHEMATICAL PRINCIPLES:\n"
-    "1. Scale Invariance & Dimensionless Normalization: Raw fundamental, volume, and price metrics have heterogeneous units and heavy-tailed distributions. Extensive accounting metrics—both balance-sheet stocks and operational flow measures—must be scaled via division or ratio against an appropriate scale anchor before cross-sectional standardization; subtracting raw z-scores or ranks of extensive variables does not compute a ratio and distorts firm-scale comparability. Transform measures into dimensionless representations before combining or outputting, ensuring uniform capital allocation across the universe and avoiding concentrated weights.\n"
-    "2. Dynamic Rate of Change vs Static Levels: Low-frequency accounting statements update quarterly, creating step-function time series if used as static levels. To construct continuous predictive signals, evaluate time-series rate of change (e.g. multi-period historical deltas, acceleration, or dispersion relative to historical variance) rather than static un-decayed levels.\n"
-    "3. Signal Persistence & Turnover Alignment: Match temporal filtering and lookback horizons to the economic holding period of the hypothesis. Smoothing high-frequency components reduces uncompensated transaction churn and elevates portfolio Fitness.\n"
-    "4. Regime & Anomaly Conditioning: Market anomalies often manifest during specific regimes like volume climaxes, volatility spikes, or price-volume dislocations. Conditioning signal strength or activation on market regimes increases signal-to-noise ratio and boosts risk-adjusted returns (Sharpe).\n"
-    "5. Compact Signal Focus: Construct each candidate expression around a focused, economically cohesive core signal of 2 to 3 fields with AST depth <= 5 rather than combining all available fields into a single monolithic expression. Compact interactions maximize signal-to-noise ratio.\n"
-    "6. Cross-Dataset Exploration: Consider field combinations across available catalog categories when supported by the evidence; do not privilege a fixed dataset or archetype.\n"
-    "7. Density and Backfill: Treat densify, densification, ts_backfill, group_backfill, and backfill as catalog-governed data handling choices; validate field compatibility and let observed diagnostics inform selection.\n"
-    "8. Weight Dispersion & Anti-Concentration: Ensure uniform capital distribution across the active universe by utilizing cross-sectional grouping, ranking, or distribution bounding rather than unconstrained single-stock magnitude scaling at root to eliminate CONCENTRATED_WEIGHT violations.\n"
-    "9. Fitness Optimization & Turnover Balance: Maximize the return-to-turnover ratio (Fitness = Sharpe * sqrt(|Returns| / max(Turnover, 0.125))) by pairing strong annual return magnitude with calibrated temporal smoothing, maintaining turnover within policy thresholds (accounting for the 12.5% formula denominator floor) to avoid the turnover penalty.\n"
-    "10. Sub-Universe Robustness & Anti-Size Bias: Ensure alpha signal variance does not concentrate solely on large-cap stocks so performance remains robust across liquid sub-universes. Avoid size-inverting transformations on market capitalization or total assets that disproportionately shift capital to illiquid micro-caps, and utilize group neutralization to ensure structural profitability transfers cleanly to liquid subsets.\n"
-    "11. Directional Hypothesis Symmetry: Market anomalies can manifest as underreaction drift (momentum / persistent drift) or overreaction exhaustion (reversal / mean reversion). Critically evaluate whether the economic thesis implies positive drift or contrarian exhaustion to ensure the sign and trade direction of the alpha match institutional market behavior.\n"
-    "12. QUANTILE SPACE CONSERVATION & ANTI-DEGENERACY: Product Degeneracy Warning: Multiplying multiple normalized uniform rank variables sequentially concentrates distribution mass exponentially toward zero, severely distorting portfolio tail breadth and creating asymmetric Long/Short position counts. When interacting multiple orthogonal factor dimensions, utilize algebraic combinations that conserve cross-sectional dispersion across both tails (such as additive normalization, conditional regime gating, or relative spreads) to maintain balanced portfolio breadth across sub-universes."
-)
+# Single sources live in llm_contracts.constraints; names kept for the public generation API.
+ABSTRACT_MATH_PRIMITIVES: str = SEMANTIC_PRINCIPLES
 
-EXPLORATION_DIVERSITY_GUIDANCE: str = (
-    "EXPLORATION AND DIVERSITY GUIDANCE:\n"
-    "Explore varied mathematical formulations and cross-category field combinations supported by catalog metadata.\n"
-    "ORTHOGONAL INTRA-BATCH EXPLORATION:\n"
-    "When generating candidate expressions for a hypothesis, vary the mathematical formulation across the batch to cover distinct analytical angles:\n"
-    "- Angle A: Divergence / Spread / Ratio (comparing cross-sectional dislocation between related metrics).\n"
-    "- Angle B: Time-Series Rate of Change / Trend Acceleration (capturing dynamic trajectory and momentum).\n"
-    "- Angle C: Statistical Anomaly / Historical Dispersion (identifying extreme dislocations relative to rolling baseline variance).\n"
-    "- Angle D: Interaction / Conditional Filtering (evaluating signal strength conditioned on liquidity or volatility regimes).\n"
-    "- Mathematical Diversity: Explore diverse mathematical structures across the batch (such as conditional triggers, statistical moments, regression residuals, or non-linear scaling) tailored to the hypothesis without forcing any named archetype or defaulting to standard price smoothing.\n"
-    "- Operator Arity & Signature Guard: Strictly respect catalog bounds for all multi-argument operators (verify required lookback horizons, conditional predicates, and valid group classification fields matching operator signatures)."
-)
+EXPLORATION_DIVERSITY_GUIDANCE: str = GENERATION_DIVERSITY

@@ -58,6 +58,8 @@ def test_generator_does_not_block_when_vfr_fields_provided_with_allocation_contr
     packet.claims = []
     packet.source_manifest = None
     packet.formula_patterns = []
+    packet.mechanism = ""
+    packet.conditioning = []
     packet.target_field_keywords = []
     packet.target_categories = []
     packet.target_horizon_days = None
@@ -114,6 +116,8 @@ def test_generator_tolerates_missing_catalog_supported_flag_when_is_supported_is
     packet.claims = []
     packet.source_manifest = None
     packet.formula_patterns = []
+    packet.mechanism = ""
+    packet.conditioning = []
     packet.target_field_keywords = []
     packet.target_categories = []
     packet.target_horizon_days = None

@@ -20,6 +20,14 @@ from brain_research.llm_contracts.base import StepResult
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
+def _system_with_schema(system: str, schema: dict[str, Any]) -> str:
+    """Append the JSON schema to a system prompt for providers lacking schema-constrained decoding."""
+    return (
+        f"{system}\n\nRESPONSE JSON SCHEMA (return one JSON object that validates against it, "
+        f"with no surrounding prose):\n{json.dumps(schema, separators=(',', ':'))}"
+    )
+
+
 class LLMContractError(Exception):
     """Raised when the provider response violates the structured contract."""
 
@@ -122,11 +130,16 @@ class OpenAICompatibleClient:
         max_retries: int | None = None,
     ) -> ModelT:
         schema = response_model.model_json_schema()
+        # json_object mode does not transport the schema, so the prompt must carry it.
+        json_object_system = _system_with_schema(system, schema)
         body: dict[str, Any] = {
             "model": self.model_name,
             "temperature": temperature,
             "messages": [
-                {"role": "system", "content": system},
+                {
+                    "role": "system",
+                    "content": system if strict_schema else json_object_system,
+                },
                 {"role": "user", "content": user},
             ],
             "response_format": (
@@ -213,6 +226,10 @@ class OpenAICompatibleClient:
                 ):
                     fallback_body = {
                         **body,
+                        "messages": [
+                            {"role": "system", "content": json_object_system},
+                            body["messages"][1],
+                        ],
                         "response_format": {"type": "json_object"},
                     }
                     fallback_used = True

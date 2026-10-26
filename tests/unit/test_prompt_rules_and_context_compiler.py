@@ -188,11 +188,11 @@ def test_generation_system_prompt_purity() -> None:
         created_at=now,
     )
     prompt_fields = ["close", "volume", "returns", "subindustry"]
-    system_prompt = generator._build_system_prompt(packet, prompt_fields)
+    system_prompt = generator.build_system_prompt(packet)
 
     assert "add(field, 0.001)" not in system_prompt
     assert "subtract(1, price-expression)" not in system_prompt
-    assert "MANDATORY SAFE DENOMINATOR PROTECTION" in system_prompt
+    assert "bounded away from zero" in system_prompt
 
     assert "5 Orthogonal Structural Archetypes" not in system_prompt
     assert "1. Valuation Ratios:" not in system_prompt
@@ -200,7 +200,7 @@ def test_generation_system_prompt_purity() -> None:
     assert "3. Volatility Dispersions:" not in system_prompt
     assert "4. Conditional Regime Triggers:" not in system_prompt
     assert "5. Group Dispersions:" not in system_prompt
-    assert "Mathematical Diversity:" in system_prompt
+    assert "BATCH DIVERSITY" in system_prompt
 
 
 # ============================================================================

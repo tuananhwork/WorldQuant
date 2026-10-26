@@ -204,7 +204,7 @@ def test_llm_prompt_rules_no_add_abs_denom_or_prescriptive_templates() -> None:
     )
     pkt = _make_packet()
 
-    sys_p1 = gen._build_system_prompt(pkt, ["ebit", "assets", "close"])
+    sys_p1 = gen.build_system_prompt(pkt)
     assert "add(abs(denom)" not in sys_p1
     assert "0.001" not in sys_p1
 

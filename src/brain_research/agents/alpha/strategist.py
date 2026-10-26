@@ -14,6 +14,7 @@ from brain_research.application.hypothesis_planning import (
     compact_historical_experiments,
 )
 from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -28,6 +29,7 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.strategist import (
     StrategicDecisionType,
     StrategicDirective,
@@ -466,6 +468,7 @@ class AlphaStrategist:
                 "all_policy_checks_passed", False
             ),
             promotion_guidance=user_payload.get("promotion_guidance"),
+            policy=PolicyRequirements.resolve(policy, load_settings()),
         )
 
         client = self.client
@@ -486,12 +489,10 @@ class AlphaStrategist:
                 if isinstance(response, SynthesisReflectionDecision):
                     # Momentum Preservation Guard for Near-Pass / High-Performance candidates:
                     # Dynamically read thresholds from policy/settings to prevent magic numbers
-                    from brain_research.config import load_settings
-
                     settings = load_settings()
                     min_sh = float(
-                        getattr(policy, "min_sharpe", settings.evaluation_min_sharpe)
-                        or 1.25
+                        getattr(policy, "min_sharpe", None)
+                        or settings.evaluation_min_sharpe
                     )
                     near_pass_sharpe = min_sh * 0.95
                     if (is_sharpe >= near_pass_sharpe) or (

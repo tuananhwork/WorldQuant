@@ -75,10 +75,9 @@ def test_generator_prompt_includes_dynamic_safe_denominator_guidance():
     )
     prompt_fields = ["cap", "cashflow_op"]
 
-    sys_prompt = generator._build_system_prompt(packet, prompt_fields)
+    sys_prompt = generator.build_system_prompt(packet)
 
-    assert "MANDATORY SAFE DENOMINATOR PROTECTION:" in sys_prompt
-    assert "bound its denominator away from zero" in sys_prompt
+    assert "bounded away from zero" in sys_prompt
 
     violations = lint_prompt_compliance(sys_prompt)
     assert not violations, f"Prompt compliance violations: {violations}"

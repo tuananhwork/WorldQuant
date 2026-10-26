@@ -33,7 +33,7 @@ def test_system_prompt_pure_english_and_no_sample_alphas():
     packet = _make_dummy_packet()
 
     prompt_fields = ["sales", "volume", "returns", "cap"]
-    system_prompt = generator._build_system_prompt(packet, prompt_fields)
+    system_prompt = generator.build_system_prompt(packet)
 
     # 1. English Purity (No Vietnamese Unicode characters)
     vietnamese_char_pattern = re.compile(
@@ -57,13 +57,15 @@ def test_system_prompt_pure_english_and_no_sample_alphas():
         )
 
     # 3. Abstract Mathematical Principles Presence
-    assert "Scale Invariance" in system_prompt
-    assert "Dynamic Rate of Change" in system_prompt
-    assert "Signal Persistence" in system_prompt
-    assert "Regime & Anomaly Conditioning" in system_prompt
+    lowered = system_prompt.lower()
+    assert "scale invariance" in lowered
+    assert "level versus change" in lowered
+    assert "cadence" in lowered
+    assert "regimes" in lowered
 
-    # 4. Orthogonal Intra-Batch Exploration Presence
-    assert "ORTHOGONAL INTRA-BATCH EXPLORATION" in system_prompt
+    # 4. Intra-batch diversity is requested without named archetypes
+    assert "BATCH DIVERSITY" in system_prompt
+    assert "archetype" in lowered
 
 
 def test_dynamic_policy_thresholds_in_prompt():
@@ -79,6 +81,7 @@ def test_dynamic_policy_thresholds_in_prompt():
         max_turnover=0.60,
     )
 
-    prompt = generator._build_system_prompt(packet, ["sales", "cap"])
-    assert "FASTEXPR" in prompt
-    assert custom_policy.min_sharpe == 1.35
+    prompt = generator.build_system_prompt(packet, policy=custom_policy)
+    assert "Sharpe >= 1.35" in prompt
+    assert "Fitness >= 1.1" in prompt
+    assert "Turnover <= 0.6" in prompt

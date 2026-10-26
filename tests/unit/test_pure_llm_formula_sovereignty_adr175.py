@@ -51,12 +51,12 @@ def test_system_prompt_has_expanded_ast_depth_and_no_prescriptive_denominators()
         created_at=utc_now(),
     )
 
-    system_prompt = generator._build_system_prompt(
-        packet, ["close", "volume", "subindustry"]
-    )
+    system_prompt = generator.build_system_prompt(packet)
 
-    # 1. AST depth must be 8
-    assert "AST Depth Limit: Maximum AST depth is 8" in system_prompt
+    # 1. AST depth limit is rendered from the validator constant
+    from brain_research.domain.expression_limits import MAX_AST_DEPTH
+
+    assert f"AST depth <= {MAX_AST_DEPTH}" in system_prompt
 
     # 2. Must NOT contain prescriptive formula syntax
     assert "max(abs(denom)" not in system_prompt

@@ -31,13 +31,11 @@ def test_system_prompt_contains_dispersion_topology_and_return_scaling():
     generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
     packet = _make_dummy_packet()
 
-    prompt = generator._build_system_prompt(
-        packet, ["returns", "close", "volume", "cap"]
-    )
+    prompt = generator.build_system_prompt(packet)
 
     # Verify abstract principles are present without sample alpha formulas
-    assert "Multi-Factor" in prompt or "Weight Dispersion" in prompt
-    assert "Fitness Optimization" in prompt
+    assert "Breadth and concentration" in prompt
+    assert "Fitness = Sharpe" in prompt
     assert "CONCENTRATED_WEIGHT" in prompt
 
 

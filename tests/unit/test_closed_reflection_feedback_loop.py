@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
+from brain_research.llm_contracts.synthesis import SynthesisReflection
 from brain_research.application.generation import (
     AlphaGenerator,
     build_remediation_feedback,
@@ -41,13 +42,12 @@ class DummyLLMClient:
         response_model: Any,
         temperature: float = 0.6,
         metadata: dict[str, Any] | None = None,
+        **_kwargs: object,
+
     ) -> Any:
         self.last_system = system
         self.last_user = user
-        mock_response = MagicMock()
-        mock_response.hypothesis = "Test hypothesis"
-        mock_response.expressions = ["rank(close)"]
-        return mock_response
+        return response_model(hypothesis="Test hypothesis", expressions=["rank(close)"])
 
 
 def test_graph_state_model_includes_reflection_directives_and_diagnostic_culprits() -> (
@@ -275,7 +275,7 @@ def test_analyze_uses_safe_reflection_directives_and_diagnostic_culprits() -> No
     state["diagnostic_culprits"] = []
 
     mock_llm_client = MagicMock()
-    mock_llm_client.complete_json.return_value = MagicMock(
+    mock_llm_client.complete_json.return_value = SynthesisReflection(
         conclusion="Unconstrained denominator causes extreme weight concentration",
         confidence=0.88,
         evidence_summary="Extreme values observed in volatile periods",

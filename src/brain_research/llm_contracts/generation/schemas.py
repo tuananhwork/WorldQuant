@@ -9,6 +9,10 @@ from pydantic import Field, model_validator
 
 from brain_research.llm_contracts.base import StrictContractModel
 from brain_research.llm_contracts.cartography.schemas import FieldSpecification
+from brain_research.llm_contracts.constraints import (
+    ExpressionConstraints,
+    PolicyRequirements,
+)
 
 
 class GeneratedCandidate(StrictContractModel):
@@ -99,6 +103,14 @@ class AlphaGenerationInput(StrictContractModel):
     context_snapshot_hash: str | None = None
     packet_id: str | None = None
     system_prompt: str | None = None
+    policy: PolicyRequirements | None = None
+    expression_constraints: ExpressionConstraints = Field(
+        default_factory=ExpressionConstraints
+    )
+    max_candidates: int = Field(default=4, ge=1, le=16)
+    operator_categories: list[str] = Field(default_factory=list)
+    field_categories: list[str] = Field(default_factory=list)
+    research_context: str = ""
     user_prompt: str | None = None
     prompt_metadata: dict[str, Any] = Field(default_factory=dict)
     effective_temperature: float = 0.7

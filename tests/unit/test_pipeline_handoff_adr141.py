@@ -191,10 +191,7 @@ def test_generation_prompt_forbids_rank_denominator_protection(
         target_categories=["FUNDAMENTAL_BASIC"],
     )
 
-    sys_prompt = generator._build_system_prompt(
-        packet=packet,
-        prompt_fields=["ebitda"],
-    )
+    sys_prompt = generator.build_system_prompt(packet=packet)
 
     assert "cross-sectional rank normalization" not in sys_prompt.lower(), (
         "Illegal recommendation of rank normalization for denominator protection found in prompt"

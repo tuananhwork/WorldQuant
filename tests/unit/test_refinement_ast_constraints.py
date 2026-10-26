@@ -19,11 +19,14 @@ def test_refinement_system_prompt_has_ast_depth_and_safe_divide_mandates() -> No
     """[GUARD:AST_DEPTH] & [GUARD:DENOMINATOR] REFINEMENT_SYSTEM_PROMPT enforces proactive AST limits."""
     prompt = REFINEMENT_SYSTEM_PROMPT
 
-    # 1. Must enforce AST depth <= 7
-    assert "AST depth <= 7" in prompt or "depth <= 7" in prompt
+    # 1. Depth limit is rendered from the validator constant
+    from brain_research.domain.expression_limits import MAX_AST_DEPTH
 
-    # 2. Must mandate denominator bounds with max/add
-    assert "max(abs(denominator" in prompt
+    assert f"AST depth <= {MAX_AST_DEPTH}" in prompt
+
+    # 2. Denominator safety is stated as a principle, never as a formula
+    assert "bounded away from zero" in prompt
+    assert "max(abs(" not in prompt
 
     # 3. Must be 100% English (no Vietnamese characters)
     vietnamese_pattern = re.compile(
