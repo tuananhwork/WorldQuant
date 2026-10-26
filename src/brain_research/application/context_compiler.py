@@ -1881,85 +1881,10 @@ class _SemanticFieldRetrieval:
         self.cat = str(getattr(self.meta, "category", "") or "").upper()
         self.desc = str(getattr(self.meta, "description", "") or "").strip()
 
-        self.score = 0.0
-        self.doc = self.documents[name]
-        self.overlap = self.query & self.doc
-        for t in self.overlap:
-            self.idf = 1.0 + math.log(
-                (len(self.documents) + 1.0) / (self.df.get(t, 0) + 1.0)
-            )
-            self.score += self.idf
-
-        # Direct name token match bonus
-        self.score += 3.0 * len(self.query & self.tokens(name))
-
-        # Target categories bonus (Decision 36 Stage 2 Thematic Routing)
-        self.cat_key = re.sub(r"[^a-z0-9]+", "_", self.cat.lower()).strip("_")
-        if self.effective_categories:
-            if self.cat_key in self.effective_categories or any(
-                ec in self.cat_key for ec in self.effective_categories
-            ):
-                self.score += 5.0
-
-            # Target keywords bonus with controlled concept/synonym expansion.
-        if self.effective_keywords:
-            self.kw_tokens: set[str] = set()
-            for keyword in self.effective_keywords:
-                self.kw_tokens.update(self.tokens(keyword))
-            self.score += 4.0 * len(self.kw_tokens & self.tokens(name))
+        self._score_relevance(name)
 
         # Coverage bonus (favour high universe coverage; ADR-132 calibrates canonical fundamental6 0.50 placeholder to 0.90)
-        self.cov_val = getattr(self.meta, "coverage", None) if self.has_meta else None
-        if (
-            self.cov_val is not None
-            and name.lower() in CANONICAL_FUNDAMENTAL_FIELDS
-            and float(self.cov_val) >= 0.50
-        ):
-            self.cov_val = 0.90
-        if self.cov_val is not None:
-            self.score += 2.0 * float(self.cov_val)
-
-        self.name_lower = name.lower()
-        # Penalty (-3.0) for overly long vendor prefix, noisy footnote, or guidance fields
-        self.is_footnote_or_guidance = any(
-            term in self.name_lower
-            for term in (
-                "footnote",
-                "guidance",
-                "restatement",
-                "preliminary",
-                "unreconciled",
-                "dbplan",
-            )
-        ) or any(
-            term in self.desc.lower()
-            for term in ("footnote", "guidance", "restatement", "preliminary")
-        )
-        self.is_long_vendor = (
-            bool(
-                re.search(
-                    r"^(?:(?:anl|fn|nws|pv|opt|fnd|est|sent|mkt|mdl)[0-9]*_)+",
-                    self.name_lower,
-                )
-            )
-            and self.name_lower not in CANONICAL_FUNDAMENTAL_FIELDS
-            and len(self.name_lower) > 20
-        ) or (
-            "_detail_estimates_" in self.name_lower or "_fs_detail_" in self.name_lower
-        )
-        if self.is_footnote_or_guidance or self.is_long_vendor:
-            self.score -= 3.0
-
-        # Matrix standard bonus (+3.0) for canonical fundamental fields and clean high-coverage matrix fields
-        self.is_canonical = self.name_lower in CANONICAL_FUNDAMENTAL_FIELDS
-        self.is_high_coverage_matrix = (
-            self.cov_val is not None
-            and float(self.cov_val) >= 0.85
-            and not self.is_long_vendor
-            and not self.is_footnote_or_guidance
-        )
-        if self.is_canonical or self.is_high_coverage_matrix:
-            self.score += 3.0
+        self._score_field_quality(name)
 
         # Metadata quality weighting:
         # Heavily penalize unknown fields with no description or unknown category
@@ -1976,43 +1901,7 @@ class _SemanticFieldRetrieval:
                 self.score += 1.0
 
         # ADR-130: Horizon & Update Frequency Alignment
-        if self.target_horizon_days is not None and self.has_meta:
-            self.freq = str(getattr(self.meta, "update_frequency", "") or "").lower()
-            self.nature = str(getattr(self.meta, "nature", "") or "").lower()
-            self.is_daily = (
-                "daily" in self.freq
-                or "market_daily" in self.nature
-                or self.cat in {"PRICE VOLUME", "MODEL"}
-            )
-            self.is_quarterly = (
-                "quarterly" in self.freq
-                or "flow_quarterly" in self.nature
-                or "fundamental" in self.cat.lower()
-            )
-
-            if self.target_horizon_days <= 10:
-                # Short horizon: boost daily market/model signals, penalize static quarterly fields
-                if self.is_daily:
-                    self.score += 3.5
-                elif self.is_quarterly and not any(
-                    term in self.name_lower
-                    for term in ("revision", "surprise", "velocity", "drift")
-                ):
-                    self.score -= 2.5
-            elif self.target_horizon_days >= 30:
-                # Long horizon: boost structural fundamental quality anchors
-                if self.is_quarterly:
-                    self.score += 3.0
-
-        # ADR-131: Hard Low-Coverage Health Exclusion
-        # In WorldQuant Brain cross-sectional alphas, fields with coverage < 0.65 cause fatal NaN dropouts.
-        # Penalize with -100.0 so that keyword matching cannot overcome low coverage, unless explicitly required.
-        if (
-            self.cov_val is not None
-            and float(self.cov_val) < 0.65
-            and self.name_lower not in self.req_intent_set
-        ):
-            self.score -= 100.0
+        self._score_horizon_and_coverage(name)
 
         return self.score
 
@@ -2976,244 +2865,23 @@ class _SemanticFieldRetrieval:
         if self.is_alt_category:
             # Alternative / Short Interest / Sentiment / Analyst (no Fundamental specified):
             # Target Alternative >= 50%, Price/Volume >= 20%, Group >= 15% (capped at 2), Fundamental Anchor >= 15% (min 2)
-            self.q_target_alt = max(1, round(0.50 * self.target_count))
-            self.q_pv = max(1, round(0.20 * self.target_count))
-            self.q_group = min(2, max(1, round(0.15 * self.target_count)))
-            self.q_fund = max(2, round(0.15 * self.target_count))
-
-            # 3a. Target Alternative Quota (>=50%)
-            for f in self.all_target_alt_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_target_alt(s))
-                    >= self.q_target_alt
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3b. Price/Volume Quota (>=20%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.q_pv
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Group Quota (>=15%, capped at 2)
-            for f in self.all_group_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3d. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
-            self.canonical_fund_fields = [
-                f
-                for f in self.all_fund_fields
-                if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
-            ]
-            for f in self.canonical_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.q_fund
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
+            self._quota_alternative_data()
 
         elif self.is_pure_pv:
             # Purely Price/Volume (Remediation 3):
             # Price/Volume >= 60%, Group >= 20% (capped at 2), Fundamental Anchor >= 15% (min 2), Alternative/Other <= 15%
-            self.q_pv = max(1, round(0.60 * self.target_count))
-            self.q_group = min(2, max(1, round(0.20 * self.target_count)))
-            self.q_fund = max(2, round(0.15 * self.target_count))
-            self.q_alt = max(0, round(0.10 * self.target_count))
-
-            # 3a. Price/Volume Quota (>=60%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.q_pv
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3b. Group Quota (>=20%, capped at 2)
-            for f in self.all_group_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
-            self.canonical_fund_fields = [
-                f
-                for f in self.all_fund_fields
-                if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
-            ]
-            for f in self.canonical_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.q_fund
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3d. Alternative / Other Quota
-            for f in self.valid_candidates:
-                if (
-                    not self.is_price_volume(f)
-                    and not self.is_group(f)
-                    and not self.is_fundamental(f)
-                ):
-                    if (
-                        sum(
-                            1
-                            for s in self.selected
-                            if not self.is_price_volume(s) and not self.is_group(s)
-                        )
-                        >= self.q_alt
-                        or len(self.selected) >= self.target_count
-                    ):
-                        break
-                    self.try_add(f)
+            self._quota_pure_price_volume()
 
         elif self.has_explicit_fundamental:
             # Fundamental dominated or explicitly Fundamental:
             # Fundamental ~40%, Target ~25%, Price/Volume ~20%, Group ~15% (capped at 2)
-            self.q_fund = max(1, round(0.40 * self.target_count))
-            self.q_target = max(1, round(0.25 * self.target_count))
-            self.q_pv = max(1, round(0.20 * self.target_count))
-            self.q_group = min(2, max(1, round(0.15 * self.target_count)))
-
-            # 3a. Target Category Quota (~25%)
-            for f in self.all_target_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_target_category(s))
-                    >= self.q_target
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3b. Fundamental Control Quota (~40%)
-            for f in self.all_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.q_fund
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Price/Volume Quota (~20%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.q_pv
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3d. Group Quota (~15%, capped at 2)
-            for f in self.all_group_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
+            self._quota_explicit_fundamental()
 
         else:
             # Dynamic Multi-Category Quotas when target_categories is not specified:
             # Allocate quota across available catalog categories (Analyst, News, Options, Model, etc.)
             # so that non-price/non-basic fields get ample representation (at least 50% alternative fields).
-            self.min_alt_target = max(1, round(0.50 * self.target_count))
-            self.max_pv_target = max(1, round(0.20 * self.target_count))
-            self.max_fund_target = max(1, round(0.25 * self.target_count))
-
-            # 3a. Alternative Field Quota (>=50%): Analyst, News, Option, ESG, Microstructure, Model, Social Media, Macro
-            self.alt_fields_by_cat: dict[str, list[str]] = {}
-            for f in self.valid_candidates:
-                if not self.is_price_volume(f) and not self.is_group(f):
-                    self.meta = self.metadata.get(f)
-                    self.cat_name = str(
-                        getattr(self.meta, "category", "") or ""
-                    ).upper()
-                    self.c_key = re.sub(r"[^A-Z0-9]+", "_", self.cat_name).strip("_")
-                    self.is_basic_fund = f.lower() in {
-                        "sales",
-                        "equity",
-                        "assets",
-                        "liabilities",
-                        "capex",
-                        "inventory",
-                        "cashflow_op",
-                        "net_income",
-                        "ebitda",
-                        "pe",
-                        "pb",
-                        "ps",
-                        "roe",
-                        "roa",
-                    } or self.c_key in {"FUNDAMENTAL_BASIC"}
-                    if not self.is_basic_fund:
-                        self.alt_fields_by_cat.setdefault(
-                            self.c_key or "ALTERNATIVE", []
-                        ).append(f)
-
-            # Round-robin add alternative candidates across distinct alternative categories
-            if self.alt_fields_by_cat:
-                self.cat_keys = sorted(self.alt_fields_by_cat.keys())
-                self.max_rounds = max(
-                    len(flist) for flist in self.alt_fields_by_cat.values()
-                )
-                self.alt_added = 0
-                for self.round_idx in range(self.max_rounds):
-                    for self.ck in self.cat_keys:
-                        flist = self.alt_fields_by_cat[self.ck]
-                        if self.round_idx < len(flist):
-                            if self.try_add(flist[self.round_idx]):
-                                self.alt_added += 1
-                            if (
-                                self.alt_added >= self.min_alt_target
-                                or len(self.selected) >= self.target_count
-                            ):
-                                break
-                    if (
-                        self.alt_added >= self.min_alt_target
-                        or len(self.selected) >= self.target_count
-                    ):
-                        break
-
-            # 3b. Fundamental Control Quota (up to ~25%)
-            for f in self.all_fund_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_fundamental(s))
-                    >= self.max_fund_target
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
-
-            # 3c. Price/Volume Quota (up to ~20%)
-            for f in self.all_pv_fields:
-                if (
-                    sum(1 for s in self.selected if self.is_price_volume(s))
-                    >= self.max_pv_target
-                    or len(self.selected) >= self.target_count
-                ):
-                    break
-                self.try_add(f)
+            self._quota_mixed_default()
 
     def _order_and_scale_anchors(self) -> None:
         """Fill remaining slots in policy order and add scale anchors."""
@@ -3437,6 +3105,354 @@ class _SemanticFieldRetrieval:
             self.telemetry.get("is_supported", False)
         )
         return SemanticFieldSelection(self.result, telemetry=self.telemetry)
+
+    def _quota_alternative_data(self) -> None:
+        """Quota fill for alternative-data requests."""
+        self.q_target_alt = max(1, round(0.50 * self.target_count))
+        self.q_pv = max(1, round(0.20 * self.target_count))
+        self.q_group = min(2, max(1, round(0.15 * self.target_count)))
+        self.q_fund = max(2, round(0.15 * self.target_count))
+
+        # 3a. Target Alternative Quota (>=50%)
+        for f in self.all_target_alt_fields:
+            if (
+                sum(1 for s in self.selected if self.is_target_alt(s))
+                >= self.q_target_alt
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3b. Price/Volume Quota (>=20%)
+        for f in self.all_pv_fields:
+            if (
+                sum(1 for s in self.selected if self.is_price_volume(s)) >= self.q_pv
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3c. Group Quota (>=15%, capped at 2)
+        for f in self.all_group_fields:
+            if (
+                sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3d. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
+        self.canonical_fund_fields = [
+            f for f in self.all_fund_fields if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
+        ]
+        for f in self.canonical_fund_fields:
+            if (
+                sum(1 for s in self.selected if self.is_fundamental(s)) >= self.q_fund
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+    def _quota_pure_price_volume(self) -> None:
+        """Quota fill for pure price-volume requests."""
+        self.q_pv = max(1, round(0.60 * self.target_count))
+        self.q_group = min(2, max(1, round(0.20 * self.target_count)))
+        self.q_fund = max(2, round(0.15 * self.target_count))
+        self.q_alt = max(0, round(0.10 * self.target_count))
+
+        # 3a. Price/Volume Quota (>=60%)
+        for f in self.all_pv_fields:
+            if (
+                sum(1 for s in self.selected if self.is_price_volume(s)) >= self.q_pv
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3b. Group Quota (>=20%, capped at 2)
+        for f in self.all_group_fields:
+            if (
+                sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3c. Fundamental Anchor Quota (>=15%, min 2 slots for canonical fundamental fields)
+        self.canonical_fund_fields = [
+            f for f in self.all_fund_fields if f.lower() in CANONICAL_FUNDAMENTAL_FIELDS
+        ]
+        for f in self.canonical_fund_fields:
+            if (
+                sum(1 for s in self.selected if self.is_fundamental(s)) >= self.q_fund
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3d. Alternative / Other Quota
+        for f in self.valid_candidates:
+            if (
+                not self.is_price_volume(f)
+                and not self.is_group(f)
+                and not self.is_fundamental(f)
+            ):
+                if (
+                    sum(
+                        1
+                        for s in self.selected
+                        if not self.is_price_volume(s) and not self.is_group(s)
+                    )
+                    >= self.q_alt
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+                self.try_add(f)
+
+    def _quota_explicit_fundamental(self) -> None:
+        """Quota fill for requests with explicit fundamental targets."""
+        self.q_fund = max(1, round(0.40 * self.target_count))
+        self.q_target = max(1, round(0.25 * self.target_count))
+        self.q_pv = max(1, round(0.20 * self.target_count))
+        self.q_group = min(2, max(1, round(0.15 * self.target_count)))
+
+        # 3a. Target Category Quota (~25%)
+        for f in self.all_target_fields:
+            if (
+                sum(1 for s in self.selected if self.is_target_category(s))
+                >= self.q_target
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3b. Fundamental Control Quota (~40%)
+        for f in self.all_fund_fields:
+            if (
+                sum(1 for s in self.selected if self.is_fundamental(s)) >= self.q_fund
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3c. Price/Volume Quota (~20%)
+        for f in self.all_pv_fields:
+            if (
+                sum(1 for s in self.selected if self.is_price_volume(s)) >= self.q_pv
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3d. Group Quota (~15%, capped at 2)
+        for f in self.all_group_fields:
+            if (
+                sum(1 for s in self.selected if self.is_group(s)) >= self.q_group
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+    def _quota_mixed_default(self) -> None:
+        """Quota fill for mixed requests with alternative categories."""
+        self.min_alt_target = max(1, round(0.50 * self.target_count))
+        self.max_pv_target = max(1, round(0.20 * self.target_count))
+        self.max_fund_target = max(1, round(0.25 * self.target_count))
+
+        # 3a. Alternative Field Quota (>=50%): Analyst, News, Option, ESG, Microstructure, Model, Social Media, Macro
+        self.alt_fields_by_cat: dict[str, list[str]] = {}
+        for f in self.valid_candidates:
+            if not self.is_price_volume(f) and not self.is_group(f):
+                self.meta = self.metadata.get(f)
+                self.cat_name = str(getattr(self.meta, "category", "") or "").upper()
+                self.c_key = re.sub(r"[^A-Z0-9]+", "_", self.cat_name).strip("_")
+                self.is_basic_fund = f.lower() in {
+                    "sales",
+                    "equity",
+                    "assets",
+                    "liabilities",
+                    "capex",
+                    "inventory",
+                    "cashflow_op",
+                    "net_income",
+                    "ebitda",
+                    "pe",
+                    "pb",
+                    "ps",
+                    "roe",
+                    "roa",
+                } or self.c_key in {"FUNDAMENTAL_BASIC"}
+                if not self.is_basic_fund:
+                    self.alt_fields_by_cat.setdefault(
+                        self.c_key or "ALTERNATIVE", []
+                    ).append(f)
+
+        # Round-robin add alternative candidates across distinct alternative categories
+        if self.alt_fields_by_cat:
+            self.cat_keys = sorted(self.alt_fields_by_cat.keys())
+            self.max_rounds = max(
+                len(flist) for flist in self.alt_fields_by_cat.values()
+            )
+            self.alt_added = 0
+            for self.round_idx in range(self.max_rounds):
+                for self.ck in self.cat_keys:
+                    flist = self.alt_fields_by_cat[self.ck]
+                    if self.round_idx < len(flist):
+                        if self.try_add(flist[self.round_idx]):
+                            self.alt_added += 1
+                        if (
+                            self.alt_added >= self.min_alt_target
+                            or len(self.selected) >= self.target_count
+                        ):
+                            break
+                if (
+                    self.alt_added >= self.min_alt_target
+                    or len(self.selected) >= self.target_count
+                ):
+                    break
+
+        # 3b. Fundamental Control Quota (up to ~25%)
+        for f in self.all_fund_fields:
+            if (
+                sum(1 for s in self.selected if self.is_fundamental(s))
+                >= self.max_fund_target
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+        # 3c. Price/Volume Quota (up to ~20%)
+        for f in self.all_pv_fields:
+            if (
+                sum(1 for s in self.selected if self.is_price_volume(s))
+                >= self.max_pv_target
+                or len(self.selected) >= self.target_count
+            ):
+                break
+            self.try_add(f)
+
+    def _score_relevance(self, name: str) -> None:
+        """Query overlap, name, category and keyword relevance (accumulates in ``self.score``)."""
+        self.score = 0.0
+        self.doc = self.documents[name]
+        self.overlap = self.query & self.doc
+        for t in self.overlap:
+            self.idf = 1.0 + math.log(
+                (len(self.documents) + 1.0) / (self.df.get(t, 0) + 1.0)
+            )
+            self.score += self.idf
+
+        # Direct name token match bonus
+        self.score += 3.0 * len(self.query & self.tokens(name))
+
+        # Target categories bonus (Decision 36 Stage 2 Thematic Routing)
+        self.cat_key = re.sub(r"[^a-z0-9]+", "_", self.cat.lower()).strip("_")
+        if self.effective_categories:
+            if self.cat_key in self.effective_categories or any(
+                ec in self.cat_key for ec in self.effective_categories
+            ):
+                self.score += 5.0
+
+            # Target keywords bonus with controlled concept/synonym expansion.
+        if self.effective_keywords:
+            self.kw_tokens: set[str] = set()
+            for keyword in self.effective_keywords:
+                self.kw_tokens.update(self.tokens(keyword))
+            self.score += 4.0 * len(self.kw_tokens & self.tokens(name))
+
+    def _score_field_quality(self, name: str) -> None:
+        """Coverage, vendor-noise penalty and canonical-matrix bonus."""
+        self.cov_val = getattr(self.meta, "coverage", None) if self.has_meta else None
+        if (
+            self.cov_val is not None
+            and name.lower() in CANONICAL_FUNDAMENTAL_FIELDS
+            and float(self.cov_val) >= 0.50
+        ):
+            self.cov_val = 0.90
+        if self.cov_val is not None:
+            self.score += 2.0 * float(self.cov_val)
+
+        self.name_lower = name.lower()
+        # Penalty (-3.0) for overly long vendor prefix, noisy footnote, or guidance fields
+        self.is_footnote_or_guidance = any(
+            term in self.name_lower
+            for term in (
+                "footnote",
+                "guidance",
+                "restatement",
+                "preliminary",
+                "unreconciled",
+                "dbplan",
+            )
+        ) or any(
+            term in self.desc.lower()
+            for term in ("footnote", "guidance", "restatement", "preliminary")
+        )
+        self.is_long_vendor = (
+            bool(
+                re.search(
+                    r"^(?:(?:anl|fn|nws|pv|opt|fnd|est|sent|mkt|mdl)[0-9]*_)+",
+                    self.name_lower,
+                )
+            )
+            and self.name_lower not in CANONICAL_FUNDAMENTAL_FIELDS
+            and len(self.name_lower) > 20
+        ) or (
+            "_detail_estimates_" in self.name_lower or "_fs_detail_" in self.name_lower
+        )
+        if self.is_footnote_or_guidance or self.is_long_vendor:
+            self.score -= 3.0
+
+        # Matrix standard bonus (+3.0) for canonical fundamental fields and clean high-coverage matrix fields
+        self.is_canonical = self.name_lower in CANONICAL_FUNDAMENTAL_FIELDS
+        self.is_high_coverage_matrix = (
+            self.cov_val is not None
+            and float(self.cov_val) >= 0.85
+            and not self.is_long_vendor
+            and not self.is_footnote_or_guidance
+        )
+        if self.is_canonical or self.is_high_coverage_matrix:
+            self.score += 3.0
+
+    def _score_horizon_and_coverage(self, name: str) -> None:
+        """Horizon/frequency alignment and the hard low-coverage exclusion."""
+        if self.target_horizon_days is not None and self.has_meta:
+            self.freq = str(getattr(self.meta, "update_frequency", "") or "").lower()
+            self.nature = str(getattr(self.meta, "nature", "") or "").lower()
+            self.is_daily = (
+                "daily" in self.freq
+                or "market_daily" in self.nature
+                or self.cat in {"PRICE VOLUME", "MODEL"}
+            )
+            self.is_quarterly = (
+                "quarterly" in self.freq
+                or "flow_quarterly" in self.nature
+                or "fundamental" in self.cat.lower()
+            )
+
+            if self.target_horizon_days <= 10:
+                # Short horizon: boost daily market/model signals, penalize static quarterly fields
+                if self.is_daily:
+                    self.score += 3.5
+                elif self.is_quarterly and not any(
+                    term in self.name_lower
+                    for term in ("revision", "surprise", "velocity", "drift")
+                ):
+                    self.score -= 2.5
+            elif self.target_horizon_days >= 30:
+                # Long horizon: boost structural fundamental quality anchors
+                if self.is_quarterly:
+                    self.score += 3.0
+
+        # ADR-131: Hard Low-Coverage Health Exclusion
+        # In WorldQuant Brain cross-sectional alphas, fields with coverage < 0.65 cause fatal NaN dropouts.
+        # Penalize with -100.0 so that keyword matching cannot overcome low coverage, unless explicitly required.
+        if (
+            self.cov_val is not None
+            and float(self.cov_val) < 0.65
+            and self.name_lower not in self.req_intent_set
+        ):
+            self.score -= 100.0
 
 
 def retrieve_semantic_fields(
