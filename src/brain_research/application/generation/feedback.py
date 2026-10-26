@@ -321,6 +321,263 @@ def build_remediation_feedback(
     return "\n".join(lines)
 
 
+class _CompactExperimentFeedback:
+    """Method-object form of `_format_compact_experiment_feedback`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        expr: str,
+        sharpe: float,
+        turnover: float,
+        fitness: float,
+        reasons: list[str],
+        sim_status: str | None,
+        error_code: str | None,
+        max_turnover: float,
+        min_turnover: float,
+        min_sharpe: float,
+        min_fitness: float,
+        is_positive: bool,
+        category: str | None,
+        returns: float | None,
+        margin: float | None,
+        drawdown: float | None,
+        long_count: int | float | None,
+        short_count: int | float | None,
+        concentration: float | None,
+        concentration_limit: float | None,
+        fields_used: list[str] | None,
+    ) -> None:
+        self.expr = expr
+        self.sharpe = sharpe
+        self.turnover = turnover
+        self.fitness = fitness
+        self.reasons = reasons
+        self.sim_status = sim_status
+        self.error_code = error_code
+        self.max_turnover = max_turnover
+        self.min_turnover = min_turnover
+        self.min_sharpe = min_sharpe
+        self.min_fitness = min_fitness
+        self.is_positive = is_positive
+        self.category = category
+        self.returns = returns
+        self.margin = margin
+        self.drawdown = drawdown
+        self.long_count = long_count
+        self.short_count = short_count
+        self.concentration = concentration
+        self.concentration_limit = concentration_limit
+        self.fields_used = fields_used
+
+    def run(self) -> str:
+        early = self._summarize_telemetry()
+        if early is not None:
+            return early
+
+        early = self._format_backend_error()
+        if early is not None:
+            return early
+
+        early = self._format_turnover_failure()
+        if early is not None:
+            return early
+
+        early = self._format_risk_failure()
+        if early is not None:
+            return early
+
+        early = self._format_threshold_failure()
+        if early is not None:
+            return early
+
+        return (
+            f"- [FAILED - Unverified ({self.metrics_summary_str})]: {self.masked_target} -> "
+            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
+        )
+
+    def _summarize_telemetry(self) -> str | None:
+        """Mask the signal and format the metrics; return the passed-line when positive."""
+        if self.fields_used:
+            self.masked_target = (
+                f"(Prior signal using fields: [{', '.join(self.fields_used[:6])}])"
+            )
+        else:
+            self.topic_desc = f"in {self.category}" if self.category else ""
+            self.masked_target = f"(Prior signal {self.topic_desc})".strip()
+
+        # Full-spectrum metrics telemetry formatting
+        self.metrics_parts = [
+            f"Sharpe: {self.sharpe:.2f}",
+            f"Fitness: {self.fitness:.2f}",
+        ]
+        if self.returns is not None:
+            self.metrics_parts.append(f"Return: {self.returns:.2%}")
+        if self.margin is not None:
+            self.margin_bps = (
+                self.margin * 10000 if abs(self.margin) < 0.1 else self.margin
+            )
+            self.metrics_parts.append(f"Margin: {self.margin_bps:.1f} bps")
+        if self.drawdown is not None:
+            self.metrics_parts.append(f"MaxDD: {self.drawdown:.1%}")
+        if self.long_count is not None and self.short_count is not None:
+            self.metrics_parts.append(
+                f"Holdings: {int(self.long_count)}L/{int(self.short_count)}S"
+            )
+        if self.concentration is not None:
+            self.conc_str = f"Concentration: {self.concentration:.1%}"
+            if self.concentration_limit is not None:
+                self.conc_str += f" (Limit: {self.concentration_limit:.1%})"
+            self.metrics_parts.append(self.conc_str)
+        self.metrics_summary_str = ", ".join(self.metrics_parts)
+
+        if self.is_positive:
+            return (
+                f"- [PASSED ({self.metrics_summary_str})]: '[Masked Formula]' -> "
+                "Diagnostic: Candidate met the active policy requirements."
+            )
+        return None
+
+    def _format_backend_error(self) -> str | None:
+        """Format simulations that failed on the backend without metrics."""
+        self.reasons_upper = [r.upper() for r in self.reasons]
+        self.reasons_combined = " ".join(self.reasons_upper)
+
+        # Some adapters retain usable metrics while marking the transport/result
+        # envelope as failed.  Prefer metric diagnostics whenever at least one
+        # metric is present; reserve the syntax/error branch for metric-less
+        # failures so policy comparisons are not discarded.
+        self.has_metric_signal = any(
+            value != 0.0 for value in (self.sharpe, self.turnover, self.fitness)
+        )
+        if (
+            self.sim_status == "FAILED" or self.error_code
+        ) and not self.has_metric_signal:
+            self.reason = self.error_code or (
+                self.reasons[0] if self.reasons else "Simulation error on backend"
+            )
+            self.reason_str = str(self.reason)
+            self.reason_lower = self.reason_str.lower()
+            if (
+                'attribute "lookback"' in self.reason_str
+                or "attribute 'lookback'" in self.reason_str
+                or (
+                    "lookback" in self.reason_lower
+                    and "positive integer" in self.reason_lower
+                )
+            ):
+                return (
+                    f"- [FAILED - Lookback Constraint ({self.metrics_summary_str})]: {self.masked_target} -> "
+                    f"Diagnostic: {LOOKBACK_POSITIVE_DIRECTIVE}"
+                )
+            if (
+                "does not support event inputs" in self.reason_lower
+                or "event inputs" in self.reason_lower
+            ):
+                return (
+                    f"- [FAILED - Event Type Mismatch ({self.metrics_summary_str})]: {self.masked_target} -> "
+                    f"Diagnostic: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
+                )
+            return (
+                f"- [FAILED - {self.reason} ({self.metrics_summary_str})]: {self.masked_target} -> "
+                "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
+            )
+        return None
+
+    def _format_turnover_failure(self) -> str | None:
+        """Format high or low turnover failures."""
+        if (
+            self.turnover > self.max_turnover
+            or "HIGH_TURNOVER" in self.reasons_combined
+            or any(
+                "TURNOVER" in r
+                for r in self.reasons_upper
+                if "HIGH" in r or "THRESHOLD" in r
+            )
+        ):
+            self.to_bound = (
+                self.max_turnover
+                if math.isinf(self.max_turnover) is False
+                else resolve_policy_thresholds().max_turnover
+            )
+            self.delta = (
+                self.turnover - self.to_bound if self.turnover > self.to_bound else 0.0
+            )
+            self.delta_str = f" by delta +{self.delta:.4f}" if self.delta > 0 else ""
+            return (
+                f"- [FAILED - High Turnover ({self.turnover:.2f}) (HIGH_TURNOVER, {self.turnover:.2f} > {self.to_bound:.2f}) (Sharpe: {self.sharpe:.2f}, Fitness: {self.fitness:.2f})]: {self.masked_target} -> "
+                f"Diagnostic: Turnover exceeded policy limit ({self.to_bound:.2f}){self.delta_str}."
+            )
+
+        if (
+            (0.0 < self.turnover <= self.min_turnover)
+            or "LOW_TURNOVER" in self.reasons_combined
+            or (
+                "THRESHOLD_FAILED:TURNOVER" in self.reasons_combined
+                and self.turnover <= self.min_turnover
+            )
+        ):
+            return (
+                f"- [FAILED - Low Turnover ({self.turnover:.2f})]: {self.masked_target} -> "
+                "Diagnostic: Observed turnover is below the active lower bound."
+            )
+        return None
+
+    def _format_risk_failure(self) -> str | None:
+        """Format sub-universe, concentration, divisor and negative-drift failures."""
+        if "SUB_UNIVERSE" in self.reasons_combined:
+            return (
+                f"- [FAILED - Sub-Universe Sharpe ({self.metrics_summary_str})]: {self.masked_target} -> "
+                "Diagnostic: Sub-universe Sharpe is below the active requirement. This check does not "
+                "establish concentration failure or identify a causal field."
+            )
+
+        if "CONCENTRATED_WEIGHT" in self.reasons_combined:
+            return (
+                f"- [FAILED - Concentrated Weight ({self.metrics_summary_str})]: {self.masked_target} -> "
+                "Diagnostic: Signal failed CONCENTRATED_WEIGHT limits. "
+                "Field sparsity is unverified, so no cause is established."
+            )
+
+        if "UNCONSTRAINED_DIVIDE" in self.reasons_combined:
+            return (
+                f"- [FAILED - Unconstrained Divisor ({self.metrics_summary_str})]: {self.masked_target} -> "
+                "Diagnostic: Ratio division operation contains raw unbounded divisor; ensure denominator is mathematically bounded against extreme leverage."
+            )
+
+        if self.sharpe <= -0.50:
+            return (
+                f"- [FAILED - Severe Negative Return Drift (Sharpe: {self.sharpe:.2f})]: {self.masked_target} -> "
+                "Diagnostic: The signal generated persistent inverse cross-sectional returns with significant negative drift."
+            )
+        return None
+
+    def _format_threshold_failure(self) -> str | None:
+        """Format Sharpe, fitness and first-reason failures."""
+        if self.sharpe < self.min_sharpe or "LOW_SHARPE" in self.reasons_combined:
+            self.telemetry_suffix = (
+                f" ({self.metrics_summary_str})" if self.returns is not None else ""
+            )
+            return (
+                f"- [FAILED - Low Sharpe ({self.sharpe:.2f})]{self.telemetry_suffix}: {self.masked_target} -> "
+                "Diagnostic: Observed Sharpe is below the active policy requirement."
+            )
+
+        if self.fitness < self.min_fitness or "LOW_FITNESS" in self.reasons_combined:
+            return (
+                f"- [FAILED - Low Fitness ({self.metrics_summary_str})]: {self.masked_target} -> "
+                "Diagnostic: Observed fitness is below the active policy threshold."
+            )
+
+        if self.reasons:
+            self.reason = self.reasons[0]
+            return (
+                f"- [FAILED - {self.reason} ({self.metrics_summary_str})]: {self.masked_target} -> "
+                "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
+            )
+        return None
+
+
 def _format_compact_experiment_feedback(
     expr: str,
     sharpe: float,
@@ -346,153 +603,278 @@ def _format_compact_experiment_feedback(
     fields_used: list[str] | None = None,
 ) -> str:
     """Format a single experiment into a concise directive with full-spectrum telemetry (ADR-174 & ADR-177)."""
-    if fields_used:
-        masked_target = f"(Prior signal using fields: [{', '.join(fields_used[:6])}])"
-    else:
-        topic_desc = f"in {category}" if category else ""
-        masked_target = f"(Prior signal {topic_desc})".strip()
+    return _CompactExperimentFeedback(
+        expr=expr,
+        sharpe=sharpe,
+        turnover=turnover,
+        fitness=fitness,
+        reasons=reasons,
+        sim_status=sim_status,
+        error_code=error_code,
+        max_turnover=max_turnover,
+        min_turnover=min_turnover,
+        min_sharpe=min_sharpe,
+        min_fitness=min_fitness,
+        is_positive=is_positive,
+        category=category,
+        returns=returns,
+        margin=margin,
+        drawdown=drawdown,
+        long_count=long_count,
+        short_count=short_count,
+        concentration=concentration,
+        concentration_limit=concentration_limit,
+        fields_used=fields_used,
+    ).run()
 
-    # Full-spectrum metrics telemetry formatting
-    metrics_parts = [f"Sharpe: {sharpe:.2f}", f"Fitness: {fitness:.2f}"]
-    if returns is not None:
-        metrics_parts.append(f"Return: {returns:.2%}")
-    if margin is not None:
-        margin_bps = margin * 10000 if abs(margin) < 0.1 else margin
-        metrics_parts.append(f"Margin: {margin_bps:.1f} bps")
-    if drawdown is not None:
-        metrics_parts.append(f"MaxDD: {drawdown:.1%}")
-    if long_count is not None and short_count is not None:
-        metrics_parts.append(f"Holdings: {int(long_count)}L/{int(short_count)}S")
-    if concentration is not None:
-        conc_str = f"Concentration: {concentration:.1%}"
-        if concentration_limit is not None:
-            conc_str += f" (Limit: {concentration_limit:.1%})"
-        metrics_parts.append(conc_str)
-    metrics_summary_str = ", ".join(metrics_parts)
 
-    if is_positive:
-        return (
-            f"- [PASSED ({metrics_summary_str})]: '[Masked Formula]' -> "
-            "Diagnostic: Candidate met the active policy requirements."
-        )
+class _PriorFeedbackBuild:
+    """Method-object form of `_build_prior_feedback`: locals become attributes, phases become methods."""
 
-    reasons_upper = [r.upper() for r in reasons]
-    reasons_combined = " ".join(reasons_upper)
+    def __init__(
+        self,
+        prior_experiments: list[CandidateExperiment] | list[Any] | None,
+        policy: Any | None,
+        relevant_items: list[RelevantMemoryItem] | None,
+        current_hypothesis: str | None,
+        target_fields: list[str] | None,
+        category: str | None,
+        memory: Any | None,
+        catalog_version: str | None,
+        settings: dict[str, str] | None,
+        regime: str | None,
+    ) -> None:
+        self.prior_experiments = prior_experiments
+        self.policy = policy
+        self.relevant_items = relevant_items
+        self.current_hypothesis = current_hypothesis
+        self.target_fields = target_fields
+        self.category = category
+        self.memory = memory
+        self.catalog_version = catalog_version
+        self.settings = settings
+        self.regime = regime
 
-    # Some adapters retain usable metrics while marking the transport/result
-    # envelope as failed.  Prefer metric diagnostics whenever at least one
-    # metric is present; reserve the syntax/error branch for metric-less
-    # failures so policy comparisons are not discarded.
-    has_metric_signal = any(value != 0.0 for value in (sharpe, turnover, fitness))
-    if (sim_status == "FAILED" or error_code) and not has_metric_signal:
-        reason = error_code or (
-            reasons[0] if reasons else "Simulation error on backend"
-        )
-        reason_str = str(reason)
-        reason_lower = reason_str.lower()
-        if (
-            'attribute "lookback"' in reason_str
-            or "attribute 'lookback'" in reason_str
-            or ("lookback" in reason_lower and "positive integer" in reason_lower)
+    def run(self) -> str:
+        self._resolve_thresholds()
+
+        self._select_memory_items()
+
+        self.formatted_lines: list[str] = []
+        self.seen_fingerprints: set[str] = set()
+
+        if self.items_to_format:
+            for self.item in self.items_to_format:
+                if len(self.formatted_lines) >= 2:
+                    break
+                self.expr = getattr(self.item, "expression", "").strip()
+                if not self.expr:
+                    continue
+
+                # AST deduplication key: normalized whitespace + lower
+                self.fp = re.sub(r"\s+", "", self.expr.lower())
+                if (
+                    self.fp in self.seen_fingerprints
+                    or self.expr in self.seen_fingerprints
+                ):
+                    continue
+                self.seen_fingerprints.add(self.fp)
+                self.seen_fingerprints.add(self.expr)
+
+                self.line = _format_compact_experiment_feedback(
+                    expr=self.expr,
+                    sharpe=getattr(self.item, "sharpe", 0.0),
+                    turnover=getattr(self.item, "turnover", 0.0),
+                    fitness=getattr(self.item, "fitness", 0.0),
+                    reasons=getattr(self.item, "rejection_reasons", []) or [],
+                    sim_status=getattr(self.item, "sim_status", None),
+                    error_code=getattr(self.item, "error_code", None),
+                    max_turnover=self.max_turnover,
+                    min_turnover=self.min_turnover,
+                    min_sharpe=self.min_sharpe,
+                    min_fitness=self.min_fitness,
+                    is_positive=getattr(self.item, "is_positive", False),
+                )
+                self.formatted_lines.append(self.line)
+        elif self.prior_experiments:
+            for self.exp in reversed(self.prior_experiments):
+                if self._format_prior_experiment():
+                    break
+
+        if not self.formatted_lines:
+            return ""
+
+        self.header = "Prior Simulation Telemetry - Relevant Historical Experiments for this Signal Category:"
+        return "\n".join([self.header, *self.formatted_lines])
+
+    def _resolve_thresholds(self) -> None:
+        """Resolve policy thresholds from the policy or the settings mapping."""
+        self.max_turnover = float("inf")
+        self.min_turnover = float("-inf")
+        self.min_sharpe = float("-inf")
+        self.min_fitness = float("-inf")
+        if self.policy is not None:
+            # Optional policy thresholds may be explicitly unset; retain safe defaults.
+            self.threshold_values = {
+                "max_turnover": self.max_turnover,
+                "min_turnover": self.min_turnover,
+                "min_sharpe": self.min_sharpe,
+                "min_fitness": self.min_fitness,
+            }
+            for self.attr, self.default in self.threshold_values.items():
+                self.value = getattr(self.policy, self.attr, None)
+                if self.value is not None:
+                    try:
+                        self.threshold_values[self.attr] = float(self.value)
+                    except TypeError, ValueError:
+                        pass
+            self.max_turnover = self.threshold_values["max_turnover"]
+            self.min_turnover = self.threshold_values["min_turnover"]
+            self.min_sharpe = self.threshold_values["min_sharpe"]
+            self.min_fitness = self.threshold_values["min_fitness"]
+        elif self.settings is not None and isinstance(self.settings, dict):
+            if "evaluation_max_turnover" in self.settings:
+                try:
+                    self.max_turnover = float(self.settings["evaluation_max_turnover"])
+                except Exception:
+                    logger.debug(
+                        "Suppressed exception in _build_prior_feedback()", exc_info=True
+                    )
+                    pass
+            if "evaluation_min_sharpe" in self.settings:
+                try:
+                    self.min_sharpe = float(self.settings["evaluation_min_sharpe"])
+                except Exception:
+                    logger.debug(
+                        "Suppressed exception in _build_prior_feedback()", exc_info=True
+                    )
+                    pass
+            if "evaluation_min_fitness" in self.settings:
+                try:
+                    self.min_fitness = float(self.settings["evaluation_min_fitness"])
+                except Exception:
+                    logger.debug(
+                        "Suppressed exception in _build_prior_feedback()", exc_info=True
+                    )
+                    pass
+
+    def _select_memory_items(self) -> None:
+        """Select relevant memory items, preferring explicit prior experiments."""
+        self.items_to_format: list[RelevantMemoryItem] = []
+
+        # Current-run experiments are authoritative.  Do not let a semantically
+        # similar item from persisted memory hide the metrics produced by the
+        # simulation that just completed.  Memory remains the fallback for a new
+        # run with no local experiment history.
+        if self.prior_experiments:
+            self.items_to_format = []
+        elif self.relevant_items is not None and len(self.relevant_items) > 0:
+            self.items_to_format = list(self.relevant_items)
+        elif self.memory is not None and hasattr(
+            self.memory, "query_relevant_feedback"
         ):
-            return (
-                f"- [FAILED - Lookback Constraint ({metrics_summary_str})]: {masked_target} -> "
-                f"Diagnostic: {LOOKBACK_POSITIVE_DIRECTIVE}"
+            try:
+                self.items_to_format = self.memory.query_relevant_feedback(
+                    current_hypothesis=self.current_hypothesis or "",
+                    target_fields=self.target_fields or [],
+                    category=self.category or "",
+                    top_k=2,
+                    catalog_version=self.catalog_version,
+                    settings=self.settings,
+                    regime=self.regime,
+                )
+            except Exception:
+                self.items_to_format = []
+
+    def _format_prior_experiment(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        if len(self.formatted_lines) >= 2:
+            return True
+        self.expr, self.sim, self.eval_dec, self.reasons = _extract_experiment_details(
+            self.exp
+        )
+        if not self.expr:
+            return False
+        self.expr = self.expr.strip()
+        self.fp = re.sub(r"\s+", "", self.expr.lower())
+        if self.fp in self.seen_fingerprints or self.expr in self.seen_fingerprints:
+            return False
+        self.seen_fingerprints.add(self.fp)
+        self.seen_fingerprints.add(self.expr)
+
+        self.sim_status = None
+        self.error_code = None
+        self.sharpe = 0.0
+        self.turnover = 0.0
+        self.fitness = 0.0
+        if self.sim is not None:
+            self.status_val = getattr(self.sim, "status", None)
+            self.sim_status = (
+                getattr(self.status_val, "value", str(self.status_val))
+                if self.status_val is not None
+                else None
             )
-        if (
-            "does not support event inputs" in reason_lower
-            or "event inputs" in reason_lower
-        ):
-            return (
-                f"- [FAILED - Event Type Mismatch ({metrics_summary_str})]: {masked_target} -> "
-                f"Diagnostic: {EVENT_TYPE_BACKFILL_DIRECTIVE}"
+            self.error_code = getattr(self.sim, "error_code", None)
+            self.metrics = getattr(self.sim, "metrics", {}) or {}
+            self.sharpe = self.metrics.get("sharpe", 0.0)
+            self.turnover = self.metrics.get("turnover", 0.0)
+            self.fitness = self.metrics.get("fitness", 0.0)
+            self.returns = self.metrics.get(
+                "returns", self.metrics.get("annualized_return")
             )
-        return (
-            f"- [FAILED - {reason} ({metrics_summary_str})]: {masked_target} -> "
-            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
+            self.margin = self.metrics.get("margin")
+            self.drawdown = self.metrics.get(
+                "drawdown", self.metrics.get("max_drawdown")
+            )
+            self.long_count = self.metrics.get(
+                "longCount", self.metrics.get("long_count")
+            )
+            self.short_count = self.metrics.get(
+                "shortCount", self.metrics.get("short_count")
+            )
+        else:
+            self.returns = None
+            self.margin = None
+            self.drawdown = None
+            self.long_count = None
+            self.short_count = None
+
+        self.eval_passed = (
+            getattr(self.eval_dec, "passed", False)
+            if self.eval_dec is not None
+            else (self.sim_status == "SUCCEEDED" and not self.reasons)
+        )
+        self.is_positive = (
+            self.eval_passed
+            and self.sim_status == "SUCCEEDED"
+            and not self.reasons
+            and self.sharpe >= self.min_sharpe
+            and self.fitness >= self.min_fitness
         )
 
-    if (
-        turnover > max_turnover
-        or "HIGH_TURNOVER" in reasons_combined
-        or any(
-            "TURNOVER" in r for r in reasons_upper if "HIGH" in r or "THRESHOLD" in r
+        self.fields_used = extract_expression_field_tokens(self.expr)
+        self.line = _format_compact_experiment_feedback(
+            expr=self.expr,
+            sharpe=self.sharpe,
+            turnover=self.turnover,
+            fitness=self.fitness,
+            reasons=self.reasons or [],
+            sim_status=self.sim_status,
+            error_code=self.error_code,
+            max_turnover=self.max_turnover,
+            min_turnover=self.min_turnover,
+            min_sharpe=self.min_sharpe,
+            min_fitness=self.min_fitness,
+            is_positive=self.is_positive,
+            returns=float(self.returns) if self.returns is not None else None,
+            margin=float(self.margin) if self.margin is not None else None,
+            drawdown=float(self.drawdown) if self.drawdown is not None else None,
+            long_count=self.long_count,
+            short_count=self.short_count,
+            fields_used=self.fields_used if self.fields_used else None,
         )
-    ):
-        to_bound = (
-            max_turnover
-            if math.isinf(max_turnover) is False
-            else resolve_policy_thresholds().max_turnover
-        )
-        delta = turnover - to_bound if turnover > to_bound else 0.0
-        delta_str = f" by delta +{delta:.4f}" if delta > 0 else ""
-        return (
-            f"- [FAILED - High Turnover ({turnover:.2f}) (HIGH_TURNOVER, {turnover:.2f} > {to_bound:.2f}) (Sharpe: {sharpe:.2f}, Fitness: {fitness:.2f})]: {masked_target} -> "
-            f"Diagnostic: Turnover exceeded policy limit ({to_bound:.2f}){delta_str}."
-        )
-
-    if (
-        (0.0 < turnover <= min_turnover)
-        or "LOW_TURNOVER" in reasons_combined
-        or (
-            "THRESHOLD_FAILED:TURNOVER" in reasons_combined and turnover <= min_turnover
-        )
-    ):
-        return (
-            f"- [FAILED - Low Turnover ({turnover:.2f})]: {masked_target} -> "
-            "Diagnostic: Observed turnover is below the active lower bound."
-        )
-
-    if "SUB_UNIVERSE" in reasons_combined:
-        return (
-            f"- [FAILED - Sub-Universe Sharpe ({metrics_summary_str})]: {masked_target} -> "
-            "Diagnostic: Sub-universe Sharpe is below the active requirement. This check does not "
-            "establish concentration failure or identify a causal field."
-        )
-
-    if "CONCENTRATED_WEIGHT" in reasons_combined:
-        return (
-            f"- [FAILED - Concentrated Weight ({metrics_summary_str})]: {masked_target} -> "
-            "Diagnostic: Signal failed CONCENTRATED_WEIGHT limits. "
-            "Field sparsity is unverified, so no cause is established."
-        )
-
-    if "UNCONSTRAINED_DIVIDE" in reasons_combined:
-        return (
-            f"- [FAILED - Unconstrained Divisor ({metrics_summary_str})]: {masked_target} -> "
-            "Diagnostic: Ratio division operation contains raw unbounded divisor; ensure denominator is mathematically bounded against extreme leverage."
-        )
-
-    if sharpe <= -0.50:
-        return (
-            f"- [FAILED - Severe Negative Return Drift (Sharpe: {sharpe:.2f})]: {masked_target} -> "
-            "Diagnostic: The signal generated persistent inverse cross-sectional returns with significant negative drift."
-        )
-
-    if sharpe < min_sharpe or "LOW_SHARPE" in reasons_combined:
-        telemetry_suffix = f" ({metrics_summary_str})" if returns is not None else ""
-        return (
-            f"- [FAILED - Low Sharpe ({sharpe:.2f})]{telemetry_suffix}: {masked_target} -> "
-            "Diagnostic: Observed Sharpe is below the active policy requirement."
-        )
-
-    if fitness < min_fitness or "LOW_FITNESS" in reasons_combined:
-        return (
-            f"- [FAILED - Low Fitness ({metrics_summary_str})]: {masked_target} -> "
-            "Diagnostic: Observed fitness is below the active policy threshold."
-        )
-
-    if reasons:
-        reason = reasons[0]
-        return (
-            f"- [FAILED - {reason} ({metrics_summary_str})]: {masked_target} -> "
-            "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
-        )
-
-    return (
-        f"- [FAILED - Unverified ({metrics_summary_str})]: {masked_target} -> "
-        "Diagnostic: Review catalog-defined syntax, arity, units, and field compatibility."
-    )
+        self.formatted_lines.append(self.line)
+        return False
 
 
 def _build_prior_feedback(
@@ -513,197 +895,18 @@ def _build_prior_feedback(
     Deduplicates identical expressions/AST fingerprints, limits output to at most 2 items,
     and formats each item as a single concise line (<= 450 characters total budget).
     """
-    # Dynamic policy threshold resolution
-    max_turnover = float("inf")
-    min_turnover = float("-inf")
-    min_sharpe = float("-inf")
-    min_fitness = float("-inf")
-    if policy is not None:
-        # Optional policy thresholds may be explicitly unset; retain safe defaults.
-        threshold_values = {
-            "max_turnover": max_turnover,
-            "min_turnover": min_turnover,
-            "min_sharpe": min_sharpe,
-            "min_fitness": min_fitness,
-        }
-        for attr, default in threshold_values.items():
-            value = getattr(policy, attr, None)
-            if value is not None:
-                try:
-                    threshold_values[attr] = float(value)
-                except TypeError, ValueError:
-                    pass
-        max_turnover = threshold_values["max_turnover"]
-        min_turnover = threshold_values["min_turnover"]
-        min_sharpe = threshold_values["min_sharpe"]
-        min_fitness = threshold_values["min_fitness"]
-    elif settings is not None and isinstance(settings, dict):
-        if "evaluation_max_turnover" in settings:
-            try:
-                max_turnover = float(settings["evaluation_max_turnover"])
-            except Exception:
-                logger.debug(
-                    "Suppressed exception in _build_prior_feedback()", exc_info=True
-                )
-                pass
-        if "evaluation_min_sharpe" in settings:
-            try:
-                min_sharpe = float(settings["evaluation_min_sharpe"])
-            except Exception:
-                logger.debug(
-                    "Suppressed exception in _build_prior_feedback()", exc_info=True
-                )
-                pass
-        if "evaluation_min_fitness" in settings:
-            try:
-                min_fitness = float(settings["evaluation_min_fitness"])
-            except Exception:
-                logger.debug(
-                    "Suppressed exception in _build_prior_feedback()", exc_info=True
-                )
-                pass
-
-    items_to_format: list[RelevantMemoryItem] = []
-
-    # Current-run experiments are authoritative.  Do not let a semantically
-    # similar item from persisted memory hide the metrics produced by the
-    # simulation that just completed.  Memory remains the fallback for a new
-    # run with no local experiment history.
-    if prior_experiments:
-        items_to_format = []
-    elif relevant_items is not None and len(relevant_items) > 0:
-        items_to_format = list(relevant_items)
-    elif memory is not None and hasattr(memory, "query_relevant_feedback"):
-        try:
-            items_to_format = memory.query_relevant_feedback(
-                current_hypothesis=current_hypothesis or "",
-                target_fields=target_fields or [],
-                category=category or "",
-                top_k=2,
-                catalog_version=catalog_version,
-                settings=settings,
-                regime=regime,
-            )
-        except Exception:
-            items_to_format = []
-
-    formatted_lines: list[str] = []
-    seen_fingerprints: set[str] = set()
-
-    if items_to_format:
-        for item in items_to_format:
-            if len(formatted_lines) >= 2:
-                break
-            expr = getattr(item, "expression", "").strip()
-            if not expr:
-                continue
-
-            # AST deduplication key: normalized whitespace + lower
-            fp = re.sub(r"\s+", "", expr.lower())
-            if fp in seen_fingerprints or expr in seen_fingerprints:
-                continue
-            seen_fingerprints.add(fp)
-            seen_fingerprints.add(expr)
-
-            line = _format_compact_experiment_feedback(
-                expr=expr,
-                sharpe=getattr(item, "sharpe", 0.0),
-                turnover=getattr(item, "turnover", 0.0),
-                fitness=getattr(item, "fitness", 0.0),
-                reasons=getattr(item, "rejection_reasons", []) or [],
-                sim_status=getattr(item, "sim_status", None),
-                error_code=getattr(item, "error_code", None),
-                max_turnover=max_turnover,
-                min_turnover=min_turnover,
-                min_sharpe=min_sharpe,
-                min_fitness=min_fitness,
-                is_positive=getattr(item, "is_positive", False),
-            )
-            formatted_lines.append(line)
-    elif prior_experiments:
-        for exp in reversed(prior_experiments):
-            if len(formatted_lines) >= 2:
-                break
-            expr, sim, eval_dec, reasons = _extract_experiment_details(exp)
-            if not expr:
-                continue
-            expr = expr.strip()
-            fp = re.sub(r"\s+", "", expr.lower())
-            if fp in seen_fingerprints or expr in seen_fingerprints:
-                continue
-            seen_fingerprints.add(fp)
-            seen_fingerprints.add(expr)
-
-            sim_status = None
-            error_code = None
-            sharpe = 0.0
-            turnover = 0.0
-            fitness = 0.0
-            if sim is not None:
-                status_val = getattr(sim, "status", None)
-                sim_status = (
-                    getattr(status_val, "value", str(status_val))
-                    if status_val is not None
-                    else None
-                )
-                error_code = getattr(sim, "error_code", None)
-                metrics = getattr(sim, "metrics", {}) or {}
-                sharpe = metrics.get("sharpe", 0.0)
-                turnover = metrics.get("turnover", 0.0)
-                fitness = metrics.get("fitness", 0.0)
-                returns = metrics.get("returns", metrics.get("annualized_return"))
-                margin = metrics.get("margin")
-                drawdown = metrics.get("drawdown", metrics.get("max_drawdown"))
-                long_count = metrics.get("longCount", metrics.get("long_count"))
-                short_count = metrics.get("shortCount", metrics.get("short_count"))
-            else:
-                returns = None
-                margin = None
-                drawdown = None
-                long_count = None
-                short_count = None
-
-            eval_passed = (
-                getattr(eval_dec, "passed", False)
-                if eval_dec is not None
-                else (sim_status == "SUCCEEDED" and not reasons)
-            )
-            is_positive = (
-                eval_passed
-                and sim_status == "SUCCEEDED"
-                and not reasons
-                and sharpe >= min_sharpe
-                and fitness >= min_fitness
-            )
-
-            fields_used = extract_expression_field_tokens(expr)
-            line = _format_compact_experiment_feedback(
-                expr=expr,
-                sharpe=sharpe,
-                turnover=turnover,
-                fitness=fitness,
-                reasons=reasons or [],
-                sim_status=sim_status,
-                error_code=error_code,
-                max_turnover=max_turnover,
-                min_turnover=min_turnover,
-                min_sharpe=min_sharpe,
-                min_fitness=min_fitness,
-                is_positive=is_positive,
-                returns=float(returns) if returns is not None else None,
-                margin=float(margin) if margin is not None else None,
-                drawdown=float(drawdown) if drawdown is not None else None,
-                long_count=long_count,
-                short_count=short_count,
-                fields_used=fields_used if fields_used else None,
-            )
-            formatted_lines.append(line)
-
-    if not formatted_lines:
-        return ""
-
-    header = "Prior Simulation Telemetry - Relevant Historical Experiments for this Signal Category:"
-    return "\n".join([header, *formatted_lines])
+    return _PriorFeedbackBuild(
+        prior_experiments=prior_experiments,
+        policy=policy,
+        relevant_items=relevant_items,
+        current_hypothesis=current_hypothesis,
+        target_fields=target_fields,
+        category=category,
+        memory=memory,
+        catalog_version=catalog_version,
+        settings=settings,
+        regime=regime,
+    ).run()
 
 
 # ============================================================================
