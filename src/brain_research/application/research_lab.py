@@ -443,6 +443,256 @@ def _independence_score(
     return round(min(distances), 3)
 
 
+class _LabRun:
+    """Method-object form of `ResearchLab.run`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "ResearchLab") -> None:
+        self.owner = owner
+
+    def run(
+        self,
+        *,
+        topic: str,
+        turns: int = 5,
+        run_id: str | None = None,
+        source_uris: Sequence[str] | None = None,
+        start_index: int = 0,
+        report_path: str | Path | None = None,
+    ) -> ResearchLabRun:
+        self.topic = topic
+        self.turns = turns
+        self.run_id = run_id
+        self.source_uris = source_uris
+        self.start_index = start_index
+        self.report_path = report_path
+        self._validate_request()
+
+        for self.turn_index in range(1, self.turns + 1):
+            self._run_turn()
+
+        self._find_duplicate_pairs()
+        self._persist_report()
+        return self.report
+
+    def _validate_request(self) -> None:
+        """Validate the turn count and require unique canonical source URIs."""
+        if self.turns < 1 or self.turns > 20:
+            raise ValueError("turns must be between 1 and 20")
+        self.run_identifier = self.run_id or f"lab-{uuid4().hex[:12]}"
+        self.uris = list(
+            self.source_uris
+            or build_lab_source_uris(self.turns, start_index=self.start_index)
+        )
+        if len(self.uris) < self.turns:
+            raise ValueError(f"at least {self.turns} source URIs are required")
+        self.canonical_uris = [
+            f"{urlparse(uri).scheme.lower()}://{(urlparse(uri).hostname or '').lower()}{urlparse(uri).path}?{urlparse(uri).query}"
+            for uri in self.uris[: self.turns]
+        ]
+        if len(set(self.canonical_uris)) != self.turns:
+            raise ValueError("source URIs must be unique per research turn")
+
+        self.started_at = datetime.now(timezone.utc)
+        self.admitted: list[ResearchTurn] = []
+        self.prior_expressions: list[str] = []
+        self.source_hashes: set[str] = set()
+        self.expression_signatures: set[str] = set()
+        self.source_fetch_count = 0
+
+    def _find_duplicate_pairs(self) -> None:
+        """Find admitted turns that share a mechanism signature."""
+        self.duplicate_pairs: list[NoveltyConflict] = []
+        for self.index, turn in enumerate(self.admitted):
+            for self.prior in self.admitted[: self.index]:
+                if turn.mechanism_signature == self.prior.mechanism_signature:
+                    self.duplicate_pairs.append(
+                        NoveltyConflict(
+                            prior_turn_id=self.prior.turn_id,
+                            prior_title=self.prior.title,
+                            concept_overlap=1.0,
+                            intent_overlap=_jaccard(
+                                _tokens(*turn.required_intents),
+                                _tokens(*self.prior.required_intents),
+                            ),
+                            reason="identical admitted mechanism signature",
+                        )
+                    )
+
+    def _persist_report(self) -> None:
+        """Build the run report, persist it and attach its artifact reference."""
+        self.report = ResearchLabRun(
+            run_id=self.run_identifier,
+            topic=self.topic,
+            target_region=self.owner.target_region,
+            target_universe=self.owner.target_universe,
+            requested_turns=self.turns,
+            started_at=self.started_at,
+            completed_at=datetime.now(timezone.utc),
+            turns=self.admitted,
+            independent=(
+                len(self.admitted) == self.turns
+                and not self.duplicate_pairs
+                and all(turn.independent_of_prior for turn in self.admitted)
+            ),
+            duplicate_pairs=self.duplicate_pairs,
+            unique_source_count=len(self.source_hashes),
+            unique_mechanism_count=len(
+                {turn.mechanism_signature for turn in self.admitted}
+            ),
+            unique_expression_count=len(self.expression_signatures),
+            source_fetch_count=self.source_fetch_count,
+            llm_model=self.owner.model_name,
+            llm_usage=dict(getattr(self.owner.client, "total_usage", {}) or {}),
+            catalog_version=self.owner.catalog.catalog_version,
+        )
+        self.payload = self.report.model_dump(mode="json")
+        if self.report_path is None:
+            self.report_path = (
+                Path("data") / "research_lab_runs" / f"{self.run_identifier}.json"
+            )
+        self.destination = Path(self.report_path)
+        self.destination.parent.mkdir(parents=True, exist_ok=True)
+        self.destination.write_text(
+            json.dumps(self.payload, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        self.artifact_ref = self.owner.artifact_store.put_json(self.payload)
+        self.report = self.report.model_copy(
+            update={
+                "report_path": str(self.destination),
+                "artifact_ref": self.artifact_ref,
+            }
+        )
+        self.destination.write_text(
+            json.dumps(self.report.model_dump(mode="json"), indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+
+    def _fetch_and_propose(self) -> None:
+        """Fetch the lane's source, then generate a non-conflicting proposal."""
+        self.lane = _LANES[(self.start_index + self.turn_index - 1) % len(_LANES)]
+        self.artifact, self.packet = self.owner._fetch_packet(
+            run_id=self.run_identifier,
+            turn_index=self.turn_index,
+            topic=self.topic,
+            uri=self.uris[self.turn_index - 1],
+        )
+        self.source_fetch_count += 1
+        if self.artifact.sha256 in self.source_hashes:
+            raise RuntimeError(f"source artifact repeated at turn {self.turn_index}")
+        self.source_hashes.add(self.artifact.sha256)
+        self.dossier = self.owner._build_dossier(self.packet)
+        self.proposal, self.attempts, self.citation_repaired = (
+            self.owner._generate_proposal(
+                topic=self.topic,
+                lane=self.lane,
+                dossier=self.dossier,
+                admitted=self.admitted,
+            )
+        )
+        self.conflicts = _proposal_conflicts(self.proposal, self.admitted)
+        if self.conflicts:
+            raise RuntimeError(
+                "novelty admission race: proposal conflicts after generation"
+            )
+
+    def _build_card_and_expressions(self) -> None:
+        """Build the hypothesis card and generate expressions with their signatures."""
+        self.hypothesis, self.card, self.source_result, self.intent_map = (
+            self.owner._build_card(
+                run_id=self.run_identifier,
+                turn_index=self.turn_index,
+                topic=self.topic,
+                proposal=self.proposal,
+                packet=self.packet,
+            )
+        )
+        (
+            self.candidates,
+            self.coverages,
+            self.expression_status,
+            self.generation_usage,
+        ) = self.owner._generate_expression_probes(
+            packet=self.packet,
+            hypothesis=self.hypothesis,
+            card=self.card,
+            intent_map=self.intent_map,
+            prior_expressions=self.prior_expressions,
+        )
+        self.current_exprs: list[str] = []
+        self.current_expr_sigs: list[str] = []
+        for self.candidate in self.candidates:
+            self.signature = semantic_signature(
+                self.candidate.expression, catalog=self.owner.catalog
+            )
+            if self.signature not in self.expression_signatures:
+                self.expression_signatures.add(self.signature)
+                self.current_exprs.append(self.candidate.expression)
+                self.current_expr_sigs.append(self.signature)
+        self.prior_expressions.extend(self.current_exprs)
+        self.independence_score = _independence_score(self.proposal, self.admitted)
+        self.mechanism_signature = _proposal_signature(self.proposal)
+        self.intent_signature = _hash_payload(
+            sorted(_tokens(*self.proposal.required_intents))
+        )
+        self.selected_fields = [
+            field
+            for binding in self.intent_map.bindings
+            for field in binding.selected_fields
+            if field
+        ]
+
+    def _run_turn(self) -> None:
+        """Run one independent research turn."""
+        self._fetch_and_propose()
+        self._build_card_and_expressions()
+        turn = ResearchTurn(
+            run_id=self.run_identifier,
+            turn_id=f"{self.run_identifier}-turn-{self.turn_index}",
+            turn_index=self.turn_index,
+            lane=self.lane,
+            topic=self.topic,
+            packet_id=self.packet.packet_id,
+            source_id=self.artifact.source_id,
+            source_uri=self.artifact.uri,
+            source_sha256=self.artifact.sha256,
+            source_tier=self.artifact.tier,
+            source_retrieved_at=self.artifact.retrieved_at,
+            claim_ids=list(self.card.supporting_claim_ids),
+            title=self.proposal.title,
+            statement=self.proposal.statement,
+            mechanism=self.proposal.mechanism,
+            expected_direction=_normalize_direction(self.proposal.expected_direction),
+            holding_horizon_days=self.proposal.holding_horizon_days,
+            required_intents=list(self.proposal.required_intents),
+            target_categories=list(self.proposal.target_categories),
+            target_intents=list(self.proposal.required_intents),
+            testable_predictions=list(self.proposal.testable_predictions),
+            falsifiers=list(self.proposal.falsifiers),
+            novelty_axis=self.proposal.novelty_axis,
+            assumptions=list(self.proposal.assumptions),
+            mechanism_signature=self.mechanism_signature,
+            intent_signature=self.intent_signature,
+            independence_score=self.independence_score,
+            independent_of_prior=not self.conflicts and self.independence_score >= 0.28,
+            novelty_conflicts=self.conflicts,
+            card_hash=self.card.card_hash,
+            transferability_status=self.source_result.status.value,
+            transferability_reason=self.source_result.reason,
+            field_map_status=self.intent_map.status.value,
+            selected_fields=self.selected_fields,
+            field_map=self.intent_map.model_dump(mode="json"),
+            expressions=self.current_exprs,
+            expression_signatures=self.current_expr_sigs,
+            expression_coverage=self.coverages,
+            expression_status=self.expression_status,
+            generation_usage=self.generation_usage,
+            citation_repaired=self.citation_repaired,
+            llm_model=self.owner.model_name,
+            proposal_attempts=self.attempts,
+        )
+        self.admitted.append(turn)
+
+
 class ResearchLab:
     """Run opportunity-led research turns with hard novelty admission."""
 
@@ -850,194 +1100,14 @@ class ResearchLab:
         report_path: str | Path | None = None,
     ) -> ResearchLabRun:
         """Run independent research turns and persist a tamper-evident report."""
-
-        if turns < 1 or turns > 20:
-            raise ValueError("turns must be between 1 and 20")
-        run_identifier = run_id or f"lab-{uuid4().hex[:12]}"
-        uris = list(
-            source_uris or build_lab_source_uris(turns, start_index=start_index)
-        )
-        if len(uris) < turns:
-            raise ValueError(f"at least {turns} source URIs are required")
-        canonical_uris = [
-            f"{urlparse(uri).scheme.lower()}://{(urlparse(uri).hostname or '').lower()}{urlparse(uri).path}?{urlparse(uri).query}"
-            for uri in uris[:turns]
-        ]
-        if len(set(canonical_uris)) != turns:
-            raise ValueError("source URIs must be unique per research turn")
-
-        started_at = datetime.now(timezone.utc)
-        admitted: list[ResearchTurn] = []
-        prior_expressions: list[str] = []
-        source_hashes: set[str] = set()
-        expression_signatures: set[str] = set()
-        source_fetch_count = 0
-
-        for turn_index in range(1, turns + 1):
-            lane = _LANES[(start_index + turn_index - 1) % len(_LANES)]
-            artifact, packet = self._fetch_packet(
-                run_id=run_identifier,
-                turn_index=turn_index,
-                topic=topic,
-                uri=uris[turn_index - 1],
-            )
-            source_fetch_count += 1
-            if artifact.sha256 in source_hashes:
-                raise RuntimeError(f"source artifact repeated at turn {turn_index}")
-            source_hashes.add(artifact.sha256)
-            dossier = self._build_dossier(packet)
-            proposal, attempts, citation_repaired = self._generate_proposal(
-                topic=topic,
-                lane=lane,
-                dossier=dossier,
-                admitted=admitted,
-            )
-            conflicts = _proposal_conflicts(proposal, admitted)
-            if conflicts:
-                raise RuntimeError(
-                    "novelty admission race: proposal conflicts after generation"
-                )
-            hypothesis, card, source_result, intent_map = self._build_card(
-                run_id=run_identifier,
-                turn_index=turn_index,
-                topic=topic,
-                proposal=proposal,
-                packet=packet,
-            )
-            candidates, coverages, expression_status, generation_usage = (
-                self._generate_expression_probes(
-                    packet=packet,
-                    hypothesis=hypothesis,
-                    card=card,
-                    intent_map=intent_map,
-                    prior_expressions=prior_expressions,
-                )
-            )
-            current_exprs: list[str] = []
-            current_expr_sigs: list[str] = []
-            for candidate in candidates:
-                signature = semantic_signature(
-                    candidate.expression, catalog=self.catalog
-                )
-                if signature not in expression_signatures:
-                    expression_signatures.add(signature)
-                    current_exprs.append(candidate.expression)
-                    current_expr_sigs.append(signature)
-            prior_expressions.extend(current_exprs)
-            independence_score = _independence_score(proposal, admitted)
-            mechanism_signature = _proposal_signature(proposal)
-            intent_signature = _hash_payload(
-                sorted(_tokens(*proposal.required_intents))
-            )
-            selected_fields = [
-                field
-                for binding in intent_map.bindings
-                for field in binding.selected_fields
-                if field
-            ]
-            turn = ResearchTurn(
-                run_id=run_identifier,
-                turn_id=f"{run_identifier}-turn-{turn_index}",
-                turn_index=turn_index,
-                lane=lane,
-                topic=topic,
-                packet_id=packet.packet_id,
-                source_id=artifact.source_id,
-                source_uri=artifact.uri,
-                source_sha256=artifact.sha256,
-                source_tier=artifact.tier,
-                source_retrieved_at=artifact.retrieved_at,
-                claim_ids=list(card.supporting_claim_ids),
-                title=proposal.title,
-                statement=proposal.statement,
-                mechanism=proposal.mechanism,
-                expected_direction=_normalize_direction(proposal.expected_direction),
-                holding_horizon_days=proposal.holding_horizon_days,
-                required_intents=list(proposal.required_intents),
-                target_categories=list(proposal.target_categories),
-                target_intents=list(proposal.required_intents),
-                testable_predictions=list(proposal.testable_predictions),
-                falsifiers=list(proposal.falsifiers),
-                novelty_axis=proposal.novelty_axis,
-                assumptions=list(proposal.assumptions),
-                mechanism_signature=mechanism_signature,
-                intent_signature=intent_signature,
-                independence_score=independence_score,
-                independent_of_prior=not conflicts and independence_score >= 0.28,
-                novelty_conflicts=conflicts,
-                card_hash=card.card_hash,
-                transferability_status=source_result.status.value,
-                transferability_reason=source_result.reason,
-                field_map_status=intent_map.status.value,
-                selected_fields=selected_fields,
-                field_map=intent_map.model_dump(mode="json"),
-                expressions=current_exprs,
-                expression_signatures=current_expr_sigs,
-                expression_coverage=coverages,
-                expression_status=expression_status,
-                generation_usage=generation_usage,
-                citation_repaired=citation_repaired,
-                llm_model=self.model_name,
-                proposal_attempts=attempts,
-            )
-            admitted.append(turn)
-
-        duplicate_pairs: list[NoveltyConflict] = []
-        for index, turn in enumerate(admitted):
-            for prior in admitted[:index]:
-                if turn.mechanism_signature == prior.mechanism_signature:
-                    duplicate_pairs.append(
-                        NoveltyConflict(
-                            prior_turn_id=prior.turn_id,
-                            prior_title=prior.title,
-                            concept_overlap=1.0,
-                            intent_overlap=_jaccard(
-                                _tokens(*turn.required_intents),
-                                _tokens(*prior.required_intents),
-                            ),
-                            reason="identical admitted mechanism signature",
-                        )
-                    )
-        report = ResearchLabRun(
-            run_id=run_identifier,
+        return _LabRun(self).run(
             topic=topic,
-            target_region=self.target_region,
-            target_universe=self.target_universe,
-            requested_turns=turns,
-            started_at=started_at,
-            completed_at=datetime.now(timezone.utc),
-            turns=admitted,
-            independent=(
-                len(admitted) == turns
-                and not duplicate_pairs
-                and all(turn.independent_of_prior for turn in admitted)
-            ),
-            duplicate_pairs=duplicate_pairs,
-            unique_source_count=len(source_hashes),
-            unique_mechanism_count=len({turn.mechanism_signature for turn in admitted}),
-            unique_expression_count=len(expression_signatures),
-            source_fetch_count=source_fetch_count,
-            llm_model=self.model_name,
-            llm_usage=dict(getattr(self.client, "total_usage", {}) or {}),
-            catalog_version=self.catalog.catalog_version,
+            turns=turns,
+            run_id=run_id,
+            source_uris=source_uris,
+            start_index=start_index,
+            report_path=report_path,
         )
-        payload = report.model_dump(mode="json")
-        if report_path is None:
-            report_path = Path("data") / "research_lab_runs" / f"{run_identifier}.json"
-        destination = Path(report_path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(
-            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
-        )
-        artifact_ref = self.artifact_store.put_json(payload)
-        report = report.model_copy(
-            update={"report_path": str(destination), "artifact_ref": artifact_ref}
-        )
-        destination.write_text(
-            json.dumps(report.model_dump(mode="json"), indent=2, sort_keys=True),
-            encoding="utf-8",
-        )
-        return report
 
 
 def _load_catalog(settings: Settings) -> BrainCatalog:
