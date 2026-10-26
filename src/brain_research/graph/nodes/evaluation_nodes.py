@@ -1638,6 +1638,43 @@ class _AnalyzeStage:
                 self.current, "analyze", "ANALYSIS_SKIPPED", reason="NO_EXPERIMENTS"
             )
 
+        self._analyze_latest_experiment()
+
+        self._synthesize_findings()
+
+        self._collect_reflection_directives()
+
+        self._merge_directives_and_culprits()
+
+        # Evaluation failure and offending unnormalized fields identification
+        self._assess_evaluation_failure()
+
+        if self.evaluation_failed:
+            self._collect_reflection_offenders()
+            self._collect_culprit_offender()
+
+            # 3. From current candidate expression tokens if expression contains raw unnormalized fields
+            self._collect_expression_offenders()
+
+            self._apply_offenders()
+
+        self._build_analysis_output()
+
+        self._narrow_cartography_contract()
+
+        if self.eval_passed and not self.evaluation_failed:
+            self.output["workflow_mode"] = "exploitation"
+            self.parent_cand = self.latest_exp.candidate or self.current.candidate
+            if self.parent_cand:
+                self.output["parent_candidate"] = (
+                    self.parent_cand.model_dump(mode="json")
+                    if hasattr(self.parent_cand, "model_dump")
+                    else cast(dict[str, Any], self.parent_cand)
+                )
+        return self.output
+
+    def _analyze_latest_experiment(self) -> None:
+        """Select the latest experiment and run the experiment analyzer."""
         self.target_exp = None
         if self.current.current_experiment is not None:
             self.target_exp = self.current.current_experiment
@@ -1667,6 +1704,8 @@ class _AnalyzeStage:
             policy=self.current.evaluation_policy,
         )
 
+    def _synthesize_findings(self) -> None:
+        """Synthesize a research finding for the current hypothesis."""
         self.findings = list(self.current.findings)
         self.synthesizer: FindingSynthesizer | None = None
         self.new_finding: ResearchFinding | None = None
@@ -1715,6 +1754,8 @@ class _AnalyzeStage:
             self.updated_directives = list(self.current.reflection_directives)
             self.updated_culprits = list(self.current.diagnostic_culprits)
 
+    def _collect_reflection_directives(self) -> None:
+        """Collect next-step directives from the reflection or finding."""
         self.extracted_directives: list[str] = []
         if (
             self.synthesizer is not None
@@ -1766,6 +1807,8 @@ class _AnalyzeStage:
         elif self.new_finding is not None and self.new_finding.recommended_next_actions:
             self.extracted_directives = list(self.new_finding.recommended_next_actions)
 
+    def _merge_directives_and_culprits(self) -> None:
+        """Merge new directives and fault culprits into the rolling lists."""
         for self.directive in self.extracted_directives:
             self.d_clean = str(self.directive).strip()
             if self.d_clean and self.d_clean not in self.updated_directives:
@@ -1793,7 +1836,8 @@ class _AnalyzeStage:
             if self.c_clean and self.c_clean not in self.updated_culprits:
                 self.updated_culprits.append(self.c_clean)
 
-        # Evaluation failure and offending unnormalized fields identification
+    def _assess_evaluation_failure(self) -> None:
+        """Derive failure indicators and metric flags from the evaluation."""
         self.eval_passed: bool = True
         if self.current.evaluation is not None:
             self.eval_passed = bool(self.current.evaluation.passed)
@@ -1857,126 +1901,82 @@ class _AnalyzeStage:
         )
         self.offending_fields: list[str] = []
 
-        if self.evaluation_failed:
-            self.active_catalog = self.current.catalog or default_catalog()
-            self.catalog_field_names_lower = (
-                {f.name.lower(): f.name for f in self.active_catalog.fields}
-                if self.active_catalog
-                else {}
-            )
-            self.unnormalized_accounting_fields = {
-                "ebit",
-                "sales",
-                "debt",
-                "assets",
-                "cashflow",
-                "cashflow_op",
-                "net_income",
-                "capex",
-                "revenue",
-                "operating_income",
-                "gross_profit",
-                "inventory",
-                "liabilities",
-                "retained_earnings",
-                "total_debt",
-                "enterprise_value",
-                "market_cap",
-                "free_cash_flow",
-                "fcf",
-                "ebitda",
-                "book_value",
-                "working_capital",
-            }
-            self.all_target_field_names = (
-                set(self.catalog_field_names_lower.keys())
-                | self.unnormalized_accounting_fields
-            )
+    def _collect_reflection_offenders(self) -> None:
+        """Gather offending fields from reflection tags."""
+        self.active_catalog = self.current.catalog or default_catalog()
+        self.catalog_field_names_lower = (
+            {f.name.lower(): f.name for f in self.active_catalog.fields}
+            if self.active_catalog
+            else {}
+        )
+        self.unnormalized_accounting_fields = {
+            "ebit",
+            "sales",
+            "debt",
+            "assets",
+            "cashflow",
+            "cashflow_op",
+            "net_income",
+            "capex",
+            "revenue",
+            "operating_income",
+            "gross_profit",
+            "inventory",
+            "liabilities",
+            "retained_earnings",
+            "total_debt",
+            "enterprise_value",
+            "market_cap",
+            "free_cash_flow",
+            "fcf",
+            "ebitda",
+            "book_value",
+            "working_capital",
+        }
+        self.all_target_field_names = (
+            set(self.catalog_field_names_lower.keys())
+            | self.unnormalized_accounting_fields
+        )
 
-            self.offending_fields = []
+        self.offending_fields = []
 
-            # 1. From synthesizer.last_reflection.tags
-            if (
-                self.synthesizer is not None
-                and self.synthesizer.last_reflection is not None
-            ):
-                for self.tag in self.synthesizer.last_reflection.tags:
-                    self.tag_clean = str(self.tag).strip().lower()
-                    if self.tag_clean in self.all_target_field_names:
-                        self.canonical_name = self.catalog_field_names_lower.get(
-                            self.tag_clean, self.tag_clean
-                        )
-                        if self.canonical_name not in self.offending_fields:
-                            self.offending_fields.append(self.canonical_name)
-
-            # 2. From analysis_res.diagnostic_report.fault_culprit
-            self.fault_culprit = (
-                self.analysis_res.diagnostic_report.fault_culprit
-                if self.analysis_res.diagnostic_report
-                else (
-                    self.synthesizer.last_diagnostic_report.fault_culprit
-                    if self.synthesizer and self.synthesizer.last_diagnostic_report
-                    else None
-                )
-            )
-            if self.fault_culprit:
-                self.culprit_str = str(self.fault_culprit).strip()
-                self.culprit_lower = self.culprit_str.lower()
-                if self.culprit_lower in self.all_target_field_names:
+        # 1. From synthesizer.last_reflection.tags
+        if (
+            self.synthesizer is not None
+            and self.synthesizer.last_reflection is not None
+        ):
+            for self.tag in self.synthesizer.last_reflection.tags:
+                self.tag_clean = str(self.tag).strip().lower()
+                if self.tag_clean in self.all_target_field_names:
                     self.canonical_name = self.catalog_field_names_lower.get(
-                        self.culprit_lower, self.culprit_lower
+                        self.tag_clean, self.tag_clean
                     )
                     if self.canonical_name not in self.offending_fields:
                         self.offending_fields.append(self.canonical_name)
-                else:
-                    self._protected_group_and_market_fields = {
-                        "subindustry",
-                        "industry",
-                        "sector",
-                        "market",
-                        "exchange",
-                        "country",
-                        "currency",
-                        "close",
-                        "open",
-                        "high",
-                        "low",
-                        "volume",
-                        "vwap",
-                        "returns",
-                        "adv20",
-                        "cap",
-                        "sharesout",
-                    }
-                    self.culprit_tokens = re.findall(
-                        r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.culprit_str
-                    )
-                    for self.tok in self.culprit_tokens:
-                        self.tok_lower = self.tok.lower()
-                        if (
-                            self.tok_lower in self.all_target_field_names
-                            and self.tok_lower
-                            not in self._protected_group_and_market_fields
-                        ):
-                            self.canonical_name = self.catalog_field_names_lower.get(
-                                self.tok_lower, self.tok_lower
-                            )
-                            if self.canonical_name not in self.offending_fields:
-                                self.offending_fields.append(self.canonical_name)
 
-            # 3. From current candidate expression tokens if expression contains raw unnormalized fields
-            self.cand_expr = (
-                self.current.candidate.expression
-                if self.current.candidate and self.current.candidate.expression
-                else (
-                    self.latest_exp.candidate.expression
-                    if self.latest_exp.candidate
-                    else ""
-                )
+        # 2. From analysis_res.diagnostic_report.fault_culprit
+        self.fault_culprit = (
+            self.analysis_res.diagnostic_report.fault_culprit
+            if self.analysis_res.diagnostic_report
+            else (
+                self.synthesizer.last_diagnostic_report.fault_culprit
+                if self.synthesizer and self.synthesizer.last_diagnostic_report
+                else None
             )
-            if self.cand_expr and (
-                self.has_concentrated_weight or self.has_severe_negative
-            ):
+        )
+
+    def _collect_culprit_offender(self) -> None:
+        """Resolve the diagnostic fault culprit into offending catalog fields."""
+        if self.fault_culprit:
+            self.culprit_str = str(self.fault_culprit).strip()
+            self.culprit_lower = self.culprit_str.lower()
+            if self.culprit_lower in self.all_target_field_names:
+                self.canonical_name = self.catalog_field_names_lower.get(
+                    self.culprit_lower, self.culprit_lower
+                )
+                if self.canonical_name not in self.offending_fields:
+                    self.offending_fields.append(self.canonical_name)
+            else:
                 self._protected_group_and_market_fields = {
                     "subindustry",
                     "industry",
@@ -1996,53 +1996,106 @@ class _AnalyzeStage:
                     "cap",
                     "sharesout",
                 }
-                self.is_scale_normalized = has_division_operator(self.cand_expr)
-                self.tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.cand_expr)
-                for self.tok in self.tokens:
+                self.culprit_tokens = re.findall(
+                    r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.culprit_str
+                )
+                for self.tok in self.culprit_tokens:
                     self.tok_lower = self.tok.lower()
                     if (
-                        self.tok_lower in self.unnormalized_accounting_fields
-                        or (
-                            not self.is_scale_normalized
-                            and self.tok_lower in self.all_target_field_names
-                        )
-                    ) and self.tok_lower not in self._protected_group_and_market_fields:
+                        self.tok_lower in self.all_target_field_names
+                        and self.tok_lower
+                        not in self._protected_group_and_market_fields
+                    ):
                         self.canonical_name = self.catalog_field_names_lower.get(
                             self.tok_lower, self.tok_lower
                         )
                         if self.canonical_name not in self.offending_fields:
                             self.offending_fields.append(self.canonical_name)
 
-            for f in self.offending_fields:
-                self.f_clean = str(f).strip()
-                self._protected_fields_lower = {
-                    "subindustry",
-                    "industry",
-                    "sector",
-                    "market",
-                    "exchange",
-                    "country",
-                    "currency",
-                    "close",
-                    "open",
-                    "high",
-                    "low",
-                    "volume",
-                    "vwap",
-                    "returns",
-                    "adv20",
-                    "cap",
-                    "sharesout",
-                }
+    def _collect_expression_offenders(self) -> None:
+        """Gather offending fields from the candidate expression tokens."""
+        self.cand_expr = (
+            self.current.candidate.expression
+            if self.current.candidate and self.current.candidate.expression
+            else (
+                self.latest_exp.candidate.expression
+                if self.latest_exp.candidate
+                else ""
+            )
+        )
+        if self.cand_expr and (
+            self.has_concentrated_weight or self.has_severe_negative
+        ):
+            self._protected_group_and_market_fields = {
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "exchange",
+                "country",
+                "currency",
+                "close",
+                "open",
+                "high",
+                "low",
+                "volume",
+                "vwap",
+                "returns",
+                "adv20",
+                "cap",
+                "sharesout",
+            }
+            self.is_scale_normalized = has_division_operator(self.cand_expr)
+            self.tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.cand_expr)
+            for self.tok in self.tokens:
+                self.tok_lower = self.tok.lower()
                 if (
-                    self.f_clean
-                    and self.f_clean.lower() not in self._protected_fields_lower
-                ):
-                    if self.f_clean not in self.updated_excluded_fields:
-                        self.updated_excluded_fields.append(self.f_clean)
-                if self.f_clean and self.f_clean not in self.updated_culprits:
-                    self.updated_culprits.append(self.f_clean)
+                    self.tok_lower in self.unnormalized_accounting_fields
+                    or (
+                        not self.is_scale_normalized
+                        and self.tok_lower in self.all_target_field_names
+                    )
+                ) and self.tok_lower not in self._protected_group_and_market_fields:
+                    self.canonical_name = self.catalog_field_names_lower.get(
+                        self.tok_lower, self.tok_lower
+                    )
+                    if self.canonical_name not in self.offending_fields:
+                        self.offending_fields.append(self.canonical_name)
 
+    def _apply_offenders(self) -> None:
+        """Exclude offending fields and record them as culprits."""
+        for f in self.offending_fields:
+            self.f_clean = str(f).strip()
+            self._protected_fields_lower = {
+                "subindustry",
+                "industry",
+                "sector",
+                "market",
+                "exchange",
+                "country",
+                "currency",
+                "close",
+                "open",
+                "high",
+                "low",
+                "volume",
+                "vwap",
+                "returns",
+                "adv20",
+                "cap",
+                "sharesout",
+            }
+            if (
+                self.f_clean
+                and self.f_clean.lower() not in self._protected_fields_lower
+            ):
+                if self.f_clean not in self.updated_excluded_fields:
+                    self.updated_excluded_fields.append(self.f_clean)
+            if self.f_clean and self.f_clean not in self.updated_culprits:
+                self.updated_culprits.append(self.f_clean)
+
+    def _build_analysis_output(self) -> None:
+        """Build the analysis output with experiments, findings and quarantine."""
         self.output = _with_event(
             self.current,
             "analyze",
@@ -2110,6 +2163,8 @@ class _AnalyzeStage:
                 self.current.quarantined_fields or []
             )
 
+    def _narrow_cartography_contract(self) -> None:
+        """Remove restricted fields from the data cartography contract."""
         if (
             self.current.data_cartography_contract is not None
             and self.current.current_hypothesis is not None
@@ -2168,17 +2223,6 @@ class _AnalyzeStage:
                     self.current.simulation_settings,
                     self.all_restricted,
                 )
-
-        if self.eval_passed and not self.evaluation_failed:
-            self.output["workflow_mode"] = "exploitation"
-            self.parent_cand = self.latest_exp.candidate or self.current.candidate
-            if self.parent_cand:
-                self.output["parent_candidate"] = (
-                    self.parent_cand.model_dump(mode="json")
-                    if hasattr(self.parent_cand, "model_dump")
-                    else cast(dict[str, Any], self.parent_cand)
-                )
-        return self.output
 
 
 def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> GraphState:
