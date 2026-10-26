@@ -1193,104 +1193,11 @@ class _SemanticCompatibility:
                 "unmatched_proxies": list(self.target_keywords),
             }
 
-        self.metadata: dict[str, Any] = {}
-        self.raw_fields = getattr(self.catalog, "fields", None)
-        if self.raw_fields is None and isinstance(self.catalog, dict):
-            self.raw_fields = self.catalog.get("fields")
-        self.fields_list = (
-            self.raw_fields() if callable(self.raw_fields) else self.raw_fields
-        )
-        if isinstance(self.fields_list, (list, tuple, set, frozenset)):
-            for self.item in self.fields_list:
-                if isinstance(self.item, dict):
-                    f_name = str(
-                        self.item.get("name") or self.item.get("field_name") or ""
-                    )
-                else:
-                    f_name = str(
-                        getattr(self.item, "name", getattr(self.item, "field_name", ""))
-                    )
-                if f_name:
-                    self.metadata[f_name] = self.item
+        self._load_selected_field_info()
 
-        self.field_info: list[tuple[str, str, str]] = []
-        for f_name in self.selected_field_names:
-            self.meta = self.metadata.get(f_name)
-            if isinstance(self.meta, dict):
-                f_desc = str(self.meta.get("description", "") or "")
-                f_cat = str(self.meta.get("category", "") or "")
-            elif self.meta is not None:
-                f_desc = str(getattr(self.meta, "description", "") or "")
-                f_cat = str(getattr(self.meta, "category", "") or "")
-            else:
-                f_desc = ""
-                f_cat = ""
-            self.field_info.append((f_name, f_desc, f_cat))
+        self._match_keywords_and_categories()
 
-        self.matched_proxies: list[str] = []
-        self.unmatched_proxies: list[str] = []
-        self.kw_match_scores: list[float] = []
-
-        for kw in self.target_keywords:
-            self.is_matched = False
-            self.best_score = 0.0
-            for f_name, f_desc, f_cat in self.field_info:
-                self.matched, self.score = self._match_keyword_against_field(
-                    kw, f_name, f_desc, f_cat
-                )
-                if self.score > self.best_score:
-                    self.best_score = self.score
-                if self.matched:
-                    self.is_matched = True
-            if self.is_matched:
-                self.matched_proxies.append(kw)
-            else:
-                self.unmatched_proxies.append(kw)
-            self.kw_match_scores.append(self.best_score)
-
-        self.kw_coverage = (
-            (sum(self.kw_match_scores) / len(self.kw_match_scores))
-            if self.kw_match_scores
-            else 1.0
-        )
-
-        self.cat_match_scores: list[float] = []
-        for tc in self.target_categories:
-            self.best_cat_score = 0.0
-            for _, _, f_cat in self.field_info:
-                _, self.score = self._match_category(tc, f_cat)
-                if self.score > self.best_cat_score:
-                    self.best_cat_score = self.score
-            self.cat_match_scores.append(self.best_cat_score)
-
-        self.cat_coverage = (
-            (sum(self.cat_match_scores) / len(self.cat_match_scores))
-            if self.cat_match_scores
-            else 1.0
-        )
-
-        self.relevant_fields = 0
-        self.per_field_relevance: dict[str, float] = {}
-        for f_name, f_desc, f_cat in self.field_info:
-            self.keyword_score = max(
-                (
-                    self._match_keyword_against_field(kw, f_name, f_desc, f_cat)[1]
-                    for kw in self.target_keywords
-                ),
-                default=0.0,
-            )
-            self.category_score = max(
-                (self._match_category(tc, f_cat)[1] for tc in self.target_categories),
-                default=0.0,
-            )
-            self.per_field_relevance[f_name] = round(
-                max(self.keyword_score, self.category_score), 4
-            )
-            if self.per_field_relevance[f_name] >= 0.25:
-                self.relevant_fields += 1
-        self.field_relevance = (
-            (self.relevant_fields / len(self.field_info)) if self.field_info else 0.0
-        )
+        self._score_field_relevance()
 
         if self.target_keywords and self.target_categories:
             self.raw_score = (
@@ -1397,6 +1304,111 @@ class _SemanticCompatibility:
                 )
                 return self.frac >= 0.5, self.frac
         return False, 0.0
+
+    def _load_selected_field_info(self) -> None:
+        """Resolve metadata for the selected fields."""
+        self.metadata: dict[str, Any] = {}
+        self.raw_fields = getattr(self.catalog, "fields", None)
+        if self.raw_fields is None and isinstance(self.catalog, dict):
+            self.raw_fields = self.catalog.get("fields")
+        self.fields_list = (
+            self.raw_fields() if callable(self.raw_fields) else self.raw_fields
+        )
+        if isinstance(self.fields_list, (list, tuple, set, frozenset)):
+            for self.item in self.fields_list:
+                if isinstance(self.item, dict):
+                    f_name = str(
+                        self.item.get("name") or self.item.get("field_name") or ""
+                    )
+                else:
+                    f_name = str(
+                        getattr(self.item, "name", getattr(self.item, "field_name", ""))
+                    )
+                if f_name:
+                    self.metadata[f_name] = self.item
+
+        self.field_info: list[tuple[str, str, str]] = []
+        for f_name in self.selected_field_names:
+            self.meta = self.metadata.get(f_name)
+            if isinstance(self.meta, dict):
+                f_desc = str(self.meta.get("description", "") or "")
+                f_cat = str(self.meta.get("category", "") or "")
+            elif self.meta is not None:
+                f_desc = str(getattr(self.meta, "description", "") or "")
+                f_cat = str(getattr(self.meta, "category", "") or "")
+            else:
+                f_desc = ""
+                f_cat = ""
+            self.field_info.append((f_name, f_desc, f_cat))
+
+    def _match_keywords_and_categories(self) -> None:
+        """Match target keywords and categories against the selected fields."""
+        self.matched_proxies: list[str] = []
+        self.unmatched_proxies: list[str] = []
+        self.kw_match_scores: list[float] = []
+
+        for kw in self.target_keywords:
+            self.is_matched = False
+            self.best_score = 0.0
+            for f_name, f_desc, f_cat in self.field_info:
+                self.matched, self.score = self._match_keyword_against_field(
+                    kw, f_name, f_desc, f_cat
+                )
+                if self.score > self.best_score:
+                    self.best_score = self.score
+                if self.matched:
+                    self.is_matched = True
+            if self.is_matched:
+                self.matched_proxies.append(kw)
+            else:
+                self.unmatched_proxies.append(kw)
+            self.kw_match_scores.append(self.best_score)
+
+        self.kw_coverage = (
+            (sum(self.kw_match_scores) / len(self.kw_match_scores))
+            if self.kw_match_scores
+            else 1.0
+        )
+
+        self.cat_match_scores: list[float] = []
+        for tc in self.target_categories:
+            self.best_cat_score = 0.0
+            for _, _, f_cat in self.field_info:
+                _, self.score = self._match_category(tc, f_cat)
+                if self.score > self.best_cat_score:
+                    self.best_cat_score = self.score
+            self.cat_match_scores.append(self.best_cat_score)
+
+        self.cat_coverage = (
+            (sum(self.cat_match_scores) / len(self.cat_match_scores))
+            if self.cat_match_scores
+            else 1.0
+        )
+
+    def _score_field_relevance(self) -> None:
+        """Score per-field relevance against the targets."""
+        self.relevant_fields = 0
+        self.per_field_relevance: dict[str, float] = {}
+        for f_name, f_desc, f_cat in self.field_info:
+            self.keyword_score = max(
+                (
+                    self._match_keyword_against_field(kw, f_name, f_desc, f_cat)[1]
+                    for kw in self.target_keywords
+                ),
+                default=0.0,
+            )
+            self.category_score = max(
+                (self._match_category(tc, f_cat)[1] for tc in self.target_categories),
+                default=0.0,
+            )
+            self.per_field_relevance[f_name] = round(
+                max(self.keyword_score, self.category_score), 4
+            )
+            if self.per_field_relevance[f_name] >= 0.25:
+                self.relevant_fields += 1
+        self.field_relevance = (
+            (self.relevant_fields / len(self.field_info)) if self.field_info else 0.0
+        )
 
 
 def compute_semantic_compatibility(
@@ -3805,57 +3817,93 @@ class _ThematicCurator:
 
     def run(self) -> ThematicDatafieldSelection:
         if self.client is not None and hasattr(self.client, "complete_json"):
-            self.meta_dict = {
-                getattr(f, "name", ""): f
-                for f in getattr(self.catalog, "fields", []) or []
-            }
-            self.lines = []
-            for self.name in self.candidate_pool:
-                self.meta = self.meta_dict.get(self.name)
-                self.desc = (
-                    str(getattr(self.meta, "description", "") or "")
-                    if self.meta
-                    else ""
-                )
-                self.cat = (
-                    str(getattr(self.meta, "category", "") or "") if self.meta else ""
-                )
-                self.lines.append(f"- {self.name} [Category={self.cat}]: {self.desc}")
-            self.pool_str = "\n".join(self.lines)
+            early = self._ask_data_architect()
+            if early is not None:
+                return early
 
-            self.system_prompt = (
-                "You are a WorldQuant BRAIN Quantitative Data Architect selecting FASTEXPR datafields "
-                "from a candidate pool for an investment hypothesis. Select a cohesive set proportionate "
-                "to the hypothesis; every selected field must be a name from the candidate pool.\n"
-                "Assign specific econometric roles to each selected field: "
-                "CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, or EXHAUSTION_SIGNAL.\n"
-                "Return only the structured JSON matching ThematicDatafieldSelection."
-            )
-            self.user_prompt = (
-                f"Research Hypothesis: {self.packet.hypothesis}\n"
-                f"Mechanism: {getattr(self.packet, 'mechanism', '') or ''}\n"
-                f"Target Categories: {', '.join(getattr(self.packet, 'target_categories', []) or [])}\n\n"
-                f"Candidate Pool:\n{self.pool_str}\n\n"
-                "Select distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
-            )
-            try:
-                self.res = self.client.complete_json(
-                    system=self.system_prompt,
-                    user=self.user_prompt,
-                    response_model=ThematicDatafieldSelection,
-                    temperature=0.0,
-                )
-                if (
-                    isinstance(self.res, ThematicDatafieldSelection)
-                    and self.res.selected_fields
-                ):
-                    return self.res
-            except Exception as exc:
-                logger.warning(
-                    "LLM Data Architect curation failed, falling back to heuristic: %s",
-                    exc,
-                )
+        self._seed_groups_and_anchors()
 
+        for f in self.candidate_pool:
+            if f not in self.selected:
+                self.selected.append(f)
+                self.role_type = (
+                    "REGIME_RISK_NORMALIZATION"
+                    if (
+                        "vol" in f.lower() or "skew" in f.lower() or "beta" in f.lower()
+                    )
+                    else "CORE_SIGNAL"
+                )
+                self.roles.append(
+                    ThematicFieldRole(
+                        field=f,
+                        role=self.role_type,
+                        rationale="Hypothesis expression component",
+                    )
+                )
+                if len(self.selected) >= self.target_field_count:
+                    break
+
+        return ThematicDatafieldSelection(
+            selected_fields=self.selected,
+            field_roles=self.roles,
+            recommended_grouping_fields=self.groups[:2],
+            thematic_summary=f"Curated {len(self.selected)} fields for hypothesis: {self.packet.hypothesis[:100]}",
+        )
+
+    def _ask_data_architect(self) -> ThematicDatafieldSelection | None:
+        """Ask the LLM data architect to fine-filter the candidate pool."""
+        self.meta_dict = {
+            getattr(f, "name", ""): f for f in getattr(self.catalog, "fields", []) or []
+        }
+        self.lines = []
+        for self.name in self.candidate_pool:
+            self.meta = self.meta_dict.get(self.name)
+            self.desc = (
+                str(getattr(self.meta, "description", "") or "") if self.meta else ""
+            )
+            self.cat = (
+                str(getattr(self.meta, "category", "") or "") if self.meta else ""
+            )
+            self.lines.append(f"- {self.name} [Category={self.cat}]: {self.desc}")
+        self.pool_str = "\n".join(self.lines)
+
+        self.system_prompt = (
+            "You are a WorldQuant BRAIN Quantitative Data Architect selecting FASTEXPR datafields "
+            "from a candidate pool for an investment hypothesis. Select a cohesive set proportionate "
+            "to the hypothesis; every selected field must be a name from the candidate pool.\n"
+            "Assign specific econometric roles to each selected field: "
+            "CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, or EXHAUSTION_SIGNAL.\n"
+            "Return only the structured JSON matching ThematicDatafieldSelection."
+        )
+        self.user_prompt = (
+            f"Research Hypothesis: {self.packet.hypothesis}\n"
+            f"Mechanism: {getattr(self.packet, 'mechanism', '') or ''}\n"
+            f"Target Categories: {', '.join(getattr(self.packet, 'target_categories', []) or [])}\n\n"
+            f"Candidate Pool:\n{self.pool_str}\n\n"
+            "Select distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
+        )
+        assert self.client is not None
+        try:
+            self.res = self.client.complete_json(
+                system=self.system_prompt,
+                user=self.user_prompt,
+                response_model=ThematicDatafieldSelection,
+                temperature=0.0,
+            )
+            if (
+                isinstance(self.res, ThematicDatafieldSelection)
+                and self.res.selected_fields
+            ):
+                return self.res
+        except Exception as exc:
+            logger.warning(
+                "LLM Data Architect curation failed, falling back to heuristic: %s",
+                exc,
+            )
+        return None
+
+    def _seed_groups_and_anchors(self) -> None:
+        """Seed group and scale-anchor fields into the selection."""
         self.selected: list[str] = []
         self.roles: list[ThematicFieldRole] = []
 
@@ -3895,33 +3943,6 @@ class _ThematicCurator:
                 )
                 if len([r for r in self.roles if r.role == "SCALE_DENOMINATOR"]) >= 2:
                     break
-
-        for f in self.candidate_pool:
-            if f not in self.selected:
-                self.selected.append(f)
-                self.role_type = (
-                    "REGIME_RISK_NORMALIZATION"
-                    if (
-                        "vol" in f.lower() or "skew" in f.lower() or "beta" in f.lower()
-                    )
-                    else "CORE_SIGNAL"
-                )
-                self.roles.append(
-                    ThematicFieldRole(
-                        field=f,
-                        role=self.role_type,
-                        rationale="Hypothesis expression component",
-                    )
-                )
-                if len(self.selected) >= self.target_field_count:
-                    break
-
-        return ThematicDatafieldSelection(
-            selected_fields=self.selected,
-            field_roles=self.roles,
-            recommended_grouping_fields=self.groups[:2],
-            thematic_summary=f"Curated {len(self.selected)} fields for hypothesis: {self.packet.hypothesis[:100]}",
-        )
 
 
 def curate_thematic_datafields_with_llm(
@@ -4119,6 +4140,21 @@ class _CorrelationFeedbackCompressor:
                 self.known_correlations, "known_correlations", []
             )
 
+        early = self._parse_correlation_records()
+        if early is not None:
+            return early
+
+        self.combined_denoms = sorted(set(self.explicit_denoms))
+
+        if not self.records and not self.combined_denoms:
+            return ""
+
+        self._render_feedback_lines()
+
+        return "\n".join(self.lines)
+
+    def _parse_correlation_records(self) -> str | None:
+        """Normalize known-correlation records and toxic denominators."""
         self.is_feedback_obj = hasattr(
             self.known_correlations, "detected_toxic_denominators"
         ) or hasattr(self.known_correlations, "failed_check")
@@ -4184,12 +4220,10 @@ class _CorrelationFeedbackCompressor:
             self.explicit_denoms = [
                 d for d in self.explicit_denoms if d in self.active_field_names
             ]
+        return None
 
-        self.combined_denoms = sorted(set(self.explicit_denoms))
-
-        if not self.records and not self.combined_denoms:
-            return ""
-
+    def _render_feedback_lines(self) -> None:
+        """Render fingerprints and negative patterns as feedback lines."""
         self.lines: list[str] = [
             "Known High Self-Correlation Directives (Server Feedback):",
             "The following structural patterns exhibited high self-correlation on the WQB server:",
@@ -4242,8 +4276,6 @@ class _CorrelationFeedbackCompressor:
         if self.neg_rules:
             self.lines.append("DECORRELATION DIRECTIVES:")
             self.lines.extend(self.neg_rules)
-
-        return "\n".join(self.lines)
 
 
 def compress_correlation_feedback(
