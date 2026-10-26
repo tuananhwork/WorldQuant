@@ -221,6 +221,7 @@ def test_diversification_cannot_bypass_failed_robustness() -> None:
     """Adversarial check: High diversification NEVER bypasses a failed robustness test."""
     policy = AlphaPromotionPolicy(
         min_sharpe=1.0,
+        min_fitness=0.70,
         allow_diversifying_promotion=True,
         require_authoritative_holdout=False,
     )

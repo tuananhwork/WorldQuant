@@ -23,6 +23,7 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio import CapabilityStatus, PortfolioAssessment
 from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
 
@@ -58,9 +59,15 @@ class PromotionDecision(StrictModel):
 class AlphaPromotionPolicy(StrictModel):
     """Deterministic multi-stage promotion gate policy."""
 
-    min_sharpe: float = 1.25
-    min_fitness: float = 0.70
-    max_turnover: float = 0.70
+    min_sharpe: float = Field(
+        default_factory=lambda: resolve_policy_thresholds().min_sharpe
+    )
+    min_fitness: float = Field(
+        default_factory=lambda: resolve_policy_thresholds().min_fitness
+    )
+    max_turnover: float = Field(
+        default_factory=lambda: resolve_policy_thresholds().max_turnover
+    )
     require_robustness: bool = True
     require_portfolio_novelty: bool = True
     min_robustness_confidence: float = 0.70
