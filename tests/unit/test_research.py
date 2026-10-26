@@ -9,10 +9,12 @@ import pytest
 import brain_research.application.research as research_module
 from brain_research.application.artifacts import FileArtifactStore
 from brain_research.application.research import (
-    LeakagePolicyError,
     ResearchPacketBuilder,
     SourceCollector,
     SourcePolicyError,
+)
+from brain_research.application.research_packet_build import (
+    LeakagePolicyError,
     _research_excerpt,
 )
 from brain_research.config import Settings
@@ -164,7 +166,7 @@ def test_source_collector_rejects_source_without_allowlist_attestation(tmp_path)
 
 
 def test_leakage_reasons_handles_naive_publication_date():
-    from brain_research.application.research import _leakage_reasons
+    from brain_research.application.research_packet_build import _leakage_reasons
 
     retrieved = datetime.now(timezone.utc)
     naive_future = datetime(2099, 1, 1)  # naive datetime without tzinfo
@@ -274,7 +276,9 @@ def test_source_collector_respects_source_timeout_seconds(monkeypatch):
 
 
 def test_extract_formula_patterns_rejects_binary_junk():
-    from brain_research.application.research import _extract_formula_patterns
+    from brain_research.application.research_packet_build import (
+        _extract_formula_patterns,
+    )
 
     # Raw corrupted binary PDF bytes with unprintable characters
     binary_junk = "%PDF-1.5\n10 0 obj\ni(\x7f\x15\x00R) j(\x05\x08!Anamg) w(H2x\x06)"

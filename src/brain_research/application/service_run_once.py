@@ -23,7 +23,8 @@ from brain_research.application.planner import (
 )
 from brain_research.application.promotion import PromotionService
 from brain_research.application.tracing_core import LangfuseTracer
-from brain_research.domain.alpha import BrainCatalog, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.cartography import FactorCartography
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
@@ -353,9 +354,11 @@ class _RunOnceExecution:
         self.alpha_agent = AlphaAgent(self.generator, catalog=self.selected_catalog)
         self.evaluation_agent = EvaluationAgent(self.evaluation_policy)
 
+        from brain_research.application.research_dedup import (
+            SemanticResearchDeduplicator,
+        )
         from brain_research.application.research_synthesis import (
             PureLLMResearchGenerator,
-            SemanticResearchDeduplicator,
         )
 
         self.research_gen = PureLLMResearchGenerator(

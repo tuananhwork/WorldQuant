@@ -14,7 +14,11 @@ from brain_research.application.generation import (
     GeneratedAlphaBatch,
     _select_prompt_fields,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models_research import (
     FieldIntentBinding,
     FieldIntentMap,

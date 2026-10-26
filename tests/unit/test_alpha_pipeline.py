@@ -10,12 +10,11 @@ import pytest
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.llm import OpenAICompatibleClient, _parse_json_content
 from brain_research.config import Settings
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    ExpressionCompiler,
-    default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy, evaluate_simulation
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
@@ -54,7 +53,11 @@ def test_expression_compiler_accepts_catalog_expression_and_rejects_unknowns():
 
 
 def test_expression_compiler_rejects_incompatible_units_for_field_operands():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="units-aware-red-1",
@@ -103,7 +106,11 @@ def test_candidate_validation_helper_fails_closed_without_catalog():
 
 
 def test_expression_compiler_accepts_explicit_dimensionless_addition_and_literal_only():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="units-aware-green-1",
@@ -132,7 +139,11 @@ def test_expression_compiler_accepts_explicit_dimensionless_addition_and_literal
 
 
 def test_expression_compiler_keeps_dimensionless_literal_operation_valid():
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="units-red-v3",

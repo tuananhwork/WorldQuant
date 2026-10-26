@@ -16,7 +16,11 @@ from brain_research.agents.alpha.fields import (
     _is_invalid_thematic_field,
     _resolve_thematic_fields,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.llm_contracts.refinement.prompts import (
     REFINEMENT_SYSTEM_PROMPT,
 )

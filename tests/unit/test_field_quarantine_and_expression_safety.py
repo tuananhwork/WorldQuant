@@ -23,7 +23,7 @@ from brain_research.agents.alpha_agent import (
 from brain_research.application.ast_validator import (
     StrictAstPreflightValidator,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,

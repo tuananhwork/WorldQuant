@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from brain_research.application.research import ResearchPacketBuilder, _research_excerpt
+from brain_research.application.research import ResearchPacketBuilder
+from brain_research.application.research_packet_build import _research_excerpt
 from brain_research.application.sources import (
     build_research_sources,
     extract_economic_hypothesis,

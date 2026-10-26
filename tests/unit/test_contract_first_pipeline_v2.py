@@ -7,7 +7,11 @@ from brain_research.application.pipeline_cards import validate_card_parity
 from brain_research.application.pipeline_contracts import ResearchSourceGate
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models import AlphaCandidate, HypothesisFormulation
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import (

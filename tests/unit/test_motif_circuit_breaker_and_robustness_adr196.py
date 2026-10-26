@@ -12,8 +12,8 @@ from brain_research.domain.ast.stabilizers import (
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.domain.robustness import (
-    RobustnessAnalyzer,
+from brain_research.domain.robustness import RobustnessAnalyzer
+from brain_research.domain.robustness_analysis import (
     RobustnessStatus,
     RobustnessTestType,
 )

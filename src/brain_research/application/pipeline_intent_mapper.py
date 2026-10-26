@@ -13,11 +13,8 @@ from brain_research.application.pipeline_intent_phases import (
     _IntentMapping,
     _norm,
 )
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentMap,

@@ -19,7 +19,7 @@ from brain_research.application.generation.formatting import (
     _select_prompt_fields,
 )
 from brain_research.application.generation.models import CatalogContextUnsupportedError
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,

@@ -3,12 +3,8 @@
 from __future__ import annotations
 
 from brain_research.application.ast_validator import validate_ast_expression
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 
 
 def _compiler_with_fields(*fields: CatalogField) -> ExpressionCompiler:

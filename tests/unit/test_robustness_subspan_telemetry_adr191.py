@@ -11,7 +11,7 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.domain.robustness import (
+from brain_research.domain.robustness_analysis import (
     RobustnessReport,
     RobustnessStatus,
     RobustnessTestType,

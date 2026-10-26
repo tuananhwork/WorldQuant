@@ -6,12 +6,8 @@ from pathlib import Path
 import pytest
 
 from brain_research.application.planner import ExperimentPlanner
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogOperator,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogOperator
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (

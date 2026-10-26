@@ -11,7 +11,8 @@ from brain_research.application.generation import (
     abstract_diagnostic_culprit,
     build_remediation_feedback,
 )
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import AlphaCandidate, ExperimentPlan, ExperimentType
 from brain_research.domain.models_research import (
     ResearchClaim,

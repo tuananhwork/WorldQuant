@@ -13,11 +13,8 @@ from brain_research.agents.alpha.modeler_strategic import (
     _StrategicRefinement,
 )
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

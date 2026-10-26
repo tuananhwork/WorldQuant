@@ -3,9 +3,9 @@
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import lint_prompt_compliance
+from brain_research.application.research_dedup import OrthogonalFeedbackPayload
 from brain_research.application.research_synthesis import (
     LLMResearchIdea,
-    OrthogonalFeedbackPayload,
     PureLLMResearchGenerator,
 )
 from brain_research.config import load_settings

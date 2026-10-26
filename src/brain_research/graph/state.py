@@ -11,7 +11,7 @@ from typing import Any, NotRequired, TypedDict
 from pydantic import Field, field_validator
 
 from brain_research.application.pipeline_intent_mapper import normalize_pipeline_mode
-from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy
 from brain_research.domain.manager import ResearchAllocation, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
@@ -54,7 +54,7 @@ from brain_research.domain.models_research import (
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision
-from brain_research.domain.robustness import RobustnessReport
+from brain_research.domain.robustness_analysis import RobustnessReport
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
 
 logger = logging.getLogger(__name__)

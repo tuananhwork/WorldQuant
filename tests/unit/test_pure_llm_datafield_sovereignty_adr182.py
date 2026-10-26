@@ -11,7 +11,11 @@ Verifies:
 
 from unittest.mock import MagicMock
 
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
 from brain_research.domain.models import DataCartographyContract
 from brain_research.domain.models_research import (

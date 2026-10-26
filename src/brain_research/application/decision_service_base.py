@@ -17,10 +17,10 @@ from brain_research.application.planner import (
 from brain_research.domain.alpha import (
     ExpressionCompiler,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     _extract_failed_checks_and_cues as _extract_failed_checks_and_cues,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     normalize_failure_check_key as normalize_failure_check_key,
 )
 from brain_research.domain.models import (
@@ -38,7 +38,8 @@ from brain_research.graph.state import (
 if TYPE_CHECKING:
     from brain_research.agents.alpha_agent import AlphaAgent
     from brain_research.config import Settings
-    from brain_research.domain.alpha import BrainCatalog, ExpressionValidation
+    from brain_research.domain.alpha import ExpressionValidation
+    from brain_research.domain.alpha_default_catalog import BrainCatalog
     from brain_research.domain.models import ExperimentPlan
     from brain_research.domain.models_research import FieldIntentMap
 logger = logging.getLogger(__name__)

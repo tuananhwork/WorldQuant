@@ -12,7 +12,8 @@ from brain_research.adapters.vector_store import (
 )
 from brain_research.agents.alpha_agent import _resolve_thematic_fields
 from brain_research.application.context_compiler import retrieve_semantic_fields
-from brain_research.domain.alpha import CatalogField, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import CatalogField
 from brain_research.domain.research import ResearchClaim, ResearchPacket
 
 

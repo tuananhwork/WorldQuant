@@ -8,7 +8,11 @@ Verifies:
 """
 
 from brain_research.agents.alpha.fields import _resolve_thematic_fields
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 
 
 def _build_mock_multi_dataset_catalog() -> BrainCatalog:

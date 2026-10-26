@@ -579,11 +579,11 @@ def test_rollback_to_peak_candidate_on_severe_degradation() -> None:
 
 def test_ts_decay_linear_rejects_event_field_inputs():
     """AC: Operator ts_decay_linear does not support raw event inputs and must fail preflight AST validation."""
-    from brain_research.domain.alpha import (
+    from brain_research.domain.alpha import ExpressionCompiler
+    from brain_research.domain.alpha_default_catalog import (
         BrainCatalog,
         CatalogField,
         CatalogOperator,
-        ExpressionCompiler,
     )
 
     catalog = BrainCatalog(

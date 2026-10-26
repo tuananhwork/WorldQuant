@@ -20,7 +20,11 @@ from brain_research.domain.models_execution import SubmissionRequest
 @pytest.mark.contract
 def test_probe_catalog_controlled_mock(tmp_path: Path) -> None:
     """Verify catalog probe parses fields, operators, arities, and fallback caching."""
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     artifacts_dir = tmp_path / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
@@ -268,7 +272,11 @@ def test_probe_run_all_probes_summary(tmp_path: Path) -> None:
 
     artifacts_dir = tmp_path / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     cat = BrainCatalog(
         catalog_version="mock-all",

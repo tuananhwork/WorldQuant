@@ -119,9 +119,6 @@ from brain_research.application.tracing import (
 from brain_research.application.tracing_core import LangfuseTracer as LangfuseTracer
 from brain_research.config import Settings as Settings
 from brain_research.domain.alpha import (
-    BrainCatalog as BrainCatalog,
-)
-from brain_research.domain.alpha import (
     ExpressionCompiler as ExpressionCompiler,
 )
 from brain_research.domain.alpha import (
@@ -130,6 +127,7 @@ from brain_research.domain.alpha import (
 from brain_research.domain.alpha import (
     resolve_active_catalog as resolve_active_catalog,
 )
+from brain_research.domain.alpha_default_catalog import BrainCatalog as BrainCatalog
 from brain_research.domain.ast_evaluator import (
     extract_field_nodes as extract_field_nodes,
 )
@@ -236,7 +234,9 @@ from brain_research.domain.readiness import (
 from brain_research.domain.readiness import (
     CandidateReadinessService as CandidateReadinessService,
 )
-from brain_research.domain.robustness import RobustnessTestType as RobustnessTestType
+from brain_research.domain.robustness_analysis import (
+    RobustnessTestType as RobustnessTestType,
+)
 from brain_research.domain.transformations import (
     has_division_operator as has_division_operator,
 )
@@ -516,19 +516,17 @@ from brain_research.graph.state import (
 from brain_research.graph.workflow import (
     _load_policy as _load_policy,
 )
-from brain_research.graph.workflow import (
-    _reconcile as _reconcile,
-)
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow_legacy_nodes import _reconcile as _reconcile
+from brain_research.graph.workflow_legacy_nodes import (
     _run_budget_expired as _run_budget_expired,
 )
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow_legacy_nodes import (
     _simulation_operation_key as _simulation_operation_key,
 )
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow_legacy_nodes import (
     _simulation_request_hash as _simulation_request_hash,
 )
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow_legacy_nodes import (
     _submission_operation_key as _submission_operation_key,
 )
 from brain_research.persistence.runtime import (

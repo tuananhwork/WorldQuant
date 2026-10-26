@@ -3,12 +3,10 @@ from __future__ import annotations
 import hashlib
 
 from brain_research.application.artifacts import FileArtifactStore
-from brain_research.application.research_lab import (
-    ResearchLab,
-    ResearchLane,
-    ThesisProposal,
-    build_lab_source_uris,
-)
+from brain_research.application.research_lab import ResearchLab
+from brain_research.application.research_lab_models import ThesisProposal
+from brain_research.application.research_lab_run import build_lab_source_uris
+from brain_research.application.research_lab_types import ResearchLane
 from brain_research.config import Settings
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.research import SourceArtifact

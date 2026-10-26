@@ -28,11 +28,11 @@ from brain_research.application.context_compiler_compression import (
     extract_signal_structural_fingerprint,
 )
 from brain_research.application.generation import AlphaGenerator
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    default_catalog,
 )
 from brain_research.domain.models import CorrelationFeedback, CorrelationRecord
 from brain_research.domain.models_research import (

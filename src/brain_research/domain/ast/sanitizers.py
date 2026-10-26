@@ -8,11 +8,8 @@ import json
 import logging
 from typing import Any
 
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.ast.node import ASTNode
 from brain_research.domain.ast.parser import (
     _get_default_compiler,

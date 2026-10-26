@@ -15,7 +15,7 @@ from brain_research.domain.promotion import (
     AlphaPromotionPolicy,
     PromotionDecision,
 )
-from brain_research.domain.robustness import RobustnessReport
+from brain_research.domain.robustness_analysis import RobustnessReport
 
 
 class PromotionService:

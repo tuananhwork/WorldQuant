@@ -13,11 +13,8 @@ from unittest.mock import MagicMock
 
 from brain_research.application.manager import ResearchManager
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.ast.stabilizers import ExpressionStabilizer
 from brain_research.domain.manager import ResearchAction
 from brain_research.domain.models import (

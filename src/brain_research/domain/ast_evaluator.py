@@ -9,11 +9,8 @@ from __future__ import annotations
 import ast
 from typing import Any
 
-from brain_research.domain.alpha import (
-    EVENT_TYPE_FIELDS,
-    BrainCatalog,
-    CatalogField,
-)
+from brain_research.domain.alpha import EVENT_TYPE_FIELDS
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.models import (
     CoverageGateAction,
     CoverageGateResult,

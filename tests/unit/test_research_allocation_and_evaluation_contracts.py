@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from brain_research.agents.alpha_agent import _resolve_thematic_fields
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.manager import ResearchManager
-from brain_research.domain.alpha import BrainCatalog, CatalogField, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.manager import ResearchAction, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (

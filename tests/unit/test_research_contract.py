@@ -5,10 +5,8 @@ from datetime import datetime, timezone
 import pytest
 from pydantic import ValidationError
 
-from brain_research.application.research import (
-    LeakagePolicyError,
-    ResearchPacketBuilder,
-)
+from brain_research.application.research import ResearchPacketBuilder
+from brain_research.application.research_packet_build import LeakagePolicyError
 from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,

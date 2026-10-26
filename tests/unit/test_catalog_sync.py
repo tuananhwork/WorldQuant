@@ -16,7 +16,11 @@ from brain_research.adapters.catalog_sync import (
 )
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
 from brain_research.config import Settings
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 
 
 def _mock_settings(tmp_path: Path) -> Settings:

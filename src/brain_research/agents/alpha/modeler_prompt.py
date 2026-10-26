@@ -11,10 +11,8 @@ from brain_research.agents.alpha.fields import (
     _resolve_thematic_fields,
 )
 from brain_research.config import load_settings
-from brain_research.domain.alpha import (
-    _extract_failed_checks_and_cues,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
 from brain_research.domain.diagnostics import (
     FitnessBottleneckType,
     compute_fitness_mathematical_diagnostic,

@@ -2,10 +2,8 @@
 
 from unittest.mock import MagicMock
 
-from brain_research.application.research_synthesis import (
-    LLMResearchIdea,
-    SemanticResearchDeduplicator,
-)
+from brain_research.application.research_dedup import SemanticResearchDeduplicator
+from brain_research.application.research_synthesis import LLMResearchIdea
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models_research import (
     ExpectedDirection,

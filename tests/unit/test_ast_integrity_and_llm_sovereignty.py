@@ -20,9 +20,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.ast_validator import (
-    validate_densify_units,
-)
+from brain_research.application.ast_validator_group import validate_densify_units
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,

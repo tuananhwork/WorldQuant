@@ -20,11 +20,8 @@ from brain_research.application.ast_validator import (
     StrictAstPreflightValidator,
 )
 from brain_research.application.generation import _select_prompt_fields
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.evaluation import DiagnosticReport
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (

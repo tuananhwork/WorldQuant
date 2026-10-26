@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 
 
 def expression_validation_errors(expression: str, catalog: BrainCatalog) -> list[str]:

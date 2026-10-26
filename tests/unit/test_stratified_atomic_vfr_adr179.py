@@ -12,7 +12,11 @@ from unittest.mock import patch
 from brain_research.application.context_compiler import (
     retrieve_fields_by_vector_descriptions,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 

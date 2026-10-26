@@ -11,7 +11,11 @@ from unittest.mock import MagicMock
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
 from brain_research.agents.data_cartographer.tools import DataCartographerTools
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models import (
     DataCartographyConceptMapping,
     DataCartographyContract,

@@ -25,10 +25,10 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     _extract_failed_checks_and_cues as _extract_failed_checks_and_cues,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     normalize_failure_check_key as normalize_failure_check_key,
 )
 from brain_research.domain.models import (
@@ -46,10 +46,8 @@ from brain_research.graph.state import (
     bound_errors,
     make_terminal_summary,
 )
-from brain_research.graph.workflow import (
-    _run_budget_expired,
-    next_iteration_id,
-)
+from brain_research.graph.workflow import next_iteration_id
+from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 

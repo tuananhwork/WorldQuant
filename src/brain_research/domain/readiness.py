@@ -17,7 +17,7 @@ from brain_research.domain.models_execution import EvaluationDecision, Simulatio
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
-from brain_research.domain.robustness import RobustnessReport
+from brain_research.domain.robustness_analysis import RobustnessReport
 
 
 class CandidateReadiness(StrEnum):

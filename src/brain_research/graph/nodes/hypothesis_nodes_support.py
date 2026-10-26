@@ -78,7 +78,7 @@ def _enforce_hypothesis_intent_feasibility(
     if not catalog or not card.required_intents:
         return card
 
-    from brain_research.domain.alpha import BrainCatalog
+    from brain_research.domain.alpha_default_catalog import BrainCatalog
 
     if isinstance(catalog, dict):
         try:

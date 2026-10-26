@@ -12,7 +12,11 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from brain_research.agents.data_cartographer.tools import DataCartographerTools
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 
 
 def _build_test_catalog_with_event_and_regular_fields() -> BrainCatalog:

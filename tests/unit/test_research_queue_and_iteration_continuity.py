@@ -16,7 +16,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import (
     CandidateStatus,

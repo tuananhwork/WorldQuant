@@ -14,7 +14,11 @@ from brain_research.application.generation.feedback_prior import (
 from brain_research.application.generation.formatting import (
     _format_prompt_fields,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 
 
 def test_compact_experiment_feedback_includes_full_spectrum_metrics():

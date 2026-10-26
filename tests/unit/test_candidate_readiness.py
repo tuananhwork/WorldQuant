@@ -14,7 +14,7 @@ from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessService,
 )
-from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
+from brain_research.domain.robustness_analysis import RobustnessReport, RobustnessStatus
 
 
 def _candidate():

@@ -16,11 +16,8 @@ from brain_research.agents.alpha.modeler_prompt import (
 from brain_research.agents.alpha.utils import _is_timeout_error, _safe_candidate_id
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.config import load_settings
-from brain_research.domain.alpha import (
-    ExpressionCompiler,
-    _extract_failed_checks_and_cues,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
 from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
 from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (

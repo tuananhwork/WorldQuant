@@ -5,7 +5,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import GenerationScopeUnsupportedError
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models import AlphaCandidate, ExperimentPlan
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,

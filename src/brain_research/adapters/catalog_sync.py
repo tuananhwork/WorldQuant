@@ -21,11 +21,11 @@ from brain_research.application.contracts import (
     BrowserContractError,
 )
 from brain_research.config import Settings
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import OperatorsSnapshot
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    OperatorsSnapshot,
 )
 
 logger = logging.getLogger(__name__)

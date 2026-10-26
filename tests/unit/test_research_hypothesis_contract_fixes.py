@@ -2,10 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from brain_research.application.research import (
-    ResearchPacketBuilder,
-    topic_objective_alignment,
-)
+from brain_research.application.research import ResearchPacketBuilder
+from brain_research.application.research_packet_build import topic_objective_alignment
 from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
 

@@ -5,13 +5,8 @@ from typing import Any
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.optimizer import OptimizationResult
 from brain_research.application.run_logging import prune_state_for_logging
-from brain_research.domain.alpha import (
-    AlphaCandidate,
-    BrainCatalog,
-    CandidateStatus,
-    CatalogField,
-    default_catalog,
-)
+from brain_research.domain.alpha import AlphaCandidate, CandidateStatus, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.nodes.persistence_nodes import (
     _route_after_preflight as _route_after_preflight_persistence,

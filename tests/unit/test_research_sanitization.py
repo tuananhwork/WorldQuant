@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from brain_research.application.research import (
+from brain_research.application.research_packet_build import (
     _extract_formula_patterns,
     _research_excerpt,
     clean_research_text,

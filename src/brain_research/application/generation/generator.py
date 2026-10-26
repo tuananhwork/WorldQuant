@@ -49,10 +49,8 @@ from brain_research.application.generation.models import (
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.config import load_settings
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-)
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds

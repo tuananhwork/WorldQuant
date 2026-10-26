@@ -209,7 +209,7 @@ def test_simulation_sends_validated_expression_without_hidden_rewrite() -> None:
 
 
 def test_cartographer_does_not_invent_field_cadence_from_prefix() -> None:
-    from brain_research.domain.alpha import BrainCatalog, CatalogField
+    from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 
     catalog = BrainCatalog(
         catalog_version="audit",

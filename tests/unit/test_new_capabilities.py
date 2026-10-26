@@ -148,7 +148,11 @@ def test_core_prompt_fields_and_field_mapping():
 
 def test_catalog_field_metadata_prompt_is_bounded_and_selected():
     from brain_research.application.generation import _format_prompt_fields
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="test",
@@ -174,7 +178,11 @@ def test_catalog_field_metadata_prompt_is_bounded_and_selected():
 
 def test_catalog_field_prompt_includes_scope_and_dataset_metadata():
     from brain_research.application.generation import _format_prompt_fields
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="rich-metadata",

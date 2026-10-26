@@ -24,7 +24,8 @@ if TYPE_CHECKING:
     from brain_research.application.pipeline_feasibility_check import (
         ExpressionGateResult,
     )
-    from brain_research.domain.alpha import CatalogField, ExpressionValidation
+    from brain_research.domain.alpha import ExpressionValidation
+    from brain_research.domain.alpha_default_catalog import CatalogField
     from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 logger = logging.getLogger(__name__)
 

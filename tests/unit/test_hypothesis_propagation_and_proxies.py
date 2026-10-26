@@ -19,7 +19,8 @@ from brain_research.application.context_compiler_support import (
     COMMON_STOPWORDS,
     _metric_stem,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.models import (
     AlphaCandidate,
     FalsificationMetricThreshold,

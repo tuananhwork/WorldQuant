@@ -498,7 +498,10 @@ def test_default_fields_do_not_inject_named_operator_recommendations(
     monkeypatch,
 ) -> None:
     """Verify default fields and missing catalog recommendations do not inject named operator recommendations."""
-    from brain_research.domain.alpha import CatalogField, _default_catalog_base
+    from brain_research.domain.alpha_default_catalog import (
+        CatalogField,
+        _default_catalog_base,
+    )
 
     # 1. CatalogField default instantiation has an empty list, not named operator recommendations
     field = CatalogField(name="custom_metric", category="fundamental")
@@ -530,11 +533,11 @@ def test_default_fields_do_not_inject_named_operator_recommendations(
 def test_taxonomy_expressions_respects_custom_catalog() -> None:
     """Verify generate_taxonomy_expressions validates explicit expressions against custom catalog."""
     from brain_research.application.generation import generate_taxonomy_expressions
-    from brain_research.domain.alpha import (
+    from brain_research.domain.alpha import ExpressionCompiler
+    from brain_research.domain.alpha_default_catalog import (
         BrainCatalog,
         CatalogField,
         CatalogOperator,
-        ExpressionCompiler,
     )
 
     # Catalog with sector only (no subindustry) and group_scale, ts_mean
@@ -643,7 +646,7 @@ def test_generation_taxonomy_expressions_explicit_api() -> None:
 
 def test_prompt_includes_recommended_operator_metadata() -> None:
     from brain_research.application.generation import _format_prompt_fields
-    from brain_research.domain.alpha import CatalogField
+    from brain_research.domain.alpha_default_catalog import CatalogField
 
     field = CatalogField(
         name="custom_signal",
@@ -840,10 +843,10 @@ def test_query_relevant_feedback_debiased_advice() -> None:
 def test_prompt_formats_operators_with_compact_signatures() -> None:
     """Verify _format_prompt_operators groups operators by category and displays compact signatures."""
     from brain_research.application.generation import _format_prompt_operators
-    from brain_research.domain.alpha import (
+    from brain_research.domain.alpha import default_catalog
+    from brain_research.domain.alpha_default_catalog import (
         BrainCatalog,
         CatalogOperator,
-        default_catalog,
     )
 
     catalog = default_catalog()
@@ -866,7 +869,7 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     assert "signed_power(x, y)" in formatted
 
     # Test custom definitions and fallback behavior when definition is missing
-    from brain_research.domain.alpha import CatalogField
+    from brain_research.domain.alpha_default_catalog import CatalogField
 
     custom_ops = [
         CatalogOperator(

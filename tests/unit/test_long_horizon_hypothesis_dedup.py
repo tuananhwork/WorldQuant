@@ -6,9 +6,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from brain_research.application.research_synthesis import (
-    SemanticResearchDeduplicator,
-)
+from brain_research.application.research_dedup import SemanticResearchDeduplicator
 from brain_research.domain.memory import ResearchMemory
 from brain_research.llm_contracts.synthesis import LLMResearchIdea
 from brain_research.persistence.models import Base, ResearchHypothesisRecord

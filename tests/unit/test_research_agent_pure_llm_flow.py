@@ -3,10 +3,10 @@
 from unittest.mock import MagicMock
 
 from brain_research.agents.research_agent import ResearchAgent
+from brain_research.application.research_dedup import SemanticResearchDeduplicator
 from brain_research.application.research_synthesis import (
     LLMResearchIdea,
     PureLLMResearchGenerator,
-    SemanticResearchDeduplicator,
     assemble_research_packet_from_llm_idea,
 )
 from brain_research.config import load_settings

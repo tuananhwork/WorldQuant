@@ -6,10 +6,10 @@ from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS
 from brain_research.domain.models_execution import SimulationRequest
 from brain_research.graph.state import initial_state
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow import build_workflow
+from brain_research.graph.workflow_legacy_nodes import (
     _simulation_operation_key,
     _simulation_request_hash,
-    build_workflow,
 )
 
 

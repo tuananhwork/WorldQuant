@@ -5,7 +5,8 @@ from __future__ import annotations
 import re as _re
 from typing import Any
 
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.llm_contracts.constraints import (
     GENERATION_DIVERSITY,
     SEMANTIC_PRINCIPLES,

@@ -18,7 +18,7 @@ import pytest
 
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,

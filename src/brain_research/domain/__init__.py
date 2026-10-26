@@ -1,6 +1,7 @@
 """Domain entities, contracts, and core value objects for WorldQuant BRAIN alpha research."""
 
-from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.ast_evaluator import (
     ConstantNode,
     FieldNode,
@@ -31,9 +32,9 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import CandidateStatus, StrictModel
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.domain.robustness import (
+from brain_research.domain.robustness import RobustnessAnalyzer
+from brain_research.domain.robustness_analysis import (
     DeflatedSharpeCalculator,
-    RobustnessAnalyzer,
     RobustnessReport,
     RobustnessTestType,
 )

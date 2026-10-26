@@ -17,11 +17,11 @@ from brain_research.application.generation import AlphaGenerator, GeneratedAlpha
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    ExpressionCompiler,
 )
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import CandidateExperiment

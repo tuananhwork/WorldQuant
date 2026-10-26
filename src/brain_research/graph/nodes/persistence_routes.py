@@ -33,9 +33,7 @@ from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
 )
-from brain_research.graph.workflow import (
-    _run_budget_expired,
-)
+from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 

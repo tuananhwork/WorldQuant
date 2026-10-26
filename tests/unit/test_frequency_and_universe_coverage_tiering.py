@@ -30,7 +30,7 @@ from brain_research.application.context_compiler_support import (
 )
 from brain_research.application.context_compiler_vector import is_short_horizon_context
 from brain_research.application.generation import AlphaGenerator
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,

@@ -16,10 +16,8 @@ from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
 from brain_research.application.submission import SubmissionService
 from brain_research.config import load_settings
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -50,7 +48,7 @@ from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
 )
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow_legacy_nodes import (
     _harvest_memory_payload,
     _preflight_blocked,
     _submission_operation_key,

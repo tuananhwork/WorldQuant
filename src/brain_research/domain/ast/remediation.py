@@ -6,11 +6,8 @@ import logging
 import re
 from typing import Sequence
 
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.ast.node import ASTNode
 from brain_research.domain.ast.parser import _find_smoothing_call, parse_fast_expr
 from brain_research.domain.ast.sanitizers import unwrap_outer_groups

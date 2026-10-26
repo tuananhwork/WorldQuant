@@ -83,7 +83,11 @@ def test_select_prompt_fields_with_topic() -> None:
 
 def test_select_prompt_fields_is_strict_for_custom_catalog_and_topics() -> None:
     """Topic/static hints must not leak fields absent from a live catalog."""
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="obfuscated-v1",
@@ -121,7 +125,11 @@ def test_select_prompt_fields_is_strict_for_custom_catalog_and_topics() -> None:
 
 
 def test_select_prompt_fields_uses_regular_input_gate() -> None:
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="regular-prompt-v1",
@@ -158,7 +166,11 @@ def test_select_prompt_fields_uses_regular_input_gate() -> None:
 
 def test_select_prompt_fields_only_uses_alias_when_target_is_live() -> None:
     """Aliases are accepted only when their destination is catalog-bound."""
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     catalog = BrainCatalog(
         catalog_version="alias-v1",

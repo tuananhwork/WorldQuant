@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.ast.node import ASTNode
 from brain_research.domain.ast.parser import parse_fast_expr
 

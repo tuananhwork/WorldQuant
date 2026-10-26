@@ -935,7 +935,7 @@ def test_trace_finding5_low_fitness_cue_with_negative_sharpe_and_low_turnover_is
     """Trace Finding 5: When Sharpe < 0 and Turnover < 0.125 (below the 12.5% floor),
     the LOW_FITNESS diagnostic must not blame high position churn or recommend compressing turnover.
     """
-    from brain_research.domain.alpha import _extract_failed_checks_and_cues
+    from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
 
     scorecard = {
         "is_sharpe": -0.07,
@@ -959,10 +959,8 @@ def test_trace_finding6_semantic_deduplicator_checks_dict_memory_and_records_gen
     """Trace Finding 6: SemanticResearchDeduplicator must inspect dict-typed memory['hypotheses']
     and record newly generated ideas in existing_items so back-to-back calls do not repeat the same thesis.
     """
-    from brain_research.application.research_synthesis import (
-        LLMResearchIdea,
-        SemanticResearchDeduplicator,
-    )
+    from brain_research.application.research_dedup import SemanticResearchDeduplicator
+    from brain_research.application.research_synthesis import LLMResearchIdea
 
     repeated_idea = LLMResearchIdea(
         anomaly_name="Dealer Delta-Hedging Asymmetry Against Corporate Repurchase Flow",

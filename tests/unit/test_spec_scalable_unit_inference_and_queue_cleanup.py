@@ -2,12 +2,11 @@
 
 import pytest
 
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    ExpressionCompiler,
-    default_catalog,
 )
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus

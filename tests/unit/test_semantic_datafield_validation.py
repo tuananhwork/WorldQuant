@@ -1,10 +1,7 @@
 """Semantic datafield and look-ahead boundary validation tests."""
 
-from brain_research.domain.alpha import (
-    CatalogField,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import CatalogField
 
 
 def _compiler_with(*fields: CatalogField) -> ExpressionCompiler:

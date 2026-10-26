@@ -30,7 +30,8 @@ from brain_research.graph.nodes.decision_nodes import _inner_research_decision_i
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 from brain_research.graph.state import GraphStateModel
-from brain_research.graph.workflow import _simulation_operation_key, next_iteration_id
+from brain_research.graph.workflow import next_iteration_id
+from brain_research.graph.workflow_legacy_nodes import _simulation_operation_key
 
 
 class MockModelerClient:

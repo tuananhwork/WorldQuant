@@ -17,12 +17,8 @@ from brain_research.application.generation.formatting import (
 from brain_research.application.hypothesis_planning import (
     compact_historical_experiments,
 )
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.ast.stabilizers import is_denominator_stabilized
 from brain_research.domain.catalog_inference import (
     infer_field_frequency,

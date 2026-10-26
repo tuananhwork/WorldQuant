@@ -5,7 +5,8 @@ import json
 
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.pipeline_intent_phases import _norm, _tokens
-from brain_research.domain.alpha import BrainCatalog, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentBinding,

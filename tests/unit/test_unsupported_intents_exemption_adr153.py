@@ -11,7 +11,11 @@ from __future__ import annotations
 import pytest
 
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,

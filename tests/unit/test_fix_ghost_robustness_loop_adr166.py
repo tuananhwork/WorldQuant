@@ -4,7 +4,7 @@ from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.domain.models_research import ResearchGoal
-from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
+from brain_research.domain.robustness_analysis import RobustnessReport, RobustnessStatus
 
 
 def test_manager_does_not_loop_robustness_when_candidate_already_fragile():

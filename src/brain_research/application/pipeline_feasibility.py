@@ -15,11 +15,8 @@ from brain_research.application.pipeline_intent_mapper import (
     normalize_pipeline_mode,
 )
 from brain_research.application.pipeline_intent_phases import _norm, _tokens
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,

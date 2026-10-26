@@ -19,7 +19,8 @@ from brain_research.agents.data_cartographer.prompts import (
     build_data_cartographer_user_prompt,
 )
 from brain_research.agents.data_cartographer.tools import DataCartographerTools
-from brain_research.domain.alpha import BrainCatalog, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import (
     DataCartographyConceptMapping,
     DataCartographyContract,

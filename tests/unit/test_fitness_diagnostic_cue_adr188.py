@@ -9,10 +9,8 @@ Verifies:
 
 from brain_research.application.generation.feedback import lint_prompt_compliance
 from brain_research.application.generation.generator import AlphaGenerator
-from brain_research.domain.alpha import (
-    _extract_failed_checks_and_cues,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 

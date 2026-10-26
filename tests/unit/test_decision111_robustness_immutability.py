@@ -64,7 +64,10 @@ def test_robustness_agent_preserves_already_passed_candidate() -> None:
 
     # Mock robustness service that produces a passing perturbation variant with slightly higher Sharpe
     mock_rob_service = MagicMock(spec=RobustnessService)
-    from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
+    from brain_research.domain.robustness_analysis import (
+        RobustnessReport,
+        RobustnessStatus,
+    )
 
     mock_report = RobustnessReport(
         candidate_id="cand-opt-1",
@@ -182,7 +185,10 @@ def test_robustness_agent_rescues_unpassed_candidate_when_variant_passes() -> No
     }
 
     mock_rob_service = MagicMock(spec=RobustnessService)
-    from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
+    from brain_research.domain.robustness_analysis import (
+        RobustnessReport,
+        RobustnessStatus,
+    )
 
     mock_report = RobustnessReport(
         candidate_id="cand-unpassed-1",

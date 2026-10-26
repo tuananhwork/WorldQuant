@@ -23,7 +23,7 @@ from typing import Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.planner import ExperimentPlanner
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     _extract_failed_checks_and_cues,
     normalize_failure_check_key,
 )

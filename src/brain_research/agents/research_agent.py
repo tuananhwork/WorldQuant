@@ -607,7 +607,7 @@ class ResearchAgent:
                 mem_obj = self_mem
         dedup = self.research_deduplicator
         if dedup is None:
-            from brain_research.application.research_synthesis import (
+            from brain_research.application.research_dedup import (
                 SemanticResearchDeduplicator,
             )
 

@@ -5,12 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.models import (
     AlphaCandidate,
     AlphaRefinementResponse,

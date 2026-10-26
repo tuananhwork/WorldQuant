@@ -21,11 +21,8 @@ from brain_research.application.research_synthesis import (
     LLMResearchIdea,
     assemble_research_packet_from_llm_idea,
 )
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogField,
-    default_catalog,
-)
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.manager import FactorCartography
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models_research import (
@@ -246,7 +243,7 @@ def test_research_synthesis_filters_cross_category_option_hits() -> None:
         {"name": "cash_flow_from_operations", "category": "Analyst"},
     ]
     with patch(
-        "brain_research.application.research_synthesis.search_vector_datafields",
+        "brain_research.application.research_idea_packet.search_vector_datafields",
         return_value=mock_hits,
     ):
         packet = assemble_research_packet_from_llm_idea(idea, catalog=catalog)

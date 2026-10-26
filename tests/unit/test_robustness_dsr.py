@@ -13,12 +13,11 @@ from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import (
     AlphaPromotionPolicy,
 )
-from brain_research.domain.robustness import (
+from brain_research.domain.robustness import RobustnessAnalyzer, RobustnessSuite
+from brain_research.domain.robustness_analysis import (
     DeflatedSharpeCalculator,
-    RobustnessAnalyzer,
     RobustnessReport,
     RobustnessStatus,
-    RobustnessSuite,
     RobustnessTestType,
 )
 

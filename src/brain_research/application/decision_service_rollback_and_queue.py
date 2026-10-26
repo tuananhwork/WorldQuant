@@ -16,10 +16,10 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     _extract_failed_checks_and_cues as _extract_failed_checks_and_cues,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_diagnostics import (
     normalize_failure_check_key as normalize_failure_check_key,
 )
 from brain_research.domain.models import (

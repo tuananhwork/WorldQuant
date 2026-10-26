@@ -6,7 +6,11 @@ Verifies:
 3. VFR fields are never truncated by short horizon (capacity = 20 fields).
 """
 
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 
 
 def _make_test_catalog() -> BrainCatalog:

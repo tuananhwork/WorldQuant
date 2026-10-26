@@ -22,11 +22,11 @@ from brain_research.application.generation import (
     GenerationScopeUnsupportedError,
     _format_compact_experiment_feedback,
 )
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    default_catalog,
 )
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment

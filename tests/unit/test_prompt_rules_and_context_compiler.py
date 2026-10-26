@@ -320,7 +320,7 @@ def test_metric_stem_comprehensive_lookback_and_vendor_suffixes() -> None:
 
 def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
     from brain_research.application.context_compiler import retrieve_semantic_fields
-    from brain_research.domain.alpha import BrainCatalog, CatalogField
+    from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 
     # Create catalog containing 8 risk window variants and price/volume fields
     fields = [
@@ -403,7 +403,7 @@ def test_semantic_fields_deduplicate_risk_lookback_windows() -> None:
             data_type="group",
         ),
     ]
-    from brain_research.domain.alpha import CatalogOperator
+    from brain_research.domain.alpha_default_catalog import CatalogOperator
 
     catalog = BrainCatalog(
         catalog_version="test-risk-dedup",
@@ -475,7 +475,11 @@ def test_metric_stem_scalable_vendor_prefix_stripping() -> None:
 
 def test_semantic_fields_concept_deduplication_eps_high() -> None:
     from brain_research.application.context_compiler import retrieve_semantic_fields
-    from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+    from brain_research.domain.alpha_default_catalog import (
+        BrainCatalog,
+        CatalogField,
+        CatalogOperator,
+    )
 
     # Catalog contains 5 variants of EPS High + other distinct concepts
     fields = [

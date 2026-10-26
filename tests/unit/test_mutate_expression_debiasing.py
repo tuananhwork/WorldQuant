@@ -1,10 +1,7 @@
 """Unit tests for debiasing AlphaAgent.mutate_expression and turnover remediation."""
 
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.graph.autonomous import build_evaluation_reflection_feedback
 
 

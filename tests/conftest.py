@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 
 from brain_research.application.tracing_core import LangfuseTracer
-from brain_research.domain.alpha import BrainCatalog, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models_execution import SimulationResult, SubmissionRecord
 from brain_research.persistence.checkpoint import sqlite_checkpointer
 

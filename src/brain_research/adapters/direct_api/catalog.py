@@ -7,7 +7,11 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
 from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 

@@ -5,7 +5,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.llm_contracts.cartography.schemas import (
     DataCartographyConceptMapping,
     DataCartographyContract,

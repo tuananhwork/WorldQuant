@@ -15,7 +15,11 @@ from brain_research.application.generation import (
     RelevantMemoryItem,
     _build_prior_feedback,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.cartography import FactorCartography
 
 # ============================================================================

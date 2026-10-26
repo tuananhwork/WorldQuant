@@ -7,7 +7,8 @@ from brain_research.application.context_compiler_support import (
     DOMAIN_SCAFFOLDING_STOPWORDS,
 )
 from brain_research.application.generation import _format_prompt_fields
-from brain_research.domain.alpha import CatalogField, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import CatalogField
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 

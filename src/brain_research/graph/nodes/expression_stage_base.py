@@ -34,11 +34,8 @@ if TYPE_CHECKING:
         ExpressionGateResult,
     )
     from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-    from brain_research.domain.alpha import (
-        CatalogField,
-        ExpressionCompiler,
-        ExpressionValidation,
-    )
+    from brain_research.domain.alpha import ExpressionCompiler, ExpressionValidation
+    from brain_research.domain.alpha_default_catalog import CatalogField
     from brain_research.domain.cartography import FactorCartography
     from brain_research.domain.evaluation import EvaluationPolicy
     from brain_research.domain.memory import ResearchMemory

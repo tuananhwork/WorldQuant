@@ -13,9 +13,11 @@ from pydantic import Field
 
 from brain_research.application.ast_validator import (
     check_add_accumulation,
+    check_normalize_arity,
+)
+from brain_research.application.ast_validator_group import (
     check_group_logical_operators,
     check_group_operator_unit_and_arity,
-    check_normalize_arity,
 )
 from brain_research.application.pipeline_cards import (
     CardParityResult,
@@ -26,12 +28,8 @@ from brain_research.application.pipeline_intent_phases import (
     _field_authoritative,
     _norm,
 )
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    CatalogOperator,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogOperator
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import StrictModel
 from brain_research.domain.models_research import (

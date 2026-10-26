@@ -32,7 +32,7 @@ from brain_research.graph.state import (
     bound_errors,
     pipeline_mode_for_run,
 )
-from brain_research.graph.workflow import _run_budget_expired
+from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 
 class _ExpressionGenerationStageContextRecovery(

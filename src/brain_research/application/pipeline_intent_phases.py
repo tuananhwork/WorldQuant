@@ -7,9 +7,7 @@ import re
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from brain_research.domain.alpha import (
-    CatalogField,
-)
+from brain_research.domain.alpha_default_catalog import CatalogField
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     FieldIntentBinding,

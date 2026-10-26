@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,

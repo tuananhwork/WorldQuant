@@ -42,7 +42,7 @@ from brain_research.graph.state import (
     bound_errors,
     make_failure_context,
 )
-from brain_research.graph.workflow import (
+from brain_research.graph.workflow_legacy_nodes import (
     _run_budget_expired,
     _simulation_operation_key,
     _simulation_request_hash,

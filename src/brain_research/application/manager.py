@@ -34,7 +34,7 @@ from brain_research.domain.models_research import (
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio_fit import PortfolioAssessment
-from brain_research.domain.robustness import RobustnessReport
+from brain_research.domain.robustness_analysis import RobustnessReport
 
 logger = logging.getLogger(__name__)
 

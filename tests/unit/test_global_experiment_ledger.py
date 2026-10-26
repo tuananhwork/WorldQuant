@@ -11,9 +11,9 @@ from brain_research.domain.ledger import (
 )
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_execution import EvaluationDecision
-from brain_research.domain.robustness import (
+from brain_research.domain.robustness import RobustnessAnalyzer
+from brain_research.domain.robustness_analysis import (
     DeflatedSharpeCalculator,
-    RobustnessAnalyzer,
     RobustnessTestType,
 )
 

@@ -4,11 +4,11 @@ import pytest
 
 from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-from brain_research.domain.alpha import (
+from brain_research.domain.alpha import ExpressionCompiler
+from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
     CatalogOperator,
-    ExpressionCompiler,
 )
 from brain_research.domain.models import (
     AlphaCandidate,

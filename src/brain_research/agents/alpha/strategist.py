@@ -17,12 +17,9 @@ from brain_research.application.hypothesis_planning import (
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import load_settings
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    _extract_failed_checks_and_cues,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
+from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

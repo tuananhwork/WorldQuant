@@ -21,11 +21,8 @@ from brain_research.application.generation import (
     generate_technical_drivers,
     synthesize_remediation_directives,
 )
-from brain_research.domain.alpha import (
-    BrainCatalog,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

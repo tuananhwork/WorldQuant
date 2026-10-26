@@ -9,7 +9,7 @@ from typing import Any
 from brain_research.application.hypothesis_planning import (
     sanitize_english_context,
 )
-from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.catalog_data import (
     normalize_category_alias,
     normalize_category_list,

@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.manager import ResearchManager
-from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.manager import ResearchAction, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import ExperimentDecision

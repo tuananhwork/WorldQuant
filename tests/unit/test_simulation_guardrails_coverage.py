@@ -9,7 +9,11 @@ import ast
 
 import pytest
 
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.ast_evaluator import (
     FieldNode,
     Node,

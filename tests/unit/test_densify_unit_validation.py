@@ -4,15 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from brain_research.application.ast_validator import (
-    validate_ast_expression,
-    validate_densify_units,
-)
-from brain_research.domain.alpha import (
-    CatalogField,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.application.ast_validator import validate_ast_expression
+from brain_research.application.ast_validator_group import validate_densify_units
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import CatalogField
 from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.unit_validation import (

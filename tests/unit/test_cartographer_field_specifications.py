@@ -3,7 +3,8 @@
 from unittest.mock import MagicMock
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
-from brain_research.domain.alpha import CatalogField, default_catalog
+from brain_research.domain.alpha import default_catalog
+from brain_research.domain.alpha_default_catalog import CatalogField
 from brain_research.llm_contracts.base import StepResult
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
 

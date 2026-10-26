@@ -13,7 +13,7 @@ from brain_research.application.sources import (
     build_research_sources,
     extract_economic_hypothesis,
 )
-from brain_research.domain.alpha import BrainCatalog
+from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (
     ExpectedDirection,

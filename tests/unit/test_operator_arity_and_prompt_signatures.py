@@ -5,11 +5,8 @@ from __future__ import annotations
 import pytest
 
 from brain_research.application.generation import _format_prompt_operators
-from brain_research.domain.alpha import (
-    CatalogOperator,
-    ExpressionCompiler,
-    default_catalog,
-)
+from brain_research.domain.alpha import ExpressionCompiler, default_catalog
+from brain_research.domain.alpha_default_catalog import CatalogOperator
 
 
 @pytest.fixture(autouse=True)

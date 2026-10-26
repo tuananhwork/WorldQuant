@@ -7,7 +7,11 @@ from brain_research.application.research_synthesis import (
     LLMResearchIdea,
     assemble_research_packet_from_llm_idea,
 )
-from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
+from brain_research.domain.alpha_default_catalog import (
+    BrainCatalog,
+    CatalogField,
+    CatalogOperator,
+)
 from brain_research.domain.models import ExperimentPlan
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
@@ -174,7 +178,7 @@ def test_assemble_research_packet_filters_out_event_and_footnote_vector_hits() -
     ]
 
     with patch(
-        "brain_research.application.research_synthesis.search_vector_datafields",
+        "brain_research.application.research_idea_packet.search_vector_datafields",
         return_value=mock_hits,
     ):
         packet = assemble_research_packet_from_llm_idea(idea, catalog=catalog)

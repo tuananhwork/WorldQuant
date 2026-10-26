@@ -10,7 +10,7 @@ from brain_research.adapters.vector_store import (
     index_catalog_datafields,
     search_vector_datafields,
 )
-from brain_research.domain.alpha import CatalogField
+from brain_research.domain.alpha_default_catalog import CatalogField
 
 
 @pytest.fixture(scope="module")
