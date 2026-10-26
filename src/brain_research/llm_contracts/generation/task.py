@@ -111,20 +111,29 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
             catalog = getattr(compiler, "catalog", None)
             stabilizer = ExpressionStabilizer(catalog)
 
+            from brain_research.application.ast_validator import check_add_accumulation
+
             valid_count = 0
             batch_diagnostics: list[str] = []
             for e in getattr(batch, "expressions", []) or []:
                 expr_str = str(e)
-                if not compiler.validate(expr_str).valid:
-                    batch_diagnostics.append("INVALID_SYNTAX")
+                comp_val = compiler.validate(expr_str)
+                if not comp_val.valid:
+                    err_detail = "; ".join(getattr(comp_val, "errors", []) or [])
+                    batch_diagnostics.append(
+                        f"INVALID_SYNTAX: {err_detail}" if err_detail else "INVALID_SYNTAX"
+                    )
                     continue
                 # [GUARD:PURE_LLM] Inspect invariants without mutating the LLM expression
                 diag_res = stabilizer.validate_and_diagnose(expr_str)
-                if diag_res.is_valid:
+                has_add_trap, add_err = check_add_accumulation(expr_str)
+                if diag_res.is_valid and not has_add_trap:
                     valid_count += 1
                 else:
-                    reasons = "; ".join(diag_res.modifications)
-                    batch_diagnostics.append(reasons)
+                    reasons_list = list(diag_res.modifications)
+                    if has_add_trap and add_err:
+                        reasons_list.append(add_err)
+                    batch_diagnostics.append("; ".join(reasons_list))
 
             if valid_count > 0:
                 return batch

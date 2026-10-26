@@ -251,7 +251,7 @@ def extract_signal_structural_fingerprint(expr: str) -> str:
 
 SAFE_DENOMINATOR_PROMPT_DIRECTIVE = (
     "SAFE DENOMINATOR & UNITS CONSISTENCY REQUIREMENT:\n"
-    "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection.\n"
+    "- MANDATORY SAFE DENOMINATOR PROTECTION: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator against zero division using catalog-supported absolute magnitude bounds or safe non-zero offset wrappers to avoid UNCONSTRAINED_DIVIDE static gate rejection. Accepted guard forms: max(abs(denom), c) or add(abs(denom), c) with c >= 1e-4; a bare add(denom, c) is rejected.\n"
     "- STRICT UNITS CONSISTENCY: Strictly avoid dimensionally mismatched denominators such as comparing dimensional volume or price fields directly with scalar constants in max() comparisons, which causes WorldQuant Brain UNITS mismatch warnings. Ensure ratio denominators maintain dimensional homogeneity by either: (1) bounding dimensional fields using rolling temporal statistics of the identical metric, or (2) transforming inputs cross-sectionally into dimensionless rank space prior to bounded division.\n"
     "- Never generate raw unconstrained divide(num, denom) without denominator protection."
 )

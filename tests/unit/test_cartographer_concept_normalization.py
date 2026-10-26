@@ -4,7 +4,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from brain_research.agents.data_cartographer.agent import DataCartographerAgent
+from brain_research.agents.data_cartographer.agent import (
+    CartographyMappingError,
+    DataCartographerAgent,
+)
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     DataCartographyConceptMapping,
@@ -203,3 +206,82 @@ def test_cartography_self_correction_accepts_contract_assets_single_field_replac
         assert contract.cartography_status == "COMPLETED"
         assert "volume" in contract.final_selected_fields
         assert "sales" in contract.final_selected_fields
+
+
+def test_missing_atomic_measurements_correction_accepts_exact_required_concept_name():
+    """A paraphrased concept name is replaced by the exact required name on correction."""
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    mock_client.chat_turn = MagicMock()
+
+    initial_contract = DataCartographyContract(
+        cartography_status="COMPLETED",
+        mapped_concepts=[
+            DataCartographyConceptMapping(
+                concept_name="Daily share volume and turnover stability",
+                selected_fields=["volume"],
+                rationale="test",
+            ),
+        ],
+        final_selected_fields=["volume", "subindustry"],
+        suggested_grouping_field="subindustry",
+    )
+    corrected_contract = DataCartographyContract(
+        cartography_status="COMPLETED",
+        mapped_concepts=[
+            DataCartographyConceptMapping(
+                concept_name="Daily share volume",
+                selected_fields=["volume"],
+                rationale="test",
+            ),
+        ],
+        final_selected_fields=["volume", "subindustry"],
+        suggested_grouping_field="subindustry",
+    )
+    agent = DataCartographerAgent(llm_client=mock_client, catalog=catalog)
+    mock_task = MagicMock()
+    mock_task.execute.return_value = initial_contract
+    mock_client.complete_json.return_value = corrected_contract
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            "brain_research.agents.data_cartographer.agent.DataCartographyTask",
+            lambda **kwargs: mock_task,
+        )
+        contract = agent.explore_and_map(
+            hypothesis={
+                "statement": "Volume stability predicts returns.",
+                "target_atomic_concepts": ["Daily share volume"],
+            }
+        )
+    assert contract.cartography_status == "COMPLETED"
+    assert [m.concept_name for m in contract.mapped_concepts] == ["Daily share volume"]
+
+
+def test_sanitize_and_verify_contract_enforces_concept_coverage_from_target_concepts_fallback():
+    """_sanitize_and_verify_contract must check target_concepts when target_atomic_concepts is absent."""
+    catalog = default_catalog()
+    mock_client = MagicMock()
+    agent = DataCartographerAgent(llm_client=mock_client, catalog=catalog)
+
+    contract = DataCartographyContract(
+        cartography_status="COMPLETED",
+        mapped_concepts=[
+            DataCartographyConceptMapping(
+                concept_name="Trading Volume",
+                selected_fields=["volume"],
+                rationale="test",
+            ),
+        ],
+        final_selected_fields=["volume", "subindustry"],
+        suggested_grouping_field="subindustry",
+    )
+    # Hypothesis has target_concepts, NOT target_atomic_concepts
+    hypothesis = {
+        "statement": "Volume and sales predict returns.",
+        "target_concepts": ["Trading Volume", "Net Sales"],
+    }
+    with pytest.raises(CartographyMappingError) as exc_info:
+        agent._sanitize_and_verify_contract(contract, hypothesis)
+    assert exc_info.value.diagnostic.reason == "MISSING_ATOMIC_MEASUREMENTS"
+    assert "Net Sales" in exc_info.value.diagnostic.concepts

@@ -617,7 +617,7 @@ def test_unresolved_allocation_field_is_not_rendered_as_a_prompt_field(
     )
 
     def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
-        captured["user"] = kwargs["user"]
+        captured.setdefault("user", kwargs["user"])
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Unresolved allocation test",

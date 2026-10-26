@@ -42,6 +42,84 @@ from brain_research.llm_contracts.refinement import (
 logger = logging.getLogger(__name__)
 
 
+def _build_syntax_repair_hints(raw_expr: str, val: Any) -> list[str]:
+    """Build targeted FASTEXPR syntax and semantic repair hints for LLM repair."""
+    hints: list[str] = []
+    if "=" in raw_expr:
+        hints.append(
+            "FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional."
+        )
+    errors_str = [str(e) for e in getattr(val, "errors", [])]
+    error_details = getattr(val, "error_details", [])
+    if any("EVENT" in s for s in errors_str):
+        hints.append(
+            "EVENT data type cannot be passed to continuous matrix or time-series operators such as ts_backfill. Select a continuous matrix field from the catalog instead."
+        )
+    if has_unconstrained_divide(raw_expr) or any(
+        "UNCONSTRAINED" in s for s in errors_str
+    ):
+        hints.append(
+            "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
+            "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
+            "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
+            "cross-sectional percentile normalization, or reformulating as a difference/spread."
+        )
+    if any("ARITY_MISMATCH" in s for s in errors_str) or any(
+        getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in error_details
+    ):
+        hints.append(
+            "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
+            "Ensure single-argument operators do not receive secondary threshold parameters."
+        )
+        if "winsorize" in raw_expr.lower():
+            hints.append(
+                "SINGLE-ARITY 'winsorize': 'winsorize' strictly accepts only 1 argument in WorldQuant Brain FASTEXPR: winsorize(x). "
+                "Strip the second threshold argument (e.g. replace 'winsorize(expr, 0.02)' with 'winsorize(expr)')."
+            )
+    if any("STATIC_DIVISION_BY_ZERO" in s for s in errors_str) or any(
+        getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO" for d in error_details
+    ):
+        hints.append(
+            "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
+        )
+    if any(
+        "EXCESSIVE_GROUP_OPERATOR_NESTING" in s
+        or "group operator nesting" in s.lower()
+        for s in errors_str
+    ):
+        hints.append(
+            "EXCESSIVE GROUP OPERATOR NESTING: Group operators (group_rank, group_zscore, group_neutralize, group_scale) "
+            "must not be nested more than 2 levels deep. Replace nested inner group operations with standard operations "
+            "(e.g. replace inner group_rank with rank, or remove redundant group_neutralize/group_zscore wrappers)."
+        )
+    if any(
+        "expression depth" in s.lower()
+        or "ast depth" in s.lower()
+        or (
+            ("exceeds limit" in s.lower() or "depth" in s.lower())
+            and "group" not in s.lower()
+        )
+        for s in errors_str
+    ):
+        hints.append(
+            "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
+        )
+    if any("HETEROGENEOUS_QUANTILE_ALIGNMENT" in s for s in errors_str):
+        hints.append(
+            "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
+            "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
+            "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
+            "or combine raw factors before final ranking."
+        )
+    if any("INCOMPATIBLE_UNIT" in s or "UNIT" in s.upper() for s in errors_str):
+        hints.append(
+            "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
+            "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
+            "Normalize both terms into dimensionless ratios or scale to the same basis."
+        )
+    return hints
+
+
 def _compute_differential_lineage_contrast(
     curr_cid: str | None,
     curr_m: dict[str, Any],
@@ -245,8 +323,9 @@ class AlphaModeler:
             "Never pass continuous transformation expressions as the group classification parameter.\n"
             "   - Quantile Homogeneity: When combining factors via arithmetic add or subtract, ensure both operands share the same distribution space (e.g. both rank-normalized via group_rank/rank, or both standardized via group_zscore). Never subtract or add an unranked continuous product or variable directly with a bounded group_rank [0, 1].\n"
             "   - Dimensional Consistency: Never subtract or add a per-share metric (e.g. cash flow per share, EPS, price) directly with an aggregate financial total (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n"
-            "8. Mandatory Safe Denominator Protection: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
-            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension: wrap denominator in max(abs(denom), 1e-4) or ensure the denominator is bounded away from zero. "
+            "8. Mandatory Safe Denominator Protection & Numeric Bounds: Every division operation divide(num, denom) or ratio MUST strictly protect its denominator "
+            "against zero division. Ensure scale denominators are bounded away from zero using dynamic scale metrics or valid non-zero lower bounds conforming to field dimension: wrap denominator as max(abs(denom), 1e-4) or add(abs(denom), 1e-4); a bare add(denom, constant) is NOT a valid guard. "
+            "All numeric constants must stay within [-100000, 100000] (never use constants > 100000). Use at most 2 'add' operators per expression (< 3 raw accumulated additions). "
             "Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "9. Diversity & Pure Formulations: Provide 3 to 4 distinct, highly creative mathematical candidate expressions directly resolving the quantitative bottlenecks in pure FASTEXPR syntax without narrative commentary.\n"
             "10. JSON Schema: Respond strictly with a valid JSON object matching the requested schema."
@@ -567,7 +646,7 @@ class AlphaModeler:
             "add(a, b), subtract(a, b), multiply(a, b), divide(a, b).\n"
             "3. MAX GROUP OPERATOR DEPTH <= 2: Do NOT nest group operators (group_rank, group_neutralize, group_zscore) more than 2 layers deep.\n"
             "4. QUANTILE HOMOGENEITY: Never combine a bounded cross-sectional rank [0, 1] with an unranked continuous product or variable via add/subtract. Align both terms into homogeneous quantile space using group_rank/rank before combining, or combine raw factors before ranking.\n"
-            "5. SAFE DENOMINATOR PROTECTION: Every division divide(num, denom) MUST strictly protect its denominator against zero division: wrap denominator in max(abs(denom), 1e-4) or ensure the denominator is bounded away from zero. Bare unconstrained denominators fail preflight validation and are never simulated.\n"
+            "5. SAFE DENOMINATOR PROTECTION & NUMERIC BOUNDS: Every division divide(num, denom) MUST strictly protect its denominator against zero division: wrap denominator as max(abs(denom), 1e-4) or add(abs(denom), 1e-4); a bare add(denom, constant) is NOT a valid guard. All numeric constants must stay within [-100000, 100000] (never use constants > 100000) and use at most 2 'add' operators per expression. Bare unconstrained denominators fail preflight validation and are never simulated.\n"
             "6. DIMENSIONAL UNIT CONSISTENCY: Never subtract or add per-share metrics (e.g. cash flow per share, EPS, price) directly with aggregate financial totals (e.g. gross capex, total assets, debt, market cap). Normalize them to dimensionless ratios or scale to the same basis before combining.\n\n"
             "CORE QUANTITATIVE PRINCIPLES:\n"
             "1. Signal-to-Noise Maximization: Address the root quantitative bottleneck identified in the mathematical diagnostic directive.\n"
@@ -647,7 +726,7 @@ class AlphaModeler:
                 "To resolve cross-sectional weight concentration while maximizing information ratio and Fitness: "
                 "1. PRESERVE the core orthogonal factor interaction. "
                 "2. AVOID redundant defensive operator nesting that flattens distribution tails and dilutes alpha into noise. "
-                "3. AMPLIFY conviction by allocating aggressively to high-conviction catalysts while remaining neutral during low-conviction noise regimes."
+                "3. ELIMINATE weight concentration by mapping heavy-tailed factors into bounded rank space (rank or group_rank) before group neutralization, and using broader groupings (industry or sector) in narrow universes."
             )
             sys_prompt = (
                 "You are a Senior Quantitative Alpha Research Specialist and Mathematician at WorldQuant BRAIN.\n"
@@ -692,6 +771,19 @@ class AlphaModeler:
                 f"{specific_bottleneck_directive}\n{units_directive}"
                 if specific_bottleneck_directive
                 else units_directive
+            )
+        if has_conc_failure:
+            conc_directive = (
+                "WEIGHT_CONCENTRATION_BOTTLENECK: The platform flagged portfolio weight concentration (CONCENTRATED_WEIGHT failed; single-stock weight exceeds 10% limit or micro-clusters concentrate capital). "
+                "To eliminate weight concentration while strictly preserving high Sharpe and Fitness: "
+                "1. Map heavy-tailed or multiplicative interactions into bounded rank space using rank(...) or group_rank(...) prior to neutralization. "
+                "2. When neutralizing in narrow universes (e.g. TOP200), prefer broader groupings ('industry' or 'sector') over micro-subindustries with 1-2 stocks. "
+                "3. Prefer additive combination of normalized factors over raw unranked z-score multiplication."
+            )
+            specific_bottleneck_directive = (
+                f"{specific_bottleneck_directive}\n{conc_directive}"
+                if specific_bottleneck_directive
+                else conc_directive
             )
 
         user_payload: dict[str, Any] = {
@@ -909,76 +1001,20 @@ class AlphaModeler:
                     if err not in val.errors:
                         val.errors.append(err)
 
+            is_unrepairable_constant_or_add = any(
+                "numeric literal is outside the safe bound" in str(e)
+                or "ADDITIVE_ACCUMULATION_TRAP" in str(e)
+                for e in val.errors
+            )
             attempts = 0
             while (
                 not val.valid
+                and not is_unrepairable_constant_or_add
                 and attempts < max_repair_attempts
                 and hasattr(client, "complete_json")
             ):
                 attempts += 1
-                hints: list[str] = []
-                if "=" in raw_expr:
-                    hints.append(
-                        "FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional."
-                    )
-                if any("EVENT" in str(e) for e in val.errors):
-                    hints.append(
-                        "EVENT data type cannot be passed to continuous matrix or time-series operators such as ts_backfill. Select a continuous matrix field from the catalog instead."
-                    )
-                if has_unconstrained_divide(raw_expr) or any(
-                    "UNCONSTRAINED" in str(e) for e in val.errors
-                ):
-                    hints.append(
-                        "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
-                        "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
-                        "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
-                        "cross-sectional percentile normalization, or reformulating as a difference/spread."
-                    )
-                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(
-                    getattr(d, "rule_code", "") == "ARITY_MISMATCH"
-                    for d in getattr(val, "error_details", [])
-                ):
-                    hints.append(
-                        "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
-                        "Ensure single-argument operators do not receive secondary threshold parameters."
-                    )
-                    if "winsorize" in raw_expr.lower():
-                        hints.append(
-                            "SINGLE-ARITY 'winsorize': 'winsorize' strictly accepts only 1 argument in WorldQuant Brain FASTEXPR: winsorize(x). "
-                            "Strip the second threshold argument (e.g. replace 'winsorize(expr, 0.02)' with 'winsorize(expr)')."
-                        )
-                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(
-                    getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO"
-                    for d in getattr(val, "error_details", [])
-                ):
-                    hints.append(
-                        "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
-                    )
-                if any(
-                    "exceeds limit" in str(e).lower() or "depth" in str(e).lower()
-                    for e in val.errors
-                ):
-                    hints.append(
-                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
-                    )
-                if any(
-                    "HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors
-                ):
-                    hints.append(
-                        "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
-                        "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
-                        "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
-                        "or combine raw factors before final ranking."
-                    )
-                if any(
-                    "INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper()
-                    for e in val.errors
-                ):
-                    hints.append(
-                        "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
-                        "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
-                        "Normalize both terms into dimensionless ratios or scale to the same basis."
-                    )
+                hints = _build_syntax_repair_hints(raw_expr, val)
 
                 try:
                     repair_task = SyntaxRepairTask()
@@ -1462,76 +1498,20 @@ class AlphaModeler:
                     if err not in val.errors:
                         val.errors.append(err)
 
+            is_unrepairable_constant_or_add = any(
+                "numeric literal is outside the safe bound" in str(e)
+                or "ADDITIVE_ACCUMULATION_TRAP" in str(e)
+                for e in val.errors
+            )
             attempts = 0
             while (
                 not val.valid
+                and not is_unrepairable_constant_or_add
                 and attempts < max_repair_attempts
                 and hasattr(client, "complete_json")
             ):
                 attempts += 1
-                hints: list[str] = []
-                if "=" in raw_expr:
-                    hints.append(
-                        "FASTEXPR does not support keyword arguments with '='. All operator arguments must be positional."
-                    )
-                if any("EVENT" in str(e) for e in val.errors):
-                    hints.append(
-                        "EVENT data type cannot be passed to continuous matrix or time-series operators such as ts_backfill. Select a continuous matrix field from the catalog instead."
-                    )
-                if has_unconstrained_divide(raw_expr) or any(
-                    "UNCONSTRAINED" in str(e) for e in val.errors
-                ):
-                    hints.append(
-                        "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
-                        "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
-                        "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
-                        "cross-sectional percentile normalization, or reformulating as a difference/spread."
-                    )
-                if any("ARITY_MISMATCH" in str(e) for e in val.errors) or any(
-                    getattr(d, "rule_code", "") == "ARITY_MISMATCH"
-                    for d in getattr(val, "error_details", [])
-                ):
-                    hints.append(
-                        "OPERATOR ARITY MISMATCH: Verify operator signatures against allowed catalog. "
-                        "Ensure single-argument operators do not receive secondary threshold parameters."
-                    )
-                    if "winsorize" in raw_expr.lower():
-                        hints.append(
-                            "SINGLE-ARITY 'winsorize': 'winsorize' strictly accepts only 1 argument in WorldQuant Brain FASTEXPR: winsorize(x). "
-                            "Strip the second threshold argument (e.g. replace 'winsorize(expr, 0.02)' with 'winsorize(expr)')."
-                        )
-                if any("STATIC_DIVISION_BY_ZERO" in str(e) for e in val.errors) or any(
-                    getattr(d, "rule_code", "") == "STATIC_DIVISION_BY_ZERO"
-                    for d in getattr(val, "error_details", [])
-                ):
-                    hints.append(
-                        "STATIC DIVISION BY ZERO: Denominator is evaluated to constant zero. Provide a non-zero denominator."
-                    )
-                if any(
-                    "exceeds limit" in str(e).lower() or "depth" in str(e).lower()
-                    for e in val.errors
-                ):
-                    hints.append(
-                        "AST DEPTH EXCEEDED: Flatten redundant outer wrappers and simplify nested scaling wrappers while strictly preserving denominator protection on all divide() calls."
-                    )
-                if any(
-                    "HETEROGENEOUS_QUANTILE_ALIGNMENT" in str(e) for e in val.errors
-                ):
-                    hints.append(
-                        "QUANTILE HOMOGENEITY VIOLATION: An arithmetic operator (add/subtract) is combining a uniform "
-                        "quantile rank [0, 1] with an unranked continuous product or variable. Ensure both operands are "
-                        "placed in the same metric space: either apply group_rank/rank to both sides before combining, "
-                        "or combine raw factors before final ranking."
-                    )
-                if any(
-                    "INCOMPATIBLE_UNIT" in str(e) or "UNIT" in str(e).upper()
-                    for e in val.errors
-                ):
-                    hints.append(
-                        "DIMENSIONAL UNIT MISMATCH: Operands have incompatible financial units. "
-                        "Do not add or subtract per-share metrics with aggregate balance sheet totals. "
-                        "Normalize both terms into dimensionless ratios or scale to the same basis."
-                    )
+                hints = _build_syntax_repair_hints(raw_expr, val)
 
                 try:
                     repair_task = SyntaxRepairTask()

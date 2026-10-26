@@ -12,7 +12,7 @@ Rules:
 2. Formulate explicit, testable economic mechanisms (e.g. underreaction, liquidity friction, institutional flow constraints).
 3. Specify 2 to 4 quantifiable falsification criteria with clear thresholds (e.g. Sharpe below hurdle, Turnover above policy limit).
 4. Identify target catalog categories and natural language descriptors of the underlying economic measures.
-5. Provide expected direction (positive or negative) and preserve the source holding horizon; justify any change explicitly in the rationale. Lookback windows are not the holding horizon. Do not add conditioning mechanisms without identifying independent supporting evidence or labeling them as new unverified assumptions.
+5. Provide expected direction (positive or negative) and preserve the source holding horizon. If holding_horizon_days is changed from the target holding horizon, you MUST provide an explicit non-empty horizon_change_reason explaining the economic necessity of the shift. Lookback windows are not the holding horizon. Do not add conditioning mechanisms without identifying independent supporting evidence or labeling them as new unverified assumptions.
 6. Synthetic LLM claims are unverified hypotheses, not empirical demonstrations; do not describe them as demonstrated by claim identifiers.
 Return only valid JSON matching ResearchHypothesisBatch or HypothesisFormulation."""
 

@@ -23,7 +23,7 @@ def test_refinement_system_prompt_has_ast_depth_and_safe_divide_mandates() -> No
     assert "AST depth <= 7" in prompt or "depth <= 7" in prompt
 
     # 2. Must mandate denominator bounds with max/add
-    assert "max(denominator" in prompt
+    assert "max(abs(denominator" in prompt
 
     # 3. Must be 100% English (no Vietnamese characters)
     vietnamese_pattern = re.compile(

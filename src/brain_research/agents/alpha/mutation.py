@@ -1110,12 +1110,16 @@ class AlphaMutationEngine:
             and ref_depth < max_depth
             and (self.client or (self.generator and hasattr(self.generator, "client")))
         ):
-            refined = self.refine_candidate_with_llm(
-                candidate=candidate,
-                rejection_reasons=mutation_reasons,
-                limit=limit,
-                generation_depth=ref_depth + 1,
-            )
+            try:
+                refined = self.refine_candidate_with_llm(
+                    candidate=candidate,
+                    rejection_reasons=mutation_reasons,
+                    limit=limit,
+                    generation_depth=ref_depth + 1,
+                )
+            except Exception as exc:
+                logger.warning("LLM mutation refinement failed (%s); proceeding with genetic mutations", exc)
+                refined = []
             for ref_c in refined:
                 if (
                     ref_c.expression != candidate.expression
