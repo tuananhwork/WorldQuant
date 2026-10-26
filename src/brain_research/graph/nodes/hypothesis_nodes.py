@@ -1130,11 +1130,6 @@ class _HypothesisStage:
                 self.sanitized_title, self.sanitized_stmt = (
                     _sanitize_fallback_hypothesis_statement(self.claim_text)
                 )
-                if self.sanitized_stmt.strip().lower() in self.existing_stmts:
-                    self.sanitized_stmt = (
-                        f"{self.sanitized_stmt} (Orthogonal variant {len(self.current.hypotheses) + 1} "
-                        "addressing cross-sectional concentration)"
-                    )
             self._derive_fallback_pivot_hypothesis()
         else:
             self.hyp_cats = list(
