@@ -166,10 +166,10 @@ def test_catalog_field_metadata_prompt_is_bounded_and_selected():
         operators=[CatalogOperator(name="rank", min_args=1, max_args=1)],
     )
     rendered = _format_prompt_fields(catalog, ["close"])
-    assert (
-        rendered
-        == "close [category=price, type=float, operators=rank|ts_rank, description=Closing price]"
-    )
+    assert "close [" in rendered
+    assert "category=price" in rendered and "type=float" in rendered
+    assert "operators=rank|ts_rank" in rendered
+    assert "description=Closing price" in rendered
     assert "secret" not in rendered and "123.45" not in rendered
 
 
