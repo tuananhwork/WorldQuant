@@ -67,8 +67,9 @@ def _normalize_json_column(conn: sa.Connection, table: str, pk: str, col: str) -
         else:
             new, changed = _rename_key(data)
         if changed:
+            value_sql = ":v" if conn.dialect.name == "sqlite" else "CAST(:v AS JSON)"
             conn.execute(
-                sa.text(f"UPDATE {table} SET {col} = :v WHERE {pk} = :k"),
+                sa.text(f"UPDATE {table} SET {col} = {value_sql} WHERE {pk} = :k"),
                 {"v": json.dumps(new), "k": key},
             )
 
@@ -181,8 +182,10 @@ def upgrade() -> None:
     _normalize_json_column(conn, "research_memory_snapshots", "snapshot_id", "patterns_json")
     _normalize_decisions(conn)
     _clear_phantom_submission_dates(conn)
-    _normalize_datetimes(conn)
     if conn.dialect.name == "sqlite":
+        # SQLite stores datetimes as text; PostgreSQL columns are native
+        # timestamps that cannot carry ISO "T" strings and must not be LIKE-scanned.
+        _normalize_datetimes(conn)
         _relax_submission_schema_sqlite(conn)
     else:
         op.alter_column("submission_operations", "candidate_id", existing_type=sa.String(128), nullable=True)
