@@ -523,48 +523,116 @@ def extract_academic_math_context(packet: ResearchPacket) -> str:
     return "\n".join(lines)
 
 
-def compress_research_evidence(packet: ResearchPacket) -> str:
-    """Convert research evidence into concise structured insight:
+class _ResearchEvidenceCompressor:
+    """Method-object form of `compress_research_evidence`: locals become attributes, phases become methods."""
 
-    mechanism -> empirical claim -> alpha implication.
-    Eliminates raw webpage crawl and citation homepage noise.
-    Never hallucinates ungrounded research claims or defaults when evidence is absent.
-    """
-    # 1. Mechanism
-    mechanism = (getattr(packet, "mechanism", None) or "").strip()
-    if not mechanism:
-        hyp = (getattr(packet, "hypothesis", None) or "").strip()
-        if hyp:
-            mechanism = f"Hypothesis premise: {hyp}"
+    def __init__(self, packet: ResearchPacket) -> None:
+        self.packet = packet
+
+    def run(self) -> str:
+        self.mechanism = (getattr(self.packet, "mechanism", None) or "").strip()
+        if not self.mechanism:
+            self.hyp = (getattr(self.packet, "hypothesis", None) or "").strip()
+            if self.hyp:
+                self.mechanism = f"Hypothesis premise: {self.hyp}"
+            else:
+                self.mechanism = "Unspecified"
+
+        # Incorporate financial mechanism / arXiv paper sources if available
+        self.sources = (
+            getattr(self.packet, "source_manifest", None)
+            or getattr(self.packet, "provenance_refs", None)
+            or []
+        )
+        if self.sources and isinstance(self.sources, list):
+            self.paper_sources = [
+                str(s)
+                for s in self.sources
+                if any(
+                    tag in str(s).lower()
+                    for tag in ("arxiv", "sec", "nber", "paper", "http", "10.")
+                )
+            ]
+            if self.paper_sources and "Academic Sources:" not in self.mechanism:
+                self.mechanism += (
+                    f" | Academic Sources: {', '.join(self.paper_sources[:3])}"
+                )
+
+        # 2. Empirical Claim (Cleaned and compressed without first-sentence truncation bias)
+        self.claims_list: list[ResearchClaim] = list(
+            getattr(self.packet, "claims", []) or []
+        )
+        self.cleaned_sentences: list[str] = []
+        self.total_chars = 0
+
+        for self.claim in self.claims_list:
+            self.raw_text = getattr(self.claim, "text", "")
+            self.cleaned = clean_evidence_text(self.raw_text)
+            if not self.cleaned or self.cleaned.lower().startswith("source available:"):
+                continue
+            self.sentences = [
+                s.strip() for s in re.split(r"(?<=[.!?])\s+", self.cleaned) if s.strip()
+            ]
+            for s in self.sentences:
+                if self.is_error_or_artifact(s):
+                    continue
+                if not s.endswith((".", "!", "?")):
+                    s += "."
+                if len(s) > 450:
+                    s = truncate_at_sentence_boundary(s, max_chars=450)
+                if self.total_chars + len(s) > 550 and self.cleaned_sentences:
+                    break
+                self.cleaned_sentences.append(s)
+                self.total_chars += len(s)
+                if self.total_chars >= 500:
+                    break
+            if self.total_chars >= 500:
+                break
+
+        self.empirical_text = (
+            " ".join(self.cleaned_sentences)
+            if self.cleaned_sentences
+            else "Insufficient evidence."
+        )
+
+        # 3. Alpha Implication (Never infer direction or horizon when unspecified)
+        self.direction_val = getattr(self.packet, "expected_direction", None)
+        self.direction_str = (
+            str(getattr(self.direction_val, "value", self.direction_val)).upper()
+            if self.direction_val is not None
+            else "Unspecified"
+        )
+        self.horizon_val = getattr(self.packet, "horizon", None)
+        if (
+            self.horizon_val is not None
+            and hasattr(self.horizon_val, "value")
+            and hasattr(self.horizon_val, "unit")
+        ):
+            self.unit_attr = getattr(self.horizon_val, "unit", None)
+            self.unit_val = getattr(self.unit_attr, "value", self.unit_attr)
+            self.val = getattr(self.horizon_val, "value", "")
+            self.horizon_str = f"{self.val} {self.unit_val}"
+        elif self.horizon_val is not None:
+            self.horizon_str = str(getattr(self.horizon_val, "value", self.horizon_val))
         else:
-            mechanism = "Unspecified"
+            self.horizon_str = "Unspecified"
 
-    # Incorporate financial mechanism / arXiv paper sources if available
-    sources = (
-        getattr(packet, "source_manifest", None)
-        or getattr(packet, "provenance_refs", None)
-        or []
-    )
-    if sources and isinstance(sources, list):
-        paper_sources = [
-            str(s)
-            for s in sources
-            if any(
-                tag in str(s).lower()
-                for tag in ("arxiv", "sec", "nber", "paper", "http", "10.")
-            )
+        self.lines = [
+            "STRUCTURED RESEARCH INSIGHT:",
+            f"- Economic Mechanism: {truncate_at_sentence_boundary(self.mechanism, max_chars=350)}",
+            f"- Empirical Claim: {truncate_at_sentence_boundary(self.empirical_text, max_chars=350)}",
+            f"- Alpha Implication: Direction={self.direction_str} | Horizon={self.horizon_str} | Goal=Construct orthogonal alpha expressing this specific mechanism with controlled turnover.",
         ]
-        if paper_sources and "Academic Sources:" not in mechanism:
-            mechanism += f" | Academic Sources: {', '.join(paper_sources[:3])}"
+        if any(str(source).startswith("synthetic://") for source in self.sources):
+            self.lines[2] = (
+                "- Unverified synthetic rationale (not empirical evidence): "
+                f"{truncate_at_sentence_boundary(self.empirical_text, max_chars=350)}"
+            )
+        return "\n".join(self.lines)
 
-    # 2. Empirical Claim (Cleaned and compressed without first-sentence truncation bias)
-    claims_list: list[ResearchClaim] = list(getattr(packet, "claims", []) or [])
-    cleaned_sentences: list[str] = []
-    total_chars = 0
-
-    def is_error_or_artifact(s: str) -> bool:
-        low = s.lower().strip()
-        error_markers = [
+    def is_error_or_artifact(self, s: str) -> bool:
+        self.low = s.lower().strip()
+        self.error_markers = [
             "404 not found",
             "page not found",
             "error 404",
@@ -580,70 +648,17 @@ def compress_research_evidence(packet: ResearchPacket) -> str:
             "document not found",
             "not found",
         ]
-        return any(m in low for m in error_markers) or len(low) < 15
+        return any(m in self.low for m in self.error_markers) or len(self.low) < 15
 
-    for claim in claims_list:
-        raw_text = getattr(claim, "text", "")
-        cleaned = clean_evidence_text(raw_text)
-        if not cleaned or cleaned.lower().startswith("source available:"):
-            continue
-        sentences = [
-            s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if s.strip()
-        ]
-        for s in sentences:
-            if is_error_or_artifact(s):
-                continue
-            if not s.endswith((".", "!", "?")):
-                s += "."
-            if len(s) > 450:
-                s = truncate_at_sentence_boundary(s, max_chars=450)
-            if total_chars + len(s) > 550 and cleaned_sentences:
-                break
-            cleaned_sentences.append(s)
-            total_chars += len(s)
-            if total_chars >= 500:
-                break
-        if total_chars >= 500:
-            break
 
-    empirical_text = (
-        " ".join(cleaned_sentences) if cleaned_sentences else "Insufficient evidence."
-    )
+def compress_research_evidence(packet: ResearchPacket) -> str:
+    """Convert research evidence into concise structured insight:
 
-    # 3. Alpha Implication (Never infer direction or horizon when unspecified)
-    direction_val = getattr(packet, "expected_direction", None)
-    direction_str = (
-        str(getattr(direction_val, "value", direction_val)).upper()
-        if direction_val is not None
-        else "Unspecified"
-    )
-    horizon_val = getattr(packet, "horizon", None)
-    if (
-        horizon_val is not None
-        and hasattr(horizon_val, "value")
-        and hasattr(horizon_val, "unit")
-    ):
-        unit_attr = getattr(horizon_val, "unit", None)
-        unit_val = getattr(unit_attr, "value", unit_attr)
-        val = getattr(horizon_val, "value", "")
-        horizon_str = f"{val} {unit_val}"
-    elif horizon_val is not None:
-        horizon_str = str(getattr(horizon_val, "value", horizon_val))
-    else:
-        horizon_str = "Unspecified"
-
-    lines = [
-        "STRUCTURED RESEARCH INSIGHT:",
-        f"- Economic Mechanism: {truncate_at_sentence_boundary(mechanism, max_chars=350)}",
-        f"- Empirical Claim: {truncate_at_sentence_boundary(empirical_text, max_chars=350)}",
-        f"- Alpha Implication: Direction={direction_str} | Horizon={horizon_str} | Goal=Construct orthogonal alpha expressing this specific mechanism with controlled turnover.",
-    ]
-    if any(str(source).startswith("synthetic://") for source in sources):
-        lines[2] = (
-            "- Unverified synthetic rationale (not empirical evidence): "
-            f"{truncate_at_sentence_boundary(empirical_text, max_chars=350)}"
-        )
-    return "\n".join(lines)
+    mechanism -> empirical claim -> alpha implication.
+    Eliminates raw webpage crawl and citation homepage noise.
+    Never hallucinates ungrounded research claims or defaults when evidence is absent.
+    """
+    return _ResearchEvidenceCompressor(packet=packet).run()
 
 
 COMMON_STOPWORDS: set[str] = {
@@ -1154,6 +1169,236 @@ def _expand_concept_tokens(value: object) -> set[str]:
     return {tok for tok in tokens if len(tok) > 1 and tok not in COMMON_STOPWORDS}
 
 
+class _SemanticCompatibility:
+    """Method-object form of `compute_semantic_compatibility`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        target_keywords: list[str],
+        target_categories: list[str],
+        selected_field_names: list[str],
+        catalog: BrainCatalog | Any,
+    ) -> None:
+        self.target_keywords = target_keywords
+        self.target_categories = target_categories
+        self.selected_field_names = selected_field_names
+        self.catalog = catalog
+
+    def run(self) -> dict[str, Any]:
+        if not self.selected_field_names:
+            return {
+                "compatibility_score": 0.0,
+                "is_supported": False,
+                "matched_proxies": [],
+                "unmatched_proxies": list(self.target_keywords),
+            }
+
+        self.metadata: dict[str, Any] = {}
+        self.raw_fields = getattr(self.catalog, "fields", None)
+        if self.raw_fields is None and isinstance(self.catalog, dict):
+            self.raw_fields = self.catalog.get("fields")
+        self.fields_list = (
+            self.raw_fields() if callable(self.raw_fields) else self.raw_fields
+        )
+        if isinstance(self.fields_list, (list, tuple, set, frozenset)):
+            for self.item in self.fields_list:
+                if isinstance(self.item, dict):
+                    f_name = str(
+                        self.item.get("name") or self.item.get("field_name") or ""
+                    )
+                else:
+                    f_name = str(
+                        getattr(self.item, "name", getattr(self.item, "field_name", ""))
+                    )
+                if f_name:
+                    self.metadata[f_name] = self.item
+
+        self.field_info: list[tuple[str, str, str]] = []
+        for f_name in self.selected_field_names:
+            self.meta = self.metadata.get(f_name)
+            if isinstance(self.meta, dict):
+                f_desc = str(self.meta.get("description", "") or "")
+                f_cat = str(self.meta.get("category", "") or "")
+            elif self.meta is not None:
+                f_desc = str(getattr(self.meta, "description", "") or "")
+                f_cat = str(getattr(self.meta, "category", "") or "")
+            else:
+                f_desc = ""
+                f_cat = ""
+            self.field_info.append((f_name, f_desc, f_cat))
+
+        self.matched_proxies: list[str] = []
+        self.unmatched_proxies: list[str] = []
+        self.kw_match_scores: list[float] = []
+
+        for kw in self.target_keywords:
+            self.is_matched = False
+            self.best_score = 0.0
+            for f_name, f_desc, f_cat in self.field_info:
+                self.matched, self.score = self._match_keyword_against_field(
+                    kw, f_name, f_desc, f_cat
+                )
+                if self.score > self.best_score:
+                    self.best_score = self.score
+                if self.matched:
+                    self.is_matched = True
+            if self.is_matched:
+                self.matched_proxies.append(kw)
+            else:
+                self.unmatched_proxies.append(kw)
+            self.kw_match_scores.append(self.best_score)
+
+        self.kw_coverage = (
+            (sum(self.kw_match_scores) / len(self.kw_match_scores))
+            if self.kw_match_scores
+            else 1.0
+        )
+
+        self.cat_match_scores: list[float] = []
+        for tc in self.target_categories:
+            self.best_cat_score = 0.0
+            for _, _, f_cat in self.field_info:
+                _, self.score = self._match_category(tc, f_cat)
+                if self.score > self.best_cat_score:
+                    self.best_cat_score = self.score
+            self.cat_match_scores.append(self.best_cat_score)
+
+        self.cat_coverage = (
+            (sum(self.cat_match_scores) / len(self.cat_match_scores))
+            if self.cat_match_scores
+            else 1.0
+        )
+
+        self.relevant_fields = 0
+        self.per_field_relevance: dict[str, float] = {}
+        for f_name, f_desc, f_cat in self.field_info:
+            self.keyword_score = max(
+                (
+                    self._match_keyword_against_field(kw, f_name, f_desc, f_cat)[1]
+                    for kw in self.target_keywords
+                ),
+                default=0.0,
+            )
+            self.category_score = max(
+                (self._match_category(tc, f_cat)[1] for tc in self.target_categories),
+                default=0.0,
+            )
+            self.per_field_relevance[f_name] = round(
+                max(self.keyword_score, self.category_score), 4
+            )
+            if self.per_field_relevance[f_name] >= 0.25:
+                self.relevant_fields += 1
+        self.field_relevance = (
+            (self.relevant_fields / len(self.field_info)) if self.field_info else 0.0
+        )
+
+        if self.target_keywords and self.target_categories:
+            self.raw_score = (
+                0.50 * self.kw_coverage
+                + 0.35 * self.cat_coverage
+                + 0.15 * self.field_relevance
+            )
+        elif self.target_keywords:
+            self.raw_score = 0.75 * self.kw_coverage + 0.25 * self.field_relevance
+        elif self.target_categories:
+            self.raw_score = 0.75 * self.cat_coverage + 0.25 * self.field_relevance
+        else:
+            self.raw_score = 1.0
+
+        self.compatibility_score = round(max(0.0, min(1.0, self.raw_score)), 4)
+
+        # When explicit target keywords are provided, having zero matched proxies means
+        # the core economic mechanism lacks backing fields, even if a generic category
+        # (e.g. PRICE_VOLUME) partially matched. Enforce is_supported = False in this case.
+        if self.target_keywords and len(self.matched_proxies) == 0:
+            self.is_supported = False
+        elif self.compatibility_score < 0.20:
+            self.is_supported = False
+        else:
+            self.is_supported = True
+
+        return {
+            "compatibility_score": self.compatibility_score,
+            "coverage_score": self.compatibility_score,
+            "keyword_coverage": round(self.kw_coverage, 4),
+            "category_coverage": round(self.cat_coverage, 4),
+            "field_relevance": round(self.field_relevance, 4),
+            "is_supported": self.is_supported,
+            "matched_proxies": self.matched_proxies,
+            "unmatched_proxies": self.unmatched_proxies,
+            "per_field_relevance": self.per_field_relevance,
+        }
+
+    def _tokenize(self, text: str) -> set[str]:
+        return _expand_concept_tokens(text)
+
+    def _match_keyword_against_field(
+        self, kw: str, f_name: str, f_desc: str, f_cat: str
+    ) -> tuple[bool, float]:
+        self.kw_clean = kw.lower().strip()
+        self.kw_tokens = self._tokenize(self.kw_clean)
+        if not self.kw_tokens:
+            self.kw_tokens = {self.kw_clean} if self.kw_clean else set()
+        if not self.kw_tokens:
+            return False, 0.0
+
+        self.f_tokens = (
+            self._tokenize(f_name) | self._tokenize(f_desc) | self._tokenize(f_cat)
+        )
+        self.clean_kw = re.sub(r"[^a-z0-9]", "", self.kw_clean)
+        self.clean_name = re.sub(r"[^a-z0-9]", "", f_name.lower())
+        self.clean_desc = f_desc.lower()
+        self.clean_cat = re.sub(r"[^a-z0-9]", "", f_cat.lower())
+
+        # Exact or contiguous substring match
+        if self.clean_kw and (
+            self.clean_kw in self.clean_name
+            or self.clean_kw in self.clean_desc
+            or self.clean_kw in self.clean_cat
+        ):
+            return True, 1.0
+
+        # Full token coverage
+        if self.kw_tokens.issubset(self.f_tokens):
+            return True, 1.0
+
+        # Partial token coverage
+        self.overlap = self.kw_tokens & self.f_tokens
+        if self.overlap:
+            self.frac = len(self.overlap) / len(self.kw_tokens)
+            if len(self.kw_tokens) >= 3 and self.frac >= 0.75:
+                return True, self.frac
+            if len(self.kw_tokens) == 1:
+                self.tok = next(iter(self.kw_tokens))
+                if self.tok in self.clean_name or self.tok in self.clean_desc:
+                    return True, 1.0
+            # For 2-token keywords (e.g. short_interest), single token overlap (e.g. interest)
+            # is a weak false proxy and does not qualify as a matched proxy.
+            return False, 0.1 * self.frac
+
+        return False, 0.0
+
+    def _match_category(self, tc: str, fc: str) -> tuple[bool, float]:
+        self.tc_clean = re.sub(r"[^a-z0-9]+", "_", tc.lower()).strip("_")
+        self.fc_clean = re.sub(r"[^a-z0-9]+", "_", fc.lower()).strip("_")
+        if not self.tc_clean or not self.fc_clean:
+            return False, 0.0
+        if self.tc_clean == self.fc_clean:
+            return True, 1.0
+        if self.tc_clean in self.fc_clean or self.fc_clean in self.tc_clean:
+            return True, 0.85
+        self.tc_toks = self._tokenize(self.tc_clean)
+        self.fc_toks = self._tokenize(self.fc_clean)
+        if self.tc_toks and self.fc_toks:
+            self.overlap = self.tc_toks & self.fc_toks
+            if self.overlap:
+                self.frac = len(self.overlap) / max(
+                    len(self.tc_toks), len(self.fc_toks)
+                )
+                return self.frac >= 0.5, self.frac
+        return False, 0.0
+
+
 def compute_semantic_compatibility(
     target_keywords: list[str],
     target_categories: list[str],
@@ -1173,192 +1418,12 @@ def compute_semantic_compatibility(
             "unmatched_proxies": list[str],
         }
     """
-    if not selected_field_names:
-        return {
-            "compatibility_score": 0.0,
-            "is_supported": False,
-            "matched_proxies": [],
-            "unmatched_proxies": list(target_keywords),
-        }
-
-    metadata: dict[str, Any] = {}
-    raw_fields = getattr(catalog, "fields", None)
-    if raw_fields is None and isinstance(catalog, dict):
-        raw_fields = catalog.get("fields")
-    fields_list = raw_fields() if callable(raw_fields) else raw_fields
-    if isinstance(fields_list, (list, tuple, set, frozenset)):
-        for item in fields_list:
-            if isinstance(item, dict):
-                f_name = str(item.get("name") or item.get("field_name") or "")
-            else:
-                f_name = str(getattr(item, "name", getattr(item, "field_name", "")))
-            if f_name:
-                metadata[f_name] = item
-
-    def _tokenize(text: str) -> set[str]:
-        return _expand_concept_tokens(text)
-
-    def _match_keyword_against_field(
-        kw: str, f_name: str, f_desc: str, f_cat: str
-    ) -> tuple[bool, float]:
-        kw_clean = kw.lower().strip()
-        kw_tokens = _tokenize(kw_clean)
-        if not kw_tokens:
-            kw_tokens = {kw_clean} if kw_clean else set()
-        if not kw_tokens:
-            return False, 0.0
-
-        f_tokens = _tokenize(f_name) | _tokenize(f_desc) | _tokenize(f_cat)
-        clean_kw = re.sub(r"[^a-z0-9]", "", kw_clean)
-        clean_name = re.sub(r"[^a-z0-9]", "", f_name.lower())
-        clean_desc = f_desc.lower()
-        clean_cat = re.sub(r"[^a-z0-9]", "", f_cat.lower())
-
-        # Exact or contiguous substring match
-        if clean_kw and (
-            clean_kw in clean_name or clean_kw in clean_desc or clean_kw in clean_cat
-        ):
-            return True, 1.0
-
-        # Full token coverage
-        if kw_tokens.issubset(f_tokens):
-            return True, 1.0
-
-        # Partial token coverage
-        overlap = kw_tokens & f_tokens
-        if overlap:
-            frac = len(overlap) / len(kw_tokens)
-            if len(kw_tokens) >= 3 and frac >= 0.75:
-                return True, frac
-            if len(kw_tokens) == 1:
-                tok = next(iter(kw_tokens))
-                if tok in clean_name or tok in clean_desc:
-                    return True, 1.0
-            # For 2-token keywords (e.g. short_interest), single token overlap (e.g. interest)
-            # is a weak false proxy and does not qualify as a matched proxy.
-            return False, 0.1 * frac
-
-        return False, 0.0
-
-    def _match_category(tc: str, fc: str) -> tuple[bool, float]:
-        tc_clean = re.sub(r"[^a-z0-9]+", "_", tc.lower()).strip("_")
-        fc_clean = re.sub(r"[^a-z0-9]+", "_", fc.lower()).strip("_")
-        if not tc_clean or not fc_clean:
-            return False, 0.0
-        if tc_clean == fc_clean:
-            return True, 1.0
-        if tc_clean in fc_clean or fc_clean in tc_clean:
-            return True, 0.85
-        tc_toks = _tokenize(tc_clean)
-        fc_toks = _tokenize(fc_clean)
-        if tc_toks and fc_toks:
-            overlap = tc_toks & fc_toks
-            if overlap:
-                frac = len(overlap) / max(len(tc_toks), len(fc_toks))
-                return frac >= 0.5, frac
-        return False, 0.0
-
-    field_info: list[tuple[str, str, str]] = []
-    for f_name in selected_field_names:
-        meta = metadata.get(f_name)
-        if isinstance(meta, dict):
-            f_desc = str(meta.get("description", "") or "")
-            f_cat = str(meta.get("category", "") or "")
-        elif meta is not None:
-            f_desc = str(getattr(meta, "description", "") or "")
-            f_cat = str(getattr(meta, "category", "") or "")
-        else:
-            f_desc = ""
-            f_cat = ""
-        field_info.append((f_name, f_desc, f_cat))
-
-    matched_proxies: list[str] = []
-    unmatched_proxies: list[str] = []
-    kw_match_scores: list[float] = []
-
-    for kw in target_keywords:
-        is_matched = False
-        best_score = 0.0
-        for f_name, f_desc, f_cat in field_info:
-            matched, score = _match_keyword_against_field(kw, f_name, f_desc, f_cat)
-            if score > best_score:
-                best_score = score
-            if matched:
-                is_matched = True
-        if is_matched:
-            matched_proxies.append(kw)
-        else:
-            unmatched_proxies.append(kw)
-        kw_match_scores.append(best_score)
-
-    kw_coverage = (
-        (sum(kw_match_scores) / len(kw_match_scores)) if kw_match_scores else 1.0
-    )
-
-    cat_match_scores: list[float] = []
-    for tc in target_categories:
-        best_cat_score = 0.0
-        for _, _, f_cat in field_info:
-            _, score = _match_category(tc, f_cat)
-            if score > best_cat_score:
-                best_cat_score = score
-        cat_match_scores.append(best_cat_score)
-
-    cat_coverage = (
-        (sum(cat_match_scores) / len(cat_match_scores)) if cat_match_scores else 1.0
-    )
-
-    relevant_fields = 0
-    per_field_relevance: dict[str, float] = {}
-    for f_name, f_desc, f_cat in field_info:
-        keyword_score = max(
-            (
-                _match_keyword_against_field(kw, f_name, f_desc, f_cat)[1]
-                for kw in target_keywords
-            ),
-            default=0.0,
-        )
-        category_score = max(
-            (_match_category(tc, f_cat)[1] for tc in target_categories),
-            default=0.0,
-        )
-        per_field_relevance[f_name] = round(max(keyword_score, category_score), 4)
-        if per_field_relevance[f_name] >= 0.25:
-            relevant_fields += 1
-    field_relevance = (relevant_fields / len(field_info)) if field_info else 0.0
-
-    if target_keywords and target_categories:
-        raw_score = 0.50 * kw_coverage + 0.35 * cat_coverage + 0.15 * field_relevance
-    elif target_keywords:
-        raw_score = 0.75 * kw_coverage + 0.25 * field_relevance
-    elif target_categories:
-        raw_score = 0.75 * cat_coverage + 0.25 * field_relevance
-    else:
-        raw_score = 1.0
-
-    compatibility_score = round(max(0.0, min(1.0, raw_score)), 4)
-
-    # When explicit target keywords are provided, having zero matched proxies means
-    # the core economic mechanism lacks backing fields, even if a generic category
-    # (e.g. PRICE_VOLUME) partially matched. Enforce is_supported = False in this case.
-    if target_keywords and len(matched_proxies) == 0:
-        is_supported = False
-    elif compatibility_score < 0.20:
-        is_supported = False
-    else:
-        is_supported = True
-
-    return {
-        "compatibility_score": compatibility_score,
-        "coverage_score": compatibility_score,
-        "keyword_coverage": round(kw_coverage, 4),
-        "category_coverage": round(cat_coverage, 4),
-        "field_relevance": round(field_relevance, 4),
-        "is_supported": is_supported,
-        "matched_proxies": matched_proxies,
-        "unmatched_proxies": unmatched_proxies,
-        "per_field_relevance": per_field_relevance,
-    }
+    return _SemanticCompatibility(
+        target_keywords=target_keywords,
+        target_categories=target_categories,
+        selected_field_names=selected_field_names,
+        catalog=catalog,
+    ).run()
 
 
 def _universe_covers(field_universe: object, target_universe: object) -> bool:
@@ -3721,6 +3786,144 @@ def retrieve_candidate_field_pool(
     return pool
 
 
+class _ThematicCurator:
+    """Method-object form of `curate_thematic_datafields_with_llm`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        client: Any | None,
+        packet: ResearchPacket,
+        candidate_pool: Sequence[str],
+        catalog: BrainCatalog | Any,
+        target_field_count: int,
+    ) -> None:
+        self.client = client
+        self.packet = packet
+        self.candidate_pool = candidate_pool
+        self.catalog = catalog
+        self.target_field_count = target_field_count
+
+    def run(self) -> ThematicDatafieldSelection:
+        if self.client is not None and hasattr(self.client, "complete_json"):
+            self.meta_dict = {
+                getattr(f, "name", ""): f
+                for f in getattr(self.catalog, "fields", []) or []
+            }
+            self.lines = []
+            for self.name in self.candidate_pool:
+                self.meta = self.meta_dict.get(self.name)
+                self.desc = (
+                    str(getattr(self.meta, "description", "") or "")
+                    if self.meta
+                    else ""
+                )
+                self.cat = (
+                    str(getattr(self.meta, "category", "") or "") if self.meta else ""
+                )
+                self.lines.append(f"- {self.name} [Category={self.cat}]: {self.desc}")
+            self.pool_str = "\n".join(self.lines)
+
+            self.system_prompt = (
+                "You are a WorldQuant BRAIN Quantitative Data Architect selecting FASTEXPR datafields "
+                "from a candidate pool for an investment hypothesis. Select a cohesive set proportionate "
+                "to the hypothesis; every selected field must be a name from the candidate pool.\n"
+                "Assign specific econometric roles to each selected field: "
+                "CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, or EXHAUSTION_SIGNAL.\n"
+                "Return only the structured JSON matching ThematicDatafieldSelection."
+            )
+            self.user_prompt = (
+                f"Research Hypothesis: {self.packet.hypothesis}\n"
+                f"Mechanism: {getattr(self.packet, 'mechanism', '') or ''}\n"
+                f"Target Categories: {', '.join(getattr(self.packet, 'target_categories', []) or [])}\n\n"
+                f"Candidate Pool:\n{self.pool_str}\n\n"
+                "Select distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
+            )
+            try:
+                self.res = self.client.complete_json(
+                    system=self.system_prompt,
+                    user=self.user_prompt,
+                    response_model=ThematicDatafieldSelection,
+                    temperature=0.0,
+                )
+                if (
+                    isinstance(self.res, ThematicDatafieldSelection)
+                    and self.res.selected_fields
+                ):
+                    return self.res
+            except Exception as exc:
+                logger.warning(
+                    "LLM Data Architect curation failed, falling back to heuristic: %s",
+                    exc,
+                )
+
+        self.selected: list[str] = []
+        self.roles: list[ThematicFieldRole] = []
+
+        self.groups = [
+            f
+            for f in self.candidate_pool
+            if f.lower() in ("subindustry", "industry", "sector")
+        ]
+        if not self.groups:
+            self.groups = ["subindustry", "industry"]
+        for self.g in self.groups[:2]:
+            if self.g not in self.selected:
+                self.selected.append(self.g)
+                self.roles.append(
+                    ThematicFieldRole(
+                        field=self.g,
+                        role="GROUPING_FIELD",
+                        rationale="Peer group neutralization",
+                    )
+                )
+
+        self.short_horizon = is_short_horizon_context(packet=self.packet)
+        self.scale_anchors = (
+            ["cap", "adv20", "close", "volume", "vwap"]
+            if self.short_horizon
+            else ["assets", "sales", "equity", "cap", "adv20", "close", "volume"]
+        )
+        for self.s in self.scale_anchors:
+            if self.s in self.candidate_pool and self.s not in self.selected:
+                self.selected.append(self.s)
+                self.roles.append(
+                    ThematicFieldRole(
+                        field=self.s,
+                        role="SCALE_DENOMINATOR",
+                        rationale="Safe ratio denominator",
+                    )
+                )
+                if len([r for r in self.roles if r.role == "SCALE_DENOMINATOR"]) >= 2:
+                    break
+
+        for f in self.candidate_pool:
+            if f not in self.selected:
+                self.selected.append(f)
+                self.role_type = (
+                    "REGIME_RISK_NORMALIZATION"
+                    if (
+                        "vol" in f.lower() or "skew" in f.lower() or "beta" in f.lower()
+                    )
+                    else "CORE_SIGNAL"
+                )
+                self.roles.append(
+                    ThematicFieldRole(
+                        field=f,
+                        role=self.role_type,
+                        rationale="Hypothesis expression component",
+                    )
+                )
+                if len(self.selected) >= self.target_field_count:
+                    break
+
+        return ThematicDatafieldSelection(
+            selected_fields=self.selected,
+            field_roles=self.roles,
+            recommended_grouping_fields=self.groups[:2],
+            thematic_summary=f"Curated {len(self.selected)} fields for hypothesis: {self.packet.hypothesis[:100]}",
+        )
+
+
 def curate_thematic_datafields_with_llm(
     client: Any | None,
     packet: ResearchPacket,
@@ -3730,109 +3933,13 @@ def curate_thematic_datafields_with_llm(
     target_field_count: int = 16,
 ) -> ThematicDatafieldSelection:
     """Stage 2: LLM Data Architect fine-filtering and role classification."""
-    if client is not None and hasattr(client, "complete_json"):
-        meta_dict = {
-            getattr(f, "name", ""): f for f in getattr(catalog, "fields", []) or []
-        }
-        lines = []
-        for name in candidate_pool:
-            meta = meta_dict.get(name)
-            desc = str(getattr(meta, "description", "") or "") if meta else ""
-            cat = str(getattr(meta, "category", "") or "") if meta else ""
-            lines.append(f"- {name} [Category={cat}]: {desc}")
-        pool_str = "\n".join(lines)
-
-        system_prompt = (
-            "You are a WorldQuant BRAIN Quantitative Data Architect selecting FASTEXPR datafields "
-            "from a candidate pool for an investment hypothesis. Select a cohesive set proportionate "
-            "to the hypothesis; every selected field must be a name from the candidate pool.\n"
-            "Assign specific econometric roles to each selected field: "
-            "CORE_PRICE_ANCHOR, CORE_FUNDAMENTAL_SIGNAL, SCALE_DENOMINATOR, REGIME_RISK_NORMALIZATION, GROUPING_FIELD, or EXHAUSTION_SIGNAL.\n"
-            "Return only the structured JSON matching ThematicDatafieldSelection."
-        )
-        user_prompt = (
-            f"Research Hypothesis: {packet.hypothesis}\n"
-            f"Mechanism: {getattr(packet, 'mechanism', '') or ''}\n"
-            f"Target Categories: {', '.join(getattr(packet, 'target_categories', []) or [])}\n\n"
-            f"Candidate Pool:\n{pool_str}\n\n"
-            "Select distinct fields that best represent the hypothesis, scale anchors, risk filters, and grouping fields."
-        )
-        try:
-            res = client.complete_json(
-                system=system_prompt,
-                user=user_prompt,
-                response_model=ThematicDatafieldSelection,
-                temperature=0.0,
-            )
-            if isinstance(res, ThematicDatafieldSelection) and res.selected_fields:
-                return res
-        except Exception as exc:
-            logger.warning(
-                "LLM Data Architect curation failed, falling back to heuristic: %s", exc
-            )
-
-    selected: list[str] = []
-    roles: list[ThematicFieldRole] = []
-
-    groups = [
-        f for f in candidate_pool if f.lower() in ("subindustry", "industry", "sector")
-    ]
-    if not groups:
-        groups = ["subindustry", "industry"]
-    for g in groups[:2]:
-        if g not in selected:
-            selected.append(g)
-            roles.append(
-                ThematicFieldRole(
-                    field=g,
-                    role="GROUPING_FIELD",
-                    rationale="Peer group neutralization",
-                )
-            )
-
-    short_horizon = is_short_horizon_context(packet=packet)
-    scale_anchors = (
-        ["cap", "adv20", "close", "volume", "vwap"]
-        if short_horizon
-        else ["assets", "sales", "equity", "cap", "adv20", "close", "volume"]
-    )
-    for s in scale_anchors:
-        if s in candidate_pool and s not in selected:
-            selected.append(s)
-            roles.append(
-                ThematicFieldRole(
-                    field=s,
-                    role="SCALE_DENOMINATOR",
-                    rationale="Safe ratio denominator",
-                )
-            )
-            if len([r for r in roles if r.role == "SCALE_DENOMINATOR"]) >= 2:
-                break
-
-    for f in candidate_pool:
-        if f not in selected:
-            selected.append(f)
-            role_type = (
-                "REGIME_RISK_NORMALIZATION"
-                if ("vol" in f.lower() or "skew" in f.lower() or "beta" in f.lower())
-                else "CORE_SIGNAL"
-            )
-            roles.append(
-                ThematicFieldRole(
-                    field=f,
-                    role=role_type,
-                    rationale="Hypothesis expression component",
-                )
-            )
-            if len(selected) >= target_field_count:
-                break
-
-    return ThematicDatafieldSelection(
-        selected_fields=selected,
-        field_roles=roles,
-        recommended_grouping_fields=groups[:2],
-        thematic_summary=f"Curated {len(selected)} fields for hypothesis: {packet.hypothesis[:100]}",
-    )
+    return _ThematicCurator(
+        client=client,
+        packet=packet,
+        candidate_pool=candidate_pool,
+        catalog=catalog,
+        target_field_count=target_field_count,
+    ).run()
 
 
 def compile_operator_contracts(
@@ -3990,6 +4097,155 @@ def sanitize_expression_tokens(
     return re.sub(r"\b[A-Za-z_][A-Za-z0-9_.]*\b", _replace_token, expr)
 
 
+class _CorrelationFeedbackCompressor:
+    """Method-object form of `compress_correlation_feedback`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
+        catalog: Any | None,
+    ) -> None:
+        self.known_correlations = known_correlations
+        self.catalog = catalog
+
+    def run(self) -> str:
+        if self.known_correlations is None:
+            return ""
+
+        if isinstance(self.known_correlations, list):
+            self.known_corrs = self.known_correlations
+        else:
+            self.known_corrs = getattr(
+                self.known_correlations, "known_correlations", []
+            )
+
+        self.is_feedback_obj = hasattr(
+            self.known_correlations, "detected_toxic_denominators"
+        ) or hasattr(self.known_correlations, "failed_check")
+
+        if not self.known_corrs and not self.is_feedback_obj:
+            return ""
+
+        self.active_field_names: set[str] = set()
+        if self.catalog is not None:
+            if hasattr(self.catalog, "field_map") and isinstance(
+                self.catalog.field_map, dict
+            ):
+                self.active_field_names.update(self.catalog.field_map.keys())
+            if hasattr(self.catalog, "fields") and isinstance(
+                self.catalog.fields, list
+            ):
+                for self.f in self.catalog.fields:
+                    self.name = getattr(self.f, "name", None) or (
+                        self.f.get("name") if isinstance(self.f, dict) else str(self.f)
+                    )
+                    if self.name:
+                        self.active_field_names.add(str(self.name))
+
+        self.records: list[tuple[str, str | None, float | None]] = []
+        self.explicit_denoms: list[str] = list(
+            getattr(self.known_correlations, "detected_toxic_denominators", [])
+        )
+
+        for self.rec in self.known_corrs:
+            if isinstance(self.rec, dict):
+                self.expr = self.rec.get("expression") or self.rec.get("alpha_id", "")
+                self.corr_id = self.rec.get("correlated_alpha_id") or self.rec.get(
+                    "target_alpha_id"
+                )
+                self.max_corr = self.rec.get("max_correlation") or self.rec.get(
+                    "correlation"
+                )
+                if self.rec.get("toxic_denominators"):
+                    self.explicit_denoms.extend(self.rec["toxic_denominators"])
+            else:
+                self.expr = getattr(self.rec, "expression", str(self.rec))
+                self.corr_id = getattr(
+                    self.rec, "correlated_alpha_id", None
+                ) or getattr(self.rec, "target_alpha_id", None)
+                self.max_corr = getattr(self.rec, "max_correlation", None) or getattr(
+                    self.rec, "correlation", None
+                )
+            if self.expr:
+                self.expr_str = str(self.expr)
+                if self.active_field_names:
+                    self.expr_str = sanitize_expression_tokens(
+                        self.expr_str, self.active_field_names
+                    )
+                self.records.append(
+                    (
+                        self.expr_str,
+                        str(self.corr_id) if self.corr_id else None,
+                        float(self.max_corr) if self.max_corr is not None else None,
+                    )
+                )
+
+        if self.active_field_names:
+            self.explicit_denoms = [
+                d for d in self.explicit_denoms if d in self.active_field_names
+            ]
+
+        self.combined_denoms = sorted(set(self.explicit_denoms))
+
+        if not self.records and not self.combined_denoms:
+            return ""
+
+        self.lines: list[str] = [
+            "Known High Self-Correlation Directives (Server Feedback):",
+            "The following structural patterns exhibited high self-correlation on the WQB server:",
+        ]
+
+        # Convert raw expressions into abstract structural patterns (NO raw formula strings to prevent Pink Elephant bias)
+        self.seen_skeletons: set[str] = set()
+        for self.expr, self.corr_id, self.max_corr in self.records[:3]:
+            self.skeleton = extract_signal_structural_fingerprint(self.expr)
+            self.seen_skeletons.add(self.skeleton)
+            self.corr_target = self.corr_id or "WQB Alpha"
+            if self.max_corr is not None:
+                self.lines.append(
+                    f"- Saturated Pattern: '{self.skeleton}' (r={self.max_corr:.2f}, correlated with {self.corr_target})"
+                )
+            else:
+                self.lines.append(
+                    f"- Saturated Pattern: '{self.skeleton}' (correlated with {self.corr_target})"
+                )
+
+        if len(self.records) > 3:
+            self.remaining = len(self.records) - 3
+            self.lines.append(
+                f"- Note: {self.remaining} additional correlated expressions summarized above to prevent prompt saturation."
+            )
+
+        if self.combined_denoms:
+            self.lines.append(
+                f"- Saturated denominator tokens to avoid: {', '.join(self.combined_denoms)}"
+            )
+
+        # Prompt Integrity: ONLY render decorrelation directives header if there is actual content
+        self.neg_rules: list[str] = []
+        if self.combined_denoms:
+            self.neg_rules.append(
+                "Avoid reusing the explicitly detected saturated denominator tokens above; "
+                "choose any other catalog-valid scaling approach independently."
+            )
+        # Filter out primitive 1-level and 2-level operators (AST depth < 3)
+        self.compound_skeletons = extract_negative_patterns(self.seen_skeletons)
+        if self.compound_skeletons:
+            self.neg_rules.append(
+                f"Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: {', '.join(sorted(self.compound_skeletons))}."
+            )
+        elif self.seen_skeletons:
+            self.neg_rules.append(
+                "Decorrelate factor interactions and choose distinct parameter horizons to avoid high correlation with existing alphas."
+            )
+
+        if self.neg_rules:
+            self.lines.append("DECORRELATION DIRECTIVES:")
+            self.lines.extend(self.neg_rules)
+
+        return "\n".join(self.lines)
+
+
 def compress_correlation_feedback(
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None,
     catalog: Any | None = None,
@@ -3999,127 +4255,9 @@ def compress_correlation_feedback(
     Sanitizes phantom fields when catalog is provided and protects primitive operators from negative bans.
     Guarantees no dangling empty section headers.
     """
-    if known_correlations is None:
-        return ""
-
-    if isinstance(known_correlations, list):
-        known_corrs = known_correlations
-    else:
-        known_corrs = getattr(known_correlations, "known_correlations", [])
-
-    is_feedback_obj = hasattr(
-        known_correlations, "detected_toxic_denominators"
-    ) or hasattr(known_correlations, "failed_check")
-
-    if not known_corrs and not is_feedback_obj:
-        return ""
-
-    active_field_names: set[str] = set()
-    if catalog is not None:
-        if hasattr(catalog, "field_map") and isinstance(catalog.field_map, dict):
-            active_field_names.update(catalog.field_map.keys())
-        if hasattr(catalog, "fields") and isinstance(catalog.fields, list):
-            for f in catalog.fields:
-                name = getattr(f, "name", None) or (
-                    f.get("name") if isinstance(f, dict) else str(f)
-                )
-                if name:
-                    active_field_names.add(str(name))
-
-    records: list[tuple[str, str | None, float | None]] = []
-    explicit_denoms: list[str] = list(
-        getattr(known_correlations, "detected_toxic_denominators", [])
-    )
-
-    for rec in known_corrs:
-        if isinstance(rec, dict):
-            expr = rec.get("expression") or rec.get("alpha_id", "")
-            corr_id = rec.get("correlated_alpha_id") or rec.get("target_alpha_id")
-            max_corr = rec.get("max_correlation") or rec.get("correlation")
-            if rec.get("toxic_denominators"):
-                explicit_denoms.extend(rec["toxic_denominators"])
-        else:
-            expr = getattr(rec, "expression", str(rec))
-            corr_id = getattr(rec, "correlated_alpha_id", None) or getattr(
-                rec, "target_alpha_id", None
-            )
-            max_corr = getattr(rec, "max_correlation", None) or getattr(
-                rec, "correlation", None
-            )
-        if expr:
-            expr_str = str(expr)
-            if active_field_names:
-                expr_str = sanitize_expression_tokens(expr_str, active_field_names)
-            records.append(
-                (
-                    expr_str,
-                    str(corr_id) if corr_id else None,
-                    float(max_corr) if max_corr is not None else None,
-                )
-            )
-
-    if active_field_names:
-        explicit_denoms = [d for d in explicit_denoms if d in active_field_names]
-
-    combined_denoms = sorted(set(explicit_denoms))
-
-    if not records and not combined_denoms:
-        return ""
-
-    lines: list[str] = [
-        "Known High Self-Correlation Directives (Server Feedback):",
-        "The following structural patterns exhibited high self-correlation on the WQB server:",
-    ]
-
-    # Convert raw expressions into abstract structural patterns (NO raw formula strings to prevent Pink Elephant bias)
-    seen_skeletons: set[str] = set()
-    for expr, corr_id, max_corr in records[:3]:
-        skeleton = extract_signal_structural_fingerprint(expr)
-        seen_skeletons.add(skeleton)
-        corr_target = corr_id or "WQB Alpha"
-        if max_corr is not None:
-            lines.append(
-                f"- Saturated Pattern: '{skeleton}' (r={max_corr:.2f}, correlated with {corr_target})"
-            )
-        else:
-            lines.append(
-                f"- Saturated Pattern: '{skeleton}' (correlated with {corr_target})"
-            )
-
-    if len(records) > 3:
-        remaining = len(records) - 3
-        lines.append(
-            f"- Note: {remaining} additional correlated expressions summarized above to prevent prompt saturation."
-        )
-
-    if combined_denoms:
-        lines.append(
-            f"- Saturated denominator tokens to avoid: {', '.join(combined_denoms)}"
-        )
-
-    # Prompt Integrity: ONLY render decorrelation directives header if there is actual content
-    neg_rules: list[str] = []
-    if combined_denoms:
-        neg_rules.append(
-            "Avoid reusing the explicitly detected saturated denominator tokens above; "
-            "choose any other catalog-valid scaling approach independently."
-        )
-    # Filter out primitive 1-level and 2-level operators (AST depth < 3)
-    compound_skeletons = extract_negative_patterns(seen_skeletons)
-    if compound_skeletons:
-        neg_rules.append(
-            f"Decorrelate factor interactions and explore orthogonal structural topologies distinct from the saturated patterns: {', '.join(sorted(compound_skeletons))}."
-        )
-    elif seen_skeletons:
-        neg_rules.append(
-            "Decorrelate factor interactions and choose distinct parameter horizons to avoid high correlation with existing alphas."
-        )
-
-    if neg_rules:
-        lines.append("DECORRELATION DIRECTIVES:")
-        lines.extend(neg_rules)
-
-    return "\n".join(lines)
+    return _CorrelationFeedbackCompressor(
+        known_correlations=known_correlations, catalog=catalog
+    ).run()
 
 
 def build_objective_hierarchy() -> str:
