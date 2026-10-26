@@ -388,7 +388,11 @@ class ResearchManager:
             rem_budget = max(0, per_hypothesis_limit - exp_count)
             is_exhausted = rem_budget <= 0 and passed_count == 0
             is_abandoned = hyp.status == HypothesisStatus.ABANDONED
-            is_promising = best_sharpe >= 1.20 and avg_turnover <= 0.75
+            limits = resolve_policy_thresholds()
+            is_promising = (
+                best_sharpe >= limits.promising_sharpe
+                and avg_turnover <= limits.promising_turnover
+            )
 
             # Multi-criteria scoring:
             score = 0.5

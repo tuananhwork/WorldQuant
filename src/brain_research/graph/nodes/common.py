@@ -617,7 +617,7 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
     1. evaluation is present and passed is False.
     2. simulation is present and status is SUCCEEDED.
     3. candidate is present and lineage does not already contain 'automated_inversion' or 'inverted_variant'.
-    4. Deep negative Sharpe (sharpe <= -0.75).
+    4. Deep negative Sharpe (sharpe <= the configured inversion ceiling).
     5. Broad coverage: longCount >= 300 and shortCount >= 300.
     6. Safe turnover: 0.0 < turnover <= policy max_turnover.
     """
@@ -647,7 +647,8 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
             evaluation.scorecard, "sharpe", "test_sharpe", "train_sharpe"
         )
 
-    if sharpe_val is None or sharpe_val > -0.75:
+    limits = resolve_policy_thresholds(current.evaluation_policy)
+    if sharpe_val is None or sharpe_val > limits.inversion_max_sharpe:
         return False
 
     long_val = _extract_metric_number(metrics, "longCount", "long_count")
@@ -658,8 +659,7 @@ def _alpha_inversion_is_warranted(current: GraphStateModel) -> bool:
 
     turnover_val = _extract_metric_number(metrics, "turnover")
 
-    max_turnover = resolve_policy_thresholds(current.evaluation_policy).max_turnover
-    if turnover_val is None or not (0.0 < turnover_val <= max_turnover):
+    if turnover_val is None or not (0.0 < turnover_val <= limits.max_turnover):
         return False
 
     return True

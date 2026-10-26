@@ -1177,10 +1177,12 @@ class ResearchMemory(StrictModel):
         category: str | None = None,
         limit: int | None = None,
         *,
-        min_promising_sharpe: float = 1.20,
+        min_promising_sharpe: float | None = None,
         deduplicate_by_hypothesis: bool = True,
     ) -> TopicScaffoldedFindings:
         """Retrieve topic-scaffolded findings partitioned into positive seeds and falsified mechanisms."""
+        if min_promising_sharpe is None:
+            min_promising_sharpe = resolve_policy_thresholds().promising_sharpe
         category_str = normalize_category_str(category) if category else ""
 
         matching_findings: list[ResearchFinding] = []

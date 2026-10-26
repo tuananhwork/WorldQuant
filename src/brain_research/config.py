@@ -202,6 +202,8 @@ class Settings(BaseSettings):
     evaluation_min_fitness: float = Field(default=1.0, ge=0.0, le=5.0)
     evaluation_max_turnover: float | None = Field(default=0.70, ge=0.0, le=1.0)
     evaluation_min_turnover: float | None = Field(default=0.01, ge=0.0, le=1.0)
+    # Sharpe at or below which a failed, broad, low-turnover alpha is considered for sign inversion.
+    alpha_inversion_max_sharpe: float = Field(default=-0.75, ge=-10.0, le=0.0)
     evaluation_max_correlation: float = Field(default=0.70, ge=0.0, le=1.0)
     evaluation_optimal_correlation: float = Field(default=0.50, ge=0.0, le=1.0)
     evaluation_max_drawdown: float | None = Field(default=0.25, ge=0.0, le=1.0)

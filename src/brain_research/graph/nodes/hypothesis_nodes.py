@@ -140,11 +140,15 @@ def _ensure_horizon_change_reason(
         if isinstance(formulation, dict)
         else getattr(formulation, "horizon_change_reason", "")
     )
-    if (source_h.unit.value != "days" or source_days != prop_days) and not str(curr_reason).strip():
+    if (source_h.unit.value != "days" or source_days != prop_days) and not str(
+        curr_reason
+    ).strip():
         rationale = (
             formulation.get("rationale") or formulation.get("mechanism") or ""
             if isinstance(formulation, dict)
-            else getattr(formulation, "rationale", "") or getattr(formulation, "mechanism", "") or ""
+            else getattr(formulation, "rationale", "")
+            or getattr(formulation, "mechanism", "")
+            or ""
         )
         synth_reason = (
             f"Adapted holding horizon from {source_days} to {prop_days} days to align with {str(rationale).strip()[:100]}"
@@ -156,7 +160,9 @@ def _ensure_horizon_change_reason(
             updated["horizon_change_reason"] = synth_reason
             return updated
         if hasattr(formulation, "model_copy"):
-            return formulation.model_copy(update={"horizon_change_reason": synth_reason})
+            return formulation.model_copy(
+                update={"horizon_change_reason": synth_reason}
+            )
     return formulation
 
 
@@ -677,7 +683,6 @@ def _hypothesis_agent(
 
     positive_seeds, falsified_mechanisms = mem_domain.get_topic_scaffolded_findings(
         category=topic_context_str,
-        min_promising_sharpe=1.20,
         deduplicate_by_hypothesis=True,
     )
 
@@ -1393,7 +1398,9 @@ def _hypothesis_agent(
                         formulation = batch_res.hypotheses[0]
                         for extra_f in batch_res.hypotheses[1:]:
                             try:
-                                extra_f = _ensure_horizon_change_reason(extra_f, current_packet)
+                                extra_f = _ensure_horizon_change_reason(
+                                    extra_f, current_packet
+                                )
                                 norm_extra = normalize_hypothesis_formulation(
                                     extra_f,
                                     build_evidence_dossier(current_packet),
@@ -1441,7 +1448,9 @@ def _hypothesis_agent(
 
             if formulation is not None:
                 try:
-                    formulation = _ensure_horizon_change_reason(formulation, current_packet)
+                    formulation = _ensure_horizon_change_reason(
+                        formulation, current_packet
+                    )
                     formulation = normalize_hypothesis_formulation(
                         formulation,
                         build_evidence_dossier(current_packet),
@@ -1831,7 +1840,9 @@ def _handle_hypothesis_queue_fallback(
             card_hash=new_card.card_hash,
             required_intents=list(new_card.required_intents),
             target_region=(current.simulation_settings or {}).get("region", "USA"),
-            target_universe=(current.simulation_settings or {}).get("universe", "TOP200"),
+            target_universe=(current.simulation_settings or {}).get(
+                "universe", "TOP200"
+            ),
             settings=current.simulation_settings or {},
         )
     pop_event.update(

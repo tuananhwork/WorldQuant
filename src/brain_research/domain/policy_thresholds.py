@@ -20,7 +20,10 @@ _THRESHOLD_ENV_NAMES = (
     "EVALUATION_MIN_FITNESS",
     "EVALUATION_MAX_TURNOVER",
     "EVALUATION_MIN_TURNOVER",
+    "ALPHA_INVERSION_MAX_SHARPE",
 )
+# Exploration band around the policy limits used only to spend research budget.
+PROMISING_MARGIN = 0.05
 _DOTENV = Path(".env")
 _cached_defaults: tuple[tuple[object, ...], PolicyThresholds] | None = None
 
@@ -31,6 +34,17 @@ class PolicyThresholds:
     min_fitness: float
     max_turnover: float
     min_turnover: float
+    inversion_max_sharpe: float
+
+    @property
+    def promising_sharpe(self) -> float:
+        """Permissive exploration floor just below the policy Sharpe minimum."""
+        return self.min_sharpe - PROMISING_MARGIN
+
+    @property
+    def promising_turnover(self) -> float:
+        """Permissive exploration ceiling just above the policy turnover limit."""
+        return self.max_turnover + PROMISING_MARGIN
 
 
 def _pick(policy: Any, settings: Any, policy_attr: str, setting_attr: str) -> float:
@@ -79,5 +93,11 @@ def _build(policy: Any | None, active_settings: Any) -> PolicyThresholds:
         ),
         min_turnover=_pick(
             policy, active_settings, "min_turnover", "evaluation_min_turnover"
+        ),
+        inversion_max_sharpe=_pick(
+            policy,
+            active_settings,
+            "inversion_max_sharpe",
+            "alpha_inversion_max_sharpe",
         ),
     )
