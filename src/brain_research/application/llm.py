@@ -404,18 +404,20 @@ class OpenAICompatibleClient:
                     },
                 )
 
-        choices = payload.get("choices", [])
+        choices = payload.get("choices") or []
         if not choices:
             return StepResult(
                 content=None, tool_calls=[], assistant_message={}, finish_reason="stop"
             )
 
         choice = choices[0]
-        msg = choice.get("message", {})
-        raw_tool_calls = msg.get("tool_calls", [])
+        msg = choice.get("message") or {}
+        raw_tool_calls = msg.get("tool_calls") or []
         parsed_tool_calls: list[dict[str, Any]] = []
         for tc in raw_tool_calls:
-            fn = tc.get("function", {})
+            if not isinstance(tc, dict):
+                continue
+            fn = tc.get("function") or {}
             parsed_tool_calls.append(
                 {
                     "id": tc.get("id", ""),

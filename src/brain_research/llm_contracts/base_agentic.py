@@ -139,33 +139,44 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                     pass
 
         # If loop exited without structured output, execute structured completion with diagnostic reprompt
-        clean_lines: list[str] = []
-        seen_fnames: set[str] = set()
+        per_obs_lines: list[list[tuple[str, str]]] = []
         for obs in observations:
+            obs_bucket: list[tuple[str, str]] = []
             items = obs if isinstance(obs, list) else [obs]
             for item in items:
                 if isinstance(item, dict) and "name" in item:
-                    # Ignore invalid / non-existent fields reported by tools
                     if item.get("is_valid_catalog_field") is False or "error" in item:
                         continue
                     fname = str(item["name"]).strip()
                     cat = str(item.get("category", "") or "").strip()
                     ds = str(item.get("dataset_id", "") or "").strip()
                     desc = str(item.get("description", "") or "").strip()[:120]
-                    # Also skip if it has no category, no dataset, and no description (hallucinated or placeholder item)
                     if not cat and not ds and not desc:
                         continue
+                    obs_bucket.append(
+                        (
+                            fname,
+                            f"- {fname} [category={cat}, dataset={ds}, description={desc}]",
+                        )
+                    )
+                elif isinstance(item, str) and item.strip():
+                    obs_bucket.append((item.strip(), f"- {item.strip()}"))
+            if obs_bucket:
+                per_obs_lines.append(obs_bucket)
+
+        clean_lines: list[str] = []
+        seen_fnames: set[str] = set()
+        max_len = max((len(b) for b in per_obs_lines), default=0)
+        for idx in range(max_len):
+            for bucket in per_obs_lines:
+                if idx < len(bucket):
+                    fname, formatted_line = bucket[idx]
                     if fname not in seen_fnames:
                         seen_fnames.add(fname)
-                        clean_lines.append(
-                            f"- {fname} [category={cat}, dataset={ds}, description={desc}]"
-                        )
-                elif isinstance(item, str) and item.strip() and item not in seen_fnames:
-                    seen_fnames.add(item.strip())
-                    clean_lines.append(f"- {item.strip()}")
+                        clean_lines.append(formatted_line)
 
         summary_obs = (
-            "\n".join(clean_lines[:30])
+            "\n".join(clean_lines[:60])
             if clean_lines
             else "No fields discovered from tool calls."
         )

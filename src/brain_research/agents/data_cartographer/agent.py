@@ -146,6 +146,21 @@ class DataCartographerAgent:
                 return self._sanitize_and_verify_contract(res_contract, hypothesis)
             except CartographyMappingError as mapping_error:
                 suggested_fields: list[str] = []
+                for prev_map in res_contract.mapped_concepts:
+                    for prev_fname in prev_map.selected_fields:
+                        if (
+                            prev_fname
+                            and prev_fname in self.catalog.field_names
+                            and prev_fname not in suggested_fields
+                        ):
+                            suggested_fields.append(prev_fname)
+                for prev_fname in res_contract.final_selected_fields:
+                    if (
+                        prev_fname
+                        and prev_fname in self.catalog.field_names
+                        and prev_fname not in suggested_fields
+                    ):
+                        suggested_fields.append(prev_fname)
                 for concept in mapping_error.diagnostic.concepts:
                     try:
                         hits = self.tools.find_fields_by_semantic_concept(
@@ -195,8 +210,11 @@ class DataCartographerAgent:
                             "instruction": (
                                 "The previous mapping used unverified or invalid fields: "
                                 f"{mapping_error.diagnostic.invalid_fields}. "
-                                "Select datafields EXCLUSIVELY from the provided verified_fields list above. "
-                                "Every mapped concept MUST use real verified catalog fields."
+                                "Retain all already-verified fields for valid concepts, and replace invalid fields "
+                                "EXCLUSIVELY using the provided verified_fields list above. "
+                                "Every mapped concept MUST use real verified catalog fields. "
+                                "Each required target concept MUST appear as its own mapped concept "
+                                "using its exact concept_name string; do not paraphrase, merge or extend it."
                             ),
                         }
                     ),
@@ -207,9 +225,23 @@ class DataCartographerAgent:
                     corrected = DataCartographyContract.model_validate(corrected)
                 except ValueError as exc:
                     raise mapping_error from exc
+                preserved_mappings = list(res_contract.mapped_concepts)
+                if mapping_error.diagnostic.reason == "MISSING_ATOMIC_MEASUREMENTS":
+                    # Only concepts named in the hypothesis are binding; a paraphrased
+                    # or merged concept name is replaced by the exact required name.
+                    required_norms = {
+                        _norm_concept(c)
+                        for c in hypothesis.get("target_atomic_concepts") or []
+                        if c
+                    }
+                    preserved_mappings = [
+                        m
+                        for m in preserved_mappings
+                        if _norm_concept(m.concept_name) in required_norms
+                    ]
                 previous_norm_set = {
                     _norm_concept(m.concept_name)
-                    for m in res_contract.mapped_concepts
+                    for m in preserved_mappings
                     if m.concept_name
                 }
                 corrected_norm_set = {
@@ -219,7 +251,7 @@ class DataCartographerAgent:
                 }
                 if not previous_norm_set <= corrected_norm_set:
                     raise mapping_error
-                for previous in res_contract.mapped_concepts:
+                for previous in preserved_mappings:
                     prev_norm = _norm_concept(previous.concept_name)
                     replacement_fields = {
                         field
@@ -471,7 +503,15 @@ class DataCartographerAgent:
                 )
             )
 
-        required_raw = hypothesis.get("target_atomic_concepts") or []
+        if not contract.mapped_concepts and not contract.final_selected_fields:
+            raise RuntimeError("No verified concept mapping; cartography fails closed")
+
+        required_raw = (
+            hypothesis.get("target_atomic_concepts")
+            or hypothesis.get("target_concepts")
+            or hypothesis.get("target_data_descriptions")
+            or []
+        )
         required_norm_map = {
             _norm_concept(c): c for c in required_raw if c and _norm_concept(c)
         }
