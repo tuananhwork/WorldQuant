@@ -40,7 +40,7 @@ from brain_research.graph.state import GraphState, GraphStateModel
 
 
 def compute_motif_signature(expression: str) -> str:
-    from brain_research.application.decision_service import (
+    from brain_research.application.decision_service_support import (
         compute_motif_signature as _fn,
     )
 
@@ -56,7 +56,7 @@ def compute_refinement_depth(lineage: list[str]) -> int:
 
 
 def compute_adaptive_rollback_ceiling(peak_exp: Any, settings: Any = None) -> int:
-    from brain_research.application.decision_service import (
+    from brain_research.application.decision_service_support import (
         compute_adaptive_rollback_ceiling as _fn,
     )
 

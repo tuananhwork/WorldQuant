@@ -11,8 +11,8 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     SimulationResult,
 )
-from brain_research.graph.nodes.evaluation_nodes import (
-    _evaluate,
+from brain_research.graph.nodes.evaluation_nodes import _evaluate
+from brain_research.graph.nodes.evaluation_nodes_support import (
     compute_candidate_composite_score,
 )
 

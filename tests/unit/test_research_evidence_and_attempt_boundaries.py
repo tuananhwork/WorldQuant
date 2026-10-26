@@ -208,8 +208,8 @@ def test_cartography_correction_cannot_drop_a_measurement_dependency() -> None:
 
 
 def test_motif_circuit_breaker_clears_prior_attempt_at_public_seam() -> None:
-    from brain_research.application.decision_service import (
-        StrategicDecisionService,
+    from brain_research.application.decision_service import StrategicDecisionService
+    from brain_research.application.decision_service_support import (
         compute_motif_signature,
     )
     from brain_research.domain.models import AlphaCandidate, ResearchHypothesis

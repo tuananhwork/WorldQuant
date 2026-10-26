@@ -36,8 +36,10 @@ from brain_research.graph.nodes.evaluation_nodes import (
     _analyze_node,
     _evaluate,
     _evaluate_impl,
-    _metric_quality_issue,
     _screening_evaluate,
+)
+from brain_research.graph.nodes.evaluation_nodes_support import (
+    _metric_quality_issue,
     build_evaluation_reflection_feedback,
 )
 from brain_research.graph.nodes.expression_nodes import (

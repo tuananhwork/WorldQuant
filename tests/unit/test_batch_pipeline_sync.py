@@ -374,7 +374,7 @@ def test_compute_candidate_composite_score_prioritizes_low_turnover_and_fitness(
     None
 ):
     """Spec 68 AC-1: Composite score prioritizes candidate with high fitness, low turnover and high PnL over high-turnover noise."""
-    from brain_research.graph.nodes.evaluation_nodes import (
+    from brain_research.graph.nodes.evaluation_nodes_support import (
         compute_candidate_composite_score,
     )
 

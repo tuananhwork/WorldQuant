@@ -1,0 +1,174 @@
+"""_HypothesisStage phase methods: base."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from brain_research.config import Settings
+from brain_research.domain.memory import ResearchMemory
+from brain_research.domain.models import (
+    AlphaCandidate,
+    CanonicalHypothesisCard,
+    HypothesisFormulation,
+    PipelineV2Mode,
+    ResearchClaim,
+    ResearchFinding,
+    ResearchGoal,
+    ResearchHypothesis,
+    ResearchHypothesisBatch,
+    ResearchPacket,
+)
+from brain_research.graph.state import (
+    GraphState,
+    GraphStateModel,
+)
+
+if TYPE_CHECKING:
+    from brain_research.application.hypothesis_planning import EvidenceDossier
+    from brain_research.application.pipeline_contracts import (
+        CardParityResult,
+        ClaimResolutionResult,
+    )
+    from brain_research.config import Settings
+    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.manager import ResearchAllocation
+    from brain_research.domain.memory import ResearchMemory
+
+
+class _HypothesisStageBase:
+    _: ResearchPacket
+    active_target_cats: list[Any]
+    active_target_descs: list[Any]
+    active_target_kws: list[Any]
+    all_available_catalog_intents: list[str]
+    allocation: ResearchAllocation | None
+    allocation_categories: list[str]
+    allocation_context: str
+    allocation_contract: dict[str, Any]
+    allocation_mismatch: bool
+    allocation_objective: str
+    anomaly_name: str
+    batch_res: ResearchHypothesisBatch
+    c_id: Any | str
+    c_text: Any | str
+    can_call_llm: bool
+    card: CanonicalHypothesisCard
+    catalog_backed_intents: list[str]
+    claim_ids_set: set[str]
+    claim_item: ResearchClaim
+    claim_text: Any | str
+    claims_context: str
+    claims_summary: str
+    client: Any | None
+    contract_objective: Any | None
+    current: GraphStateModel
+    current_categories: list[str]
+    current_packet: ResearchPacket
+    decision_str: str
+    diag_feedback_lines: list[Any]
+    diag_feedback_str: str
+    dossier: EvidenceDossier
+    effective_mode: PipelineV2Mode
+    evaluation_policy: EvaluationPolicy
+    existing_f_ids: set[str]
+    existing_hyp_texts: list[str]
+    existing_hyps: list[ResearchHypothesis]
+    existing_stmts: set[str]
+    extra_claim_ids: list[str]
+    extra_f: Any | ResearchFinding
+    extra_formulations: list[HypothesisFormulation]
+    extra_h: ResearchHypothesis
+    extra_hypotheses_to_enqueue: list[dict[str, Any]]
+    f_obj: ResearchFinding
+    fail_str: str
+    fallback_c: Any
+    fallback_claim: Any
+    fallback_claim_ids: list[str]
+    fallback_intents: list[str]
+    falsified_mechanisms: Any
+    fc_val: str
+    findings_detail: str
+    findings_sections: list[str]
+    formulation: HypothesisFormulation | None
+    goal: ResearchGoal
+    h_id: Any | str
+    has_claim_match: bool
+    historical_memory_context: str
+    hyp_cats: list[Any]
+    hyp_descs: list[Any]
+    hyp_id: str
+    hyp_kws: list[Any]
+    hyp_list_str: str
+    hypothesis_context_hash: Any | None
+    hypothesis_lineage_id: Any | str
+    hypothesis_llm_metadata: dict[str, list[Any] | Any | None | str]
+    is_fresh_hyp_allocation: Any | bool
+    is_pivot: bool
+    llm_formulation_succeeded: bool
+    mem: ResearchMemory
+    mem_domain: ResearchMemory | None
+    memory_payload: dict[str, Any]
+    new_claim: ResearchClaim
+    next_hyp_queued: ResearchHypothesis | None
+    norm_extra: HypothesisFormulation
+    output: GraphState
+    packet: ResearchPacket
+    packet_claim_ids: list[str]
+    packet_contract_complete: bool
+    parity: CardParityResult
+    pending_candidate: AlphaCandidate
+    pending_key: str
+    pivot_catalog_intents: list[str]
+    pivot_formulation: HypothesisFormulation | None
+    pkt_hyp_clean: str
+    policy_context: str
+    positive_seeds: Any
+    prev_criteria_list: list[str]
+    prev_criteria_str: str
+    prev_hyp: ResearchHypothesis | None
+    prev_mechanism: str | Any
+    prev_statement: str
+    prior_hyp_context: str
+    prompt_catalog_categories: list[str]
+    prompt_target_reg: str
+    prompt_target_univ: str
+    queue_item: dict[str, Any]
+    queue_packet_id: Any | None
+    raw_fallback_intents: list[str]
+    reasons: Any | list[Any]
+    reconciled_form: HypothesisFormulation
+    remaining_queue: list[dict[str, Any]]
+    rendered_claims: list[Any]
+    rendered_neg: list[str]
+    rendered_pos: list[str]
+    res_mem: dict[str, Any]
+    settings: Settings
+    source_result: ClaimResolutionResult
+    state: GraphState
+    statement: str
+    stmt: Any | str
+    synced_claim_text: str
+    system_prompt: str
+    target_cats: list[Any]
+    target_cats_source: list[Any]
+    target_descs: list[Any]
+    target_descs_source: list[Any]
+    target_kws: list[Any]
+    target_kws_source: list[Any]
+    target_reg: str
+    target_univ: str
+    topic_context_str: str
+    txt: str
+    updated_contract: dict[str, Any]
+    user_prompt: str
+    valid_catalog_categories: list[str]
+    valid_claim_ids: set[str]
+
+    def __init__(self, llm_client: Any | None = None) -> None:
+        self.llm_client = llm_client
+        self.sanitized_title: str
+        self.sanitized_stmt: str
+        self.raw_pivot: Any = None
+        self.next_hyp: ResearchHypothesis | None = None
+        self.hyp: ResearchHypothesis
+        self.updated_packet: ResearchPacket

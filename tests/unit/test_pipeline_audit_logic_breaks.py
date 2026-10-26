@@ -1403,10 +1403,11 @@ def test_trace4_finding_budget_expired_skips_modeler_refinement():
     # First call (at start of decision_impl) is False; second call (before refinement) is True
     budget_calls = [False, True]
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(
-            "brain_research.application.decision_service._run_budget_expired",
-            lambda s: budget_calls.pop(0) if budget_calls else True,
-        )
+        for module in ("disposition_handlers", "target_resolution"):
+            mp.setattr(
+                f"brain_research.application.decision_service_{module}._run_budget_expired",
+                lambda s: budget_calls.pop(0) if budget_calls else True,
+            )
         _inner_research_decision_impl(dict(state), alpha_agent=agent)
 
     assert agent.reflect_and_decide_strategy.called
@@ -1453,7 +1454,7 @@ def test_trace5_finding_ensure_horizon_change_reason_synthesizes_reason_when_hor
         HorizonUnit,
         HypothesisFormulation,
     )
-    from brain_research.graph.nodes.hypothesis_nodes import (
+    from brain_research.graph.nodes.hypothesis_nodes_support import (
         _ensure_horizon_change_reason,
     )
 
