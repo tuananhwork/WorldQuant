@@ -336,6 +336,94 @@ def sanitize_root_trace_metadata(metadata: dict[str, Any] | None) -> dict[str, A
     return {k: v for k, v in metadata.items() if k in ALLOWED_ROOT_METADATA_KEYS}
 
 
+def _best_effort(label: str, action: Callable[[], Any]) -> None:
+    """Run a telemetry cleanup action, logging (never raising) on failure."""
+    try:
+        action()
+    except Exception:
+        logger.debug("Suppressed exception in %s()", label, exc_info=True)
+
+
+def _run_identity(settings: Settings | None) -> tuple[str, str, str, str]:
+    """User, release, policy version and environment labels for the root trace."""
+    user_id = os.getenv("AUTH_USER") or os.getenv("USER") or "worldquant-agent-worker"
+    release = os.getenv("APP_RELEASE")
+    if not release:
+        try:
+            import subprocess
+
+            release = subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+            ).strip()
+        except Exception:
+            release = "2026.1"
+    version = (
+        getattr(settings, "policy_version", None)
+        or os.getenv("POLICY_VERSION")
+        or "runtime-2026-09-07"
+    )
+    environment = (
+        getattr(settings, "environment", None)
+        or os.getenv("LANGFUSE_ENVIRONMENT")
+        or os.getenv("ENVIRONMENT")
+        or "local"
+    )
+    return user_id, release, version, environment
+
+
+def _open_iteration_observation(
+    client: Any,
+    run_id: str,
+    iteration_id: str,
+    metadata: dict[str, Any] | None,
+    full_meta: dict[str, Any],
+    is_nested: bool,
+) -> tuple[Any, Any, Any]:
+    """Enter the propagation and observation contexts for an iteration trace.
+
+    Returns ``(prop_cm, obs_cm, obs)``; ``obs`` is ``None`` when tracing is
+    unavailable or failed to start.
+    """
+    prop_cm = None
+    obs_cm = None
+    obs = None
+    try:
+        if client is not None and not is_nested:
+            from langfuse import propagate_attributes
+
+            prop_cm = propagate_attributes(
+                trace_name="worldquant:autonomous_iteration",
+                session_id=run_id,
+                metadata=full_meta,
+                tags=["worldquant", "langgraph", "alpha-research"],
+            )
+            prop_cm.__enter__()
+
+        if client is not None:
+            obs_name = (
+                f"worldquant:{iteration_id}"
+                if is_nested
+                else "worldquant:autonomous_iteration"
+            )
+            obs_cm = client.start_as_current_observation(
+                trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
+                name=obs_name,
+                as_type="chain",
+                input={
+                    "run_id": run_id,
+                    "iteration_id": iteration_id,
+                    **(metadata or {}),
+                },
+                metadata=full_meta,
+            )
+            obs = obs_cm.__enter__()
+    except Exception:
+        obs = None
+    return prop_cm, obs_cm, obs
+
+
 class LangfuseTracer:
     """Manages Langfuse client and provides structured tracing context managers."""
 
@@ -427,32 +515,7 @@ class LangfuseTracer:
             yield None
             return
 
-        user_id = (
-            os.getenv("AUTH_USER") or os.getenv("USER") or "worldquant-agent-worker"
-        )
-        release = os.getenv("APP_RELEASE")
-        if not release:
-            try:
-                import subprocess
-
-                release = subprocess.check_output(
-                    ["git", "rev-parse", "--short", "HEAD"],
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                ).strip()
-            except Exception:
-                release = "2026.1"
-        version = (
-            getattr(settings, "policy_version", None)
-            or os.getenv("POLICY_VERSION")
-            or "runtime-2026-09-07"
-        )
-        environment = (
-            getattr(settings, "environment", None)
-            or os.getenv("LANGFUSE_ENVIRONMENT")
-            or os.getenv("ENVIRONMENT")
-            or "local"
-        )
+        user_id, release, version, environment = _run_identity(settings)
 
         full_meta = sanitize_root_trace_metadata(
             {
@@ -510,22 +573,10 @@ class LangfuseTracer:
             raise
         finally:
             if obs_cm is not None:
-                try:
-                    obs_cm.__exit__(*exit_info)
-                except Exception:
-                    logger.debug("Suppressed exception in trace_run()", exc_info=True)
-                    pass
+                _best_effort("trace_run", lambda: obs_cm.__exit__(*exit_info))
             if prop_cm is not None:
-                try:
-                    prop_cm.__exit__(*exit_info)
-                except Exception:
-                    logger.debug("Suppressed exception in trace_run()", exc_info=True)
-                    pass
-            try:
-                client.flush()
-            except Exception:
-                logger.debug("Suppressed exception in trace_run()", exc_info=True)
-                pass
+                _best_effort("trace_run", lambda: prop_cm.__exit__(*exit_info))
+            _best_effort("trace_run", lambda: client.flush())
 
     @classmethod
     @contextmanager
@@ -570,42 +621,10 @@ class LangfuseTracer:
             "iteration_context", metadata=full_meta, langfuse_enabled=client is not None
         )
 
-        prop_cm = None
-        obs_cm = None
-        obs = None
         exit_info: tuple[Any, Any, Any] = (None, None, None)
-        try:
-            if client is not None and not is_nested:
-                from langfuse import propagate_attributes
-
-                prop_cm = propagate_attributes(
-                    trace_name="worldquant:autonomous_iteration",
-                    session_id=run_id,
-                    metadata=full_meta,
-                    tags=["worldquant", "langgraph", "alpha-research"],
-                )
-                prop_cm.__enter__()
-
-            if client is not None:
-                obs_name = (
-                    f"worldquant:{iteration_id}"
-                    if is_nested
-                    else "worldquant:autonomous_iteration"
-                )
-                obs_cm = client.start_as_current_observation(
-                    trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
-                    name=obs_name,
-                    as_type="chain",
-                    input={
-                        "run_id": run_id,
-                        "iteration_id": iteration_id,
-                        **(metadata or {}),
-                    },
-                    metadata=full_meta,
-                )
-                obs = obs_cm.__enter__()
-        except Exception:
-            obs = None
+        prop_cm, obs_cm, obs = _open_iteration_observation(
+            client, run_id, iteration_id, metadata, full_meta, is_nested
+        )
 
         gen_mgr = (
             GenerationSpanManager(client, obs)
@@ -643,50 +662,23 @@ class LangfuseTracer:
             raise
         finally:
             if gen_mgr is not None:
-                try:
-                    gen_mgr.close_active()
-                except Exception:
-                    logger.debug(
-                        "Suppressed exception in trace_iteration()", exc_info=True
-                    )
-                    pass
+                _best_effort("trace_iteration", lambda: gen_mgr.close_active())
             if gen_token is not None:
-                try:
-                    _ACTIVE_GENERATION_MANAGER.reset(gen_token)
-                except Exception:
-                    logger.debug(
-                        "Suppressed exception in trace_iteration()", exc_info=True
-                    )
-                    pass
+                _best_effort(
+                    "trace_iteration",
+                    lambda: _ACTIVE_GENERATION_MANAGER.reset(gen_token),
+                )
             run_log.write(
                 "iteration_end",
                 status="ERROR" if exit_info[1] is not None else "COMPLETED",
             )
             reset_run_log(run_log_token)
             if obs_cm is not None:
-                try:
-                    obs_cm.__exit__(*exit_info)
-                except Exception:
-                    logger.debug(
-                        "Suppressed exception in trace_iteration()", exc_info=True
-                    )
-                    pass
+                _best_effort("trace_iteration", lambda: obs_cm.__exit__(*exit_info))
             if prop_cm is not None:
-                try:
-                    prop_cm.__exit__(*exit_info)
-                except Exception:
-                    logger.debug(
-                        "Suppressed exception in trace_iteration()", exc_info=True
-                    )
-                    pass
+                _best_effort("trace_iteration", lambda: prop_cm.__exit__(*exit_info))
             if client is not None and not is_nested:
-                try:
-                    client.flush()
-                except Exception:
-                    logger.debug(
-                        "Suppressed exception in trace_iteration()", exc_info=True
-                    )
-                    pass
+                _best_effort("trace_iteration", lambda: client.flush())
 
     @classmethod
     @contextmanager
@@ -1140,6 +1132,164 @@ class GenerationSpanManager:
             self.active_obs_cm = None
 
 
+def _merge_state(state: GraphState, result: GraphState) -> GraphState:
+    """The node result overlaid on its input state (when both are plain dicts)."""
+    if isinstance(state, dict) and isinstance(result, dict):
+        return {**state, **result}
+    return result
+
+
+def _refresh_terminal_summary(
+    name: str, result: GraphState, merged_result: GraphState
+) -> None:
+    """Rebuild the terminal summary from the merged state.
+
+    ``_with_event`` creates the summary before a node applies its final
+    status/candidate delta, so the span would otherwise report the pre-terminal
+    candidate disposition.
+    """
+    if not (isinstance(result, dict) and result.get("terminal_summary")):
+        return
+    try:
+        from brain_research.graph.state import GraphStateModel, make_terminal_summary
+
+        summary = _safe_dict(result, "terminal_summary")
+        result["terminal_summary"] = make_terminal_summary(
+            GraphStateModel.from_state(merged_result),
+            terminal_gate=str(summary.get("terminal_gate") or name),
+            terminal_reason=str(summary.get("terminal_reason") or "TERMINAL"),
+            candidate_disposition=summary.get("candidate_disposition"),
+            decision=summary.get("decision"),
+            field_gate_status=summary.get("field_gate_status"),
+            simulation_status=summary.get("simulation_status"),
+            evaluation_status=summary.get("evaluation_status"),
+            metrics_completeness=str(summary.get("metrics_completeness") or "unknown"),
+            submission_status=summary.get("submission_status"),
+        ).model_dump(mode="json")
+        merged_result["terminal_summary"] = result["terminal_summary"]
+    except Exception:
+        logger.debug("Suppressed exception in wrapped()", exc_info=True)
+
+
+def _state_trace_id(state: GraphState, obs: Any) -> Any:
+    """Trace id from the state's trace context, falling back to the observation."""
+    trace_ctx = (
+        state.get("trace_context")
+        if isinstance(state, dict)
+        else getattr(state, "trace_context", None)
+    )
+    target_trace_id = None
+    if isinstance(trace_ctx, dict):
+        target_trace_id = trace_ctx.get("trace_id")
+    elif trace_ctx is not None:
+        target_trace_id = getattr(trace_ctx, "trace_id", None)
+    if not target_trace_id and obs is not None:
+        target_trace_id = getattr(obs, "trace_id", None)
+    return target_trace_id
+
+
+_NUMERIC_EVALUATION_SCORES = (
+    ("sharpe_ratio", "sharpe"),
+    ("fitness", "fitness"),
+    ("turnover", "turnover"),
+    ("max_drawdown", "max_drawdown"),
+    ("margin", "margin"),
+)
+
+
+def _record_evaluation_scores(
+    output_summary: dict[str, Any], trace_id: Any, obs_id: Any
+) -> None:
+    """Publish the evaluation metrics and verdict as Langfuse scores."""
+    for score_name, key in _NUMERIC_EVALUATION_SCORES:
+        value = output_summary.get(key)
+        if value is not None:
+            LangfuseTracer.record_score(
+                name=score_name,
+                value=float(value),
+                data_type="NUMERIC",
+                trace_id=trace_id,
+                observation_id=obs_id,
+            )
+    verdict = output_summary.get("verdict")
+    if verdict is not None:
+        LangfuseTracer.record_score(
+            name="evaluation_verdict",
+            value=str(verdict),
+            data_type="CATEGORICAL",
+            trace_id=trace_id,
+            observation_id=obs_id,
+        )
+    passed = output_summary.get("passed")
+    if passed is not None:
+        LangfuseTracer.record_score(
+            name="evaluation_passed",
+            value=bool(passed),
+            data_type="BOOLEAN",
+            trace_id=trace_id,
+            observation_id=obs_id,
+        )
+
+
+def _evaluation_tags(
+    state: GraphState, merged_result: GraphState, output_summary: dict[str, Any]
+) -> list[str]:
+    """Searchable quantitative tags (verdict, Sharpe, alpha id) for an evaluate span."""
+    cand_obj = _safe_dict(merged_result, "candidate") or _safe_dict(state, "candidate")
+    eval_obj = _safe_dict(merged_result, "evaluation") or _safe_dict(
+        state, "evaluation"
+    )
+    sim_obj = _safe_dict(merged_result, "simulation") or _safe_dict(state, "simulation")
+    alpha_id = (
+        _safe_get(cand_obj, "alpha_id")
+        or _safe_get(sim_obj, "alpha_id")
+        or _safe_get(eval_obj, "alpha_id")
+        or _safe_get(cand_obj, "candidate_id")
+    )
+    tags: list[str] = []
+    passed = output_summary.get("passed")
+    if passed is True:
+        tags.append("PASSED")
+    elif passed is False:
+        tags.append("REJECTED")
+    sharpe = output_summary.get("sharpe")
+    if sharpe is not None:
+        try:
+            tags.append(f"sharpe:{float(sharpe):.2f}")
+        except Exception:
+            tags.append(f"sharpe:{sharpe}")
+    if alpha_id:
+        tags.append(f"alpha:{alpha_id}")
+    return tags
+
+
+def _update_node_observation(
+    obs: Any,
+    name: str,
+    state: GraphState,
+    result: GraphState,
+    node_meta: dict[str, Any],
+) -> None:
+    """Attach the output summary (and evaluation scores/tags) to the node span."""
+    try:
+        merged_result = _merge_state(state, result)
+        _refresh_terminal_summary(name, result, merged_result)
+        output_summary = _extract_node_output_summary(name, merged_result)
+        if name == "evaluate" and not merged_result.get("batch_summary"):
+            _record_evaluation_scores(
+                output_summary,
+                _state_trace_id(state, obs),
+                getattr(obs, "id", None),
+            )
+            tags = _evaluation_tags(state, merged_result, output_summary)
+            if tags:
+                output_summary["tags"] = tags
+                node_meta["tags"] = tags
+        obs.update(output=output_summary, metadata=node_meta)
+    except Exception:
+        logger.debug("Suppressed exception in wrapped()", exc_info=True)
+
+
 def traced_graph_node(
     name: str,
     as_type: str = "span",
@@ -1164,8 +1314,9 @@ def traced_graph_node(
                 if isinstance(state, dict)
                 else getattr(state, "trace_context", None)
             )
-            active_ctx_var = _ACTIVE_TRACE_CONTEXT.get()
-            effective_ctx = state_trace_ctx or trace_context_for_state(active_ctx_var)
+            effective_ctx = state_trace_ctx or trace_context_for_state(
+                _ACTIVE_TRACE_CONTEXT.get()
+            )
             gen_mgr = _ACTIVE_GENERATION_MANAGER.get()
             if gen_mgr is not None:
                 effective_ctx = gen_mgr.get_effective_trace_context(
@@ -1194,11 +1345,7 @@ def traced_graph_node(
                         )
                     raise
                 if run_log is not None:
-                    merged_state = (
-                        {**state, **result}
-                        if isinstance(state, dict) and isinstance(result, dict)
-                        else result
-                    )
+                    merged_state = _merge_state(state, result)
                     run_log.write(
                         "node_end",
                         node=name,
@@ -1208,184 +1355,8 @@ def traced_graph_node(
                     )
                     if gen_mgr is not None:
                         gen_mgr.record_node_completion(merged_state)
-
                 if obs is not None and hasattr(obs, "update"):
-                    try:
-                        merged_result: GraphState = (
-                            {**state, **result}
-                            if isinstance(state, dict) and isinstance(result, dict)
-                            else result
-                        )
-
-                        # ``_with_event`` creates a terminal summary before a
-                        # node applies its final status/candidate delta. Refresh
-                        # it from the merged state so the span does not report
-                        # the pre-terminal candidate disposition.
-                        if isinstance(result, dict) and result.get("terminal_summary"):
-                            try:
-                                from brain_research.graph.state import (
-                                    GraphStateModel,
-                                    make_terminal_summary,
-                                )
-
-                                summary = _safe_dict(result, "terminal_summary")
-                                merged_model = GraphStateModel.from_state(merged_result)
-                                result["terminal_summary"] = make_terminal_summary(
-                                    merged_model,
-                                    terminal_gate=str(
-                                        summary.get("terminal_gate") or name
-                                    ),
-                                    terminal_reason=str(
-                                        summary.get("terminal_reason") or "TERMINAL"
-                                    ),
-                                    candidate_disposition=summary.get(
-                                        "candidate_disposition"
-                                    ),
-                                    decision=summary.get("decision"),
-                                    field_gate_status=summary.get("field_gate_status"),
-                                    simulation_status=summary.get("simulation_status"),
-                                    evaluation_status=summary.get("evaluation_status"),
-                                    metrics_completeness=str(
-                                        summary.get("metrics_completeness") or "unknown"
-                                    ),
-                                    submission_status=summary.get("submission_status"),
-                                ).model_dump(mode="json")
-                                merged_result["terminal_summary"] = result[
-                                    "terminal_summary"
-                                ]
-                            except Exception:
-                                logger.debug(
-                                    "Suppressed exception in wrapped()", exc_info=True
-                                )
-                                pass
-
-                        output_summary = _extract_node_output_summary(
-                            name, merged_result
-                        )
-
-                        if name == "evaluate" and not merged_result.get(
-                            "batch_summary"
-                        ):
-                            trace_ctx = (
-                                state.get("trace_context")
-                                if isinstance(state, dict)
-                                else getattr(state, "trace_context", None)
-                            )
-                            target_trace_id = None
-                            if isinstance(trace_ctx, dict):
-                                target_trace_id = trace_ctx.get("trace_id")
-                            elif trace_ctx is not None:
-                                target_trace_id = getattr(trace_ctx, "trace_id", None)
-                            if not target_trace_id and obs is not None:
-                                target_trace_id = getattr(obs, "trace_id", None)
-
-                            obs_id = (
-                                getattr(obs, "id", None) if obs is not None else None
-                            )
-
-                            sharpe = output_summary.get("sharpe")
-                            fitness = output_summary.get("fitness")
-                            turnover = output_summary.get("turnover")
-                            verdict = output_summary.get("verdict")
-                            passed = output_summary.get("passed")
-                            max_drawdown = output_summary.get("max_drawdown")
-                            margin = output_summary.get("margin")
-
-                            if sharpe is not None:
-                                LangfuseTracer.record_score(
-                                    name="sharpe_ratio",
-                                    value=float(sharpe),
-                                    data_type="NUMERIC",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-                            if fitness is not None:
-                                LangfuseTracer.record_score(
-                                    name="fitness",
-                                    value=float(fitness),
-                                    data_type="NUMERIC",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-                            if turnover is not None:
-                                LangfuseTracer.record_score(
-                                    name="turnover",
-                                    value=float(turnover),
-                                    data_type="NUMERIC",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-                            if max_drawdown is not None:
-                                LangfuseTracer.record_score(
-                                    name="max_drawdown",
-                                    value=float(max_drawdown),
-                                    data_type="NUMERIC",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-                            if margin is not None:
-                                LangfuseTracer.record_score(
-                                    name="margin",
-                                    value=float(margin),
-                                    data_type="NUMERIC",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-                            if verdict is not None:
-                                LangfuseTracer.record_score(
-                                    name="evaluation_verdict",
-                                    value=str(verdict),
-                                    data_type="CATEGORICAL",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-                            if passed is not None:
-                                LangfuseTracer.record_score(
-                                    name="evaluation_passed",
-                                    value=bool(passed),
-                                    data_type="BOOLEAN",
-                                    trace_id=target_trace_id,
-                                    observation_id=obs_id,
-                                )
-
-                            # Searchable quantitative tags
-                            cand_obj = _safe_dict(
-                                merged_result, "candidate"
-                            ) or _safe_dict(state, "candidate")
-                            eval_obj = _safe_dict(
-                                merged_result, "evaluation"
-                            ) or _safe_dict(state, "evaluation")
-                            sim_obj = _safe_dict(
-                                merged_result, "simulation"
-                            ) or _safe_dict(state, "simulation")
-                            alpha_id = (
-                                _safe_get(cand_obj, "alpha_id")
-                                or _safe_get(sim_obj, "alpha_id")
-                                or _safe_get(eval_obj, "alpha_id")
-                                or _safe_get(cand_obj, "candidate_id")
-                            )
-
-                            tags = []
-                            if passed is True:
-                                tags.append("PASSED")
-                            elif passed is False:
-                                tags.append("REJECTED")
-                            if sharpe is not None:
-                                try:
-                                    tags.append(f"sharpe:{float(sharpe):.2f}")
-                                except Exception:
-                                    tags.append(f"sharpe:{sharpe}")
-                            if alpha_id:
-                                tags.append(f"alpha:{alpha_id}")
-
-                            if tags:
-                                output_summary["tags"] = tags
-                                node_meta["tags"] = tags
-
-                        obs.update(output=output_summary, metadata=node_meta)
-                    except Exception:
-                        logger.debug("Suppressed exception in wrapped()", exc_info=True)
-                        pass
+                    _update_node_observation(obs, name, state, result, node_meta)
                 if isinstance(result, dict):
                     # Preserve the iteration trace_context across sibling nodes in the DAG
                     active_ctx = (
