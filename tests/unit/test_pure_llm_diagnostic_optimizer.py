@@ -127,7 +127,7 @@ def test_pass_first_promotion_breaks_deadlock() -> None:
     assert result.best_evaluation is not None
     assert result.best_evaluation.passed is True
     assert result.best_candidate.candidate_id != base_candidate.candidate_id
-    assert "opt-s1" in result.best_candidate.candidate_id
+    assert "-opt-" in result.best_candidate.candidate_id
 
 
 def test_diagnostic_aware_variant_ordering_prioritizes_remediation() -> None:

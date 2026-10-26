@@ -948,8 +948,9 @@ def _evaluate_impl(
             for item in batch_evals
         ]
 
-        # Pure-LLM candidate selection: pick best candidate by highest Sharpe as primary state pointer
-        def _get_item_sharpe(
+        # [POLICY:BATCH_PRIMARY] Passed candidates first, ranked by composite score;
+        # failed candidates are ranked by the same composite score (not raw Sharpe).
+        def _composite_rank(
             x: tuple[
                 AlphaCandidate,
                 SimulationResult,
@@ -957,18 +958,17 @@ def _evaluate_impl(
                 CandidateExperiment,
             ],
         ) -> float:
-            sim_m = x[1].metrics or {}
-            return float(sim_m.get("sharpe", -999.0) or -999.0)
+            return compute_candidate_composite_score(
+                x[1].metrics or {}, x[1].checks, bool(x[2].passed)
+            )
 
         passing_evals = [item for item in batch_evals if item[2].passed]
-        if passing_evals:
-            best_cand, best_sim, best_dec, best_exp = max(
-                passing_evals, key=_get_item_sharpe
-            )
-        else:
-            best_cand, best_sim, best_dec, best_exp = max(
-                batch_evals, key=_get_item_sharpe
-            )
+        ranked_pool = passing_evals or batch_evals
+        best_item = max(ranked_pool, key=_composite_rank)
+        best_cand, best_sim, best_dec, best_exp = best_item
+        backlog_passed_ids = {
+            item[0].candidate_id for item in passing_evals if item is not best_item
+        }
 
         batch_feedback = (
             build_evaluation_reflection_feedback(
@@ -1079,6 +1079,14 @@ def _evaluate_impl(
             for q in current.candidate_queue
             if q.candidate_id not in batch_evaluated_ids
         ]
+        # Other passed batch members stay at the queue front (pre-evaluated backlog)
+        # so persist_memory can restore them for optimize/robustness/promotion.
+        passed_backlog = [
+            item[0].model_dump(mode="json")
+            for item in passing_evals
+            if item[0].candidate_id in backlog_passed_ids
+        ]
+        cleaned_queue = [*passed_backlog, *cleaned_queue]
         output["candidate_queue"] = cleaned_queue
         # Preserve full candidate_batch and simulation_batch so LLM Strategist can inspect and evaluate all batch candidates
         output["candidate_batch"] = [
@@ -1893,9 +1901,7 @@ def _analyze(state: GraphState, generator: AlphaGenerator | None = None) -> Grap
         updated_mappings = [
             m.model_copy(
                 update={
-                    "selected_fields": [
-                        f for f in m.selected_fields if f in rem_fields
-                    ]
+                    "selected_fields": [f for f in m.selected_fields if f in rem_fields]
                 }
             )
             for m in current.data_cartography_contract.mapped_concepts

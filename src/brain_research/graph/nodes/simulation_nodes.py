@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.contracts import (
@@ -40,6 +40,9 @@ from brain_research.graph.nodes.common import (
     _with_event,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _allocation_contract_mismatches
+from brain_research.graph.nodes.persistence_nodes import (
+    _route_after_simulation as _route_after_simulation,  # canonical router; re-exported
+)
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
@@ -908,40 +911,3 @@ def _browser_simulate(
         return output
 
     return node
-
-
-def _route_after_simulation(
-    state: GraphState,
-) -> Literal["evaluate", "reconcile", "persist_memory"]:
-    """Route after simulation execution: prioritize PAUSED status before checking candidates/results."""
-    current = GraphStateModel.from_state(state)
-    if current.status in {
-        RunStatus.PAUSED,
-        RunStatus.PAUSED.value,
-        "PAUSED",
-    } or state.get("status") in {RunStatus.PAUSED, RunStatus.PAUSED.value, "PAUSED"}:
-        return "persist_memory"
-    cand_st = current.candidate.status if current.candidate else None
-    if cand_st in {
-        CandidateStatus.REJECTED_PREFLIGHT,
-        CandidateStatus.BLOCKED,
-        CandidateStatus.BLOCKED.value,
-    }:
-        return "persist_memory"
-    sim_st = current.simulation.status if current.simulation else None
-    if (
-        sim_st
-        in {
-            ExternalOperationStatus.FAILED,
-            ExternalOperationStatus.FAILED.value,
-            "FAILED",
-        }
-        or state.get("simulation_status") == "FAILED"
-        or state.get("graph_status") == "FAILED"
-    ):
-        return "persist_memory"
-    if current.simulation is None and not current.simulation_batch:
-        return "persist_memory"
-    if current.simulation is not None or bool(current.simulation_batch):
-        return "evaluate"
-    return "persist_memory"
