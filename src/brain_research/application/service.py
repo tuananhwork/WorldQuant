@@ -117,6 +117,861 @@ def _hard_block_reason(result: GraphStateModel) -> str | None:
     return None
 
 
+class _RunOnceExecution:
+    """Method-object form of `AutonomousRunService._run_once_impl`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "AutonomousRunService") -> None:
+        self.owner = owner
+        self.packet: ResearchPacket | None = None
+
+    def _load_memory_snapshot(self) -> None:
+        """Load persisted research memory and the cartography snapshot."""
+        with LangfuseTracer.trace_span(
+            "db:load_research_memory",
+            input_data={"run_id": self.run_id, "iteration_id": self.iteration_id},
+            metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
+            trace_context=self.trace_context,
+        ) as self.memory_obs:
+            self.memory_data = self.owner.repository.load_research_memory()
+            if self.memory_obs is not None and hasattr(self.memory_obs, "update"):
+                try:
+                    self.memory_obs.update(
+                        output={
+                            "finding_count": len(self.memory_data.get("findings", [])),
+                            "hypothesis_count": len(
+                                self.memory_data.get("hypotheses", [])
+                            ),
+                            "experiment_count": len(
+                                self.memory_data.get("experiments", [])
+                            ),
+                            "known_correlation_count": len(
+                                self.memory_data.get("known_correlations", [])
+                            ),
+                        }
+                    )
+                except Exception:
+                    logger.debug(
+                        "Suppressed exception in _run_once_impl()", exc_info=True
+                    )
+                    pass
+        self.cartography_data = self.memory_data.get("cartography")
+        self.cartography = (
+            FactorCartography.model_validate(self.cartography_data)
+            if self.cartography_data
+            else FactorCartography()
+        )
+
+    def _collect_seen_identifiers(self) -> None:
+        """Collect already-seen hypothesis titles/ids from persisted memory."""
+        self.seen_titles: set[str] = set()
+        self.seen_ids: set[str] = set()
+        for h in self.memory_data.get("hypotheses", []):
+            if isinstance(h, dict):
+                self.t = h.get("title")
+                if self.t and isinstance(self.t, str) and self.t.strip():
+                    self.seen_titles.add(self.t.strip())
+                self.anom = h.get("anomaly_name")
+                if self.anom and isinstance(self.anom, str) and self.anom.strip():
+                    self.seen_titles.add(self.anom.strip())
+                self.cit = h.get("source_citation")
+                if self.cit and isinstance(self.cit, str) and self.cit.strip():
+                    self.seen_titles.add(self.cit.strip())
+                self.hid = h.get("hypothesis_id")
+                if self.hid and isinstance(self.hid, str) and self.hid.strip():
+                    self.seen_ids.add(self.hid.strip())
+                self.prov = h.get("provenance_refs", [])
+                if isinstance(self.prov, list):
+                    for p in self.prov:
+                        if isinstance(p, str) and p.strip():
+                            self.seen_ids.add(p.strip())
+            elif hasattr(h, "title"):
+                self.t = getattr(h, "title", None)
+                if self.t and isinstance(self.t, str) and self.t.strip():
+                    self.seen_titles.add(self.t.strip())
+                self.anom = getattr(h, "anomaly_name", None)
+                if self.anom and isinstance(self.anom, str) and self.anom.strip():
+                    self.seen_titles.add(self.anom.strip())
+                self.cit = getattr(h, "source_citation", None)
+                if self.cit and isinstance(self.cit, str) and self.cit.strip():
+                    self.seen_titles.add(self.cit.strip())
+                self.hid = getattr(h, "hypothesis_id", None)
+                if self.hid and isinstance(self.hid, str) and self.hid.strip():
+                    self.seen_ids.add(self.hid.strip())
+                self.prov = getattr(h, "provenance_refs", None)
+                if isinstance(self.prov, list):
+                    for p in self.prov:
+                        if isinstance(p, str) and p.strip():
+                            self.seen_ids.add(p.strip())
+
+        for f in self.memory_data.get("findings", []):
+            if isinstance(f, dict):
+                self.stmt = f.get("hypothesis_statement")
+                if self.stmt and isinstance(self.stmt, str) and self.stmt.strip():
+                    self.seen_titles.add(self.stmt.strip())
+                self.ev = f.get("evidence_summary")
+                if self.ev and isinstance(self.ev, str) and self.ev.strip():
+                    self.seen_titles.add(self.ev.strip())
+                self.anom = f.get("anomaly_name")
+                if self.anom and isinstance(self.anom, str) and self.anom.strip():
+                    self.seen_titles.add(self.anom.strip())
+                self.prov = f.get("provenance_refs", [])
+                if isinstance(self.prov, list):
+                    for p in self.prov:
+                        if isinstance(p, str) and p.strip():
+                            self.seen_ids.add(p.strip())
+            elif hasattr(f, "hypothesis_statement"):
+                self.stmt = getattr(f, "hypothesis_statement", None)
+                if self.stmt and isinstance(self.stmt, str) and self.stmt.strip():
+                    self.seen_titles.add(self.stmt.strip())
+
+    def _resolve_iteration_offset(self) -> None:
+        """Derive the iteration counter and historical offset for this run."""
+        self.iter_num = 0
+        if self.iteration_id:
+            if "-" in self.iteration_id and self.iteration_id.split("-")[-1].isdigit():
+                self.raw_idx = int(self.iteration_id.split("-")[-1])
+                self.iter_num = (
+                    max(0, self.raw_idx - 1) if self.raw_idx >= 1 else self.raw_idx
+                )
+            elif self.iteration_id.isdigit():
+                self.raw_idx = int(self.iteration_id)
+                self.iter_num = (
+                    max(0, self.raw_idx - 1) if self.raw_idx >= 1 else self.raw_idx
+                )
+            else:
+                import hashlib
+
+                self.iter_num = (
+                    int(hashlib.md5(self.iteration_id.encode()).hexdigest()[:6], 16)
+                    % 30
+                )
+
+        self.repo = getattr(self.owner, "repository", None)
+        self.historical_offset = 0
+        if self.repo is not None:
+            if hasattr(self.repo, "count_completed_runs"):
+                try:
+                    self.historical_offset = int(self.repo.count_completed_runs())
+                except Exception:
+                    self.historical_offset = 0
+            elif hasattr(self.repo, "list_runs"):
+                try:
+                    self.historical_offset = len(self.repo.list_runs(limit=200))
+                except Exception:
+                    self.historical_offset = 0
+
+    def _open_browser_session(self) -> None:
+        """Build the policy snapshot, quota guard and browser adapter."""
+        self.selected_topic = self.topic  # Free-form topic or None (ADR-218)
+
+        self.policy = PolicySnapshot(
+            version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
+            enable_screening=self.owner.settings.research_enable_screening,
+            autonomous_submit_enabled=(
+                not self.validation_only
+                and self.owner.settings.wqb_autonomous_submit_enabled
+                and self.owner.policy_approval.is_approved()
+            ),
+            submit_contract_verified=self.owner.settings.wqb_submit_contract_verified,
+            browser_automation_enabled=self.owner.settings.wqb_browser_automation_enabled,
+            limits=RunLimits(
+                max_iterations=self.owner.settings.research_max_iterations,
+                max_duration_seconds=self.owner.settings.research_max_duration_seconds,
+                max_llm_cost=self.owner.settings.research_max_cost,
+                max_llm_tokens=self.owner.settings.research_max_tokens,
+                max_simulations=self.owner.settings.wqb_daily_simulation_limit,
+                max_submissions=self.owner.settings.wqb_daily_submission_limit,
+                concurrency=1,
+            ),
+        )
+        self.quota = QuotaGuard(self.owner.engine)
+        self.browser = self.owner._create_browser_adapter(
+            self.quota, lease_renewer=self.lease_renewer
+        )
+        if self._sync_os_daily_pnl and hasattr(self.browser, "sync_os_daily_pnl"):
+            try:
+                self.browser.sync_os_daily_pnl(engine=self.owner.engine)
+            except Exception as sync_exc:
+                logger.warning("Startup OS daily PnL sync skipped: %s", sync_exc)
+        self.selected_catalog: BrainCatalog
+
+    def _select_catalog(self) -> None:
+        """Read the live catalog or fall back to the default catalog."""
+        self.is_synthetic = self.owner.settings.wqb_adapter_mode == "fixture"
+        if hasattr(self.browser, "read_catalog"):
+            try:
+                self.selected_catalog = self.browser.read_catalog()
+            except Exception as cat_exc:
+                if not self.is_synthetic:
+                    raise BrowserContractError(
+                        f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
+                    ) from cat_exc
+                self.selected_catalog = default_catalog()
+                self.selected_catalog = self.selected_catalog.model_copy(
+                    update={"catalog_version": "synthetic-default-v1"}
+                )
+        else:
+            if not self.is_synthetic:
+                raise BrowserContractError(
+                    "Browser adapter does not expose read_catalog for real execution mode"
+                )
+            self.selected_catalog = default_catalog().model_copy(
+                update={"catalog_version": "synthetic-default-v1"}
+            )
+
+    def _hydrate_research_memory(self) -> None:
+        """Rebuild ResearchMemory and prior experiments from persisted payloads."""
+        self.contextual_patterns: list[ContextualPattern] = []
+        for p in self.memory_data.get("contextual_patterns", []):
+            try:
+                if isinstance(p, dict):
+                    self.contextual_patterns.append(ContextualPattern.model_validate(p))
+                elif isinstance(p, ContextualPattern):
+                    self.contextual_patterns.append(p)
+            except Exception as exc:
+                logger.warning("Failed to validate contextual pattern: %s", exc)
+
+        self.known_correlations = [
+            c
+            for c in self.memory_data.get("known_correlations", [])
+            if isinstance(c, dict)
+        ]
+        self.promising_alphas = [
+            p
+            for p in self.memory_data.get("promising_alphas", [])
+            if isinstance(p, str)
+        ]
+        self.rejected_patterns = [
+            r
+            for r in self.memory_data.get("rejected_patterns", [])
+            if isinstance(r, str)
+        ]
+        self.memory = ResearchMemory(
+            findings=[
+                ResearchFinding.model_validate(f)
+                for f in self.memory_data.get("findings", [])
+            ],
+            hypotheses=[
+                ResearchHypothesis.model_validate(h)
+                for h in self.memory_data.get("hypotheses", [])
+            ],
+            known_correlations=self.known_correlations,
+            promising_alphas=self.promising_alphas,
+            rejected_patterns=self.rejected_patterns,
+            cartography=self.cartography,
+            contextual_patterns=self.contextual_patterns,
+        )
+        for self.exp_dict in self.memory_data.get("experiments", []):
+            try:
+                self.memory.add_experiment(self.exp_dict)
+            except Exception as exc:
+                logger.warning(
+                    "Failed to hydrate historical experiment %s: %s",
+                    self.exp_dict.get("experiment_id"),
+                    exc,
+                )
+        self.submission_store = SqlAlchemySubmissionStore(self.owner.engine)
+        try:
+            self.submitted_alphas = self.submission_store.list_submitted()
+            self.hydrated = self.memory.hydrate_from_submitted_alphas(
+                self.submitted_alphas
+            )
+            logger.info(
+                "Hydrated %d submitted alphas into research memory",
+                self.hydrated,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to hydrate submitted alphas into research memory: %s",
+                exc,
+            )
+
+    def _build_agents(self) -> None:
+        """Construct the generator, agents and research generator for this run."""
+        self.resolved_model_name = self.llm_client.model_name
+        if not self.resolved_model_name:
+            raise BrowserContractError(
+                "live autonomous runs require a valid resolved LLM model name"
+            )
+        self.generator = AlphaGenerator(
+            client=self.llm_client,
+            catalog=self.selected_catalog,
+            max_candidates=self.owner.settings.research_max_candidates,
+            temperature=self.owner.settings.llm_generation_temperature,
+        )
+        self.evaluation_policy = EvaluationPolicy(
+            version="evaluation-adaptive-v3",
+            min_sharpe=self.owner.settings.evaluation_min_sharpe,
+            min_fitness=self.owner.settings.evaluation_min_fitness,
+            min_test_sharpe=None,
+            min_test_fitness=None,
+            max_train_test_sharpe_gap=None,
+            max_turnover=self.owner.settings.evaluation_max_turnover,
+            require_metrics=["sharpe", "fitness"],
+            require_metric_sets=["train"],
+            require_authoritative_metrics=False,
+            enforce_wq_checks=True,
+            reject_grades=[],
+        )
+        self.alpha_agent = AlphaAgent(self.generator, catalog=self.selected_catalog)
+        self.evaluation_agent = EvaluationAgent(self.evaluation_policy)
+
+        from brain_research.application.research_synthesis import (
+            PureLLMResearchGenerator,
+            SemanticResearchDeduplicator,
+        )
+
+        self.research_gen = PureLLMResearchGenerator(
+            client=self.llm_client,
+            settings=self.owner.settings,
+            catalog=self.selected_catalog,
+        )
+        self.historical_hypotheses: list[dict[str, Any]] = []
+        try:
+            self.historical_hypotheses = (
+                self.owner.repository.load_historical_hypothesis_signatures(limit=500)
+            )
+        except Exception as exc:
+            logger.debug("Failed to load historical hypothesis signatures: %s", exc)
+
+        self.research_dedup = SemanticResearchDeduplicator(
+            memory=self.memory,
+            threshold=self.owner.settings.research_semantic_dedup_threshold,
+            max_retries=self.owner.settings.research_max_dedup_retries,
+            existing_items=self.historical_hypotheses,
+        )
+        self.owner.research_agent.research_generator = self.research_gen
+        self.owner.research_agent.research_deduplicator = self.research_dedup
+
+    def _resolve_source_uris(self) -> None:
+        """Resolve the source URIs for the research packet under a trace span."""
+        with LangfuseTracer.trace_span(
+            "research:resolve_sources",
+            input_data={
+                "topic": str(self.selected_topic) if self.selected_topic else None,
+                "iteration_index": self.iter_num,
+                "provided_source_count": len(self.source_uris or []),
+            },
+            metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
+            trace_context=self.trace_context,
+        ) as self.source_obs:
+            try:
+                self.resolved_sources = self.source_uris or self.owner._resolve_sources(
+                    self.selected_topic,
+                    iteration_index=self.iter_num,
+                    run_id=self.run_id,
+                    historical_runs_count=self.historical_offset,
+                )
+            except TypeError:
+                self.resolved_sources = self.source_uris or self.owner._resolve_sources(
+                    self.selected_topic,
+                    iteration_index=self.iter_num,
+                )
+            if self.source_obs is not None and hasattr(self.source_obs, "update"):
+                try:
+                    self.source_obs.update(
+                        output={
+                            "source_count": len(self.resolved_sources),
+                            "source_uris": self.resolved_sources[:8],
+                            "source_selection": "provided"
+                            if self.source_uris
+                            else "topical",
+                        }
+                    )
+                except Exception:
+                    logger.debug(
+                        "Suppressed exception in _run_once_impl()",
+                        exc_info=True,
+                    )
+                    pass
+
+    def _build_packet_from_sources(self) -> None:
+        """Build the research packet from the resolved sources."""
+        try:
+            with LangfuseTracer.trace_span(
+                "research:build_packet",
+                input_data={
+                    "source_count": len(self.resolved_sources),
+                    "topic": str(self.selected_topic) if self.selected_topic else None,
+                },
+                metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
+                trace_context=self.trace_context,
+            ) as self.packet_obs:
+                self.packet = self.owner._build_research_packet(
+                    self.resolved_sources,
+                    topic=self.selected_topic,
+                    seen_titles=self.seen_titles,
+                    seen_ids=self.seen_ids,
+                    selected_index=self.iter_num,
+                    objective=str(self.selected_topic) if self.selected_topic else None,
+                    lineage_id=f"lineage-{self.run_id}",
+                    call_id=f"research-{self.run_id}-{self.iteration_id}",
+                    iteration_id=self.iteration_id,
+                )
+                if self.packet_obs is not None and hasattr(self.packet_obs, "update"):
+                    try:
+                        self.packet_obs.update(
+                            output={
+                                "packet_id": self.packet.packet_id,
+                                "evidence_quality": self.packet.evidence_quality.value,
+                                "fallback_reason": self.packet.fallback_reason,
+                                "requested_source_count": self.packet.requested_sources_count,
+                                "successful_source_count": self.packet.successful_sources_count,
+                                "claim_count": len(self.packet.claims),
+                                "source_urls": list(self.packet.source_urls.values())[
+                                    :8
+                                ],
+                            }
+                        )
+                    except Exception:
+                        logger.debug(
+                            "Suppressed exception in _run_once_impl()",
+                            exc_info=True,
+                        )
+                        pass
+        except TypeError:
+            self.packet = self.owner._build_research_packet(self.resolved_sources)
+
+    def _resolve_research_packet(self) -> None:
+        """Resolve the research packet from sources or the pure-LLM generator."""
+        self.packet = None
+        if (
+            self.source_uris
+            or self.owner.settings.research_engine_mode != "pure_llm"
+            or self.owner.settings.wqb_adapter_mode == "fixture"
+        ):
+            self._resolve_source_uris()
+            self._build_packet_from_sources()
+
+    def _compile_graph(self) -> None:
+        """Compile the autonomous workflow graph with this run's collaborators."""
+        self.graph = build_autonomous_workflow(
+            browser=BrowserAgent(self.browser),
+            checkpointer=self.checkpointer,
+            submission_store=self.submission_store,
+            catalog=self.selected_catalog,
+            seed_packet=self.packet,
+            generator=self.generator,
+            research_agent=self.owner.research_agent,
+            alpha_agent=self.alpha_agent,
+            evaluation_agent=self.evaluation_agent,
+            duplicate_check=self.owner.repository.candidate_fingerprint_exists,
+            persist=self.owner._persist,
+            research_planner=self.research_planner,
+            experiment_planner=self.experiment_planner,
+            promotion_service=PromotionService(settings=self.owner.settings),
+            llm_client=self.llm_client,
+            enable_screening=self.owner.settings.research_enable_screening,
+        )
+
+    def _resolve_simulation_settings(self) -> None:
+        """Pick explicit or routed simulation settings for the run."""
+        self.runtime_simulation_settings = (
+            {**DEFAULT_SIMULATION_SETTINGS, **self.simulation_settings}
+            if self.simulation_settings is not None
+            else {
+                **DEFAULT_SIMULATION_SETTINGS,
+                **select_optimal_universe(
+                    matrix_profiles=self.owner.settings.wqb_simulation_matrix,
+                    submitted_records=self.owner.submission_store.list_submitted()
+                    if hasattr(self.owner, "submission_store")
+                    and self.owner.submission_store
+                    else [],
+                    mode=self.owner.settings.wqb_universe_routing_mode,
+                    step_index=self.iter_num,
+                ),
+            }
+        )
+
+    def _seed_initial_state(self) -> None:
+        """Build the initial graph state and its invocation config."""
+        self.state = initial_state(
+            run_id=self.run_id,
+            iteration_id=self.iteration_id,
+            policy=self.policy,
+            workflow_mode="autonomous",
+            started_at=self.started_at or datetime.now(timezone.utc),
+            simulation_settings=self.runtime_simulation_settings,
+            pipeline_v2_mode=self.owner.settings.wqb_alpha_pipeline_v2_mode,
+            adapter_mode=self.owner.settings.wqb_adapter_mode,
+            research_topic=str(self.selected_topic) if self.selected_topic else None,
+        )
+        if self.prior_experiments:
+            self.state["experiments"] = [
+                e.model_dump(mode="json") if hasattr(e, "model_dump") else e
+                for e in self.prior_experiments[-20:]
+            ]
+        self.owner._seed_historical_excluded_expressions(self.state)
+        self.state["workflow_mode"] = "autonomous"
+        self.state["evaluation_policy"] = self.evaluation_policy.model_dump(mode="json")
+        self.state["research_memory"] = self.memory.model_dump(mode="json")
+        if self.trace_context is not None:
+            self.state["trace_context"] = self.trace_context
+        self.graph_config = {
+            "configurable": {"thread_id": f"{self.run_id}:{self.iteration_id}"}
+        }
+
+    def _invoke_graph(self) -> GraphStateModel | None:
+        """Invoke the graph; finalize as incomplete when interrupted."""
+        try:
+            self.result = self.graph.invoke(self.state, self.graph_config)
+        except (Exception, KeyboardInterrupt) as exc:
+            self.latest = self.state
+            try:
+                self.checkpoint = self.graph.get_state(self.graph_config)
+                self.checkpoint_values = getattr(self.checkpoint, "values", None)
+                if self.checkpoint_values:
+                    self.latest = self.checkpoint_values
+            except Exception as checkpoint_exc:
+                logger.warning(
+                    "Could not load latest checkpoint for interrupted run %s: %s",
+                    self.run_id,
+                    checkpoint_exc,
+                )
+            return self.owner._finalize_incomplete_graph(
+                GraphStateModel.from_state(self.latest),
+                reason="RUN_BOUNDARY_INTERRUPTED",
+                error=exc,
+            )
+        return None
+
+    def _reconcile_graph_result(self) -> GraphStateModel | None:
+        """Reconcile a graph that returned while still marked RUNNING."""
+        self.result_model = GraphStateModel.from_state(self.result)
+        if self.result_model.status == RunStatus.RUNNING:
+            # Remediation BUG-02: Two-tier defensive reconciliation if research budget was fulfilled
+            self.max_budget_exps = (
+                self.result_model.research_budget.max_total_experiments
+                if self.result_model.research_budget
+                and self.result_model.research_budget.max_total_experiments > 0
+                else max(self.result_model.policy.limits.max_iterations * 4, 4)
+            )
+            # ADR-194: Check if candidate achieved PASS or was PROMOTED
+            self.has_passed_candidate = any(
+                e.evaluation and getattr(e.evaluation, "passed", False)
+                for e in self.result_model.experiments
+            )
+            self.is_promote_decision = self.result_model.research_decision in (
+                ExperimentDecision.PROMOTE,
+                ExperimentDecision.PROMOTE.value,
+                "PROMOTE",
+            )
+            self.has_successful_submission = (
+                self.result_model.submission is not None
+                and self.result_model.submission.status == SubmissionStatus.SUCCEEDED
+            )
+
+            if (
+                self.has_passed_candidate
+                or self.is_promote_decision
+                or len(self.result_model.experiments) >= self.max_budget_exps
+                or self.result_model.consecutive_duplicates >= 5
+            ):
+                self.terminal_status = (
+                    RunStatus.COMPLETED
+                    if self.has_successful_submission
+                    else RunStatus.COMPLETED_WITHOUT_SUBMISSION
+                )
+                self.reconciled = self.result_model.model_copy(
+                    update={
+                        "status": self.terminal_status,
+                        "graph_status": self.terminal_status.value,
+                        "current_node": "persist_memory",
+                    }
+                )
+                self.owner._persist(self.reconciled)
+                return self.reconciled
+
+            return self.owner._finalize_incomplete_graph(
+                self.result_model,
+                reason="GRAPH_RETURNED_NON_TERMINAL",
+            )
+        return None
+
+    def run(
+        self,
+        *,
+        source_uris: list[str] | None,
+        run_id: str,
+        iteration_id: str,
+        simulation_settings: dict[str, str] | None,
+        started_at: datetime | None,
+        lease_renewer: LeaseRenewer | None = None,
+        topic: str | None = None,
+        validation_only: bool = False,
+        prior_experiments: Sequence[CandidateExperiment | dict[str, Any]] | None = None,
+        _sync_os_daily_pnl: bool = True,
+        trace_context: dict[str, str] | None = None,
+    ) -> GraphStateModel:
+        self.source_uris = source_uris
+        self.run_id = run_id
+        self.iteration_id = iteration_id
+        self.simulation_settings = simulation_settings
+        self.started_at = started_at
+        self.lease_renewer = lease_renewer
+        self.topic = topic
+        self.validation_only = validation_only
+        self.prior_experiments = prior_experiments
+        self._sync_os_daily_pnl = _sync_os_daily_pnl
+        self.trace_context = trace_context
+        self._load_memory_snapshot()
+
+        self._collect_seen_identifiers()
+
+        self._resolve_iteration_offset()
+
+        self._open_browser_session()
+        self._select_catalog()
+
+        self._hydrate_research_memory()
+
+        with OpenAICompatibleClient(self.owner.settings) as self.llm_client:
+            self._build_agents()
+
+            self._resolve_research_packet()
+
+            self.research_planner = ResearchPlanner(memory=self.memory)
+            self.experiment_planner = ExperimentPlanner(
+                catalog=self.selected_catalog, memory=self.memory
+            )
+            with self.owner._checkpoint() as self.checkpointer:
+                self._compile_graph()
+                self._resolve_simulation_settings()
+                self._seed_initial_state()
+                early = self._invoke_graph()
+                if early is not None:
+                    return early
+                early = self._reconcile_graph_result()
+                if early is not None:
+                    return early
+        return GraphStateModel.from_state(self.result)
+
+
+class _RunLoopExecution:
+    """Method-object form of `AutonomousRunService.run_loop`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "AutonomousRunService") -> None:
+        self.owner = owner
+        self.index = 0
+        self.consecutive_soft_blocks = 0
+
+    def _duration_budget_exhausted(self) -> bool | None:
+        """Stop when the run duration budget is spent."""
+        self.elapsed = (
+            datetime.now(timezone.utc) - self.run_started_at
+        ).total_seconds()
+        if self.elapsed >= self.owner.settings.research_max_duration_seconds:
+            logger.info(
+                "Run duration budget exhausted (%.0fs >= %ds); stopping loop "
+                "before cycle %d. Raise RESEARCH_MAX_DURATION_SECONDS for longer runs.",
+                self.elapsed,
+                self.owner.settings.research_max_duration_seconds,
+                self.index,
+            )
+            return True
+        return None
+
+    def _daily_quota_exhausted(self) -> bool | None:
+        """Stop when the daily simulation quota is spent."""
+        self.daily_sim_limit = self.owner.settings.wqb_daily_simulation_limit
+        if (
+            self.owner.settings.wqb_adapter_mode != "fixture"
+            and self.daily_sim_limit > 0
+        ):
+            self.quota_checker = QuotaGuard(self.owner.engine)
+            self.sims_used = self.quota_checker.simulations_used_today()
+            if self.sims_used >= self.daily_sim_limit:
+                logger.info(
+                    "Daily simulation quota exhausted (%d/%d used today); stopping research loop before cycle %d.",
+                    self.sims_used,
+                    self.daily_sim_limit,
+                    self.index,
+                )
+                return True
+        return None
+
+    def _run_cycle(self) -> None:
+        """Route the universe and run one harvest cycle."""
+        self.submitted_recs: list[Any] = []
+        try:
+            if hasattr(self.owner, "submission_store") and self.owner.submission_store:
+                self.submitted_recs = self.owner.submission_store.list_submitted()
+        except Exception as exc:
+            logger.debug("Failed to query submitted alphas for loop routing: %s", exc)
+        self.chosen_sim_settings = select_optimal_universe(
+            matrix_profiles=self.owner.settings.wqb_simulation_matrix,
+            submitted_records=self.submitted_recs,
+            mode=self.owner.settings.wqb_universe_routing_mode,
+            step_index=self.index - 1,
+        )
+        logger.info(
+            "🔄 [HARVEST CYCLE %d/%d] Starting research harvest cycle (iteration_id=iteration-%d)...",
+            self.index,
+            self.iteration_limit,
+            self.index,
+        )
+        self.result = self.owner.run_once(
+            source_uris=self.source_uris,
+            run_id=self.run_identifier,
+            iteration_id=f"iteration-{self.index}",
+            simulation_settings=self.chosen_sim_settings,
+            started_at=self.run_started_at,
+            topic=self.topic,
+            prior_experiments=self.accumulated_experiments,
+            _sync_os_daily_pnl=self.index == 1,
+            _trace_run=False,
+        )
+
+    def _record_cycle_result(self) -> None:
+        """Log the cycle and accumulate its new experiments."""
+        self.results.append(self.result)
+        logger.info(
+            "🏁 [HARVEST CYCLE %d/%d] Cycle completed with status=%s (inner generation=%s, experiments=%d, findings=%d).",
+            self.index,
+            self.iteration_limit,
+            self.result.status.value,
+            self.result.iteration_id,
+            len(self.result.experiments),
+            len(self.result.findings),
+        )
+        if self.result.experiments:
+            self.seen_cids = {
+                getattr(e.candidate, "candidate_id", None)
+                for e in self.accumulated_experiments
+                if getattr(e, "candidate", None)
+            }
+            for self.exp in self.result.experiments:
+                self.cid = (
+                    getattr(self.exp.candidate, "candidate_id", None)
+                    if getattr(self.exp, "candidate", None)
+                    else None
+                )
+                if not self.cid or self.cid not in self.seen_cids:
+                    self.accumulated_experiments.append(self.exp)
+                    if self.cid:
+                        self.seen_cids.add(self.cid)
+
+    def _stop_after_cycle(self) -> bool | None:
+        """Decide from the cycle status whether the loop must stop."""
+        if self.result.status in {
+            RunStatus.PAUSED,
+            RunStatus.NEEDS_REVIEW,
+            RunStatus.UNKNOWN_EXTERNAL_RESULT,
+            RunStatus.RATE_LIMITED,
+            RunStatus.AUTH_REQUIRED,
+            RunStatus.FAILED,
+        }:
+            return True
+        if self.result.status == RunStatus.BLOCKED:
+            self.hard_reason = _hard_block_reason(self.result)
+            if self.hard_reason is not None:
+                logger.info(
+                    "Cycle %d blocked by hard gate %s; stopping research loop.",
+                    self.index,
+                    self.hard_reason,
+                )
+                return True
+            self.consecutive_soft_blocks += 1
+            logger.info(
+                "Cycle %d soft-blocked (candidate/hypothesis-level, %d/%d consecutive); "
+                "continuing to next cycle.",
+                self.index,
+                self.consecutive_soft_blocks,
+                self.owner.settings.research_max_consecutive_soft_blocks,
+            )
+            if (
+                self.consecutive_soft_blocks
+                >= self.owner.settings.research_max_consecutive_soft_blocks
+            ):
+                logger.info(
+                    "Reached %d consecutive soft-blocked cycles; stopping loop.",
+                    self.consecutive_soft_blocks,
+                )
+                return True
+        else:
+            self.consecutive_soft_blocks = 0
+        return None
+
+    def _run_iteration(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        if self.owner.stop.is_set():
+            logger.info("Emergency stop is active; breaking research loop.")
+            return True
+        early = self._duration_budget_exhausted()
+        if early is not None:
+            return early
+        self.pause_control = PauseControl(self.owner.settings.pause_path)
+        if self.pause_control.is_paused():  # type: ignore[attr-defined]
+            logger.info("Research loop paused by control flag; terminating cleanly.")
+            return True
+        early = self._daily_quota_exhausted()
+        if early is not None:
+            return early
+        self._run_cycle()
+        self._record_cycle_result()
+        early = self._stop_after_cycle()
+        if early is not None:
+            return early
+        return False
+
+    def run(
+        self,
+        *,
+        source_uris: list[str] | None = None,
+        run_id: str | None = None,
+        max_iterations: int | None = None,
+        topic: str | None = None,
+    ) -> list[GraphStateModel]:
+        self.source_uris = source_uris
+        self.run_id = run_id
+        self.max_iterations = max_iterations
+        self.topic = topic
+        if not self.owner.settings.research_loop_enabled:
+            raise RuntimeError("research loop is disabled by policy")
+        self.requested = (
+            self.max_iterations or self.owner.settings.research_max_iterations
+        )
+        self.iteration_limit = max(
+            1, min(self.requested, self.owner.settings.research_max_iterations)
+        )
+        self.run_identifier = self.run_id or f"run-{uuid4()}"
+        self.run_started_at = datetime.now(timezone.utc)
+        self.results: list[GraphStateModel] = []
+        self.accumulated_experiments: list[CandidateExperiment] = []
+        self.consecutive_soft_blocks = 0
+        with LangfuseTracer.trace_run(
+            run_id=self.run_identifier,
+            metadata={
+                "requested_iterations": self.requested,
+                "iteration_limit": self.iteration_limit,
+                "research_loop_enabled": self.owner.settings.research_loop_enabled,
+                "wqb_adapter_mode": self.owner.settings.wqb_adapter_mode,
+                "source_uris": self.source_uris or [],
+            },
+            settings=self.owner.settings,
+        ) as self.run_obs:
+            for self.index in range(1, self.iteration_limit + 1):
+                if self._run_iteration():
+                    break
+            if self.run_obs is not None and hasattr(self.run_obs, "update"):
+                try:
+                    self.run_obs.update(
+                        output={
+                            "total_iterations": len(self.results),
+                            "final_status": (
+                                self.results[-1].status.value
+                                if self.results
+                                else "EMPTY"
+                            ),
+                            "statuses": [r.status.value for r in self.results],
+                        }
+                    )
+                except Exception:
+                    logger.debug("Suppressed exception in run_loop()", exc_info=True)
+                    pass
+        return self.results
+
+
 class AutonomousRunService:
     """Run one bounded iteration and return the validated terminal graph state."""
 
@@ -344,516 +1199,19 @@ class AutonomousRunService:
         _sync_os_daily_pnl: bool = True,
         trace_context: dict[str, str] | None = None,
     ) -> GraphStateModel:
-        with LangfuseTracer.trace_span(
-            "db:load_research_memory",
-            input_data={"run_id": run_id, "iteration_id": iteration_id},
-            metadata={"run_id": run_id, "iteration_id": iteration_id},
+        return _RunOnceExecution(self).run(
+            source_uris=source_uris,
+            run_id=run_id,
+            iteration_id=iteration_id,
+            simulation_settings=simulation_settings,
+            started_at=started_at,
+            lease_renewer=lease_renewer,
+            topic=topic,
+            validation_only=validation_only,
+            prior_experiments=prior_experiments,
+            _sync_os_daily_pnl=_sync_os_daily_pnl,
             trace_context=trace_context,
-        ) as memory_obs:
-            memory_data = self.repository.load_research_memory()
-            if memory_obs is not None and hasattr(memory_obs, "update"):
-                try:
-                    memory_obs.update(
-                        output={
-                            "finding_count": len(memory_data.get("findings", [])),
-                            "hypothesis_count": len(memory_data.get("hypotheses", [])),
-                            "experiment_count": len(memory_data.get("experiments", [])),
-                            "known_correlation_count": len(
-                                memory_data.get("known_correlations", [])
-                            ),
-                        }
-                    )
-                except Exception:
-                    logger.debug(
-                        "Suppressed exception in _run_once_impl()", exc_info=True
-                    )
-                    pass
-        cartography_data = memory_data.get("cartography")
-        cartography = (
-            FactorCartography.model_validate(cartography_data)
-            if cartography_data
-            else FactorCartography()
         )
-
-        seen_titles: set[str] = set()
-        seen_ids: set[str] = set()
-        for h in memory_data.get("hypotheses", []):
-            if isinstance(h, dict):
-                t = h.get("title")
-                if t and isinstance(t, str) and t.strip():
-                    seen_titles.add(t.strip())
-                anom = h.get("anomaly_name")
-                if anom and isinstance(anom, str) and anom.strip():
-                    seen_titles.add(anom.strip())
-                cit = h.get("source_citation")
-                if cit and isinstance(cit, str) and cit.strip():
-                    seen_titles.add(cit.strip())
-                hid = h.get("hypothesis_id")
-                if hid and isinstance(hid, str) and hid.strip():
-                    seen_ids.add(hid.strip())
-                prov = h.get("provenance_refs", [])
-                if isinstance(prov, list):
-                    for p in prov:
-                        if isinstance(p, str) and p.strip():
-                            seen_ids.add(p.strip())
-            elif hasattr(h, "title"):
-                t = getattr(h, "title", None)
-                if t and isinstance(t, str) and t.strip():
-                    seen_titles.add(t.strip())
-                anom = getattr(h, "anomaly_name", None)
-                if anom and isinstance(anom, str) and anom.strip():
-                    seen_titles.add(anom.strip())
-                cit = getattr(h, "source_citation", None)
-                if cit and isinstance(cit, str) and cit.strip():
-                    seen_titles.add(cit.strip())
-                hid = getattr(h, "hypothesis_id", None)
-                if hid and isinstance(hid, str) and hid.strip():
-                    seen_ids.add(hid.strip())
-                prov = getattr(h, "provenance_refs", None)
-                if isinstance(prov, list):
-                    for p in prov:
-                        if isinstance(p, str) and p.strip():
-                            seen_ids.add(p.strip())
-
-        for f in memory_data.get("findings", []):
-            if isinstance(f, dict):
-                stmt = f.get("hypothesis_statement")
-                if stmt and isinstance(stmt, str) and stmt.strip():
-                    seen_titles.add(stmt.strip())
-                ev = f.get("evidence_summary")
-                if ev and isinstance(ev, str) and ev.strip():
-                    seen_titles.add(ev.strip())
-                anom = f.get("anomaly_name")
-                if anom and isinstance(anom, str) and anom.strip():
-                    seen_titles.add(anom.strip())
-                prov = f.get("provenance_refs", [])
-                if isinstance(prov, list):
-                    for p in prov:
-                        if isinstance(p, str) and p.strip():
-                            seen_ids.add(p.strip())
-            elif hasattr(f, "hypothesis_statement"):
-                stmt = getattr(f, "hypothesis_statement", None)
-                if stmt and isinstance(stmt, str) and stmt.strip():
-                    seen_titles.add(stmt.strip())
-
-        iter_num = 0
-        if iteration_id:
-            if "-" in iteration_id and iteration_id.split("-")[-1].isdigit():
-                raw_idx = int(iteration_id.split("-")[-1])
-                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
-            elif iteration_id.isdigit():
-                raw_idx = int(iteration_id)
-                iter_num = max(0, raw_idx - 1) if raw_idx >= 1 else raw_idx
-            else:
-                import hashlib
-
-                iter_num = (
-                    int(hashlib.md5(iteration_id.encode()).hexdigest()[:6], 16) % 30
-                )
-
-        repo = getattr(self, "repository", None)
-        historical_offset = 0
-        if repo is not None:
-            if hasattr(repo, "count_completed_runs"):
-                try:
-                    historical_offset = int(repo.count_completed_runs())
-                except Exception:
-                    historical_offset = 0
-            elif hasattr(repo, "list_runs"):
-                try:
-                    historical_offset = len(repo.list_runs(limit=200))
-                except Exception:
-                    historical_offset = 0
-
-        selected_topic = topic  # Free-form topic or None (ADR-218)
-
-        policy = PolicySnapshot(
-            version=f"runtime-{datetime.now(timezone.utc).date().isoformat()}",
-            enable_screening=self.settings.research_enable_screening,
-            autonomous_submit_enabled=(
-                not validation_only
-                and self.settings.wqb_autonomous_submit_enabled
-                and self.policy_approval.is_approved()
-            ),
-            submit_contract_verified=self.settings.wqb_submit_contract_verified,
-            browser_automation_enabled=self.settings.wqb_browser_automation_enabled,
-            limits=RunLimits(
-                max_iterations=self.settings.research_max_iterations,
-                max_duration_seconds=self.settings.research_max_duration_seconds,
-                max_llm_cost=self.settings.research_max_cost,
-                max_llm_tokens=self.settings.research_max_tokens,
-                max_simulations=self.settings.wqb_daily_simulation_limit,
-                max_submissions=self.settings.wqb_daily_submission_limit,
-                concurrency=1,
-            ),
-        )
-        quota = QuotaGuard(self.engine)
-        browser = self._create_browser_adapter(quota, lease_renewer=lease_renewer)
-        if _sync_os_daily_pnl and hasattr(browser, "sync_os_daily_pnl"):
-            try:
-                browser.sync_os_daily_pnl(engine=self.engine)
-            except Exception as sync_exc:
-                logger.warning("Startup OS daily PnL sync skipped: %s", sync_exc)
-        selected_catalog: BrainCatalog
-        is_synthetic = self.settings.wqb_adapter_mode == "fixture"
-        if hasattr(browser, "read_catalog"):
-            try:
-                selected_catalog = browser.read_catalog()
-            except Exception as cat_exc:
-                if not is_synthetic:
-                    raise BrowserContractError(
-                        f"Verified catalog snapshot unavailable for real execution mode: {cat_exc}"
-                    ) from cat_exc
-                selected_catalog = default_catalog()
-                selected_catalog = selected_catalog.model_copy(
-                    update={"catalog_version": "synthetic-default-v1"}
-                )
-        else:
-            if not is_synthetic:
-                raise BrowserContractError(
-                    "Browser adapter does not expose read_catalog for real execution mode"
-                )
-            selected_catalog = default_catalog().model_copy(
-                update={"catalog_version": "synthetic-default-v1"}
-            )
-
-        contextual_patterns: list[ContextualPattern] = []
-        for p in memory_data.get("contextual_patterns", []):
-            try:
-                if isinstance(p, dict):
-                    contextual_patterns.append(ContextualPattern.model_validate(p))
-                elif isinstance(p, ContextualPattern):
-                    contextual_patterns.append(p)
-            except Exception as exc:
-                logger.warning("Failed to validate contextual pattern: %s", exc)
-
-        known_correlations = [
-            c for c in memory_data.get("known_correlations", []) if isinstance(c, dict)
-        ]
-        promising_alphas = [
-            p for p in memory_data.get("promising_alphas", []) if isinstance(p, str)
-        ]
-        rejected_patterns = [
-            r for r in memory_data.get("rejected_patterns", []) if isinstance(r, str)
-        ]
-        memory = ResearchMemory(
-            findings=[
-                ResearchFinding.model_validate(f)
-                for f in memory_data.get("findings", [])
-            ],
-            hypotheses=[
-                ResearchHypothesis.model_validate(h)
-                for h in memory_data.get("hypotheses", [])
-            ],
-            known_correlations=known_correlations,
-            promising_alphas=promising_alphas,
-            rejected_patterns=rejected_patterns,
-            cartography=cartography,
-            contextual_patterns=contextual_patterns,
-        )
-        for exp_dict in memory_data.get("experiments", []):
-            try:
-                memory.add_experiment(exp_dict)
-            except Exception as exc:
-                logger.warning(
-                    "Failed to hydrate historical experiment %s: %s",
-                    exp_dict.get("experiment_id"),
-                    exc,
-                )
-        submission_store = SqlAlchemySubmissionStore(self.engine)
-        try:
-            submitted_alphas = submission_store.list_submitted()
-            hydrated = memory.hydrate_from_submitted_alphas(submitted_alphas)
-            logger.info(
-                "Hydrated %d submitted alphas into research memory",
-                hydrated,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Failed to hydrate submitted alphas into research memory: %s",
-                exc,
-            )
-
-        with OpenAICompatibleClient(self.settings) as llm_client:
-            resolved_model_name = llm_client.model_name
-            if not resolved_model_name:
-                raise BrowserContractError(
-                    "live autonomous runs require a valid resolved LLM model name"
-                )
-            generator = AlphaGenerator(
-                client=llm_client,
-                catalog=selected_catalog,
-                max_candidates=self.settings.research_max_candidates,
-                temperature=self.settings.llm_generation_temperature,
-            )
-            evaluation_policy = EvaluationPolicy(
-                version="evaluation-adaptive-v3",
-                min_sharpe=self.settings.evaluation_min_sharpe,
-                min_fitness=self.settings.evaluation_min_fitness,
-                min_test_sharpe=None,
-                min_test_fitness=None,
-                max_train_test_sharpe_gap=None,
-                max_turnover=self.settings.evaluation_max_turnover,
-                require_metrics=["sharpe", "fitness"],
-                require_metric_sets=["train"],
-                require_authoritative_metrics=False,
-                enforce_wq_checks=True,
-                reject_grades=[],
-            )
-            alpha_agent = AlphaAgent(generator, catalog=selected_catalog)
-            evaluation_agent = EvaluationAgent(evaluation_policy)
-
-            from brain_research.application.research_synthesis import (
-                PureLLMResearchGenerator,
-                SemanticResearchDeduplicator,
-            )
-
-            research_gen = PureLLMResearchGenerator(
-                client=llm_client,
-                settings=self.settings,
-                catalog=selected_catalog,
-            )
-            historical_hypotheses: list[dict[str, Any]] = []
-            try:
-                historical_hypotheses = (
-                    self.repository.load_historical_hypothesis_signatures(limit=500)
-                )
-            except Exception as exc:
-                logger.debug("Failed to load historical hypothesis signatures: %s", exc)
-
-            research_dedup = SemanticResearchDeduplicator(
-                memory=memory,
-                threshold=self.settings.research_semantic_dedup_threshold,
-                max_retries=self.settings.research_max_dedup_retries,
-                existing_items=historical_hypotheses,
-            )
-            self.research_agent.research_generator = research_gen
-            self.research_agent.research_deduplicator = research_dedup
-
-            packet: ResearchPacket | None = None
-            if (
-                source_uris
-                or self.settings.research_engine_mode != "pure_llm"
-                or self.settings.wqb_adapter_mode == "fixture"
-            ):
-                with LangfuseTracer.trace_span(
-                    "research:resolve_sources",
-                    input_data={
-                        "topic": str(selected_topic) if selected_topic else None,
-                        "iteration_index": iter_num,
-                        "provided_source_count": len(source_uris or []),
-                    },
-                    metadata={"run_id": run_id, "iteration_id": iteration_id},
-                    trace_context=trace_context,
-                ) as source_obs:
-                    try:
-                        resolved_sources = source_uris or self._resolve_sources(
-                            selected_topic,
-                            iteration_index=iter_num,
-                            run_id=run_id,
-                            historical_runs_count=historical_offset,
-                        )
-                    except TypeError:
-                        resolved_sources = source_uris or self._resolve_sources(
-                            selected_topic,
-                            iteration_index=iter_num,
-                        )
-                    if source_obs is not None and hasattr(source_obs, "update"):
-                        try:
-                            source_obs.update(
-                                output={
-                                    "source_count": len(resolved_sources),
-                                    "source_uris": resolved_sources[:8],
-                                    "source_selection": "provided"
-                                    if source_uris
-                                    else "topical",
-                                }
-                            )
-                        except Exception:
-                            logger.debug(
-                                "Suppressed exception in _run_once_impl()",
-                                exc_info=True,
-                            )
-                            pass
-                try:
-                    with LangfuseTracer.trace_span(
-                        "research:build_packet",
-                        input_data={
-                            "source_count": len(resolved_sources),
-                            "topic": str(selected_topic) if selected_topic else None,
-                        },
-                        metadata={"run_id": run_id, "iteration_id": iteration_id},
-                        trace_context=trace_context,
-                    ) as packet_obs:
-                        packet = self._build_research_packet(
-                            resolved_sources,
-                            topic=selected_topic,
-                            seen_titles=seen_titles,
-                            seen_ids=seen_ids,
-                            selected_index=iter_num,
-                            objective=str(selected_topic) if selected_topic else None,
-                            lineage_id=f"lineage-{run_id}",
-                            call_id=f"research-{run_id}-{iteration_id}",
-                            iteration_id=iteration_id,
-                        )
-                        if packet_obs is not None and hasattr(packet_obs, "update"):
-                            try:
-                                packet_obs.update(
-                                    output={
-                                        "packet_id": packet.packet_id,
-                                        "evidence_quality": packet.evidence_quality.value,
-                                        "fallback_reason": packet.fallback_reason,
-                                        "requested_source_count": packet.requested_sources_count,
-                                        "successful_source_count": packet.successful_sources_count,
-                                        "claim_count": len(packet.claims),
-                                        "source_urls": list(
-                                            packet.source_urls.values()
-                                        )[:8],
-                                    }
-                                )
-                            except Exception:
-                                logger.debug(
-                                    "Suppressed exception in _run_once_impl()",
-                                    exc_info=True,
-                                )
-                                pass
-                except TypeError:
-                    packet = self._build_research_packet(resolved_sources)
-
-            research_planner = ResearchPlanner(memory=memory)
-            experiment_planner = ExperimentPlanner(
-                catalog=selected_catalog, memory=memory
-            )
-            with self._checkpoint() as checkpointer:
-                graph = build_autonomous_workflow(
-                    browser=BrowserAgent(browser),
-                    checkpointer=checkpointer,
-                    submission_store=submission_store,
-                    catalog=selected_catalog,
-                    seed_packet=packet,
-                    generator=generator,
-                    research_agent=self.research_agent,
-                    alpha_agent=alpha_agent,
-                    evaluation_agent=evaluation_agent,
-                    duplicate_check=self.repository.candidate_fingerprint_exists,
-                    persist=self._persist,
-                    research_planner=research_planner,
-                    experiment_planner=experiment_planner,
-                    promotion_service=PromotionService(settings=self.settings),
-                    llm_client=llm_client,
-                    enable_screening=self.settings.research_enable_screening,
-                )
-                runtime_simulation_settings = (
-                    {**DEFAULT_SIMULATION_SETTINGS, **simulation_settings}
-                    if simulation_settings is not None
-                    else {
-                        **DEFAULT_SIMULATION_SETTINGS,
-                        **select_optimal_universe(
-                            matrix_profiles=self.settings.wqb_simulation_matrix,
-                            submitted_records=self.submission_store.list_submitted()
-                            if hasattr(self, "submission_store")
-                            and self.submission_store
-                            else [],
-                            mode=self.settings.wqb_universe_routing_mode,
-                            step_index=iter_num,
-                        ),
-                    }
-                )
-                state = initial_state(
-                    run_id=run_id,
-                    iteration_id=iteration_id,
-                    policy=policy,
-                    workflow_mode="autonomous",
-                    started_at=started_at or datetime.now(timezone.utc),
-                    simulation_settings=runtime_simulation_settings,
-                    pipeline_v2_mode=self.settings.wqb_alpha_pipeline_v2_mode,
-                    adapter_mode=self.settings.wqb_adapter_mode,
-                    research_topic=str(selected_topic) if selected_topic else None,
-                )
-                if prior_experiments:
-                    state["experiments"] = [
-                        e.model_dump(mode="json") if hasattr(e, "model_dump") else e
-                        for e in prior_experiments[-20:]
-                    ]
-                self._seed_historical_excluded_expressions(state)
-                state["workflow_mode"] = "autonomous"
-                state["evaluation_policy"] = evaluation_policy.model_dump(mode="json")
-                state["research_memory"] = memory.model_dump(mode="json")
-                if trace_context is not None:
-                    state["trace_context"] = trace_context
-                graph_config = {
-                    "configurable": {"thread_id": f"{run_id}:{iteration_id}"}
-                }
-                try:
-                    result = graph.invoke(state, graph_config)
-                except (Exception, KeyboardInterrupt) as exc:
-                    latest = state
-                    try:
-                        checkpoint = graph.get_state(graph_config)
-                        checkpoint_values = getattr(checkpoint, "values", None)
-                        if checkpoint_values:
-                            latest = checkpoint_values
-                    except Exception as checkpoint_exc:
-                        logger.warning(
-                            "Could not load latest checkpoint for interrupted run %s: %s",
-                            run_id,
-                            checkpoint_exc,
-                        )
-                    return self._finalize_incomplete_graph(
-                        GraphStateModel.from_state(latest),
-                        reason="RUN_BOUNDARY_INTERRUPTED",
-                        error=exc,
-                    )
-                result_model = GraphStateModel.from_state(result)
-                if result_model.status == RunStatus.RUNNING:
-                    # Remediation BUG-02: Two-tier defensive reconciliation if research budget was fulfilled
-                    max_budget_exps = (
-                        result_model.research_budget.max_total_experiments
-                        if result_model.research_budget
-                        and result_model.research_budget.max_total_experiments > 0
-                        else max(result_model.policy.limits.max_iterations * 4, 4)
-                    )
-                    # ADR-194: Check if candidate achieved PASS or was PROMOTED
-                    has_passed_candidate = any(
-                        e.evaluation and getattr(e.evaluation, "passed", False)
-                        for e in result_model.experiments
-                    )
-                    is_promote_decision = result_model.research_decision in (
-                        ExperimentDecision.PROMOTE,
-                        ExperimentDecision.PROMOTE.value,
-                        "PROMOTE",
-                    )
-                    has_successful_submission = (
-                        result_model.submission is not None
-                        and result_model.submission.status == SubmissionStatus.SUCCEEDED
-                    )
-
-                    if (
-                        has_passed_candidate
-                        or is_promote_decision
-                        or len(result_model.experiments) >= max_budget_exps
-                        or result_model.consecutive_duplicates >= 5
-                    ):
-                        terminal_status = (
-                            RunStatus.COMPLETED
-                            if has_successful_submission
-                            else RunStatus.COMPLETED_WITHOUT_SUBMISSION
-                        )
-                        reconciled = result_model.model_copy(
-                            update={
-                                "status": terminal_status,
-                                "graph_status": terminal_status.value,
-                                "current_node": "persist_memory",
-                            }
-                        )
-                        self._persist(reconciled)
-                        return reconciled
-
-                    return self._finalize_incomplete_graph(
-                        result_model,
-                        reason="GRAPH_RETURNED_NON_TERMINAL",
-                    )
-        return GraphStateModel.from_state(result)
 
     def _finalize_incomplete_graph(
         self,
@@ -956,168 +1314,12 @@ class AutonomousRunService:
         topic: str | None = None,
     ) -> list[GraphStateModel]:
         """Run bounded iterations until policy, quota, or an external gate stops it."""
-
-        if not self.settings.research_loop_enabled:
-            raise RuntimeError("research loop is disabled by policy")
-        requested = max_iterations or self.settings.research_max_iterations
-        iteration_limit = max(1, min(requested, self.settings.research_max_iterations))
-        run_identifier = run_id or f"run-{uuid4()}"
-        run_started_at = datetime.now(timezone.utc)
-        results: list[GraphStateModel] = []
-        accumulated_experiments: list[CandidateExperiment] = []
-        consecutive_soft_blocks = 0
-        with LangfuseTracer.trace_run(
-            run_id=run_identifier,
-            metadata={
-                "requested_iterations": requested,
-                "iteration_limit": iteration_limit,
-                "research_loop_enabled": self.settings.research_loop_enabled,
-                "wqb_adapter_mode": self.settings.wqb_adapter_mode,
-                "source_uris": source_uris or [],
-            },
-            settings=self.settings,
-        ) as run_obs:
-            for index in range(1, iteration_limit + 1):
-                if self.stop.is_set():
-                    logger.info("Emergency stop is active; breaking research loop.")
-                    break
-                elapsed = (datetime.now(timezone.utc) - run_started_at).total_seconds()
-                if elapsed >= self.settings.research_max_duration_seconds:
-                    logger.info(
-                        "Run duration budget exhausted (%.0fs >= %ds); stopping loop "
-                        "before cycle %d. Raise RESEARCH_MAX_DURATION_SECONDS for longer runs.",
-                        elapsed,
-                        self.settings.research_max_duration_seconds,
-                        index,
-                    )
-                    break
-                pause_control = PauseControl(self.settings.pause_path)
-                if pause_control.is_paused():  # type: ignore[attr-defined]
-                    logger.info(
-                        "Research loop paused by control flag; terminating cleanly."
-                    )
-                    break
-                daily_sim_limit = self.settings.wqb_daily_simulation_limit
-                if self.settings.wqb_adapter_mode != "fixture" and daily_sim_limit > 0:
-                    quota_checker = QuotaGuard(self.engine)
-                    sims_used = quota_checker.simulations_used_today()
-                    if sims_used >= daily_sim_limit:
-                        logger.info(
-                            "Daily simulation quota exhausted (%d/%d used today); stopping research loop before cycle %d.",
-                            sims_used,
-                            daily_sim_limit,
-                            index,
-                        )
-                        break
-                submitted_recs: list[Any] = []
-                try:
-                    if hasattr(self, "submission_store") and self.submission_store:
-                        submitted_recs = self.submission_store.list_submitted()
-                except Exception as exc:
-                    logger.debug(
-                        "Failed to query submitted alphas for loop routing: %s", exc
-                    )
-                chosen_sim_settings = select_optimal_universe(
-                    matrix_profiles=self.settings.wqb_simulation_matrix,
-                    submitted_records=submitted_recs,
-                    mode=self.settings.wqb_universe_routing_mode,
-                    step_index=index - 1,
-                )
-                logger.info(
-                    "🔄 [HARVEST CYCLE %d/%d] Starting research harvest cycle (iteration_id=iteration-%d)...",
-                    index,
-                    iteration_limit,
-                    index,
-                )
-                result = self.run_once(
-                    source_uris=source_uris,
-                    run_id=run_identifier,
-                    iteration_id=f"iteration-{index}",
-                    simulation_settings=chosen_sim_settings,
-                    started_at=run_started_at,
-                    topic=topic,
-                    prior_experiments=accumulated_experiments,
-                    _sync_os_daily_pnl=index == 1,
-                    _trace_run=False,
-                )
-                results.append(result)
-                logger.info(
-                    "🏁 [HARVEST CYCLE %d/%d] Cycle completed with status=%s (inner generation=%s, experiments=%d, findings=%d).",
-                    index,
-                    iteration_limit,
-                    result.status.value,
-                    result.iteration_id,
-                    len(result.experiments),
-                    len(result.findings),
-                )
-                if result.experiments:
-                    seen_cids = {
-                        getattr(e.candidate, "candidate_id", None)
-                        for e in accumulated_experiments
-                        if getattr(e, "candidate", None)
-                    }
-                    for exp in result.experiments:
-                        cid = (
-                            getattr(exp.candidate, "candidate_id", None)
-                            if getattr(exp, "candidate", None)
-                            else None
-                        )
-                        if not cid or cid not in seen_cids:
-                            accumulated_experiments.append(exp)
-                            if cid:
-                                seen_cids.add(cid)
-                if result.status in {
-                    RunStatus.PAUSED,
-                    RunStatus.NEEDS_REVIEW,
-                    RunStatus.UNKNOWN_EXTERNAL_RESULT,
-                    RunStatus.RATE_LIMITED,
-                    RunStatus.AUTH_REQUIRED,
-                    RunStatus.FAILED,
-                }:
-                    break
-                if result.status == RunStatus.BLOCKED:
-                    hard_reason = _hard_block_reason(result)
-                    if hard_reason is not None:
-                        logger.info(
-                            "Cycle %d blocked by hard gate %s; stopping research loop.",
-                            index,
-                            hard_reason,
-                        )
-                        break
-                    consecutive_soft_blocks += 1
-                    logger.info(
-                        "Cycle %d soft-blocked (candidate/hypothesis-level, %d/%d consecutive); "
-                        "continuing to next cycle.",
-                        index,
-                        consecutive_soft_blocks,
-                        self.settings.research_max_consecutive_soft_blocks,
-                    )
-                    if (
-                        consecutive_soft_blocks
-                        >= self.settings.research_max_consecutive_soft_blocks
-                    ):
-                        logger.info(
-                            "Reached %d consecutive soft-blocked cycles; stopping loop.",
-                            consecutive_soft_blocks,
-                        )
-                        break
-                else:
-                    consecutive_soft_blocks = 0
-            if run_obs is not None and hasattr(run_obs, "update"):
-                try:
-                    run_obs.update(
-                        output={
-                            "total_iterations": len(results),
-                            "final_status": (
-                                results[-1].status.value if results else "EMPTY"
-                            ),
-                            "statuses": [r.status.value for r in results],
-                        }
-                    )
-                except Exception:
-                    logger.debug("Suppressed exception in run_loop()", exc_info=True)
-                    pass
-        return results
+        return _RunLoopExecution(self).run(
+            source_uris=source_uris,
+            run_id=run_id,
+            max_iterations=max_iterations,
+            topic=topic,
+        )
 
     def close(self) -> None:
         self.engine.dispose()
@@ -1213,7 +1415,8 @@ class AutonomousRunService:
                 packet = packet.model_copy(update={"hypothesis": resolved_hyp[:8192]})
         return packet
 
-    def _persist(self, state: GraphStateModel) -> None:
+    def _persist_run_state(self, state: GraphStateModel) -> None:
+        """Save the run state row and the research packet."""
         self.repository.save_state(
             run_id=state.run_id,
             iteration_id=state.iteration_id,
@@ -1225,6 +1428,11 @@ class AutonomousRunService:
             self.repository.save_research_packet(
                 run_id=state.run_id, packet=state.research_packet
             )
+
+    def _persist_experiment_candidates(
+        self, state: GraphStateModel
+    ) -> tuple[list[CandidateExperiment], bool, set[str]]:
+        """Save candidates with their simulation and evaluation results."""
         pending_candidate = (
             state.candidate is not None
             and state.candidate.candidate_id.startswith("candidate-pending-")
@@ -1270,6 +1478,15 @@ class AutonomousRunService:
                     candidate_id=candidate.candidate_id,
                     decision=experiment.evaluation,
                 )
+        return experiments, pending_candidate, persisted_candidates
+
+    def _persist_pending_candidate(
+        self,
+        state: GraphStateModel,
+        pending_candidate: bool,
+        persisted_candidates: set[str],
+    ) -> None:
+        """Save the in-flight candidate and its batch."""
         if (
             not pending_candidate
             and state.candidate is not None
@@ -1317,6 +1534,11 @@ class AutonomousRunService:
                         candidate=batch_c,
                     )
                     persisted_candidates.add(batch_c.candidate_id)
+
+    def _collect_hypotheses_to_persist(
+        self, state: GraphStateModel, experiments: list[CandidateExperiment]
+    ) -> list[ResearchHypothesis]:
+        """Gather hypotheses plus placeholders for lineage-only ids."""
         hypotheses_to_persist = list(state.hypotheses)
         if state.current_hypothesis is not None and all(
             hyp.hypothesis_id != state.current_hypothesis.hypothesis_id
@@ -1365,6 +1587,12 @@ class AutonomousRunService:
                 )
             )
             persisted_hypothesis_ids.add(experiment_hypothesis_id)
+        return hypotheses_to_persist
+
+    def _save_hypotheses(
+        self, state: GraphStateModel, hypotheses_to_persist: list[ResearchHypothesis]
+    ) -> None:
+        """Write the collected hypotheses."""
         for hyp in hypotheses_to_persist:
             hyp_packet_id = getattr(hyp, "packet_id", None) or (
                 state.research_packet.packet_id
@@ -1384,25 +1612,11 @@ class AutonomousRunService:
                 rationale=hyp.rationale,
                 tags=hyp.tags,
             )
-        for finding in state.findings:
-            f_category: str | None = None
-            raw_f_cat = getattr(finding, "category", None)
-            if not raw_f_cat and state.current_hypothesis:
-                raw_f_cat = getattr(state.current_hypothesis, "category", None) or (
-                    state.current_hypothesis.target_categories[0]
-                    if getattr(state.current_hypothesis, "target_categories", None)
-                    else None
-                )
-            if not raw_f_cat and state.research_allocation:
-                raw_f_cat = (
-                    state.research_allocation.category
-                    or state.research_allocation.metadata.get("category")
-                )
-            if raw_f_cat is not None:
-                f_category = (
-                    raw_f_cat.value if hasattr(raw_f_cat, "value") else str(raw_f_cat)
-                )
 
+    def _persist_findings(self, state: GraphStateModel) -> None:
+        """Save findings with their resolved categories."""
+        for finding in state.findings:
+            f_category = self._resolve_category(state, finding)
             f_failure_mode = getattr(finding, "failure_mode", None)
             f_target_fields = (
                 getattr(finding, "target_fields", None)
@@ -1422,40 +1636,100 @@ class AutonomousRunService:
                 failure_mode=f_failure_mode,
                 target_fields=f_target_fields,
             )
+
+    @staticmethod
+    def _resolve_category(state: GraphStateModel, item: Any) -> str | None:
+        """Resolve a finding/experiment category from the item, hypothesis or allocation."""
+        raw_category = getattr(item, "category", None)
+        if not raw_category and state.current_hypothesis:
+            raw_category = getattr(state.current_hypothesis, "category", None) or (
+                state.current_hypothesis.target_categories[0]
+                if getattr(state.current_hypothesis, "target_categories", None)
+                else None
+            )
+        if not raw_category and state.research_allocation:
+            raw_category = state.research_allocation.category or (
+                state.research_allocation.metadata.get("category")
+            )
+        if raw_category is None:
+            return None
+        return (
+            raw_category.value if hasattr(raw_category, "value") else str(raw_category)
+        )
+
+    @staticmethod
+    def _decision_label(exp: CandidateExperiment) -> str | None:
+        """Render an experiment's decision (or evaluation verdict) as a stored label."""
+        if exp.decision is not None:
+            if hasattr(exp.decision, "value"):
+                return str(exp.decision.value)
+            if hasattr(exp.decision, "passed"):
+                return "ACCEPT" if exp.decision.passed else "REJECT"
+            return str(exp.decision)
+        if exp.evaluation is not None:
+            return "ACCEPT" if exp.evaluation.passed else "REJECT"
+        return None
+
+    @staticmethod
+    def _ledger_entry(
+        state: GraphStateModel, exp: CandidateExperiment, category: str | None
+    ) -> LedgerEntry:
+        """Build the ledger entry describing one experiment's simulation outcome."""
+        simulation_succeeded = bool(
+            exp.simulation is not None
+            and str(exp.simulation.status)
+            in {"SUCCEEDED", "ExternalOperationStatus.SUCCEEDED"}
+        )
+        simulation_settings = (
+            exp.simulation.settings
+            if exp.simulation is not None
+            else state.simulation_settings
+        )
+        return LedgerEntry(
+            entry_id=f"ledger-{state.run_id}-{state.iteration_id}-{exp.experiment_id}"[
+                :128
+            ],
+            run_id=state.run_id,
+            event_type=(
+                LedgerEventType.SIMULATION_COMPLETED
+                if simulation_succeeded
+                else LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION
+            ),
+            hypothesis_id=exp.hypothesis_id,
+            candidate_id=exp.candidate.candidate_id,
+            parent_candidate_id=None,
+            expression=exp.candidate.expression,
+            fingerprint=exp.candidate.fingerprint,
+            factor_family=category,
+            universe=str(simulation_settings.get("universe", "TOP3000")),
+            region=str(simulation_settings.get("region", "USA")),
+            delay=str(simulation_settings.get("delay", "1")),
+            status=exp.candidate.status.value,
+            parameters=dict(getattr(exp, "experiment_config", {}) or {}),
+            metrics={
+                str(key): float(value)
+                for key, value in exp.metrics.items()
+                if isinstance(value, (int, float)) and not isinstance(value, bool)
+            },
+            rejection_reasons=list(exp.rejection_reasons),
+            lineage=list(exp.lineage),
+            metadata={
+                "iteration_id": state.iteration_id,
+                "simulation_id": (
+                    exp.simulation.external_id if exp.simulation is not None else None
+                ),
+            },
+        )
+
+    def _persist_experiments_and_ledger(
+        self, state: GraphStateModel, experiments: list[CandidateExperiment]
+    ) -> None:
+        """Save experiments and their ledger entries."""
         ledger_entries: list[LedgerEntry] = []
         for exp in experiments:
             if exp.simulation is None and exp.evaluation is None and not exp.metrics:
                 continue
-
-            e_category: str | None = None
-            raw_e_cat = getattr(exp, "category", None)
-            if not raw_e_cat and state.current_hypothesis:
-                raw_e_cat = getattr(state.current_hypothesis, "category", None) or (
-                    state.current_hypothesis.target_categories[0]
-                    if getattr(state.current_hypothesis, "target_categories", None)
-                    else None
-                )
-            if not raw_e_cat and state.research_allocation:
-                raw_e_cat = (
-                    state.research_allocation.category
-                    or state.research_allocation.metadata.get("category")
-                )
-            if raw_e_cat is not None:
-                e_category = (
-                    raw_e_cat.value if hasattr(raw_e_cat, "value") else str(raw_e_cat)
-                )
-
-            exp_dec_str = None
-            if exp.decision is not None:
-                if hasattr(exp.decision, "value"):
-                    exp_dec_str = str(exp.decision.value)
-                elif hasattr(exp.decision, "passed"):
-                    exp_dec_str = "ACCEPT" if exp.decision.passed else "REJECT"
-                else:
-                    exp_dec_str = str(exp.decision)
-            elif exp.evaluation is not None:
-                exp_dec_str = "ACCEPT" if exp.evaluation.passed else "REJECT"
-
+            category = self._resolve_category(state, exp)
             self.repository.save_experiment(
                 run_id=state.run_id,
                 experiment_id=exp.experiment_id,
@@ -1463,65 +1737,18 @@ class AutonomousRunService:
                 candidate_id=exp.candidate.candidate_id,
                 parent_experiment_id=exp.parent_experiment_id,
                 experiment_type=exp.experiment_type.value,
-                decision=exp_dec_str,
+                decision=self._decision_label(exp),
                 metrics=exp.metrics,
                 rejection_reasons=exp.rejection_reasons,
                 analysis=exp.analysis,
-                category=e_category,
+                category=category,
             )
-            simulation_succeeded = bool(
-                exp.simulation is not None
-                and str(exp.simulation.status)
-                in {"SUCCEEDED", "ExternalOperationStatus.SUCCEEDED"}
-            )
-            simulation_settings = (
-                exp.simulation.settings
-                if exp.simulation is not None
-                else state.simulation_settings
-            )
-            ledger_entries.append(
-                LedgerEntry(
-                    entry_id=f"ledger-{state.run_id}-{state.iteration_id}-{exp.experiment_id}"[
-                        :128
-                    ],
-                    run_id=state.run_id,
-                    event_type=(
-                        LedgerEventType.SIMULATION_COMPLETED
-                        if simulation_succeeded
-                        else LedgerEventType.CANDIDATE_REJECTED_BEFORE_SIMULATION
-                    ),
-                    hypothesis_id=exp.hypothesis_id,
-                    candidate_id=exp.candidate.candidate_id,
-                    parent_candidate_id=None,
-                    expression=exp.candidate.expression,
-                    fingerprint=exp.candidate.fingerprint,
-                    factor_family=e_category,
-                    universe=str(simulation_settings.get("universe", "TOP3000")),
-                    region=str(simulation_settings.get("region", "USA")),
-                    delay=str(simulation_settings.get("delay", "1")),
-                    status=exp.candidate.status.value,
-                    parameters=dict(getattr(exp, "experiment_config", {}) or {}),
-                    metrics={
-                        str(key): float(value)
-                        for key, value in exp.metrics.items()
-                        if isinstance(value, (int, float))
-                        and not isinstance(value, bool)
-                    },
-                    rejection_reasons=list(exp.rejection_reasons),
-                    lineage=list(exp.lineage),
-                    metadata={
-                        "iteration_id": state.iteration_id,
-                        "simulation_id": (
-                            exp.simulation.external_id
-                            if exp.simulation is not None
-                            else None
-                        ),
-                    },
-                )
-            )
+            ledger_entries.append(self._ledger_entry(state, exp, category))
         if ledger_entries:
             self.repository.save_ledger_entries(ledger_entries)
 
+    def _persist_known_correlations(self, state: GraphStateModel) -> None:
+        """Save known correlations carried in research memory."""
         if isinstance(state.research_memory, dict):
             corrs = state.research_memory.get("known_correlations", [])
             for c in corrs:
@@ -1540,6 +1767,8 @@ class AutonomousRunService:
                             toxic_operators=c.get("toxic_operators") or [],
                         )
 
+    def _record_failed_submission(self, state: GraphStateModel) -> None:
+        """Record a failed submission's correlation evidence."""
         if (
             state.submission is not None
             and state.submission.status == SubmissionStatus.FAILED
@@ -1587,6 +1816,8 @@ class AutonomousRunService:
                         max_correlation=corr_val,
                     )
 
+    def _persist_memory_snapshot(self, state: GraphStateModel) -> None:
+        """Compact memory and save the cartography snapshot."""
         if isinstance(state.research_memory, dict):
             # Persist an additive, source/lineage/evidence-preserving summary
             # alongside the full memory snapshot; never replace source history.
@@ -1602,6 +1833,23 @@ class AutonomousRunService:
                 cartography_json=cart_json if isinstance(cart_json, dict) else {},
                 patterns_json=pat_json if isinstance(pat_json, list) else [],
             )
+
+    def _persist(self, state: GraphStateModel) -> None:
+        self._persist_run_state(state)
+        experiments, pending_candidate, persisted_candidates = (
+            self._persist_experiment_candidates(state)
+        )
+        self._persist_pending_candidate(state, pending_candidate, persisted_candidates)
+        hypotheses_to_persist = self._collect_hypotheses_to_persist(state, experiments)
+        self._save_hypotheses(state, hypotheses_to_persist)
+        self._persist_findings(state)
+        self._persist_experiments_and_ledger(state, experiments)
+
+        self._persist_known_correlations(state)
+
+        self._record_failed_submission(state)
+
+        self._persist_memory_snapshot(state)
 
         self.repository.append_audit(state.audit_events)
         if state.status != RunStatus.RUNNING:
