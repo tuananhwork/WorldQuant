@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 from brain_research.agents.alpha_agent import (
     EXTENDED_DATASET_FIELDS,
     assess_expression_diversity,
@@ -15,6 +14,7 @@ from brain_research.application.generation import (
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.catalog_data import DatasetCategory
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 
 
 def test_options_fields_in_catalog() -> None:

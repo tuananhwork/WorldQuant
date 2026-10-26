@@ -73,7 +73,6 @@ def test_generator_prompt_includes_dynamic_safe_denominator_guidance():
         target_categories=["Fundamental", "Price Volume"],
         created_at=utc_now(),
     )
-    prompt_fields = ["cap", "cashflow_op"]
 
     sys_prompt = generator.build_system_prompt(packet)
 

@@ -162,7 +162,7 @@ def lint_prompt_compliance(prompt: str) -> list[str]:
         r"max\(abs\([^)]*\),\s*epsilon\)",
         r"subuniverse_sharpe\s*>=",
         # Sample-call literals: any operator-style call carrying a numeric argument.
-        r"\b(?:winsorize|scale|truncate|rank|group_[a-z_]+|ts_[a-z_]+|add|subtract|multiply|divide|max|min|abs)\s*\([^()]*\b\d+(?:\.\d+)?\b[^()]*\)",
+        r"\b(?:winsorize|scale|truncate|rank|group_[a-z_]+|ts_[a-z_]+|add|subtract|multiply|divide|max|min|abs)\s*\((?!\s*Turnover\b)[^()]*\b\d+(?:\.\d+)?\b[^()]*\)",
         r"rank\s*\(\s*rank\s*\(",
         r"\b\d(?:\.\d+)?e-?\d+\b",
         # Fixed lookback or turnover recipes typed into prose.

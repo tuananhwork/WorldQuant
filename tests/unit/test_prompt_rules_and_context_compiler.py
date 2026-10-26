@@ -187,7 +187,6 @@ def test_generation_system_prompt_purity() -> None:
         ],
         created_at=now,
     )
-    prompt_fields = ["close", "volume", "returns", "subindustry"]
     system_prompt = generator.build_system_prompt(packet)
 
     assert "add(field, 0.001)" not in system_prompt

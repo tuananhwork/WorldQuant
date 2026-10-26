@@ -9,7 +9,6 @@ from unittest.mock import MagicMock
 
 from sqlalchemy.orm import Session
 
-from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 from brain_research.agents.alpha_agent import _resolve_thematic_fields
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.manager import ResearchManager
@@ -39,6 +38,7 @@ from brain_research.graph.nodes.persistence_nodes import (
     _route_after_research_decision,
 )
 from brain_research.graph.nodes.planning_nodes import _planner_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 from brain_research.persistence.models import EvaluationRecord
 from brain_research.persistence.runtime import DomainStateRepository
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
-from brain_research.llm_contracts.synthesis import SynthesisReflection
 from brain_research.application.generation import (
     AlphaGenerator,
     build_remediation_feedback,
@@ -23,6 +22,7 @@ from brain_research.domain.models import (
 )
 from brain_research.graph.autonomous import _analyze, _expression_agent
 from brain_research.graph.state import GraphStateModel, initial_state
+from brain_research.llm_contracts.synthesis import SynthesisReflection
 
 
 class DummyLLMClient:

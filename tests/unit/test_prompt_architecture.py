@@ -32,7 +32,6 @@ def test_system_prompt_pure_english_and_no_sample_alphas():
     generator = AlphaGenerator(client=client, catalog=catalog, max_candidates=3)
     packet = _make_dummy_packet()
 
-    prompt_fields = ["sales", "volume", "returns", "cap"]
     system_prompt = generator.build_system_prompt(packet)
 
     # 1. English Purity (No Vietnamese Unicode characters)

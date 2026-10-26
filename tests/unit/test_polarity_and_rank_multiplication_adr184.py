@@ -38,7 +38,6 @@ def test_system_prompt_includes_simulator_polarity_convention():
     catalog = default_catalog()
     generator = AlphaGenerator(client=None, catalog=catalog)
     packet = _build_test_packet()
-    prompt_fields = ["implied_volatility_call_30", "volume", "cap"]
 
     sys_prompt = generator.build_system_prompt(packet)
 
@@ -57,7 +56,6 @@ def test_system_prompt_includes_quantile_multiplication_conservation():
     catalog = default_catalog()
     generator = AlphaGenerator(client=None, catalog=catalog)
     packet = _build_test_packet()
-    prompt_fields = ["implied_volatility_call_30", "volume", "cap"]
 
     sys_prompt = generator.build_system_prompt(packet)
 

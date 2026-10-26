@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from brain_research.application.generation.feedback import lint_prompt_compliance
 from brain_research.config import Settings
 from brain_research.domain import expression_limits as limits
+from brain_research.llm_contracts.cartography.prompts import CARTOGRAPHY_SYSTEM_PROMPT
 from brain_research.llm_contracts.constraints import (
     ExpressionConstraints,
     PolicyRequirements,
@@ -27,6 +28,7 @@ from brain_research.llm_contracts.generation.prompts import (
     build_generation_system_prompt,
 )
 from brain_research.llm_contracts.generation.schemas import AlphaGenerationInput
+from brain_research.llm_contracts.hypothesis.prompts import HYPOTHESIS_SYSTEM_PROMPT
 from brain_research.llm_contracts.refinement.prompts import (
     REFINEMENT_SYSTEM_PROMPT,
     SYNTAX_REPAIR_SYSTEM_PROMPT,
@@ -45,8 +47,6 @@ from brain_research.llm_contracts.synthesis.schemas import (
     FindingReflectionInput,
     PriorFindingSummary,
 )
-from brain_research.llm_contracts.hypothesis.prompts import HYPOTHESIS_SYSTEM_PROMPT
-from brain_research.llm_contracts.cartography.prompts import CARTOGRAPHY_SYSTEM_PROMPT
 
 STATIC_PROMPTS = {
     "generation": GENERATION_SYSTEM_PROMPT,
