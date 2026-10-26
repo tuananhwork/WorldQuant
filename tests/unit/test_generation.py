@@ -14,7 +14,7 @@ import pytest
 
 import brain_research.application.generation as generation_module
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.analysis import FindingSynthesizer
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.generation import (
     AlphaGenerator,
     CompatibleFieldList,
@@ -740,7 +740,11 @@ def test_build_evaluation_reflection_feedback_neutralized() -> None:
 
 def test_hypothesis_system_prompt_hurdle_language() -> None:
     """Autonomous hypothesis system prompt uses policy-neutral terminology instead of hardcoded numbers."""
-    source = "".join(inspect.getsource(c) for c in _HypothesisStage.__mro__ if c.__module__.startswith("brain_research"))
+    source = "".join(
+        inspect.getsource(c)
+        for c in _HypothesisStage.__mro__
+        if c.__module__.startswith("brain_research")
+    )
     assert "(e.g. Sharpe below hurdle, Turnover above policy limit)" in source
     assert "(e.g. Sharpe < 1.25, Turnover > 0.70)" not in source
 

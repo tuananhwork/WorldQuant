@@ -420,7 +420,6 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
         yield observation
 
     import brain_research.application.optimizer as optimizer_module
-
     import brain_research.application.optimizer_variants as variants_module
 
     for module in (optimizer_module, variants_module):

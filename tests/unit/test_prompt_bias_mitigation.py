@@ -14,7 +14,7 @@ from brain_research.application.generation import (
     _format_prompt_fields,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.catalog_data import infer_field_metadata
+from brain_research.domain.catalog_inference import infer_field_metadata
 from brain_research.domain.memory import extract_expression_fields
 
 # ============================================================================

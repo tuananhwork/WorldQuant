@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from brain_research.application.analysis import FindingSynthesizer
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_hypothesis_formulation,

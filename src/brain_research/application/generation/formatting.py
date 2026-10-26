@@ -35,7 +35,7 @@ def _get_dynamic_prompt_fields() -> tuple[str, ...]:
         )
         pass
     try:
-        from brain_research.domain.catalog_data import BRAIN_FIELDS_CATALOG
+        from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
 
         return tuple(f["name"] for f in BRAIN_FIELDS_CATALOG if "name" in f)
     except Exception:
@@ -479,7 +479,7 @@ def _field_value(field: Any, key: str, default: Any = None) -> Any:
 
 
 def _format_field_entry(name: str, field: Any) -> str:
-    from brain_research.domain.catalog_data import (
+    from brain_research.domain.catalog_inference import (
         infer_field_characteristics,
         infer_field_frequency,
         infer_field_metadata,
@@ -577,7 +577,7 @@ _CATEGORY_PRIORITY = {
 
 def _prompt_category(name: str, field: Any) -> str:
     """Category header for a field, inferring it from the name when unknown."""
-    from brain_research.domain.catalog_data import infer_field_metadata
+    from brain_research.domain.catalog_inference import infer_field_metadata
 
     if field is None:
         inf_cat, _, _ = infer_field_metadata(name)

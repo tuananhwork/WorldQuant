@@ -31,7 +31,7 @@ from brain_research.application.research_synthesis import (
 )
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.catalog_data import (
+from brain_research.domain.catalog_inference import (
     infer_field_characteristics,
     infer_field_nature,
 )

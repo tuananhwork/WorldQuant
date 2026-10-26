@@ -99,7 +99,7 @@ def test_cartography_second_invalid_mapping_exposes_structured_failure() -> None
 
 
 def test_low_sharpe_diagnostic_does_not_identify_a_causal_component() -> None:
-    from brain_research.application.analysis import AlphaDiagnosticEngine
+    from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
     from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 
     experiment = CandidateExperiment(

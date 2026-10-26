@@ -19,7 +19,7 @@ from brain_research.domain.models import (
     StrictModel,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
-from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.robustness import RobustnessReport
 

@@ -20,11 +20,8 @@ from brain_research.domain.models import (
     AlphaCandidate,
     SubmissionRequest,
 )
-from brain_research.domain.portfolio import (
-    PortfolioManager,
-    SignalCorrelationMemory,
-    check_signal_correlation,
-)
+from brain_research.domain.portfolio import PortfolioManager, SignalCorrelationMemory
+from brain_research.domain.portfolio_correlation import check_signal_correlation
 
 
 class DummyBrowserAdapter:

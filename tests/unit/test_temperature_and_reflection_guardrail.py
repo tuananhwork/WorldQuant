@@ -8,7 +8,8 @@ import pytest
 from pydantic import ValidationError
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.analysis import FindingSynthesizer, SynthesisReflection
+from brain_research.application.analysis import SynthesisReflection
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from brain_research.application.analysis import (
-    SynthesisReflection,
-    _build_reflection_prompt,
-)
+from brain_research.application.analysis import SynthesisReflection
+from brain_research.application.analysis_synthesis import _build_reflection_prompt
 from brain_research.domain.models import ResearchHypothesis
 
 

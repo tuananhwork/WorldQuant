@@ -19,16 +19,20 @@ from brain_research.domain.models import (
     SignalReturnVector,
 )
 from brain_research.domain.portfolio import (
-    CapabilityStatus,
-    LocalPortfolioNoveltyHook,
-    PortfolioAssessment,
     PortfolioEvaluator,
     PortfolioManager,
-    PortfolioNoveltyCheck,
     SignalCorrelationMemory,
-    check_signal_correlation,
     compute_ast_similarity,
+)
+from brain_research.domain.portfolio_correlation import (
+    CapabilityStatus,
+    check_signal_correlation,
     compute_pnl_correlation,
+)
+from brain_research.domain.portfolio_fit import (
+    LocalPortfolioNoveltyHook,
+    PortfolioAssessment,
+    PortfolioNoveltyCheck,
 )
 
 __all__ = [

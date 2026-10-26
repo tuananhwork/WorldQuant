@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from brain_research.application.analysis import (
-    AlphaDiagnosticEngine,
-    ExperimentAnalyzer,
-    FindingSynthesizer,
-)
+from brain_research.application.analysis import ExperimentAnalyzer
+from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.domain.evaluation import (
     EvaluationDecision,
 )

@@ -45,7 +45,7 @@ from brain_research.domain.models import (
     utc_now,
 )
 from brain_research.domain.models import TerminalSummary as DomainTerminalSummary
-from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision
 from brain_research.domain.robustness import RobustnessReport

@@ -951,7 +951,7 @@ class _VectorDescriptionRetrieval:
         # When selected fields contain low-frequency fundamental/analyst metrics (quarterly/monthly/low),
         # ensure at least one daily catalytic market metric (returns, volume, vwap, adv20) is present
         # to provide timing catalysts and avoid tied-rank flatlines.
-        from brain_research.domain.catalog_data import infer_field_frequency
+        from brain_research.domain.catalog_inference import infer_field_frequency
 
         self.has_low_freq = any(
             infer_field_frequency(s)

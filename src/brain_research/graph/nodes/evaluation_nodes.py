@@ -9,7 +9,8 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from brain_research.agents.evaluation_agent import EvaluationAgent
-from brain_research.application.analysis import ExperimentAnalyzer, FindingSynthesizer
+from brain_research.application.analysis import ExperimentAnalyzer
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.generation import (
     AlphaGenerator,
 )

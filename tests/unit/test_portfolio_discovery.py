@@ -16,15 +16,17 @@ from brain_research.domain.models import (
     Experiment,
     ResearchHypothesis,
 )
-from brain_research.domain.portfolio import (
-    AlphaReturnSeries,
+from brain_research.domain.portfolio_correlation import (
     CapabilityStatus,
     CorrelationEngine,
     LocalCorrelationEngine,
+    RemoteCorrelationEngineAdapter,
+)
+from brain_research.domain.portfolio_fit import (
+    AlphaReturnSeries,
     LocalPortfolioNoveltyHook,
     PortfolioAssessment,
     PortfolioPolicyOutcome,
-    RemoteCorrelationEngineAdapter,
 )
 from brain_research.domain.promotion import (
     AlphaPromotionPolicy,

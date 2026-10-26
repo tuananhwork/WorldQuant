@@ -5,14 +5,14 @@ Verifies AC-1 through AC-7 specified in docs/specs/worldquant-brain-diagnostic-a
 
 from __future__ import annotations
 
-from brain_research.application.analysis import (
-    AlphaDiagnosticEngine,
-    FindingSynthesizer,
-    extract_denominator_components,
-    has_division_operator,
-)
+from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.generation import (
     _build_prior_feedback,
+)
+from brain_research.domain.ast.stabilizers import (
+    extract_denominator_components,
+    has_division_operator,
 )
 from brain_research.domain.evaluation import EvaluationDecision
 from brain_research.domain.memory import RelevantMemoryItem

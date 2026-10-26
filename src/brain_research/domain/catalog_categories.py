@@ -1,0 +1,18 @@
+"""Dataset category enumeration for the static field catalog."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+
+class DatasetCategory(str, Enum):
+    FUNDAMENTAL_BASIC = "FUNDAMENTAL_BASIC"
+    ANALYST_ESTIMATES = "ANALYST_ESTIMATES"
+    FINANCIAL_RATIOS = "FINANCIAL_RATIOS"
+    ESG_SUSTAINABILITY = "ESG_SUSTAINABILITY"
+    NEWS_SENTIMENT = "NEWS_SENTIMENT"
+    MICROSTRUCTURE_SHORT = "MICROSTRUCTURE_SHORT"
+    PRICE_VOLUME = "PRICE_VOLUME"
+    CLASSIFICATION = "CLASSIFICATION"
+    MACRO_MARKET = "MACRO_MARKET"
+    OPTIONS = "OPTIONS"

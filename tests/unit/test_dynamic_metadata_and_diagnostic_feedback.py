@@ -1,10 +1,10 @@
 """Unit tests for dynamic metadata enrichment, objective diagnostic feedback, and intent relevance scoring."""
 
-from brain_research.application.analysis import AlphaDiagnosticEngine
+from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
 from brain_research.application.generation import _format_prompt_fields
 from brain_research.application.pipeline_contracts import CanonicalHypothesisCard
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
-from brain_research.domain.catalog_data import infer_field_frequency
+from brain_research.domain.catalog_inference import infer_field_frequency
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,

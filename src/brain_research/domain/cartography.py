@@ -45,14 +45,18 @@ def compute_effective_independent_count(
                     and len(returns_map[e1]) >= 2
                     and len(returns_map[e2]) >= 2
                 ):
-                    from brain_research.domain.portfolio import CorrelationEngine
+                    from brain_research.domain.portfolio_correlation import (
+                        CorrelationEngine,
+                    )
 
                     r_val, _, _ = CorrelationEngine.pearson(
                         list(returns_map[e1]), list(returns_map[e2]), min_obs=2
                     )
                     rho = r_val if r_val is not None else 0.0
                 else:
-                    from brain_research.domain.portfolio import ASTDistanceCalculator
+                    from brain_research.domain.portfolio_fit import (
+                        ASTDistanceCalculator,
+                    )
 
                     rho = ASTDistanceCalculator.compute_similarity(e1, e2)
             sum_sq_corr += rho * rho

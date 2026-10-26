@@ -129,7 +129,7 @@ def test_submission_service_uses_dynamic_max_self_correlation() -> None:
     from unittest.mock import patch
 
     with patch(
-        "brain_research.domain.portfolio.check_signal_correlation"
+        "brain_research.domain.portfolio_correlation.check_signal_correlation"
     ) as mock_check:
         mock_check.return_value = MagicMock(is_decorrelated=True)
         service.submit(request, candidate_returns=[0.01, 0.02, 0.03])

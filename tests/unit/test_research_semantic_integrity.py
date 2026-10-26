@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from brain_research.agents.data_cartographer.agent import DataCartographerAgent
-from brain_research.application.analysis import FindingSynthesizer
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.cartography_context import restrict_cartography_contract
 from brain_research.application.context_compiler import compress_research_evidence
 from brain_research.application.generation import AlphaGenerator, GenerationRequest
@@ -24,7 +24,10 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.ast.stabilizers import is_denominator_stabilized
-from brain_research.domain.catalog_data import infer_field_frequency, infer_field_nature
+from brain_research.domain.catalog_inference import (
+    infer_field_frequency,
+    infer_field_nature,
+)
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,

@@ -27,7 +27,7 @@ from brain_research.application.sources import (
 )
 from brain_research.application.tracing import LangfuseTracer
 from brain_research.config import Settings
-from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
+from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.research import (
     EvidenceQuality,
     ExpectedDirection,

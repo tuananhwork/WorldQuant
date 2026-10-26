@@ -8,8 +8,8 @@ from brain_research.domain.models import (
     EvidenceProvenance,
     FitnessMode,
 )
-from brain_research.domain.portfolio import (
-    CapabilityStatus,
+from brain_research.domain.portfolio_correlation import CapabilityStatus
+from brain_research.domain.portfolio_fit import (
     LocalPortfolioNoveltyHook,
     PortfolioAssessment,
     PortfolioMatrixEngine,
@@ -45,7 +45,7 @@ def test_portfolio_marginal_sharpe_calculation() -> None:
 
 def test_portfolio_matrix_engine_ingests_real_simulation_returns() -> None:
     """Real return vectors override AST fallback and report AVAILABLE status."""
-    from brain_research.domain.portfolio import CapabilityStatus
+    from brain_research.domain.portfolio_correlation import CapabilityStatus
 
     existing_expr = "rank(close - open)"
     cand_expr = "ts_rank(volume, 10)"

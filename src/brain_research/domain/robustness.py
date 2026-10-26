@@ -39,11 +39,11 @@ from brain_research.domain.models import (
     utc_now,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
-from brain_research.domain.portfolio import (
-    CapabilityStatus,
+from brain_research.domain.portfolio import PortfolioEvaluator
+from brain_research.domain.portfolio_correlation import CapabilityStatus
+from brain_research.domain.portfolio_fit import (
     LocalPortfolioNoveltyHook,
     PortfolioAssessment,
-    PortfolioEvaluator,
     PortfolioNoveltyCheck,
 )
 

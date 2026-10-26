@@ -514,7 +514,8 @@ def test_default_fields_do_not_inject_named_operator_recommendations(
         {"name": "test_signal", "category": "custom", "description": "Test signal"}
     ]
     monkeypatch.setattr(
-        "brain_research.domain.catalog_data.BRAIN_FIELDS_CATALOG", test_field_data
+        "brain_research.domain.catalog_field_table.BRAIN_FIELDS_CATALOG",
+        test_field_data,
     )
     _default_catalog_base.cache_clear()
     try:

@@ -150,12 +150,12 @@ def _extract_available_catalog_categories(
                 if str(cat_val).lower() != "unknown":
                     cats.add(str(cat_val))
     if not cats:
-        from brain_research.domain.catalog_data import DatasetCategory
+        from brain_research.domain.catalog_categories import DatasetCategory
 
         cats = {c.value for c in DatasetCategory if c.value != "MACRO_MARKET"}
 
     if packet_categories:
-        from brain_research.domain.catalog_data import DatasetCategory
+        from brain_research.domain.catalog_categories import DatasetCategory
 
         valid_enum_cats = {
             c.value.upper() for c in DatasetCategory if c.value != "MACRO_MARKET"

@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import ValidationError
 
-from brain_research.application.analysis import (
+from brain_research.application.analysis import SynthesisReflection
+from brain_research.application.analysis_synthesis import (
     FindingSynthesizer,
-    SynthesisReflection,
     _build_reflection_prompt,
 )
 from brain_research.domain.evaluation import DiagnosticReport, EvaluationPolicy

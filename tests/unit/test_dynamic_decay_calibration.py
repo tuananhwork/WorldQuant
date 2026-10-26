@@ -4,7 +4,7 @@ import json
 from unittest.mock import MagicMock
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.analysis import AlphaDiagnosticEngine
+from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,

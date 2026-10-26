@@ -12,7 +12,7 @@ from brain_research.application.generation import (
 )
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.catalog_data import DatasetCategory
+from brain_research.domain.catalog_categories import DatasetCategory
 from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 
 

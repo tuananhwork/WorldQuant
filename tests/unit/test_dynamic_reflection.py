@@ -8,7 +8,8 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from brain_research.application.analysis import FindingSynthesizer, SynthesisReflection
+from brain_research.application.analysis import SynthesisReflection
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog

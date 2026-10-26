@@ -35,9 +35,7 @@ from brain_research.application.evaluator import (
     LocalCorrelationProxy,
 )
 from brain_research.domain.alpha import BrainCatalog
-from brain_research.domain.catalog_data import (
-    BRAIN_FIELDS_CATALOG,
-)
+from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
 from brain_research.domain.models import (
     AlphaCandidate,
     SimulationRequest,

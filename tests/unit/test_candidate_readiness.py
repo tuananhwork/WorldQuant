@@ -8,7 +8,8 @@ from brain_research.domain.models import (
     PolicySnapshot,
     SimulationResult,
 )
-from brain_research.domain.portfolio import CapabilityStatus, PortfolioAssessment
+from brain_research.domain.portfolio_correlation import CapabilityStatus
+from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision, PromotionStage
 from brain_research.domain.readiness import (
     CandidateReadiness,

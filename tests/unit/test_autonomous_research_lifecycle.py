@@ -10,7 +10,8 @@
 
 from __future__ import annotations
 
-from brain_research.application.analysis import ExperimentAnalyzer, FindingSynthesizer
+from brain_research.application.analysis import ExperimentAnalyzer
+from brain_research.application.analysis_synthesis import FindingSynthesizer
 from brain_research.application.planner import ExperimentPlanner
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (

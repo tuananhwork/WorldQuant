@@ -17,7 +17,9 @@ from brain_research.agents.alpha_agent import AlphaAgent as AlphaAgent
 from brain_research.agents.evaluation_agent import EvaluationAgent as EvaluationAgent
 from brain_research.agents.research_agent import ResearchAgent as ResearchAgent
 from brain_research.application.analysis import ExperimentAnalyzer as ExperimentAnalyzer
-from brain_research.application.analysis import FindingSynthesizer as FindingSynthesizer
+from brain_research.application.analysis_synthesis import (
+    FindingSynthesizer as FindingSynthesizer,
+)
 from brain_research.application.ast_validator import (
     StrictAstPreflightValidator as StrictAstPreflightValidator,
 )
@@ -256,7 +258,7 @@ from brain_research.domain.models import (
 from brain_research.domain.models import (
     SubmissionStatus as SubmissionStatus,
 )
-from brain_research.domain.portfolio import (
+from brain_research.domain.portfolio_fit import (
     ASTDistanceCalculator as ASTDistanceCalculator,
 )
 from brain_research.domain.readiness import (

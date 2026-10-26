@@ -8,10 +8,8 @@ from collections.abc import Callable
 from typing import Any
 
 from brain_research.domain.alpha import BrainCatalog, CatalogField, CatalogOperator
-from brain_research.domain.catalog_data import (
-    BRAIN_FIELDS_CATALOG,
-    BRAIN_OPERATORS_CATALOG,
-)
+from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
+from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 
 logger = logging.getLogger(__name__)
 
@@ -151,7 +149,7 @@ def _core_field_metadata(
         or dtype.lower() in ("unknown", "")
         or not desc
     ):
-        from brain_research.domain.catalog_data import infer_field_metadata
+        from brain_research.domain.catalog_inference import infer_field_metadata
 
         inf_cat, inf_dtype, inf_desc = infer_field_metadata(name)
         if cat.lower() in ("unknown", ""):

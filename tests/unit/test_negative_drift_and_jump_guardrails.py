@@ -124,7 +124,11 @@ def test_compact_feedback_concentrated_weight_data_sparsity() -> None:
 
 def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() -> None:
     """AC-3: System prompt for hypothesis formulation includes dual economic forces directive."""
-    source = "".join(inspect.getsource(c) for c in _HypothesisStage.__mro__ if c.__module__.startswith("brain_research"))
+    source = "".join(
+        inspect.getsource(c)
+        for c in _HypothesisStage.__mro__
+        if c.__module__.startswith("brain_research")
+    )
     assert (
         "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces:"
         in source

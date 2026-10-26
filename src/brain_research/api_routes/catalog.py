@@ -7,10 +7,8 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
-from brain_research.domain.catalog_data import (
-    BRAIN_FIELDS_CATALOG,
-    BRAIN_OPERATORS_CATALOG,
-)
+from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
+from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 
 logger = logging.getLogger(__name__)
 

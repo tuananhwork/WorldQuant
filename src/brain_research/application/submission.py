@@ -87,7 +87,9 @@ class SubmissionPreflightChecker:
 
         # Offline signal correlation check if returns and memory provided
         if candidate_returns is not None and signal_memory is not None:
-            from brain_research.domain.portfolio import check_signal_correlation
+            from brain_research.domain.portfolio_correlation import (
+                check_signal_correlation,
+            )
 
             corr_res = check_signal_correlation(
                 candidate_returns,
@@ -202,7 +204,9 @@ class SubmissionService:
             mem = self._store.get_signal_correlation_memory()
 
         if candidate_returns is not None and mem is not None:
-            from brain_research.domain.portfolio import check_signal_correlation
+            from brain_research.domain.portfolio_correlation import (
+                check_signal_correlation,
+            )
 
             corr_res = check_signal_correlation(
                 candidate_returns,

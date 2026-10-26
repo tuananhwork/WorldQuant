@@ -1,4 +1,4 @@
-from brain_research.application.analysis import AlphaDiagnosticEngine
+from brain_research.application.analysis_diagnostics import AlphaDiagnosticEngine
 from brain_research.application.manager import ResearchOpportunityEngine
 from brain_research.config import Settings
 from brain_research.domain.transformations import is_denominator_stabilized

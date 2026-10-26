@@ -13,7 +13,7 @@ from brain_research.domain.models import (
     Experiment,
     ResearchPacket,
 )
-from brain_research.domain.portfolio import PortfolioAssessment
+from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import (
     AlphaPromotionPolicy,
     PromotionDecision,

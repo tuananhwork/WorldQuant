@@ -10,9 +10,7 @@ from brain_research.domain.models import (
     ExternalOperationStatus,
     SimulationResult,
 )
-from brain_research.domain.portfolio import (
-    compute_pnl_correlation,
-)
+from brain_research.domain.portfolio_correlation import compute_pnl_correlation
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 
 

@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 from pydantic import ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
-from brain_research.domain.catalog_data import BRAIN_OPERATORS_CATALOG
+from brain_research.domain.catalog_operators import BRAIN_OPERATORS_CATALOG
 from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.manager import (
     FactorCartography,
