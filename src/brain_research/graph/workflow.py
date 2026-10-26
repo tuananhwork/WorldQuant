@@ -131,24 +131,29 @@ def _event(
     }
 
 
-def _with_event(
-    state: GraphStateModel, node: str, event_type: str, **payload: Any
-) -> GraphState:
-    """Return only changed JSON state fields for LangGraph checkpointing."""
+def _hash_event(event: dict[str, Any], previous_hash: str) -> str:
+    """Hash an audit event (identity, type, payload) chained to the previous event."""
+    return hashlib.sha256(
+        json.dumps(
+            {
+                "event_id": event["event_id"],
+                "event_type": event["event_type"],
+                "payload": event["payload"],
+                "previous_hash": previous_hash,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
 
-    existing_events = [
-        event.model_dump(mode="json") if isinstance(event, AuditEvent) else event
-        for event in state.audit_events
-    ]
-    previous_hash = "GENESIS"
-    if existing_events:
-        previous_payload = existing_events[-1].get("payload", {})
-        if isinstance(previous_payload, dict):
-            previous_hash = str(previous_payload.get("event_hash", "GENESIS"))
+
+def _lineage_payload(state: GraphStateModel, payload: dict[str, Any]) -> dict[str, Any]:
+    """Bound the payload and stamp the immutable hypothesis/card/pipeline identity.
+
+    Every node event carries the identity when present; this prevents lineage from
+    disappearing between planner/generator and external-operation spans.
+    """
     bounded_pl = bound_payload(payload)
-    # Every node event carries the immutable hypothesis identity when present;
-    # this prevents lineage from disappearing between planner/generator and
-    # external-operation spans.
     if state.current_hypothesis is not None:
         bounded_pl.setdefault("hypothesis_id", state.current_hypothesis.hypothesis_id)
     if state.hypothesis_card is not None:
@@ -162,75 +167,47 @@ def _with_event(
                 else state.pipeline_v2_mode
             ),
         )
-    event = _event(state, node, event_type, **bounded_pl)
-    hash_input = {
-        "event_id": event["event_id"],
-        "event_type": event_type,
-        "payload": bounded_pl,
-        "previous_hash": previous_hash,
-    }
-    event_hash = hashlib.sha256(
-        json.dumps(hash_input, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    event["payload"] = {
-        **bounded_pl,
-        "previous_hash": previous_hash,
-        "event_hash": event_hash,
-    }
-    # Decision audits carry explicit provenance while retaining legacy callers.
-    # The fallback names the graph state (not a fabricated outcome) and uses
-    # observable IDs available at this transition.
-    if event_type == "DECISION_MADE":
-        evidence_ids = bounded_pl.get("evidence_ids")
-        if not isinstance(evidence_ids, list) or not evidence_ids:
-            evidence_ids = [
-                str(value)
-                for value in (
-                    getattr(state.current_experiment, "experiment_id", None),
-                    getattr(state.current_hypothesis, "hypothesis_id", None),
-                    getattr(state.candidate, "candidate_id", None),
-                )
-                if value
-            ]
-        event["payload"]["evidence_source"] = str(
-            bounded_pl.get("evidence_source") or "graph_state"
-        )
-        event["payload"]["evidence_ids"] = evidence_ids
-        event["payload"]["evidence_complete"] = bool(evidence_ids)
-        decision_audit = make_decision_audit(
-            node=node,
-            decision=str(bounded_pl.get("decision") or event_type),
-            evidence_source=event["payload"]["evidence_source"],
-            evidence_ids=evidence_ids,
-        )
-        event["payload"]["decision_audit_id"] = decision_audit.decision_id
-        # Rehash after provenance enrichment so the durable hash covers the
-        # complete decision/evidence payload, not only the legacy fields.
-        event_hash = hashlib.sha256(
-            json.dumps(
-                {
-                    "event_id": event["event_id"],
-                    "event_type": event_type,
-                    "payload": event["payload"],
-                    "previous_hash": previous_hash,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode()
-        ).hexdigest()
-        event["payload"]["event_hash"] = event_hash
-    events = bound_list([*existing_events, event], MAX_STATE_AUDIT_EVENTS)
-    # Every partial node update must carry forward the persisted run-wide counter.
-    # LangGraph merges partial states, but explicit preservation also protects
-    # boundaries that validate partial payloads through GraphStateModel defaults.
-    result: GraphState = {
-        "current_node": node,
-        "audit_events": events,
-        "simulation_count": state.simulation_count,
-        "candidate_id": state.candidate.candidate_id
-        if state.candidate is not None
-        else getattr(state, "candidate_id", None),
-    }
+    return bounded_pl
+
+
+def _attach_decision_provenance(
+    event: dict[str, Any],
+    state: GraphStateModel,
+    node: str,
+    bounded_pl: dict[str, Any],
+) -> None:
+    """Decision audits carry explicit provenance while retaining legacy callers.
+
+    The fallback names the graph state (not a fabricated outcome) and uses
+    observable IDs available at this transition.
+    """
+    evidence_ids = bounded_pl.get("evidence_ids")
+    if not isinstance(evidence_ids, list) or not evidence_ids:
+        evidence_ids = [
+            str(value)
+            for value in (
+                getattr(state.current_experiment, "experiment_id", None),
+                getattr(state.current_hypothesis, "hypothesis_id", None),
+                getattr(state.candidate, "candidate_id", None),
+            )
+            if value
+        ]
+    event["payload"]["evidence_source"] = str(
+        bounded_pl.get("evidence_source") or "graph_state"
+    )
+    event["payload"]["evidence_ids"] = evidence_ids
+    event["payload"]["evidence_complete"] = bool(evidence_ids)
+    decision_audit = make_decision_audit(
+        node=node,
+        decision=str(bounded_pl.get("decision") or event["event_type"]),
+        evidence_source=event["payload"]["evidence_source"],
+        evidence_ids=evidence_ids,
+    )
+    event["payload"]["decision_audit_id"] = decision_audit.decision_id
+
+
+def _event_trace_context(state: GraphStateModel) -> dict[str, Any]:
+    """Merge the active trace context with the hypothesis/card identity."""
     trace_context = dict(state.trace_context or {})
     if not trace_context or "trace_id" not in trace_context:
         try:
@@ -241,54 +218,66 @@ def _with_event(
                 trace_context.update(act_ctx)
         except Exception:
             logger.debug("Suppressed exception in _with_event()", exc_info=True)
-            pass
     if state.current_hypothesis is not None:
         trace_context["hypothesis_id"] = state.current_hypothesis.hypothesis_id
     if state.hypothesis_card is not None:
         trace_context["card_hash"] = state.hypothesis_card.card_hash
-    result["trace_context"] = trace_context
-    terminal_event = (
-        event_type.endswith("_BLOCKED")
-        or event_type.endswith("_FAILED")
-        or event_type
-        in {
-            "FAIL_FAST",
-            "BUDGET_EXCEEDED",
-            "EXTERNAL_RESULT_UNKNOWN",
-            "SUBMISSION_RECORDED",
-            "RUN_COMPLETED",
-            "TERMINAL_SUMMARY",
-        }
-    )
-    if terminal_event:
-        candidate_gate_without_simulation = (
-            node == "expression_agent"
-            and event_type
-            in {
-                "GENERATION_BLOCKED",
-                "EXPRESSION_GATE_BLOCKED",
-                "CARD_PARITY_BLOCKED",
-            }
-            and not (state.experiments or state.simulation or state.evaluation)
+    return trace_context
+
+
+_TERMINAL_EVENT_TYPES = frozenset(
+    {
+        "FAIL_FAST",
+        "BUDGET_EXCEEDED",
+        "EXTERNAL_RESULT_UNKNOWN",
+        "SUBMISSION_RECORDED",
+        "RUN_COMPLETED",
+        "TERMINAL_SUMMARY",
+    }
+)
+
+
+def _terminal_decision(
+    state: GraphStateModel,
+    bounded_pl: dict[str, Any],
+    existing_events: list[dict[str, Any]],
+) -> Any:
+    """Resolve the decision a terminal event reports: payload, state, then history."""
+    terminal_decision = bounded_pl.get("decision")
+    if terminal_decision is None and state.research_decision is not None:
+        terminal_decision = getattr(
+            state.research_decision, "value", state.research_decision
         )
-        terminal_decision = bounded_pl.get("decision")
-        if terminal_decision is None and state.research_decision is not None:
-            terminal_decision = getattr(
-                state.research_decision,
-                "value",
-                state.research_decision,
-            )
-        if terminal_decision is None:
-            for previous_event in reversed(existing_events):
-                if previous_event.get("event_type") != "DECISION_MADE":
-                    continue
-                previous_payload = previous_event.get("payload", {})
-                if isinstance(previous_payload, dict) and previous_payload.get(
-                    "decision"
-                ):
-                    terminal_decision = previous_payload["decision"]
-                    break
-        result["terminal_summary"] = make_terminal_summary(
+    if terminal_decision is None:
+        for previous_event in reversed(existing_events):
+            if previous_event.get("event_type") != "DECISION_MADE":
+                continue
+            previous_payload = previous_event.get("payload", {})
+            if isinstance(previous_payload, dict) and previous_payload.get("decision"):
+                return previous_payload["decision"]
+    return terminal_decision
+
+
+def _terminal_updates(
+    state: GraphStateModel,
+    node: str,
+    event_type: str,
+    bounded_pl: dict[str, Any],
+    existing_events: list[dict[str, Any]],
+) -> GraphState:
+    """Terminal summary and graph status for blocked/failed/completed events."""
+    candidate_gate_without_simulation = (
+        node == "expression_agent"
+        and event_type
+        in {
+            "GENERATION_BLOCKED",
+            "EXPRESSION_GATE_BLOCKED",
+            "CARD_PARITY_BLOCKED",
+        }
+        and not (state.experiments or state.simulation or state.evaluation)
+    )
+    updates: GraphState = {
+        "terminal_summary": make_terminal_summary(
             state,
             terminal_gate=node,
             terminal_reason=str(bounded_pl.get("reason") or event_type),
@@ -296,7 +285,7 @@ def _with_event(
                 bounded_pl.get("disposition")
                 or ("BLOCKED" if event_type.endswith("_BLOCKED") else None)
             ),
-            decision=terminal_decision,
+            decision=_terminal_decision(state, bounded_pl, existing_events),
             simulation_attempted=(
                 False
                 if candidate_gate_without_simulation
@@ -319,12 +308,62 @@ def _with_event(
                 )
             ),
         ).model_dump(mode="json")
-        if event_type.endswith("_BLOCKED") or event_type == "FAIL_FAST":
-            result["graph_status"] = RunStatus.BLOCKED.value
-        elif event_type.endswith("_FAILED"):
-            result["graph_status"] = RunStatus.FAILED.value
-        elif event_type == "RUN_COMPLETED":
-            result["graph_status"] = RunStatus.COMPLETED.value
+    }
+    if event_type.endswith("_BLOCKED") or event_type == "FAIL_FAST":
+        updates["graph_status"] = RunStatus.BLOCKED.value
+    elif event_type.endswith("_FAILED"):
+        updates["graph_status"] = RunStatus.FAILED.value
+    elif event_type == "RUN_COMPLETED":
+        updates["graph_status"] = RunStatus.COMPLETED.value
+    return updates
+
+
+def _with_event(
+    state: GraphStateModel, node: str, event_type: str, **payload: Any
+) -> GraphState:
+    """Return only changed JSON state fields for LangGraph checkpointing."""
+
+    existing_events = [
+        event.model_dump(mode="json") if isinstance(event, AuditEvent) else event
+        for event in state.audit_events
+    ]
+    previous_hash = "GENESIS"
+    if existing_events:
+        previous_payload = existing_events[-1].get("payload", {})
+        if isinstance(previous_payload, dict):
+            previous_hash = str(previous_payload.get("event_hash", "GENESIS"))
+    bounded_pl = _lineage_payload(state, payload)
+    event = _event(state, node, event_type, **bounded_pl)
+    event["payload"] = {**bounded_pl, "previous_hash": previous_hash}
+    event["payload"]["event_hash"] = _hash_event(
+        {**event, "payload": bounded_pl}, previous_hash
+    )
+    if event_type == "DECISION_MADE":
+        _attach_decision_provenance(event, state, node, bounded_pl)
+        # Rehash after provenance enrichment so the durable hash covers the
+        # complete decision/evidence payload, not only the legacy fields.
+        event["payload"]["event_hash"] = _hash_event(event, previous_hash)
+    events = bound_list([*existing_events, event], MAX_STATE_AUDIT_EVENTS)
+    # Every partial node update must carry forward the persisted run-wide counter.
+    # LangGraph merges partial states, but explicit preservation also protects
+    # boundaries that validate partial payloads through GraphStateModel defaults.
+    result: GraphState = {
+        "current_node": node,
+        "audit_events": events,
+        "simulation_count": state.simulation_count,
+        "candidate_id": state.candidate.candidate_id
+        if state.candidate is not None
+        else getattr(state, "candidate_id", None),
+    }
+    result["trace_context"] = _event_trace_context(state)
+    if (
+        event_type.endswith("_BLOCKED")
+        or event_type.endswith("_FAILED")
+        or event_type in _TERMINAL_EVENT_TYPES
+    ):
+        result.update(
+            _terminal_updates(state, node, event_type, bounded_pl, existing_events)
+        )
     if node == "research_decision":
         # The event payload is durable, but Langfuse node summaries read the
         # partial state returned by the node. Mirror the decision provenance
