@@ -14,10 +14,8 @@ from pydantic import Field
 
 from brain_research.application.exploration import select_cost_aware_candidates
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
-from brain_research.domain.memory import (
-    ResearchMemory,
-    extract_expression_fields,
-)
+from brain_research.domain.memory import ResearchMemory
+from brain_research.domain.memory_semantic import extract_expression_fields
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
     CanonicalHypothesisCard,

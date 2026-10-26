@@ -36,15 +36,17 @@ from brain_research.domain.portfolio_correlation import (
 )
 from brain_research.domain.portfolio_fit import (
     AlphaReturnSeries,
-    ASTDistanceCalculator,
-    FactorVectorExtractor,
     LocalPortfolioNoveltyHook,
     MarginalPortfolioContribution,
     PortfolioAssessment,
     PortfolioDiversificationAssessment,
-    PortfolioMatrixEngine,
     PortfolioNoveltyCheck,
     PortfolioPolicyOutcome,
+)
+from brain_research.domain.portfolio_vectors import (
+    ASTDistanceCalculator,
+    FactorVectorExtractor,
+    PortfolioMatrixEngine,
 )
 
 __all__ = [

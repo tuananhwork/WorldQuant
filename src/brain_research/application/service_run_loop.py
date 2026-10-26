@@ -1,0 +1,293 @@
+"""Service run loop helpers split from service."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
+from uuid import uuid4
+
+from brain_research.application.planner import (
+    select_optimal_universe,
+)
+from brain_research.application.tracing import LangfuseTracer
+from brain_research.domain.models import (
+    CandidateExperiment,
+    RunStatus,
+)
+from brain_research.graph.state import GraphStateModel
+from brain_research.persistence.runtime import (
+    PauseControl,
+    QuotaGuard,
+)
+
+if TYPE_CHECKING:
+    from brain_research.application.service import AutonomousRunService
+
+logger = logging.getLogger(__name__)
+
+
+_HARD_BLOCK_REASONS = frozenset(
+    {
+        "EMERGENCY_STOP",
+        "DAILY_QUOTA_EXHAUSTED",
+        "BROWSER_CONTRACT",
+        "SUBMIT_CONTRACT_UNVERIFIED",
+        "BUDGET_EXCEEDED",
+        "RESULT_IDENTITY_MISMATCH",
+    }
+)
+
+
+_HARD_BLOCK_MARKERS = ("_AUTH_REQUIRED", "_RATE_LIMITED", "BUDGET_EXCEEDED")
+
+
+def _is_hard_block_token(token: str) -> bool:
+    return token in _HARD_BLOCK_REASONS or any(
+        marker in token for marker in _HARD_BLOCK_MARKERS
+    )
+
+
+def _hard_block_reason(result: GraphStateModel) -> str | None:
+    """Return the hard-stop reason of a BLOCKED cycle, or None when it is soft."""
+
+    for event in result.audit_events or []:
+        if isinstance(event, dict):
+            payload = event.get("payload") or {}
+            event_type = str(event.get("event_type") or "")
+        else:
+            payload = getattr(event, "payload", None) or {}
+            event_type = str(getattr(event, "event_type", "") or "")
+        reason = str(payload.get("reason") or "")
+        for token in (reason, event_type):
+            if token and _is_hard_block_token(token):
+                return token
+    summary = result.terminal_summary
+    if summary is not None and _is_hard_block_token(summary.terminal_reason):
+        return summary.terminal_reason
+    return None
+
+
+class _RunLoopExecution:
+    """Method-object form of `AutonomousRunService.run_loop`: locals become attributes, phases become methods."""
+
+    def __init__(self, owner: "AutonomousRunService") -> None:
+        self.owner = owner
+        self.index = 0
+        self.consecutive_soft_blocks = 0
+
+    def _duration_budget_exhausted(self) -> bool | None:
+        """Stop when the run duration budget is spent."""
+        self.elapsed = (
+            datetime.now(timezone.utc) - self.run_started_at
+        ).total_seconds()
+        if self.elapsed >= self.owner.settings.research_max_duration_seconds:
+            logger.info(
+                "Run duration budget exhausted (%.0fs >= %ds); stopping loop "
+                "before cycle %d. Raise RESEARCH_MAX_DURATION_SECONDS for longer runs.",
+                self.elapsed,
+                self.owner.settings.research_max_duration_seconds,
+                self.index,
+            )
+            return True
+        return None
+
+    def _daily_quota_exhausted(self) -> bool | None:
+        """Stop when the daily simulation quota is spent."""
+        self.daily_sim_limit = self.owner.settings.wqb_daily_simulation_limit
+        if (
+            self.owner.settings.wqb_adapter_mode != "fixture"
+            and self.daily_sim_limit > 0
+        ):
+            self.quota_checker = QuotaGuard(self.owner.engine)
+            self.sims_used = self.quota_checker.simulations_used_today()
+            if self.sims_used >= self.daily_sim_limit:
+                logger.info(
+                    "Daily simulation quota exhausted (%d/%d used today); stopping research loop before cycle %d.",
+                    self.sims_used,
+                    self.daily_sim_limit,
+                    self.index,
+                )
+                return True
+        return None
+
+    def _run_cycle(self) -> None:
+        """Route the universe and run one harvest cycle."""
+        self.submitted_recs: list[Any] = []
+        try:
+            if hasattr(self.owner, "submission_store") and self.owner.submission_store:
+                self.submitted_recs = self.owner.submission_store.list_submitted()
+        except Exception as exc:
+            logger.debug("Failed to query submitted alphas for loop routing: %s", exc)
+        self.chosen_sim_settings = select_optimal_universe(
+            matrix_profiles=self.owner.settings.wqb_simulation_matrix,
+            submitted_records=self.submitted_recs,
+            mode=self.owner.settings.wqb_universe_routing_mode,
+            step_index=self.index - 1,
+        )
+        logger.info(
+            "🔄 [HARVEST CYCLE %d/%d] Starting research harvest cycle (iteration_id=iteration-%d)...",
+            self.index,
+            self.iteration_limit,
+            self.index,
+        )
+        self.result = self.owner.run_once(
+            source_uris=self.source_uris,
+            run_id=self.run_identifier,
+            iteration_id=f"iteration-{self.index}",
+            simulation_settings=self.chosen_sim_settings,
+            started_at=self.run_started_at,
+            topic=self.topic,
+            prior_experiments=self.accumulated_experiments,
+            _sync_os_daily_pnl=self.index == 1,
+            _trace_run=False,
+        )
+
+    def _record_cycle_result(self) -> None:
+        """Log the cycle and accumulate its new experiments."""
+        self.results.append(self.result)
+        logger.info(
+            "🏁 [HARVEST CYCLE %d/%d] Cycle completed with status=%s (inner generation=%s, experiments=%d, findings=%d).",
+            self.index,
+            self.iteration_limit,
+            self.result.status.value,
+            self.result.iteration_id,
+            len(self.result.experiments),
+            len(self.result.findings),
+        )
+        if self.result.experiments:
+            self.seen_cids = {
+                getattr(e.candidate, "candidate_id", None)
+                for e in self.accumulated_experiments
+                if getattr(e, "candidate", None)
+            }
+            for self.exp in self.result.experiments:
+                self.cid = (
+                    getattr(self.exp.candidate, "candidate_id", None)
+                    if getattr(self.exp, "candidate", None)
+                    else None
+                )
+                if not self.cid or self.cid not in self.seen_cids:
+                    self.accumulated_experiments.append(self.exp)
+                    if self.cid:
+                        self.seen_cids.add(self.cid)
+
+    def _stop_after_cycle(self) -> bool | None:
+        """Decide from the cycle status whether the loop must stop."""
+        if self.result.status in {
+            RunStatus.PAUSED,
+            RunStatus.NEEDS_REVIEW,
+            RunStatus.UNKNOWN_EXTERNAL_RESULT,
+            RunStatus.RATE_LIMITED,
+            RunStatus.AUTH_REQUIRED,
+            RunStatus.FAILED,
+        }:
+            return True
+        if self.result.status == RunStatus.BLOCKED:
+            self.hard_reason = _hard_block_reason(self.result)
+            if self.hard_reason is not None:
+                logger.info(
+                    "Cycle %d blocked by hard gate %s; stopping research loop.",
+                    self.index,
+                    self.hard_reason,
+                )
+                return True
+            self.consecutive_soft_blocks += 1
+            logger.info(
+                "Cycle %d soft-blocked (candidate/hypothesis-level, %d/%d consecutive); "
+                "continuing to next cycle.",
+                self.index,
+                self.consecutive_soft_blocks,
+                self.owner.settings.research_max_consecutive_soft_blocks,
+            )
+            if (
+                self.consecutive_soft_blocks
+                >= self.owner.settings.research_max_consecutive_soft_blocks
+            ):
+                logger.info(
+                    "Reached %d consecutive soft-blocked cycles; stopping loop.",
+                    self.consecutive_soft_blocks,
+                )
+                return True
+        else:
+            self.consecutive_soft_blocks = 0
+        return None
+
+    def _run_iteration(self) -> bool:
+        """Run one loop iteration; True stops the loop (former ``break``)."""
+        if self.owner.stop.is_set():
+            logger.info("Emergency stop is active; breaking research loop.")
+            return True
+        early = self._duration_budget_exhausted()
+        if early is not None:
+            return early
+        self.pause_control = PauseControl(self.owner.settings.pause_path)
+        if self.pause_control.is_paused():  # type: ignore[attr-defined]
+            logger.info("Research loop paused by control flag; terminating cleanly.")
+            return True
+        early = self._daily_quota_exhausted()
+        if early is not None:
+            return early
+        self._run_cycle()
+        self._record_cycle_result()
+        early = self._stop_after_cycle()
+        if early is not None:
+            return early
+        return False
+
+    def run(
+        self,
+        *,
+        source_uris: list[str] | None = None,
+        run_id: str | None = None,
+        max_iterations: int | None = None,
+        topic: str | None = None,
+    ) -> list[GraphStateModel]:
+        self.source_uris = source_uris
+        self.run_id = run_id
+        self.max_iterations = max_iterations
+        self.topic = topic
+        if not self.owner.settings.research_loop_enabled:
+            raise RuntimeError("research loop is disabled by policy")
+        self.requested = (
+            self.max_iterations or self.owner.settings.research_max_iterations
+        )
+        self.iteration_limit = max(
+            1, min(self.requested, self.owner.settings.research_max_iterations)
+        )
+        self.run_identifier = self.run_id or f"run-{uuid4()}"
+        self.run_started_at = datetime.now(timezone.utc)
+        self.results: list[GraphStateModel] = []
+        self.accumulated_experiments: list[CandidateExperiment] = []
+        self.consecutive_soft_blocks = 0
+        with LangfuseTracer.trace_run(
+            run_id=self.run_identifier,
+            metadata={
+                "requested_iterations": self.requested,
+                "iteration_limit": self.iteration_limit,
+                "research_loop_enabled": self.owner.settings.research_loop_enabled,
+                "wqb_adapter_mode": self.owner.settings.wqb_adapter_mode,
+                "source_uris": self.source_uris or [],
+            },
+            settings=self.owner.settings,
+        ) as self.run_obs:
+            for self.index in range(1, self.iteration_limit + 1):
+                if self._run_iteration():
+                    break
+            if self.run_obs is not None and hasattr(self.run_obs, "update"):
+                try:
+                    self.run_obs.update(
+                        output={
+                            "total_iterations": len(self.results),
+                            "final_status": (
+                                self.results[-1].status.value
+                                if self.results
+                                else "EMPTY"
+                            ),
+                            "statuses": [r.status.value for r in self.results],
+                        }
+                    )
+                except Exception:
+                    logger.debug("Suppressed exception in run_loop()", exc_info=True)
+                    pass
+        return self.results

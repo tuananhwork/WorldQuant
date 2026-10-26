@@ -347,7 +347,7 @@ def test_service_default_simulation_settings_includes_decay(tmp_path, monkeypatc
         return FakeGraph()
 
     monkeypatch.setattr(
-        "brain_research.application.service.build_autonomous_workflow",
+        "brain_research.application.service_run_once.build_autonomous_workflow",
         fake_build_autonomous_workflow,
     )
     monkeypatch.setattr(
@@ -422,7 +422,7 @@ def test_service_run_once_sets_workflow_mode_autonomous(tmp_path, monkeypatch):
         return FakeGraph()
 
     monkeypatch.setattr(
-        "brain_research.application.service.build_autonomous_workflow",
+        "brain_research.application.service_run_once.build_autonomous_workflow",
         fake_build_autonomous_workflow,
     )
     monkeypatch.setattr(
@@ -464,7 +464,7 @@ def test_service_validation_only_disables_autonomous_submission_in_policy_snapsh
         return FakeGraph()
 
     monkeypatch.setattr(
-        "brain_research.application.service.build_autonomous_workflow",
+        "brain_research.application.service_run_once.build_autonomous_workflow",
         fake_build_autonomous_workflow,
     )
     monkeypatch.setattr(
@@ -509,7 +509,7 @@ def test_service_default_run_keeps_approved_submission_enabled(tmp_path, monkeyp
         return FakeGraph()
 
     monkeypatch.setattr(
-        "brain_research.application.service.build_autonomous_workflow",
+        "brain_research.application.service_run_once.build_autonomous_workflow",
         fake_build_autonomous_workflow,
     )
     monkeypatch.setattr(

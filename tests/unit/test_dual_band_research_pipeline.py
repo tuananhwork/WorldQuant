@@ -14,7 +14,7 @@ from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
-from brain_research.domain.memory import RelevantMemoryItem
+from brain_research.domain.memory_items import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,

@@ -9,7 +9,9 @@ from brain_research.agents.alpha.fields import (
     _curate_grouping_fields,
     _resolve_thematic_fields,
 )
-from brain_research.agents.alpha.modeler import _compute_differential_lineage_contrast
+from brain_research.agents.alpha.modeler_prompt import (
+    _compute_differential_lineage_contrast,
+)
 from brain_research.application.hypothesis_planning import (
     compact_historical_experiments,
 )

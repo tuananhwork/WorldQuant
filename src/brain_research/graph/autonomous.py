@@ -258,7 +258,7 @@ from brain_research.domain.models import (
 from brain_research.domain.models import (
     SubmissionStatus as SubmissionStatus,
 )
-from brain_research.domain.portfolio_fit import (
+from brain_research.domain.portfolio_vectors import (
     ASTDistanceCalculator as ASTDistanceCalculator,
 )
 from brain_research.domain.readiness import (

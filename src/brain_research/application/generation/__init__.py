@@ -53,7 +53,7 @@ from brain_research.application.generation.taxonomy import (
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
-from brain_research.domain.memory import RelevantMemoryItem
+from brain_research.domain.memory_items import RelevantMemoryItem
 
 __all__ = [
     "ABSTRACT_MATH_PRIMITIVES",

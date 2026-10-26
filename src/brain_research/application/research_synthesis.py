@@ -19,10 +19,8 @@ from brain_research.application.hypothesis_planning import (
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import BrainCatalog, default_catalog
-from brain_research.domain.memory import (
-    ResearchMemory,
-    compute_dense_embedding,
-)
+from brain_research.domain.memory import ResearchMemory
+from brain_research.domain.memory_semantic import compute_dense_embedding
 from brain_research.domain.models import (
     EvidenceQuality,
     ExpectedDirection,

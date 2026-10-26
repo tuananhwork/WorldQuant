@@ -12,7 +12,7 @@ from typing import Any
 
 from brain_research.application.context_compiler import compress_correlation_feedback
 from brain_research.domain.field_roles import GROUP_FIELDS_WITH_CURRENCY
-from brain_research.domain.memory import RelevantMemoryItem
+from brain_research.domain.memory_items import RelevantMemoryItem
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 

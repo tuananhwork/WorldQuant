@@ -9,11 +9,8 @@ from brain_research.domain.models import (
     FitnessMode,
 )
 from brain_research.domain.portfolio_correlation import CapabilityStatus
-from brain_research.domain.portfolio_fit import (
-    LocalPortfolioNoveltyHook,
-    PortfolioAssessment,
-    PortfolioMatrixEngine,
-)
+from brain_research.domain.portfolio_fit import LocalPortfolioNoveltyHook, PortfolioAssessment
+from brain_research.domain.portfolio_vectors import PortfolioMatrixEngine
 from brain_research.domain.promotion import (
     AlphaPromotionPolicy,
     PromotionStage,

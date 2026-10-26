@@ -15,7 +15,7 @@ from brain_research.domain.ast.stabilizers import (
     has_division_operator,
 )
 from brain_research.domain.evaluation import EvaluationDecision
-from brain_research.domain.memory import RelevantMemoryItem
+from brain_research.domain.memory_items import RelevantMemoryItem
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,

@@ -70,7 +70,7 @@ def test_autonomous_service_accepts_dynamic_gemini_model(tmp_path, monkeypatch):
         return FakeGraph()
 
     monkeypatch.setattr(
-        "brain_research.application.service.build_autonomous_workflow",
+        "brain_research.application.service_run_once.build_autonomous_workflow",
         fake_build_autonomous_workflow,
     )
     monkeypatch.setattr(
@@ -88,7 +88,7 @@ def test_autonomous_service_accepts_dynamic_gemini_model(tmp_path, monkeypatch):
     )
 
     with patch(
-        "brain_research.application.service.OpenAICompatibleClient"
+        "brain_research.application.service_run_once.OpenAICompatibleClient"
     ) as mock_client_cls:
         mock_client = MagicMock()
         mock_client.model_name = "gemini-2.0-flash-high"

@@ -15,7 +15,7 @@ from brain_research.application.generation import (
 )
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.catalog_inference import infer_field_metadata
-from brain_research.domain.memory import extract_expression_fields
+from brain_research.domain.memory_semantic import extract_expression_fields
 
 # ============================================================================
 # 1. AC-1: Field Metadata Heuristic Inference & Clean Prompt Formatting

@@ -54,7 +54,7 @@ def compute_effective_independent_count(
                     )
                     rho = r_val if r_val is not None else 0.0
                 else:
-                    from brain_research.domain.portfolio_fit import (
+                    from brain_research.domain.portfolio_vectors import (
                         ASTDistanceCalculator,
                     )
 

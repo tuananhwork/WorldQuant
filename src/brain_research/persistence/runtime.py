@@ -538,7 +538,7 @@ class _ResearchMemoryLoad:
         """Rank experiments semantically against the query, then apply the limit."""
         if (self.query or self.category or self.target_fields) and self.experiments:
             try:
-                from brain_research.domain.memory import SemanticMemoryIndex
+                from brain_research.domain.memory_semantic import SemanticMemoryIndex
                 from brain_research.domain.models import CandidateExperiment
 
                 self.idx = SemanticMemoryIndex()

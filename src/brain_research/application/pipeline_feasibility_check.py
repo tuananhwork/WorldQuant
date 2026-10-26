@@ -98,7 +98,7 @@ def semantic_signature(
     )
     if validation.valid:
         try:
-            from brain_research.domain.portfolio_fit import ASTDistanceCalculator
+            from brain_research.domain.portfolio_vectors import ASTDistanceCalculator
 
             canonical_norm = ASTDistanceCalculator._parse_and_canonicalize(
                 normalized, abstract_constants=False

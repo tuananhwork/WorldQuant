@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 from brain_research.domain.models import AlphaCandidate
-from brain_research.domain.portfolio_fit import (
-    ASTDistanceCalculator,
-    FactorVectorExtractor,
-    LocalPortfolioNoveltyHook,
-)
+from brain_research.domain.portfolio_fit import LocalPortfolioNoveltyHook
+from brain_research.domain.portfolio_vectors import ASTDistanceCalculator, FactorVectorExtractor
 
 
 def test_ast_distance_commutative_invariance() -> None:
