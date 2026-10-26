@@ -9,6 +9,7 @@ from brain_research.domain.models import (
     CandidateBatchDisposition,
     CandidateDispositionType,
     CandidateEvaluation,
+    CandidateExperiment,
     CandidateSimulation,
     ExternalOperationStatus,
     StrategicDecisionType,
@@ -72,6 +73,9 @@ def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():
         candidate_batch=cands,
         simulation=sims[0],
         simulation_batch=sims,
+        evaluation=CandidateEvaluation(
+            candidate_id="cand-batch-1", policy_version="v1", passed=True
+        ),
     )
 
     assert decision.chosen_decision == StrategicDecisionType.PROMOTE
@@ -151,18 +155,26 @@ def test_decision_node_enqueues_all_promoted_candidates_from_batch():
     )
     state["simulation"] = sims[0].model_dump(mode="json")
     state["simulation_batch"] = [s.model_dump(mode="json") for s in sims]
-    state["evaluation"] = CandidateEvaluation(
-        candidate_id="cand-batch-1",
-        policy_version="v1",
-        passed=True,
-        rejection_reasons=[],
-    ).model_dump(mode="json")
+    # Batch evaluation kept no current evaluation; passed members live in experiments.
+    state["experiments"] = [
+        CandidateExperiment(
+            candidate=cands[i],
+            simulation=sims[i],
+            evaluation=CandidateEvaluation(
+                candidate_id=cands[i].candidate_id,
+                policy_version="v1",
+                passed=i < 2,
+            ),
+        ).model_dump(mode="json")
+        for i in range(3)
+    ]
 
     output = _research_decision_impl(state, alpha_agent=mock_agent)
 
-    # Primary promoted candidate is cand-batch-1
+    # Primary promoted candidate is cand-batch-1 and its own evaluation travels with it
     assert output["research_decision"] == "PROMOTE"
     assert output["candidate_id"] == "cand-batch-1"
+    assert output["evaluation"]["candidate_id"] == "cand-batch-1"
 
     # Additional promoted candidate (cand-batch-2) is preserved in candidate_queue for subsequent submission
     queue = output.get("candidate_queue", [])

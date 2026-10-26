@@ -13,7 +13,6 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     EvaluationDecision,
     ExecutionMode,
-    ExperimentDecision,
     ExternalOperationStatus,
     RunStatus,
     SimulationResult,
@@ -99,11 +98,10 @@ def test_near_pass_candidate_viable_for_opt_preserves_parent_candidate_and_route
 
     output = _research_decision(state.to_state(), alpha_agent=mock_alpha_agent)
 
-    # 1. Output decision must be MUTATE_CANDIDATE with reason NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER
-    assert output["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
-    assert (
-        output["research_decision_reason"] == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER"
-    )
+    # 1. Near-pass candidates are routed deterministically; the strategist is not consulted
+    assert output["research_decision"] is None
+    assert output["research_decision_reason"] == "NEAR_PASS_ROUTE_TO_OPTIMIZER"
+    mock_alpha_agent.reflect_and_decide_strategy.assert_not_called()
 
     # 2. Must preserve parent_cand so optimizer receives the evaluated candidate
     assert output["candidate_id"] == parent_cand.candidate_id

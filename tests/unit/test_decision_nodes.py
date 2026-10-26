@@ -156,7 +156,9 @@ def test_near_pass_high_sharpe_preserves_simulation_and_evaluation() -> None:
     agent = _build_mock_agent()
     out = _research_decision(state, alpha_agent=agent)
 
-    assert out["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
+    # Near-pass is routed to the optimizer by policy without consulting the strategist.
+    assert out["research_decision"] is None
+    assert out["research_decision_reason"] == "NEAR_PASS_ROUTE_TO_OPTIMIZER"
     assert out.get("simulation") is None
     assert out.get("evaluation") is None
 

@@ -98,13 +98,13 @@ def test_optimize_agent_viability_gate_matches_router_conditions() -> None:
         candidate_id="c-near",
         execution_mode=ExecutionMode.SIMULATED,
         status=ExternalOperationStatus.SUCCEEDED,
-        metrics={"sharpe": 1.22, "fitness": 0.65, "turnover": 0.25, "pnl": 800000.0},
+        metrics={"sharpe": 1.22, "fitness": 0.80, "turnover": 0.25, "pnl": 800000.0},
     )
     eval_dec = EvaluationDecision(
         candidate_id="c-near",
         policy_version="v1",
         passed=False,
-        scorecard={"sharpe": 1.22, "fitness": 0.65, "turnover": 0.25},
+        scorecard={"sharpe": 1.22, "fitness": 0.80, "turnover": 0.25},
         rejection_reasons=["LOW_FITNESS"],
     )
 

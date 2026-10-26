@@ -67,10 +67,10 @@ def test_route_passed_candidate_to_optimize_agent_first(
     assert route == "optimize_agent"
 
 
-def test_route_passed_candidate_to_submit_preflight_after_optimization(
+def test_route_passed_candidate_to_robustness_after_optimization(
     base_candidate, passed_simulation, passed_evaluation
 ):
-    """AC-2: Candidate with evaluation.passed=True routes to submit_preflight after optimization completes."""
+    """AC-2: Passed candidate routes to robustness (never straight to submit) after optimization."""
     state = GraphStateModel(
         run_id="run-opt-01",
         status=RunStatus.RUNNING,
@@ -87,13 +87,13 @@ def test_route_passed_candidate_to_submit_preflight_after_optimization(
     ).to_state()
 
     route = _route_after_research_decision(state)
-    assert route == "submit_preflight"
+    assert route == "robustness_agent"
 
 
-def test_route_passed_candidate_with_disabled_optimization_eager_submits(
+def test_route_passed_candidate_with_disabled_optimization_goes_to_robustness(
     base_candidate, passed_simulation, passed_evaluation, monkeypatch
 ):
-    """AC-3: When enable_post_is_optimization is False, passed candidate routes directly to submit_preflight."""
+    """AC-3: When enable_post_is_optimization is False, passed candidate routes to robustness (promotion issues the certificate)."""
     state = GraphStateModel(
         run_id="run-opt-01",
         status=RunStatus.RUNNING,
@@ -108,7 +108,7 @@ def test_route_passed_candidate_with_disabled_optimization_eager_submits(
     mock_settings.enable_post_is_optimization = False
     with patch("brain_research.config.load_settings", return_value=mock_settings):
         route = _route_after_research_decision(state)
-        assert route == "submit_preflight"
+        assert route == "robustness_agent"
 
 
 def test_route_near_pass_candidate_to_optimize_agent(base_candidate):

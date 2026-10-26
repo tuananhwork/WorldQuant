@@ -7,6 +7,11 @@ from typing import Any, Literal, cast
 
 from langgraph.graph import END
 
+from brain_research.application.routing_policy import (
+    candidate_already_optimized,
+    evaluation_belongs_to_candidate,
+    optimizer_route,
+)
 from brain_research.application.tracing import (
     LangfuseTracer,
 )
@@ -16,6 +21,7 @@ from brain_research.domain.manager import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AuditEvent,
+    CandidateExperiment,
     CandidateStatus,
     ExperimentDecision,
     ExternalOperationStatus,
@@ -69,7 +75,6 @@ def _route_after_manager(
 ) -> Literal[
     "hypothesis_agent",
     "robustness_agent",
-    "submit_preflight",
     "static_validate",
     "persist_memory",
     "expression_agent",
@@ -163,7 +168,9 @@ def _route_after_manager(
             and getattr(current.candidate, "candidate_id", "") != "candidate-fixture"
         )
         if is_concrete_cand:
-            return "submit_preflight"
+            # [GUARD:PROMOTION_CERT] Promotion is the only producer of the readiness
+            # certificate; never jump straight to submit_preflight.
+            return "robustness_agent"
         return "hypothesis_agent"
     return "hypothesis_agent"
 
@@ -378,7 +385,6 @@ def _route_after_research_decision(
     "optimize_agent",
     "robustness_agent",
     "promotion_agent",
-    "submit_preflight",
     "static_validate",
     "hypothesis_agent",
     "research_agent",
@@ -408,87 +414,46 @@ def _route_after_research_decision(
 
     settings = load_settings()
 
-    # 1. Post-IS Optimization Gate (Decision 41 & Decision 105):
-    # Any candidate that passes IS evaluation is routed into optimize_agent for Pareto Hill-Climbing
-    # before final submission, unless optimization has already completed or is explicitly disabled.
-    opt_rep = state.get("optimization_report")
-    curr_cid = (
-        getattr(current.candidate, "candidate_id", None) if current.candidate else None
-    )
-    eval_cid = (
-        getattr(current.evaluation, "candidate_id", None)
-        if current.evaluation
-        else None
-    )
-    eval_belongs_to_candidate = bool(
-        not eval_cid or (curr_cid and eval_cid == curr_cid)
-    )
-    has_candidate_optimized = (
-        isinstance(opt_rep, dict) and opt_rep.get("candidate_id") == curr_cid
-    ) or (
-        current.candidate is not None
-        and getattr(current.candidate, "is_optimized", False)
-    )
+    # [POLICY:ROUTING] Passed candidates go through the optimizer (once) and then
+    # robustness -> promotion; near-pass candidates get one optimizer pass.
     if (
         current.evaluation is not None
         and current.evaluation.passed
-        and eval_belongs_to_candidate
+        and evaluation_belongs_to_candidate(current)
     ):
-        if (
-            getattr(settings, "enable_post_is_optimization", True)
-            and not has_candidate_optimized
-        ):
+        if getattr(
+            settings, "enable_post_is_optimization", True
+        ) and not candidate_already_optimized(current):
             return "optimize_agent"
-        return "submit_preflight"
+        return "robustness_agent"
 
-    # 2. Near-Pass & High-Performing Optimization Route (ADR-116):
-    # Evaluated BEFORE NEW_HYPOTHESIS to prevent shadowing high-Sharpe or high-PnL candidates.
-    if (
-        current.evaluation is not None
-        and not current.evaluation.passed
-        and not has_candidate_optimized
-        and eval_belongs_to_candidate
-    ):
-        eval_sharpe = (
-            float(current.evaluation.scorecard.get("sharpe", 0.0) or 0.0)
-            if current.evaluation and current.evaluation.scorecard
-            else 0.0
-        )
-        if eval_sharpe <= 0.0 and current.simulation and current.simulation.metrics:
-            eval_sharpe = float(current.simulation.metrics.get("sharpe", 0.0) or 0.0)
-
-        sim_metrics = current.simulation.metrics if current.simulation else {}
-        cand_pnl = float(sim_metrics.get("pnl", 0.0) or 0.0)
-        cand_turnover = float(sim_metrics.get("turnover", 1.0) or 1.0)
-        target_sharpe = float(
-            (
-                current.evaluation_policy.min_sharpe
-                if current.evaluation_policy
-                else None
-            )
-            or 1.25
-        )
-        near_pass_threshold = target_sharpe * 0.95
-        if (
-            eval_sharpe >= 1.20
-            or eval_sharpe >= near_pass_threshold
-            or (cand_pnl >= 1_000_000.0 and eval_sharpe >= 1.00)
-            or (
-                cand_pnl > 1_000_000.0
-                and eval_sharpe >= target_sharpe * 0.5
-                and cand_turnover <= 0.35
-            )
-        ):
-            return "optimize_agent"
-
-    # ADR-190: Explicit priority route for candidates nominated for optimization
     decision_reason = (
         current.research_decision_reason
         or (state.get("research_decision_reason") if isinstance(state, dict) else None)
         or (state.get("reason") if isinstance(state, dict) else None)
     )
-    if decision_reason == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER":
+    # [GUARD:CIRCUIT_BREAKERS] Breaker pivots take precedence over the near-pass route.
+    breaker_pivot = decision_reason in {
+        "MOTIF_STAGNATION_CIRCUIT_BREAKER_TRIGGERED",
+        "SEVERE_NEGATIVE_DRIFT_PIVOT_NEW_HYPOTHESIS",
+        "JUMP_CIRCUIT_BREAKER_TRIGGERED",
+    }
+    if not breaker_pivot and optimizer_route(current, settings) == "NEAR_PASS":
         return "optimize_agent"
+
+    if (
+        decision_reason == "NEAR_PASS_CANDIDATE_ROUTE_TO_OPTIMIZER"
+        and not candidate_already_optimized(current)
+    ):
+        return "optimize_agent"
+
+    # [GUARD:PROMOTE_UNPASSED] A PROMOTE whose evaluation does not pass for the current
+    # candidate must never fall through to persist -> END; keep refining instead.
+    if decision_value in (
+        ExperimentDecision.PROMOTE.value,
+        ExperimentDecision.PORTFOLIO_TEST.value,
+    ):
+        decision_value = ExperimentDecision.CONTINUE_HYPOTHESIS.value
 
     if decision_value in ("REMAP_FIELDS", "remap_fields"):
         return "data_cartographer_agent"
@@ -552,11 +517,13 @@ def _route_after_optimize(
     }
     if current.status in terminal_statuses:
         return "persist_memory"
-    # Only test robustness if candidate passed evaluation or optimizer produced an improved candidate
-    if current.evaluation is not None and current.evaluation.passed:
-        return "robustness_agent"
-    opt_rep = state.get("optimization_report")
-    if isinstance(opt_rep, dict) and opt_rep.get("improved"):
+    # [GUARD:OPTIMIZER_PASS] `improved=True` alone is not enough: the best candidate
+    # held in state must itself have a passed evaluation.
+    if (
+        current.evaluation is not None
+        and current.evaluation.passed
+        and evaluation_belongs_to_candidate(current)
+    ):
         return "robustness_agent"
     return "persist_memory"
 
@@ -605,6 +572,9 @@ def _route_after_persist(
     }
     if current.status in terminal_statuses:
         return END
+
+    if current.research_decision_reason == _RESTORED_BACKLOG_REASON:
+        return "research_decision"
 
     exps_count = len(current.experiments)
     if current.research_budget and current.research_budget.max_total_experiments > 0:
@@ -672,10 +642,14 @@ def _route_after_persist(
             return "hypothesis_agent"
         return "research_agent"
 
-    if decision_val in {
-        ExperimentDecision.PROMOTE.value,
-        ExperimentDecision.PORTFOLIO_TEST.value,
-    }:
+    if (
+        decision_val
+        in {
+            ExperimentDecision.PROMOTE.value,
+            ExperimentDecision.PORTFOLIO_TEST.value,
+        }
+        and _passed_backlog_experiment(current) is None
+    ):
         return END
 
     if current.next_candidate_queued or bool(current.candidate_queue):
@@ -774,6 +748,55 @@ def _route_after_preflight(
     )
 
 
+_RESTORED_BACKLOG_REASON = "RESTORED_PASSED_BACKLOG"
+
+
+def _passed_backlog_experiment(current: GraphStateModel) -> CandidateExperiment | None:
+    """First queued candidate that already has a passed evaluation in ``experiments``."""
+    for queued in current.candidate_queue:
+        for exp in current.experiments:
+            if (
+                exp.candidate.candidate_id == queued.candidate_id
+                and exp.evaluation is not None
+                and exp.evaluation.passed is True
+            ):
+                return exp
+    return None
+
+
+def _harvest_blocked(current: GraphStateModel) -> bool:
+    for evt in current.audit_events:
+        if (
+            evt.event_type == "SUBMISSION_BLOCKED"
+            and (evt.payload or {}).get("reason") == "POLICY_DISABLED"
+        ):
+            return True
+    return False
+
+
+def _should_restore_passed_backlog(current: GraphStateModel, status: RunStatus) -> bool:
+    if _passed_backlog_experiment(current) is None or _run_budget_expired(current):
+        return False
+    if current.consecutive_duplicates >= 5:
+        return False
+    decision = (
+        current.research_decision.value
+        if isinstance(current.research_decision, ExperimentDecision)
+        else current.research_decision
+    )
+    if status == RunStatus.COMPLETED:
+        return True
+    if current.status in {
+        RunStatus.COMPLETED_WITHOUT_SUBMISSION,
+        RunStatus.BLOCKED,
+    } and _harvest_blocked(current):
+        return True
+    return current.status == RunStatus.RUNNING and decision in {
+        ExperimentDecision.PROMOTE.value,
+        ExperimentDecision.PORTFOLIO_TEST.value,
+    }
+
+
 def _persist_memory(
     persist: PersistCallback | None,
 ) -> Callable[[GraphState], GraphState]:
@@ -804,6 +827,51 @@ def _persist_memory(
                         )
                     }
                 )
+        restored_exp = (
+            _passed_backlog_experiment(current)
+            if _should_restore_passed_backlog(current, status)
+            else None
+        )
+        restored_updates: dict[str, Any] = {}
+        if restored_exp is not None:
+            restored_cand = restored_exp.candidate.model_copy(
+                update={"status": CandidateStatus.EVALUATED}
+            )
+            restored_updates = {
+                "status": RunStatus.RUNNING,
+                "candidate": restored_cand,
+                "candidate_batch": [],
+                "candidate_queue": [
+                    q
+                    for q in current.candidate_queue
+                    if q.candidate_id != restored_cand.candidate_id
+                ],
+                "next_candidate_queued": False,
+                "simulation": restored_exp.simulation,
+                "evaluation": restored_exp.evaluation,
+                "current_experiment": restored_exp,
+                "optimization_report": None,
+                "robustness_report": None,
+                "promotion_decision": None,
+                "candidate_readiness": None,
+                "submission_request": None,
+                "submission": None,
+                "research_decision": None,
+                "research_decision_reason": _RESTORED_BACKLOG_REASON,
+            }
+            restore_events = _with_event(
+                current,
+                "persist_memory",
+                "PASSED_BACKLOG_RESTORED",
+                candidate_id=restored_cand.candidate_id,
+                remaining_queue=len(restored_updates["candidate_queue"]),
+            )
+            restored_updates["audit_events"] = [
+                AuditEvent.model_validate(evt) for evt in restore_events["audit_events"]
+            ]
+            current = current.model_copy(update=restored_updates)
+            status = RunStatus.RUNNING
+        restored = restored_exp is not None
         exps_count = len(current.experiments)
         max_exps = (
             current.research_budget.max_total_experiments
@@ -811,14 +879,20 @@ def _persist_memory(
             and current.research_budget.max_total_experiments > 0
             else max(current.policy.limits.max_iterations * 4, 4)
         )
-        if (status == RunStatus.RUNNING) and (
-            exps_count >= max_exps
-            or _run_budget_expired(current)
-            or current.consecutive_duplicates >= 5
-            or str(
-                getattr(current.research_decision, "value", current.research_decision)
-            ).upper()
-            in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
+        if (
+            (status == RunStatus.RUNNING)
+            and not restored
+            and (
+                exps_count >= max_exps
+                or _run_budget_expired(current)
+                or current.consecutive_duplicates >= 5
+                or str(
+                    getattr(
+                        current.research_decision, "value", current.research_decision
+                    )
+                ).upper()
+                in ("ABANDON", "EXHAUSTED", "COMPLETED_WITHOUT_SUBMISSION")
+            )
         ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
         _recoverable_block_events = {
@@ -832,7 +906,13 @@ def _persist_memory(
         }
         _recovered_queued_hypothesis = False
         if (
-            status in {RunStatus.BLOCKED, RunStatus.BLOCKED.value, RunStatus.FAILED, RunStatus.FAILED.value}
+            status
+            in {
+                RunStatus.BLOCKED,
+                RunStatus.BLOCKED.value,
+                RunStatus.FAILED,
+                RunStatus.FAILED.value,
+            }
             or str(status) in ("BLOCKED", "FAILED")
         ) and any(
             (
@@ -986,7 +1066,8 @@ def _persist_memory(
             else current.research_decision
         )
         can_finish_without_submission = (
-            (is_cand_done or current.candidate is None)
+            not restored
+            and (is_cand_done or current.candidate is None)
             and not current.candidate_queue
             and not current.next_candidate_queued
             and (
@@ -1019,6 +1100,38 @@ def _persist_memory(
         )
         output["status"] = status.value
         output["research_memory"] = memory.model_dump(mode="json")
+        if restored and current.candidate is not None:
+            output.update(
+                {
+                    "status": RunStatus.RUNNING.value,
+                    "graph_status": RunStatus.RUNNING.value,
+                    "candidate": current.candidate.model_dump(mode="json"),
+                    "candidate_id": current.candidate.candidate_id,
+                    "candidate_batch": [],
+                    "candidate_queue": [
+                        c.model_dump(mode="json") for c in current.candidate_queue
+                    ],
+                    "next_candidate_queued": False,
+                    "simulation": current.simulation.model_dump(mode="json")
+                    if current.simulation is not None
+                    else cast(Any, None),
+                    "evaluation": current.evaluation.model_dump(mode="json")
+                    if current.evaluation is not None
+                    else cast(Any, None),
+                    "current_experiment": current.current_experiment.model_dump(
+                        mode="json"
+                    )
+                    if current.current_experiment is not None
+                    else None,
+                    "optimization_report": None,
+                    "robustness_report": None,
+                    "promotion_decision": None,
+                    "candidate_readiness": None,
+                    "submission_request": cast(Any, None),
+                    "submission": None,
+                    "research_decision_reason": _RESTORED_BACKLOG_REASON,
+                }
+            )
         if _recovered_queued_hypothesis:
             output.update(
                 {
@@ -1062,6 +1175,7 @@ def _persist_memory(
 
         if (
             is_cand_done
+            and not restored
             and not current.next_candidate_queued
             and current.candidate_queue
             and status.value not in hard_system_stops
@@ -1097,7 +1211,9 @@ def _persist_memory(
             )
 
         # Remediation BUG-02: Terminal State Guard at end of persist_memory
-        if final_budget_exhausted or status == RunStatus.COMPLETED_WITHOUT_SUBMISSION:
+        if not restored and (
+            final_budget_exhausted or status == RunStatus.COMPLETED_WITHOUT_SUBMISSION
+        ):
             status = RunStatus.COMPLETED_WITHOUT_SUBMISSION
             output["status"] = status.value
             output["graph_status"] = status.value

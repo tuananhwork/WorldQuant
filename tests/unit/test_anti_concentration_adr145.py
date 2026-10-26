@@ -22,7 +22,6 @@ from brain_research.domain.models import (
     AlphaCandidate,
     EvaluationDecision,
     ExecutionMode,
-    ExperimentDecision,
     ExternalOperationStatus,
     FalsificationCriterion,
     ResearchClaim,
@@ -135,7 +134,7 @@ def test_decision_nodes_preserves_elite_sharpe_candidate_for_optimization(
         candidate_id="cand-elite-1",
         execution_mode=ExecutionMode.SIMULATED,
         status=ExternalOperationStatus.SUCCEEDED,
-        metrics={"sharpe": 1.29, "fitness": 0.37, "turnover": 0.68, "pnl": 2813274.0},
+        metrics={"sharpe": 1.29, "fitness": 0.80, "turnover": 0.68, "pnl": 2813274.0},
         checks=[
             {"name": "LOW_SHARPE", "result": "PASS", "value": 1.29},
             {"name": "LOW_FITNESS", "result": "FAIL", "value": 0.37},
@@ -146,7 +145,7 @@ def test_decision_nodes_preserves_elite_sharpe_candidate_for_optimization(
         candidate_id="cand-elite-1",
         policy_version="v1",
         passed=False,
-        scorecard={"sharpe": 1.29, "fitness": 0.37, "turnover": 0.68, "pnl": 2813274.0},
+        scorecard={"sharpe": 1.29, "fitness": 0.80, "turnover": 0.68, "pnl": 2813274.0},
         rejection_reasons=["LOW_FITNESS", "CONCENTRATED_WEIGHT"],
     )
 
@@ -170,11 +169,8 @@ def test_decision_nodes_preserves_elite_sharpe_candidate_for_optimization(
     assert res_cand_id == "cand-elite-1", (
         f"Elite candidate was overwritten by mutation: {res_cand_id}"
     )
-    assert res.get("research_decision") in (
-        ExperimentDecision.PROMOTE.value,
-        "OPTIMIZE",
-        "ELITE_OPTIMIZATION",
-        "PROMOTE",
+    assert res.get("research_decision") is None and (
+        res.get("research_decision_reason") == "NEAR_PASS_ROUTE_TO_OPTIMIZER"
     ), (
         f"Expected elite candidate to be routed towards optimization, got decision: {res.get('research_decision')}"
     )

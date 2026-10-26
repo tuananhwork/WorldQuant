@@ -78,7 +78,7 @@ def test_failed_candidate_pivot_is_not_relabelled_as_strategist_promotion() -> N
                 candidate_id="promising",
                 status="SUCCEEDED",
                 execution_mode="REAL",
-                metrics={"sharpe": 1.24, "fitness": 0.82, "pnl": 700000},
+                metrics={"sharpe": 0.70, "fitness": 0.40, "pnl": 700000},
             ),
             evaluation=EvaluationDecision(
                 candidate_id="promising",

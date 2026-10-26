@@ -321,8 +321,8 @@ def test_decision_node_pure_harness_full_dual_agent_flow() -> None:
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
         metrics={
-            "sharpe": 1.50,
-            "fitness": 0.80,
+            "sharpe": 0.90,
+            "fitness": 0.50,
             "turnover": 0.30,
             "pnl": 500000.0,
         },
@@ -425,7 +425,9 @@ def test_decision_node_pure_harness_promote_routing() -> None:
     assert output["research_decision"] == ExperimentDecision.PROMOTE.value
     assert output["next_candidate_queued"] is False
     assert output["workflow_mode"] == "exploitation"
-    assert client.strategist_call_count == 1
+    # Passed candidates are routed by policy; the strategist LLM is not consulted.
+    assert output["research_decision_reason"] == "PASSED_ROUTE_TO_OPTIMIZER"
+    assert client.strategist_call_count == 0
     assert client.modeler_call_count == 0
 
 
