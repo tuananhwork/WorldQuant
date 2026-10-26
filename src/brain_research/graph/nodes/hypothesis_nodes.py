@@ -1285,50 +1285,7 @@ class _HypothesisStage:
                 )
                 pass
 
-        self.prior_hyp_context = ""
-        if self.existing_hyp_texts:
-            self.hyp_list_str = "\n".join(
-                [
-                    f"- {_clean_boundary_truncate(h, 400)}"
-                    for h in self.existing_hyp_texts[-10:]
-                ]
-            )
-            self.prior_hyp_context = f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{self.hyp_list_str}\n"
-
-        self.system_prompt = (
-            "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
-            "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-            "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-            "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-            "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
-            "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
-            "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
-            f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {self.prompt_target_univ} ({self.prompt_target_reg}). "
-            f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when targeting {self.prompt_target_univ}). "
-            f"Available dataset categories: {', '.join(self.prompt_catalog_categories)}. "
-            "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
-            "Do not use pure macro series as single-stock features. "
-            "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
-            "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
-            "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
-            "target_categories, assumptions. "
-            "expected_direction must be exactly positive, negative, or null. "
-            "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
-            "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
-            "ATOMIC VARIABLE PRINCIPLE: In target_data_descriptions, each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions into a single compound description item. "
-            "Prefer a distinct and orthogonal mechanism to prior hypotheses."
-        )
-
-        self.user_prompt = (
-            f"Research Topic / Anomaly: {sanitize_english_context(self.anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
-            f"{self.allocation_context}"
-            f"{self.historical_memory_context}"
-            f"Catalog-backed intent choices: {', '.join(self.catalog_backed_intents) if self.catalog_backed_intents else 'unspecified'}\n\n"
-            f"Evidence Dossier (use exact source claim IDs; justify any source-horizon change with horizon_change_reason): {self.claims_summary}\n"
-            f"{self.policy_context}\n"
-            f"{self.prior_hyp_context}"
-            "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
-        )
+        self._finish_continuation_prompts()
 
     def _call_continuation_llm(self) -> None:
         """Call the LLM for a continuation hypothesis batch and enqueue extras."""
@@ -1980,6 +1937,53 @@ class _HypothesisStage:
                 "supporting_claim_ids": self.fallback_claim_ids,
                 "target_intents": self.fallback_intents,
             }
+        )
+
+    def _finish_continuation_prompts(self) -> None:
+        """Second half of _build_continuation_prompts."""
+        self.prior_hyp_context = ""
+        if self.existing_hyp_texts:
+            self.hyp_list_str = "\n".join(
+                [
+                    f"- {_clean_boundary_truncate(h, 400)}"
+                    for h in self.existing_hyp_texts[-10:]
+                ]
+            )
+            self.prior_hyp_context = f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{self.hyp_list_str}\n"
+
+        self.system_prompt = (
+            "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
+            "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
+            "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
+            "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
+            "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
+            "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
+            "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
+            f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {self.prompt_target_univ} ({self.prompt_target_reg}). "
+            f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when targeting {self.prompt_target_univ}). "
+            f"Available dataset categories: {', '.join(self.prompt_catalog_categories)}. "
+            "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
+            "Do not use pure macro series as single-stock features. "
+            "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
+            "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
+            "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
+            "target_categories, assumptions. "
+            "expected_direction must be exactly positive, negative, or null. "
+            "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
+            "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
+            "ATOMIC VARIABLE PRINCIPLE: In target_data_descriptions, each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions into a single compound description item. "
+            "Prefer a distinct and orthogonal mechanism to prior hypotheses."
+        )
+
+        self.user_prompt = (
+            f"Research Topic / Anomaly: {sanitize_english_context(self.anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
+            f"{self.allocation_context}"
+            f"{self.historical_memory_context}"
+            f"Catalog-backed intent choices: {', '.join(self.catalog_backed_intents) if self.catalog_backed_intents else 'unspecified'}\n\n"
+            f"Evidence Dossier (use exact source claim IDs; justify any source-horizon change with horizon_change_reason): {self.claims_summary}\n"
+            f"{self.policy_context}\n"
+            f"{self.prior_hyp_context}"
+            "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
         )
 
 
