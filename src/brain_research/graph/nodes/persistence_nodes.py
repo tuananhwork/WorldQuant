@@ -168,7 +168,6 @@ def _route_after_manager(
         # certificate; never jump straight to submit_preflight.
         return "robustness_agent"
     return "hypothesis_agent"
-    return "hypothesis_agent"
 
 
 def _route_after_expression(

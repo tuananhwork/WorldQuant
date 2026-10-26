@@ -1673,8 +1673,6 @@ class ResearchMemory(StrictModel):
 
         return applicable
 
-        return applicable
-
     def record_promising_alpha(self, expression: str) -> None:
         if expression not in self.promising_alphas:
             self.promising_alphas.append(expression)

@@ -505,5 +505,3 @@ def batch_search_field_descriptions(
                     break
 
     return selected_fields
-
-    return results

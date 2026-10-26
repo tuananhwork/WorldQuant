@@ -794,7 +794,6 @@ def derive_compatible_windows(
                 valid_horizons = [h for h in field_obj.supported_horizons if h > 0]
                 if valid_horizons:
                     return sorted(valid_horizons)[:4]
-                    return sorted(valid_horizons)[:4]
 
     raise ValueError("no catalog-supported positive robustness horizon is available")
 
