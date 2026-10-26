@@ -1035,7 +1035,7 @@ class _DecorrelationCheck:
         for self.aid, self.expr, self._ in self.port_items:
             if not self.expr:
                 continue
-            self.sim = compute_ast_similarity(self.cand_expr, self.expr)
+            self.sim: float = compute_ast_similarity(self.cand_expr, self.expr)
             if self.sim > self.max_ast_sim:
                 self.max_ast_sim = self.sim
                 self.fast_pass_matched_id = self.aid

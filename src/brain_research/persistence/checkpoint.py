@@ -105,6 +105,342 @@ def _extract_checkpoint_timestamp(
     return None
 
 
+class _CheckpointPrune:
+    """Method-object form of `prune_sqlite_checkpoints`: locals become attributes, phases become methods."""
+
+    def __init__(
+        self,
+        db_path: str | Path,
+        older_than_days: float | None,
+        keep_last_n: int | None,
+        thread_prefixes: Sequence[str] | None,
+        threads: Sequence[str] | None,
+        clean_orphan_writes: bool,
+        vacuum: bool,
+        dry_run: bool,
+        now: datetime | None,
+    ) -> None:
+        self.db_path = db_path
+        self.older_than_days = older_than_days
+        self.keep_last_n = keep_last_n
+        self.thread_prefixes = thread_prefixes
+        self.threads = threads
+        self.clean_orphan_writes = clean_orphan_writes
+        self.vacuum = vacuum
+        self.dry_run = dry_run
+        self.now = now
+
+    def run(self) -> PruneResult:
+        self.path = Path(self.db_path)
+        if not self.path.is_file():
+            return PruneResult(
+                total_checkpoints_before=0,
+                total_writes_before=0,
+                total_checkpoints_after=0,
+                total_writes_after=0,
+                checkpoints_deleted=0,
+                writes_deleted=0,
+                threads_affected=[],
+                size_before_bytes=0,
+                size_after_bytes=0,
+                vacuumed=False,
+                dry_run=self.dry_run,
+            )
+
+        self.size_before = self.path.stat().st_size
+        self.conn = sqlite3.connect(str(self.path))
+        try:
+            # Verify required tables exist
+            early = self._inspect_schema()
+            if early is not None:
+                return early
+
+            self._select_candidate_threads()
+
+            self.threads_affected: list[str] = []
+
+            early = self._report_dry_run()
+            if early is not None:
+                return early
+
+            # Non-dry-run: optimize SQLite performance for bulk deletion
+            self._delete_checkpoints()
+
+            self.conn.commit()
+
+            self._count_after_and_vacuum()
+
+            self.conn.close()
+            self.size_after = self.path.stat().st_size
+
+            return PruneResult(
+                total_checkpoints_before=self.total_cp_before,
+                total_writes_before=self.total_w_before,
+                total_checkpoints_after=self.total_cp_after,
+                total_writes_after=self.total_w_after,
+                checkpoints_deleted=self.cp_deleted,
+                writes_deleted=self.w_deleted,
+                threads_affected=self.threads_affected,
+                size_before_bytes=self.size_before,
+                size_after_bytes=self.size_after,
+                vacuumed=self.vacuumed,
+                dry_run=False,
+            )
+        except Exception:
+            self.conn.close()
+            raise
+
+    def _inspect_schema(self) -> PruneResult | None:
+        """Return an empty result when the checkpoint tables are absent."""
+        self.table_rows = self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('checkpoints', 'writes')"
+        ).fetchall()
+        self.existing_tables = {r[0] for r in self.table_rows}
+        if (
+            "checkpoints" not in self.existing_tables
+            or "writes" not in self.existing_tables
+        ):
+            self.conn.close()
+            return PruneResult(
+                total_checkpoints_before=0,
+                total_writes_before=0,
+                total_checkpoints_after=0,
+                total_writes_after=0,
+                checkpoints_deleted=0,
+                writes_deleted=0,
+                threads_affected=[],
+                size_before_bytes=self.size_before,
+                size_after_bytes=self.size_before,
+                vacuumed=False,
+                dry_run=self.dry_run,
+            )
+        return None
+
+    def _select_candidate_threads(self) -> None:
+        """Select the threads eligible for pruning."""
+        self.total_cp_before = self.conn.execute(
+            "SELECT COUNT(*) FROM checkpoints"
+        ).fetchone()[0]
+        self.total_w_before = self.conn.execute(
+            "SELECT COUNT(*) FROM writes"
+        ).fetchone()[0]
+
+        self.saver = SqliteSaver(self.conn, serde=PickleCheckpointSerializer())
+        self.all_threads = [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT DISTINCT thread_id FROM checkpoints"
+            ).fetchall()
+        ]
+
+        self.cutoff = None
+        if self.older_than_days is not None:
+            self.reference_time = (
+                self.now if self.now is not None else datetime.now(timezone.utc)
+            )
+            self.cutoff = self.reference_time - timedelta(days=self.older_than_days)
+
+        # Identify candidate threads
+        self.candidate_threads: list[str] = []
+        for self.tid in self.all_threads:
+            # 1. Explicit threads filter
+            if self.threads is not None and self.tid not in self.threads:
+                continue
+
+            # 2. Thread prefix filter
+            if self.thread_prefixes is not None and not any(
+                self.tid.startswith(p) for p in self.thread_prefixes
+            ):
+                continue
+
+            # 3. Timestamp age filter
+            if self.cutoff is not None:
+                self.row = self.conn.execute(
+                    "SELECT type, checkpoint FROM checkpoints WHERE thread_id = ? ORDER BY checkpoint_id DESC LIMIT 1",
+                    (self.tid,),
+                ).fetchone()
+                if self.row:
+                    self.ts = _extract_checkpoint_timestamp(
+                        self.saver, self.row[0], self.row[1]
+                    )
+                    if self.ts is not None and self.ts >= self.cutoff:
+                        # Thread is newer than cutoff; skip
+                        continue
+
+            # If no filters were specified at all, only include if keep_last_n is set
+            if (
+                self.threads is None
+                and self.thread_prefixes is None
+                and self.cutoff is None
+                and self.keep_last_n is None
+            ):
+                continue
+
+            self.candidate_threads.append(self.tid)
+
+    def _report_dry_run(self) -> PruneResult | None:
+        """Report what would be deleted without modifying the database."""
+        if self.dry_run:
+            # Fast dry-run calculation without disk writes or lock contention
+            self.cp_to_delete = 0
+            self.w_to_delete = 0
+
+            if self.keep_last_n is not None and self.keep_last_n > 0:
+                for self.tid in self.candidate_threads:
+                    self.namespaces = [
+                        r[0]
+                        for r in self.conn.execute(
+                            "SELECT DISTINCT checkpoint_ns FROM checkpoints WHERE thread_id = ?",
+                            (self.tid,),
+                        ).fetchall()
+                    ]
+                    self.thread_modified = False
+                    for self.ns in self.namespaces:
+                        self.cids = [
+                            r[0]
+                            for r in self.conn.execute(
+                                "SELECT checkpoint_id FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? ORDER BY checkpoint_id DESC",
+                                (self.tid, self.ns),
+                            ).fetchall()
+                        ]
+                        if len(self.cids) > self.keep_last_n:
+                            self.to_delete = self.cids[self.keep_last_n :]
+                            self.cp_to_delete += len(self.to_delete)
+                            self.placeholders = ",".join(["?"] * len(self.to_delete))
+                            self.w_count = self.conn.execute(
+                                f"SELECT COUNT(*) FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id IN ({self.placeholders})",
+                                [self.tid, self.ns, *self.to_delete],
+                            ).fetchone()[0]
+                            self.w_to_delete += self.w_count
+                            self.thread_modified = True
+                    if self.thread_modified:
+                        self.threads_affected.append(self.tid)
+            else:
+                for self.tid in self.candidate_threads:
+                    self.c_count = self.conn.execute(
+                        "SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?",
+                        (self.tid,),
+                    ).fetchone()[0]
+                    self.w_count = self.conn.execute(
+                        "SELECT COUNT(*) FROM writes WHERE thread_id = ?",
+                        (self.tid,),
+                    ).fetchone()[0]
+                    self.cp_to_delete += self.c_count
+                    self.w_to_delete += self.w_count
+                    if self.c_count > 0 or self.w_count > 0:
+                        self.threads_affected.append(self.tid)
+
+            if self.clean_orphan_writes:
+                self.orphan_w = self.conn.execute(
+                    """
+                    SELECT COUNT(*) FROM writes
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM checkpoints c
+                        WHERE c.thread_id = writes.thread_id
+                          AND c.checkpoint_ns = writes.checkpoint_ns
+                          AND c.checkpoint_id = writes.checkpoint_id
+                    )
+                    """
+                ).fetchone()[0]
+                self.w_to_delete += self.orphan_w
+
+            self.conn.close()
+            return PruneResult(
+                total_checkpoints_before=self.total_cp_before,
+                total_writes_before=self.total_w_before,
+                total_checkpoints_after=max(
+                    0, self.total_cp_before - self.cp_to_delete
+                ),
+                total_writes_after=max(0, self.total_w_before - self.w_to_delete),
+                checkpoints_deleted=self.cp_to_delete,
+                writes_deleted=self.w_to_delete,
+                threads_affected=self.threads_affected,
+                size_before_bytes=self.size_before,
+                size_after_bytes=self.size_before,
+                vacuumed=False,
+                dry_run=True,
+            )
+        return None
+
+    def _delete_checkpoints(self) -> None:
+        """Delete old checkpoints and orphan writes."""
+        self.conn.execute("PRAGMA synchronous = OFF")
+
+        if self.keep_last_n is not None and self.keep_last_n > 0:
+            for self.tid in self.candidate_threads:
+                self.namespaces = [
+                    r[0]
+                    for r in self.conn.execute(
+                        "SELECT DISTINCT checkpoint_ns FROM checkpoints WHERE thread_id = ?",
+                        (self.tid,),
+                    ).fetchall()
+                ]
+                self.thread_modified = False
+                for self.ns in self.namespaces:
+                    self.cids = [
+                        r[0]
+                        for r in self.conn.execute(
+                            "SELECT checkpoint_id FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? ORDER BY checkpoint_id DESC",
+                            (self.tid, self.ns),
+                        ).fetchall()
+                    ]
+                    if len(self.cids) > self.keep_last_n:
+                        self.to_delete = self.cids[self.keep_last_n :]
+                        self.delete_params = [
+                            (self.tid, self.ns, cid) for cid in self.to_delete
+                        ]
+                        self.conn.executemany(
+                            "DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?",
+                            self.delete_params,
+                        )
+                        self.conn.executemany(
+                            "DELETE FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?",
+                            self.delete_params,
+                        )
+                        self.thread_modified = True
+                if self.thread_modified:
+                    self.threads_affected.append(self.tid)
+        else:
+            # Complete deletion of candidate threads
+            for self.tid in self.candidate_threads:
+                self.conn.execute("DELETE FROM writes WHERE thread_id = ?", (self.tid,))
+                self.conn.execute(
+                    "DELETE FROM checkpoints WHERE thread_id = ?", (self.tid,)
+                )
+                self.threads_affected.append(self.tid)
+
+        if self.clean_orphan_writes:
+            self.conn.execute(
+                """
+                DELETE FROM writes
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM checkpoints c
+                    WHERE c.thread_id = writes.thread_id
+                      AND c.checkpoint_ns = writes.checkpoint_ns
+                      AND c.checkpoint_id = writes.checkpoint_id
+                )
+                """
+            )
+
+    def _count_after_and_vacuum(self) -> None:
+        """Count the remaining rows and optionally vacuum."""
+        self.total_cp_after = self.conn.execute(
+            "SELECT COUNT(*) FROM checkpoints"
+        ).fetchone()[0]
+        self.total_w_after = self.conn.execute(
+            "SELECT COUNT(*) FROM writes"
+        ).fetchone()[0]
+
+        self.cp_deleted = self.total_cp_before - self.total_cp_after
+        self.w_deleted = self.total_w_before - self.total_w_after
+
+        self.vacuumed = False
+        if self.vacuum:
+            self.conn.isolation_level = None
+            self.conn.execute("VACUUM")
+            self.vacuumed = True
+
+
 def prune_sqlite_checkpoints(
     db_path: str | Path = "data/checkpoints.sqlite",
     *,
@@ -131,262 +467,14 @@ def prune_sqlite_checkpoints(
         dry_run: If True, simulate the operation without committing deletions or running VACUUM.
         now: Optional current time for testing cutoff calculations.
     """
-    path = Path(db_path)
-    if not path.is_file():
-        return PruneResult(
-            total_checkpoints_before=0,
-            total_writes_before=0,
-            total_checkpoints_after=0,
-            total_writes_after=0,
-            checkpoints_deleted=0,
-            writes_deleted=0,
-            threads_affected=[],
-            size_before_bytes=0,
-            size_after_bytes=0,
-            vacuumed=False,
-            dry_run=dry_run,
-        )
-
-    size_before = path.stat().st_size
-    conn = sqlite3.connect(str(path))
-    try:
-        # Verify required tables exist
-        table_rows = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('checkpoints', 'writes')"
-        ).fetchall()
-        existing_tables = {r[0] for r in table_rows}
-        if "checkpoints" not in existing_tables or "writes" not in existing_tables:
-            conn.close()
-            return PruneResult(
-                total_checkpoints_before=0,
-                total_writes_before=0,
-                total_checkpoints_after=0,
-                total_writes_after=0,
-                checkpoints_deleted=0,
-                writes_deleted=0,
-                threads_affected=[],
-                size_before_bytes=size_before,
-                size_after_bytes=size_before,
-                vacuumed=False,
-                dry_run=dry_run,
-            )
-
-        total_cp_before = conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0]
-        total_w_before = conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0]
-
-        saver = SqliteSaver(conn, serde=PickleCheckpointSerializer())
-        all_threads = [
-            r[0]
-            for r in conn.execute(
-                "SELECT DISTINCT thread_id FROM checkpoints"
-            ).fetchall()
-        ]
-
-        cutoff = None
-        if older_than_days is not None:
-            reference_time = now if now is not None else datetime.now(timezone.utc)
-            cutoff = reference_time - timedelta(days=older_than_days)
-
-        # Identify candidate threads
-        candidate_threads: list[str] = []
-        for tid in all_threads:
-            # 1. Explicit threads filter
-            if threads is not None and tid not in threads:
-                continue
-
-            # 2. Thread prefix filter
-            if thread_prefixes is not None and not any(
-                tid.startswith(p) for p in thread_prefixes
-            ):
-                continue
-
-            # 3. Timestamp age filter
-            if cutoff is not None:
-                row = conn.execute(
-                    "SELECT type, checkpoint FROM checkpoints WHERE thread_id = ? ORDER BY checkpoint_id DESC LIMIT 1",
-                    (tid,),
-                ).fetchone()
-                if row:
-                    ts = _extract_checkpoint_timestamp(saver, row[0], row[1])
-                    if ts is not None and ts >= cutoff:
-                        # Thread is newer than cutoff; skip
-                        continue
-
-            # If no filters were specified at all, only include if keep_last_n is set
-            if (
-                threads is None
-                and thread_prefixes is None
-                and cutoff is None
-                and keep_last_n is None
-            ):
-                continue
-
-            candidate_threads.append(tid)
-
-        threads_affected: list[str] = []
-
-        if dry_run:
-            # Fast dry-run calculation without disk writes or lock contention
-            cp_to_delete = 0
-            w_to_delete = 0
-
-            if keep_last_n is not None and keep_last_n > 0:
-                for tid in candidate_threads:
-                    namespaces = [
-                        r[0]
-                        for r in conn.execute(
-                            "SELECT DISTINCT checkpoint_ns FROM checkpoints WHERE thread_id = ?",
-                            (tid,),
-                        ).fetchall()
-                    ]
-                    thread_modified = False
-                    for ns in namespaces:
-                        cids = [
-                            r[0]
-                            for r in conn.execute(
-                                "SELECT checkpoint_id FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? ORDER BY checkpoint_id DESC",
-                                (tid, ns),
-                            ).fetchall()
-                        ]
-                        if len(cids) > keep_last_n:
-                            to_delete = cids[keep_last_n:]
-                            cp_to_delete += len(to_delete)
-                            placeholders = ",".join(["?"] * len(to_delete))
-                            w_count = conn.execute(
-                                f"SELECT COUNT(*) FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id IN ({placeholders})",
-                                [tid, ns, *to_delete],
-                            ).fetchone()[0]
-                            w_to_delete += w_count
-                            thread_modified = True
-                    if thread_modified:
-                        threads_affected.append(tid)
-            else:
-                for tid in candidate_threads:
-                    c_count = conn.execute(
-                        "SELECT COUNT(*) FROM checkpoints WHERE thread_id = ?", (tid,)
-                    ).fetchone()[0]
-                    w_count = conn.execute(
-                        "SELECT COUNT(*) FROM writes WHERE thread_id = ?", (tid,)
-                    ).fetchone()[0]
-                    cp_to_delete += c_count
-                    w_to_delete += w_count
-                    if c_count > 0 or w_count > 0:
-                        threads_affected.append(tid)
-
-            if clean_orphan_writes:
-                orphan_w = conn.execute(
-                    """
-                    SELECT COUNT(*) FROM writes
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM checkpoints c
-                        WHERE c.thread_id = writes.thread_id
-                          AND c.checkpoint_ns = writes.checkpoint_ns
-                          AND c.checkpoint_id = writes.checkpoint_id
-                    )
-                    """
-                ).fetchone()[0]
-                w_to_delete += orphan_w
-
-            conn.close()
-            return PruneResult(
-                total_checkpoints_before=total_cp_before,
-                total_writes_before=total_w_before,
-                total_checkpoints_after=max(0, total_cp_before - cp_to_delete),
-                total_writes_after=max(0, total_w_before - w_to_delete),
-                checkpoints_deleted=cp_to_delete,
-                writes_deleted=w_to_delete,
-                threads_affected=threads_affected,
-                size_before_bytes=size_before,
-                size_after_bytes=size_before,
-                vacuumed=False,
-                dry_run=True,
-            )
-
-        # Non-dry-run: optimize SQLite performance for bulk deletion
-        conn.execute("PRAGMA synchronous = OFF")
-
-        if keep_last_n is not None and keep_last_n > 0:
-            for tid in candidate_threads:
-                namespaces = [
-                    r[0]
-                    for r in conn.execute(
-                        "SELECT DISTINCT checkpoint_ns FROM checkpoints WHERE thread_id = ?",
-                        (tid,),
-                    ).fetchall()
-                ]
-                thread_modified = False
-                for ns in namespaces:
-                    cids = [
-                        r[0]
-                        for r in conn.execute(
-                            "SELECT checkpoint_id FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? ORDER BY checkpoint_id DESC",
-                            (tid, ns),
-                        ).fetchall()
-                    ]
-                    if len(cids) > keep_last_n:
-                        to_delete = cids[keep_last_n:]
-                        delete_params = [(tid, ns, cid) for cid in to_delete]
-                        conn.executemany(
-                            "DELETE FROM writes WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?",
-                            delete_params,
-                        )
-                        conn.executemany(
-                            "DELETE FROM checkpoints WHERE thread_id = ? AND checkpoint_ns = ? AND checkpoint_id = ?",
-                            delete_params,
-                        )
-                        thread_modified = True
-                if thread_modified:
-                    threads_affected.append(tid)
-        else:
-            # Complete deletion of candidate threads
-            for tid in candidate_threads:
-                conn.execute("DELETE FROM writes WHERE thread_id = ?", (tid,))
-                conn.execute("DELETE FROM checkpoints WHERE thread_id = ?", (tid,))
-                threads_affected.append(tid)
-
-        if clean_orphan_writes:
-            conn.execute(
-                """
-                DELETE FROM writes
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM checkpoints c
-                    WHERE c.thread_id = writes.thread_id
-                      AND c.checkpoint_ns = writes.checkpoint_ns
-                      AND c.checkpoint_id = writes.checkpoint_id
-                )
-                """
-            )
-
-        conn.commit()
-
-        total_cp_after = conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0]
-        total_w_after = conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0]
-
-        cp_deleted = total_cp_before - total_cp_after
-        w_deleted = total_w_before - total_w_after
-
-        vacuumed = False
-        if vacuum:
-            conn.isolation_level = None
-            conn.execute("VACUUM")
-            vacuumed = True
-
-        conn.close()
-        size_after = path.stat().st_size
-
-        return PruneResult(
-            total_checkpoints_before=total_cp_before,
-            total_writes_before=total_w_before,
-            total_checkpoints_after=total_cp_after,
-            total_writes_after=total_w_after,
-            checkpoints_deleted=cp_deleted,
-            writes_deleted=w_deleted,
-            threads_affected=threads_affected,
-            size_before_bytes=size_before,
-            size_after_bytes=size_after,
-            vacuumed=vacuumed,
-            dry_run=False,
-        )
-    except Exception:
-        conn.close()
-        raise
+    return _CheckpointPrune(
+        db_path=db_path,
+        older_than_days=older_than_days,
+        keep_last_n=keep_last_n,
+        thread_prefixes=thread_prefixes,
+        threads=threads,
+        clean_orphan_writes=clean_orphan_writes,
+        vacuum=vacuum,
+        dry_run=dry_run,
+        now=now,
+    ).run()
