@@ -22,6 +22,172 @@ from brain_research.domain.transformations import SubUniverseStabilizer
 logger = logging.getLogger(__name__)
 
 
+def _has_self_correlation_failure(response_json: dict[str, Any]) -> bool:
+    """Whether the platform checks report a failed SELF_CORRELATION check."""
+    is_checks = response_json.get("is", {}).get("checks", [])
+    if not isinstance(is_checks, list):
+        is_checks = []
+    checks = response_json.get("checks", [])
+    if not isinstance(checks, list):
+        checks = []
+    all_checks = is_checks + checks
+    for c in all_checks:
+        if isinstance(c, dict):
+            c_name = c.get("name") or c.get("check")
+            c_res = c.get("result") or c.get("status")
+            if c_name == "SELF_CORRELATION" and c_res in ("FAIL", "FAILED"):
+                return True
+    return False
+
+
+def _parse_correlation_record(
+    rec: Any, candidate_id: str | None
+) -> CorrelationRecord | None:
+    """Parse a dict or array-shaped correlation record."""
+    if isinstance(rec, dict):
+        target_id = (
+            rec.get("id")
+            or rec.get("target_alpha_id")
+            or rec.get("alpha_id")
+            or rec.get("alphaId")
+            or "UNKNOWN"
+        )
+        c_val = (
+            rec.get("correlation") if "correlation" in rec else rec.get("value", 0.0)
+        )
+        corr_val = float(c_val) if c_val is not None else 0.0
+        sharpe = (
+            float(rec["sharpe"])
+            if "sharpe" in rec and rec["sharpe"] is not None
+            else None
+        )
+        fitness = (
+            float(rec["fitness"])
+            if "fitness" in rec and rec["fitness"] is not None
+            else None
+        )
+        return CorrelationRecord(
+            target_alpha_id=str(target_id),
+            correlation=corr_val,
+            sharpe=sharpe,
+            fitness=fitness,
+            candidate_id=candidate_id,
+        )
+    elif isinstance(rec, (list, tuple)) and len(rec) >= 6:
+        target_id = str(rec[0])
+        c_val = rec[5]
+        corr_val = float(c_val) if c_val is not None else 0.0
+        sharpe = float(rec[6]) if len(rec) > 6 and rec[6] is not None else None
+        fitness = float(rec[7]) if len(rec) > 7 and rec[7] is not None else None
+        return CorrelationRecord(
+            target_alpha_id=target_id,
+            correlation=corr_val,
+            sharpe=sharpe,
+            fitness=fitness,
+            candidate_id=candidate_id,
+        )
+    return None
+
+
+def _collect_correlation_records(
+    response_json: dict[str, Any], candidate_id: str | None
+) -> list[CorrelationRecord]:
+    """Gather correlated-alpha records from every response shape the platform uses."""
+    correlated_records: list[CorrelationRecord] = []
+    self_corr_data = (
+        response_json.get("selfCorrelated")
+        or response_json.get("self_correlated")
+        or (response_json.get("is", {}) or {}).get("selfCorrelated")
+        or (response_json.get("is", {}) or {}).get("self_correlated")
+        or {}
+    )
+
+    if isinstance(self_corr_data, dict):
+        records = self_corr_data.get("records") or self_corr_data.get("record_list")
+        if isinstance(records, list):
+            for rec in records:
+                parsed = _parse_correlation_record(rec, candidate_id)
+                if parsed is not None:
+                    correlated_records.append(parsed)
+        elif isinstance(records, dict):
+            for target_id, c_val in records.items():
+                correlated_records.append(
+                    CorrelationRecord(
+                        target_alpha_id=str(target_id),
+                        correlation=float(c_val) if c_val is not None else 0.0,
+                    )
+                )
+        else:
+            for target_id, c_val in self_corr_data.items():
+                if target_id not in ("records", "record_list") and isinstance(
+                    c_val, (int, float)
+                ):
+                    correlated_records.append(
+                        CorrelationRecord(
+                            target_alpha_id=str(target_id),
+                            correlation=float(c_val),
+                        )
+                    )
+    elif isinstance(self_corr_data, list):
+        for rec in self_corr_data:
+            parsed = _parse_correlation_record(rec, candidate_id)
+            if parsed is not None:
+                correlated_records.append(parsed)
+
+    if (
+        not correlated_records
+        and "records" in response_json
+        and isinstance(response_json["records"], list)
+    ):
+        for rec in response_json["records"]:
+            parsed = _parse_correlation_record(rec, candidate_id)
+            if parsed is not None:
+                correlated_records.append(parsed)
+    return correlated_records
+
+
+def _detect_toxic_components(expression: str) -> tuple[list[str], list[str]]:
+    """Denominators and operators in the expression that correlate with self-correlation failures."""
+    toxic_denominators: list[str] = []
+    toxic_operators: list[str] = []
+
+    if expression:
+        expr_lower = expression.lower()
+        # Match the standalone field token only; capex and working_capital are distinct fields.
+        if re.search(r"(?:/|divide\s*\()[^\n]*\bcap\b", expr_lower) and (
+            re.search(r"/\s*cap\b", expr_lower)
+            or re.search(r"divide\s*\([^,]+,\s*cap\s*\)", expr_lower)
+        ):
+            toxic_denominators.append("cap")
+
+        if "divide(" in expr_lower:
+            for marker in re.finditer(r"\bdivide\s*\(", expr_lower):
+                depth = 1
+                comma = None
+                i = marker.end()
+                while i < len(expr_lower) and depth:
+                    if expr_lower[i] == "(":
+                        depth += 1
+                    elif expr_lower[i] == ")":
+                        depth -= 1
+                    elif expr_lower[i] == "," and depth == 1 and comma is None:
+                        comma = i
+                    i += 1
+                if comma is not None:
+                    denominator = expr_lower[comma + 1 : i - 1].strip()
+                    if re.search(r"\bcap\b", denominator):
+                        toxic_denominators.append("cap")
+                        break
+            if not toxic_denominators and re.search(r"/\s*cap\b", expr_lower):
+                toxic_denominators.append("cap")
+
+        # Multiplication is not intrinsically toxic; retain it as evidence only when
+        # the server supplied a correlation failure, without labelling the operator toxic.
+        if "multiply(" in expr_lower or "*" in expr_lower:
+            toxic_operators.append("multiply")
+    return toxic_denominators, toxic_operators
+
+
 class CorrelationFeedbackParser:
     @staticmethod
     def parse_submit_response(
@@ -37,22 +203,7 @@ class CorrelationFeedbackParser:
         Supports dict records as well as array-of-arrays response formats:
         e.g., [["P07K2WdL", null, "EQUITY", "USA", "TOP3000", 0.743, 1.92, ...]]
         """
-        has_self_corr_failure = False
-        is_checks = response_json.get("is", {}).get("checks", [])
-        if not isinstance(is_checks, list):
-            is_checks = []
-        checks = response_json.get("checks", [])
-        if not isinstance(checks, list):
-            checks = []
-        all_checks = is_checks + checks
-        for c in all_checks:
-            if isinstance(c, dict):
-                c_name = c.get("name") or c.get("check")
-                c_res = c.get("result") or c.get("status")
-                if c_name == "SELF_CORRELATION" and c_res in ("FAIL", "FAILED"):
-                    has_self_corr_failure = True
-                    break
-
+        has_self_corr_failure = _has_self_correlation_failure(response_json)
         if (
             status_code != 403
             and not has_self_corr_failure
@@ -60,147 +211,14 @@ class CorrelationFeedbackParser:
         ):
             return None
 
-        correlated_records: list[CorrelationRecord] = []
-        self_corr_data = (
-            response_json.get("selfCorrelated")
-            or response_json.get("self_correlated")
-            or (response_json.get("is", {}) or {}).get("selfCorrelated")
-            or (response_json.get("is", {}) or {}).get("self_correlated")
-            or {}
-        )
-
-        def _parse_record(rec: Any) -> CorrelationRecord | None:
-            if isinstance(rec, dict):
-                target_id = (
-                    rec.get("id")
-                    or rec.get("target_alpha_id")
-                    or rec.get("alpha_id")
-                    or rec.get("alphaId")
-                    or "UNKNOWN"
-                )
-                c_val = (
-                    rec.get("correlation")
-                    if "correlation" in rec
-                    else rec.get("value", 0.0)
-                )
-                corr_val = float(c_val) if c_val is not None else 0.0
-                sharpe = (
-                    float(rec["sharpe"])
-                    if "sharpe" in rec and rec["sharpe"] is not None
-                    else None
-                )
-                fitness = (
-                    float(rec["fitness"])
-                    if "fitness" in rec and rec["fitness"] is not None
-                    else None
-                )
-                return CorrelationRecord(
-                    target_alpha_id=str(target_id),
-                    correlation=corr_val,
-                    sharpe=sharpe,
-                    fitness=fitness,
-                    candidate_id=candidate_id,
-                )
-            elif isinstance(rec, (list, tuple)) and len(rec) >= 6:
-                target_id = str(rec[0])
-                c_val = rec[5]
-                corr_val = float(c_val) if c_val is not None else 0.0
-                sharpe = float(rec[6]) if len(rec) > 6 and rec[6] is not None else None
-                fitness = float(rec[7]) if len(rec) > 7 and rec[7] is not None else None
-                return CorrelationRecord(
-                    target_alpha_id=target_id,
-                    correlation=corr_val,
-                    sharpe=sharpe,
-                    fitness=fitness,
-                    candidate_id=candidate_id,
-                )
-            return None
-
-        if isinstance(self_corr_data, dict):
-            records = self_corr_data.get("records") or self_corr_data.get("record_list")
-            if isinstance(records, list):
-                for rec in records:
-                    parsed = _parse_record(rec)
-                    if parsed is not None:
-                        correlated_records.append(parsed)
-            elif isinstance(records, dict):
-                for target_id, c_val in records.items():
-                    correlated_records.append(
-                        CorrelationRecord(
-                            target_alpha_id=str(target_id),
-                            correlation=float(c_val) if c_val is not None else 0.0,
-                        )
-                    )
-            else:
-                for target_id, c_val in self_corr_data.items():
-                    if target_id not in ("records", "record_list") and isinstance(
-                        c_val, (int, float)
-                    ):
-                        correlated_records.append(
-                            CorrelationRecord(
-                                target_alpha_id=str(target_id),
-                                correlation=float(c_val),
-                            )
-                        )
-        elif isinstance(self_corr_data, list):
-            for rec in self_corr_data:
-                parsed = _parse_record(rec)
-                if parsed is not None:
-                    correlated_records.append(parsed)
-
-        if (
-            not correlated_records
-            and "records" in response_json
-            and isinstance(response_json["records"], list)
-        ):
-            for rec in response_json["records"]:
-                parsed = _parse_record(rec)
-                if parsed is not None:
-                    correlated_records.append(parsed)
-
+        correlated_records = _collect_correlation_records(response_json, candidate_id)
         max_corr = max((rec.correlation for rec in correlated_records), default=0.0)
         if "max_correlation" in response_json and isinstance(
             response_json["max_correlation"], (int, float)
         ):
             max_corr = max(max_corr, float(response_json["max_correlation"]))
 
-        toxic_denominators: list[str] = []
-        toxic_operators: list[str] = []
-
-        if expression:
-            expr_lower = expression.lower()
-            # Match the standalone field token only; capex and working_capital are distinct fields.
-            if re.search(r"(?:/|divide\s*\()[^\n]*\bcap\b", expr_lower) and (
-                re.search(r"/\s*cap\b", expr_lower)
-                or re.search(r"divide\s*\([^,]+,\s*cap\s*\)", expr_lower)
-            ):
-                toxic_denominators.append("cap")
-
-            if "divide(" in expr_lower:
-                for marker in re.finditer(r"\bdivide\s*\(", expr_lower):
-                    depth = 1
-                    comma = None
-                    i = marker.end()
-                    while i < len(expr_lower) and depth:
-                        if expr_lower[i] == "(":
-                            depth += 1
-                        elif expr_lower[i] == ")":
-                            depth -= 1
-                        elif expr_lower[i] == "," and depth == 1 and comma is None:
-                            comma = i
-                        i += 1
-                    if comma is not None:
-                        denominator = expr_lower[comma + 1 : i - 1].strip()
-                        if re.search(r"\bcap\b", denominator):
-                            toxic_denominators.append("cap")
-                            break
-                if not toxic_denominators and re.search(r"/\s*cap\b", expr_lower):
-                    toxic_denominators.append("cap")
-
-            # Multiplication is not intrinsically toxic; retain it as evidence only when
-            # the server supplied a correlation failure, without labelling the operator toxic.
-            if "multiply(" in expr_lower or "*" in expr_lower:
-                toxic_operators.append("multiply")
+        toxic_denominators, toxic_operators = _detect_toxic_components(expression)
 
         corr_ids = [r.target_alpha_id for r in correlated_records if r.target_alpha_id]
         return CorrelationFeedback(
