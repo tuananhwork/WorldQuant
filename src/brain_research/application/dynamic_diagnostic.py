@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.models import (
     DiagnosticCategory,
     DiagnosticCue,
@@ -16,6 +15,7 @@ from brain_research.domain.models import (
     DiagnosticSeverity,
     OperatorFamilyRecommendation,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 
 def _safe_float(val: Any) -> float | None:

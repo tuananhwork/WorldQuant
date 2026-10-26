@@ -1478,10 +1478,13 @@ def _extract_failed_checks_and_cues(
     rejection_reasons = rejection_reasons or []
     failed_checks_raw = failed_checks_raw or []
 
+    from brain_research.domain.policy_thresholds import resolve_policy_thresholds
+
+    thresholds = resolve_policy_thresholds()
     metric_lookup = {
-        "SHARPE": ("is_sharpe", 1.25),
-        "FITNESS": ("is_fitness", 1.0),
-        "TURNOVER": ("is_turnover", 0.70),
+        "SHARPE": ("is_sharpe", thresholds.min_sharpe),
+        "FITNESS": ("is_fitness", thresholds.min_fitness),
+        "TURNOVER": ("is_turnover", thresholds.max_turnover),
         "DRAWDOWN": ("is_drawdown", 0.25),
         "MARGIN": ("is_margin", 0.0005),
         "CONCENTRATED_WEIGHT": ("max_weight", 0.10),
@@ -1571,7 +1574,10 @@ def _extract_failed_checks_and_cues(
                 diag_parts.append(
                     f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
                 )
-                if isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
+                if (
+                    isinstance(obs_to, (int, float))
+                    and obs_to <= FITNESS_TURNOVER_FLOOR
+                ):
                     diag_parts.append(
                         f"Moreover, observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Reassess the signal direction implied by the hypothesis and the directional return conviction."
                     )
@@ -1589,7 +1595,7 @@ def _extract_failed_checks_and_cues(
                 )
                 if (
                     isinstance(obs_sh, (int, float))
-                    and obs_sh >= 1.25
+                    and obs_sh >= thresholds.min_sharpe
                     and isinstance(obs_ret, (int, float))
                     and obs_ret > 0.0
                     and isinstance(obs_to, (int, float))
@@ -1698,7 +1704,10 @@ def _extract_failed_checks_and_cues(
                 diag_parts.append(
                     f"Observed Sharpe ({obs_sh:.2f}) is non-positive{to_info}; Fitness cannot be positive when Sharpe is negative or zero."
                 )
-                if isinstance(obs_to, (int, float)) and obs_to <= FITNESS_TURNOVER_FLOOR:
+                if (
+                    isinstance(obs_to, (int, float))
+                    and obs_to <= FITNESS_TURNOVER_FLOOR
+                ):
                     diag_parts.append(
                         f"Moreover, observed Turnover is already below the {FITNESS_TURNOVER_FLOOR:.1%} ({FITNESS_TURNOVER_FLOOR:g}) denominator floor, so further turnover reduction yields zero marginal Fitness benefit. Reassess the signal direction implied by the hypothesis and the directional return conviction."
                     )
@@ -1716,7 +1725,7 @@ def _extract_failed_checks_and_cues(
                 )
                 if (
                     isinstance(obs_sh, (int, float))
-                    and obs_sh >= 1.25
+                    and obs_sh >= thresholds.min_sharpe
                     and isinstance(obs_ret, (int, float))
                     and obs_ret > 0.0
                     and isinstance(obs_to, (int, float))

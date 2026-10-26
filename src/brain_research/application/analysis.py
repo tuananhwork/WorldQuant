@@ -16,7 +16,6 @@ from pydantic import Field
 
 from brain_research.application.experiment_controller import ExperimentController
 from brain_research.application.planner import detect_stagnation as detect_stagnation
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.evaluation import (
     ComponentAttribution,
     DiagnosticReport,
@@ -31,6 +30,7 @@ from brain_research.domain.models import (
     SubUniverseRiskSummary,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
     classify_component_role,
     decompose_signal_components,

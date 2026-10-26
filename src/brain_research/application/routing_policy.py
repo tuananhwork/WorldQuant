@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.graph.state import GraphStateModel
 
 OptimizerRoute = Literal["PASSED", "NEAR_PASS"]

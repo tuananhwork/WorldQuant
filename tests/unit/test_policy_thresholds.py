@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
+import pytest
+
 from brain_research.config import Settings
 from brain_research.domain.evaluation import EvaluationPolicy
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 
 def test_policy_values_take_precedence_over_settings() -> None:
@@ -34,3 +36,17 @@ def test_none_settings_value_uses_settings_field_default() -> None:
     settings = Settings(evaluation_min_sharpe=None)
     expected = Settings.model_fields["evaluation_min_sharpe"].get_default()
     assert resolve_policy_thresholds(None, settings).min_sharpe == expected
+
+
+def test_default_resolution_tracks_environment_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    default = Settings.model_fields["evaluation_min_sharpe"].get_default()
+    monkeypatch.delenv("EVALUATION_MIN_SHARPE", raising=False)
+    assert resolve_policy_thresholds().min_sharpe == default
+
+    monkeypatch.setenv("EVALUATION_MIN_SHARPE", "1.7")
+    assert resolve_policy_thresholds().min_sharpe == 1.7
+
+    monkeypatch.delenv("EVALUATION_MIN_SHARPE")
+    assert resolve_policy_thresholds().min_sharpe == default

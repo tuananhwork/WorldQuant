@@ -14,7 +14,6 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.application.exploration import select_cost_aware_candidates
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import (
@@ -43,6 +42,7 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 
 def detect_stagnation(

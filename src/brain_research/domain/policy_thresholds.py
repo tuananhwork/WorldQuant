@@ -8,10 +8,21 @@ then the ``Settings`` value, then the ``Settings`` field default.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from brain_research.config import Settings, load_settings
+
+_THRESHOLD_ENV_NAMES = (
+    "EVALUATION_MIN_SHARPE",
+    "EVALUATION_MIN_FITNESS",
+    "EVALUATION_MAX_TURNOVER",
+    "EVALUATION_MIN_TURNOVER",
+)
+_DOTENV = Path(".env")
+_cached_defaults: tuple[tuple[object, ...], PolicyThresholds] | None = None
 
 
 @dataclass(frozen=True)
@@ -36,7 +47,26 @@ def resolve_policy_thresholds(
     policy: Any | None = None, settings: Any | None = None
 ) -> PolicyThresholds:
     """Resolve Sharpe/Fitness/Turnover thresholds for ``policy`` against ``settings``."""
+    if settings is None and policy is None:
+        return _default_thresholds()
     active_settings = settings if settings is not None else load_settings()
+    return _build(policy, active_settings)
+
+
+def _default_thresholds() -> PolicyThresholds:
+    """Settings-only thresholds, cached because Settings() parsing is too slow for hot paths."""
+    global _cached_defaults
+    try:
+        dotenv_mtime = _DOTENV.stat().st_mtime_ns
+    except OSError:
+        dotenv_mtime = None
+    key = (*(os.environ.get(name) for name in _THRESHOLD_ENV_NAMES), dotenv_mtime)
+    if _cached_defaults is None or _cached_defaults[0] != key:
+        _cached_defaults = (key, _build(None, load_settings()))
+    return _cached_defaults[1]
+
+
+def _build(policy: Any | None, active_settings: Any) -> PolicyThresholds:
     return PolicyThresholds(
         min_sharpe=_pick(
             policy, active_settings, "min_sharpe", "evaluation_min_sharpe"

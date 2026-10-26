@@ -12,7 +12,6 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.manager import (
     FactorCartography,
     HypothesisScoreCard,
@@ -30,6 +29,7 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.robustness import RobustnessReport, RobustnessStatus
 

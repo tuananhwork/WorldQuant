@@ -12,7 +12,6 @@ from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     FieldIntentMapper,
 )
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import (
     BrainCatalog,
     ExpressionCompiler,
@@ -28,6 +27,7 @@ from brain_research.domain.models import (
     PipelineV2Mode,
     ResearchPacket,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
     is_noop_simulation_request,
 )

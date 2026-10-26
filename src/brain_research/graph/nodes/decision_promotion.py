@@ -20,7 +20,6 @@ from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
     calculate_composite_fitness_score,
 )
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
@@ -54,6 +53,7 @@ from brain_research.domain.models import (
     SubmissionStatus,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,

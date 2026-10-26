@@ -24,6 +24,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 from brain_research.domain.models import StrictModel
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 
 class FitnessBottleneckType(StrEnum):
@@ -44,8 +45,8 @@ class MathematicalDiagnosticContext(StrictModel):
     fitness: float
     turnover: float
     returns: float
-    target_fitness: float = 1.0
-    target_sharpe: float = 1.25
+    target_fitness: float
+    target_sharpe: float
     required_returns: float
     return_deficit: float
     max_tolerable_turnover: float
@@ -60,8 +61,8 @@ def compute_fitness_mathematical_diagnostic(
     turnover: float,
     returns: float,
     *,
-    target_fitness: float = 1.0,
-    target_sharpe: float = 1.25,
+    target_fitness: float | None = None,
+    target_sharpe: float | None = None,
 ) -> MathematicalDiagnosticContext:
     """Compute analytical target requirements for WorldQuant Brain Fitness mechanics (ADR-216).
 
@@ -74,6 +75,11 @@ def compute_fitness_mathematical_diagnostic(
     Solving for maximum tolerable Turnover:
         TO_max = (Sharpe^2 * max(|Returns|, 0.001)) / Target_Fitness^2
     """
+    thresholds = resolve_policy_thresholds()
+    target_fitness = (
+        thresholds.min_fitness if target_fitness is None else target_fitness
+    )
+    target_sharpe = thresholds.min_sharpe if target_sharpe is None else target_sharpe
     safe_sharpe = max(float(sharpe), 0.01)
     safe_to = max(float(turnover), 0.001)
     effective_to = max(safe_to, 0.125)

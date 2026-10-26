@@ -17,7 +17,6 @@ from brain_research.application.dynamic_diagnostic import (
 from brain_research.application.generation import (
     AlphaGenerator,
 )
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import (
     default_catalog,
 )
@@ -36,6 +35,7 @@ from brain_research.domain.models import (
     RunStatus,
     SimulationResult,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
     has_division_operator,
 )

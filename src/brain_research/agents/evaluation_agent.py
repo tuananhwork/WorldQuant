@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from brain_research.application.evaluator import Evaluator
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import EvaluationDecision, SimulationResult
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import SubUniverseStabilizer
 
 

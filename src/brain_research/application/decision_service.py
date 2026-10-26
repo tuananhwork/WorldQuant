@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any, cast
 
 from brain_research.agents.alpha_agent import AlphaAgent
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.base import LLMClientProtocol
 
 if TYPE_CHECKING:

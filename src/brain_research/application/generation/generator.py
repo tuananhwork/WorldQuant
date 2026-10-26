@@ -71,7 +71,6 @@ from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
     normalize_pipeline_mode,
 )
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -85,6 +84,7 @@ from brain_research.domain.models import (
     ExpressionCoverage,
     ResearchPacket,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.generation import (
     AlphaGenerationInput,

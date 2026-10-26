@@ -19,7 +19,6 @@ from brain_research.application.orchestration_guards import (
 from brain_research.application.pipeline_contracts import (
     ExpressionFeasibilityGate,
 )
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import (
     default_catalog,
     resolve_active_catalog,
@@ -36,6 +35,7 @@ from brain_research.domain.models import (
     SimulationRequest,
     SimulationResult,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.graph.nodes.common import (
     _field_intent_map_for_state,
     _with_event,

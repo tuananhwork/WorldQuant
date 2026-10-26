@@ -31,6 +31,7 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 __all__ = [
     "ASTDistanceCalculator",
@@ -1807,6 +1808,7 @@ class LocalPortfolioNoveltyHook:
         )
 
         # Evaluate Policy Outcome
+        policy_min_sharpe = resolve_policy_thresholds().min_sharpe
         has_sufficient_obs = True
         if candidate_returns is not None:
             valid_len = len(
@@ -1842,13 +1844,13 @@ class LocalPortfolioNoveltyHook:
             else:
                 policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
         elif (
-            candidate_sharpe >= 1.25
+            candidate_sharpe >= policy_min_sharpe
             and max_abs_corr <= self.max_portfolio_correlation
             and marginal_gain >= 0.0
         ):
             policy_outcome = PortfolioPolicyOutcome.BOTH_STRONG_AND_DIVERSIFYING
         elif (
-            0.80 <= candidate_sharpe < 1.25
+            0.80 <= candidate_sharpe < policy_min_sharpe
             and max_abs_corr <= 0.30
             and div_ratio >= 0.60
             and marginal_gain >= 0.0

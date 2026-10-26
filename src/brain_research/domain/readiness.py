@@ -18,6 +18,7 @@ from brain_research.domain.models import (
     SimulationResult,
     StrictModel,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.robustness import RobustnessReport
@@ -40,6 +41,11 @@ class CandidateReadinessDecision(StrictModel):
     reasons: list[str] = Field(default_factory=list)
 
 
+# Permissive exploration band, expressed as fractions of the active policy limits.
+_EXPLORATION_SHARPE_RATIO = 0.80
+_EXPLORATION_FITNESS_RATIO = 0.70
+
+
 class CandidateReadinessService:
     """Separate exploratory ranking from policy/evidence certification."""
 
@@ -52,8 +58,14 @@ class CandidateReadinessService:
         sharpe = float(metrics.get("sharpe", 0.0) or 0.0)
         fitness = float(metrics.get("fitness", 0.0) or 0.0)
         turnover = float(metrics.get("turnover", 0.0) or 0.0)
-        return (sharpe >= 1.25 and fitness < 1.00 and turnover <= 0.70) or (
-            sharpe >= 1.00 and fitness >= 0.70
+        limits = resolve_policy_thresholds()
+        return (
+            sharpe >= limits.min_sharpe
+            and fitness < limits.min_fitness
+            and turnover <= limits.max_turnover
+        ) or (
+            sharpe >= _EXPLORATION_SHARPE_RATIO * limits.min_sharpe
+            and fitness >= _EXPLORATION_FITNESS_RATIO * limits.min_fitness
         )
 
     @classmethod

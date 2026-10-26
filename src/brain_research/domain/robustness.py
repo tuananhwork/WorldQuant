@@ -38,6 +38,7 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.portfolio import (
     CapabilityStatus,
     LocalPortfolioNoveltyHook,
@@ -374,7 +375,11 @@ class RobustnessAnalyzer:
         effective_base_sharpe = (
             base_sharpe
             if base_sharpe is not None
-            else (sharpe_values[0] if sharpe_values else 1.25)
+            else (
+                sharpe_values[0]
+                if sharpe_values
+                else resolve_policy_thresholds().min_sharpe
+            )
         )
 
         passed_count = 0
@@ -392,7 +397,8 @@ class RobustnessAnalyzer:
             # by more than max_drop_tolerance (e.g. 30%) from base_sharpe.
             if (
                 not passed
-                and test_type in (
+                and test_type
+                in (
                     RobustnessTestType.PARAMETER_PERTURBATION,
                     RobustnessTestType.DECAY,
                 )
@@ -449,7 +455,9 @@ class RobustnessAnalyzer:
             # Parameter cliff: min sharpe is less than 50% of peak sharpe
             max_s = max(sharpe_values)
             min_s = min(sharpe_values)
-            if max_s >= 1.25 and min_s < (0.50 * max_s):
+            if max_s >= resolve_policy_thresholds().min_sharpe and min_s < (
+                0.50 * max_s
+            ):
                 cliff_detected = True
                 if "PARAMETER_CLIFF_OVERFIT" not in all_failures:
                     all_failures.append("PARAMETER_CLIFF_OVERFIT")

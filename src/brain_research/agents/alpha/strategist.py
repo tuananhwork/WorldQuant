@@ -14,7 +14,6 @@ from brain_research.application.hypothesis_planning import (
     compact_historical_experiments,
 )
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -30,6 +29,7 @@ from brain_research.domain.models import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.strategist import (
     StrategicDecisionType,

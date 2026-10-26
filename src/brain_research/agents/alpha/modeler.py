@@ -13,7 +13,6 @@ from brain_research.agents.alpha.fields import (
 from brain_research.agents.alpha.utils import _is_timeout_error, _safe_candidate_id
 from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     BrainCatalog,
@@ -32,6 +31,7 @@ from brain_research.domain.models import (
     SyntaxRepairResponse,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.transformations import (
     has_unconstrained_divide,
 )

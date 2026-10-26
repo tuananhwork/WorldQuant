@@ -29,6 +29,7 @@ from brain_research.domain.models import (
     StrictModel,
     utc_now,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.predictive import PredictiveEvidence, score_candidate
 
 
@@ -422,23 +423,24 @@ def extract_actionable_lesson(
     ]
     ts_ops = [op for op in catalog_ops if "time" in op.lower() or op.startswith("ts_")]
 
-    if turnover > 0.70 or "TURNOVER" in reasons_upper:
+    limits = resolve_policy_thresholds()
+    if turnover > limits.max_turnover or "TURNOVER" in reasons_upper:
         if smooth_ops:
-            return f"Turnover exceeded 0.70. Fix: Use smoothing ({', '.join(smooth_ops)}) to reduce turnover while preserving signal."
-        return "Turnover exceeded 0.70. Fix: Apply time-series smoothing or extend lookback window to reduce turnover while preserving signal."
+            return f"Turnover exceeded {limits.max_turnover:.2f}. Fix: Use smoothing ({', '.join(smooth_ops)}) to reduce turnover while preserving signal."
+        return f"Turnover exceeded {limits.max_turnover:.2f}. Fix: Apply time-series smoothing or extend lookback window to reduce turnover while preserving signal."
     if "CONCENTRATED_WEIGHT" in reasons_upper or "SUB_UNIVERSE" in reasons_upper:
         if group_ops:
             return f"Concentrated weight violation. Fix: choose a catalog-valid transformation from available options ({', '.join(group_ops)}) without assuming a specific group."
         return "Concentrated weight violation. Fix: Apply cross-sectional group normalization or bounding to redistribute weights."
-    if sharpe < 1.25 or "LOW_SHARPE" in reasons_upper:
+    if sharpe < limits.min_sharpe or "LOW_SHARPE" in reasons_upper:
         if ts_ops:
-            return f"Sharpe below 1.25. Fix: Combine short-term signal with medium-term trend or use ({', '.join(ts_ops)})."
-        return "Sharpe below 1.25. Fix: Combine short-term signal with medium-term trend or introduce cross-sectional ranking."
-    if fitness < 1.0 or "LOW_FITNESS" in reasons_upper:
+            return f"Sharpe below {limits.min_sharpe:.2f}. Fix: Combine short-term signal with medium-term trend or use ({', '.join(ts_ops)})."
+        return f"Sharpe below {limits.min_sharpe:.2f}. Fix: Combine short-term signal with medium-term trend or introduce cross-sectional ranking."
+    if fitness < limits.min_fitness or "LOW_FITNESS" in reasons_upper:
         return "Low fitness despite Sharpe. Fix: Introduce fundamental or volatility normalization."
     if rejection_reasons:
         return f"Failed validation: {rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
-    if passed is True or sharpe >= 1.25:
+    if passed is True or sharpe >= limits.min_sharpe:
         return f"Passed validation with Sharpe {sharpe:.2f}. Positive few-shot pattern to emulate."
     return "Experiment failed or unverified. Check expression formulation."
 
@@ -603,7 +605,9 @@ class SemanticMemoryIndex:
             )
         )
         is_pos = (passed is True) or (
-            sharpe >= 1.25 and not reasons and passed is not False
+            sharpe >= resolve_policy_thresholds().min_sharpe
+            and not reasons
+            and passed is not False
         )
         cat = category
         if cat is None:
@@ -924,6 +928,7 @@ class MemoryRetriever:
                 if idx_item.rejection_reasons
                 else "Simulation error on backend"
             )
+            limits = resolve_policy_thresholds()
             summary_str = (
                 f"[PASSED - Sharpe {idx_item.sharpe:.2f}]: '{idx_item.expression}'"
                 if idx_item.is_positive
@@ -931,16 +936,16 @@ class MemoryRetriever:
                     f"[FAILED - {fail_reason}]: '{idx_item.expression}' -> Reason: {fail_reason}. Fix: Avoid invalid operator usage or event-type arguments."
                     if (idx_item.sim_status == "FAILED" or idx_item.error_code)
                     else (
-                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded policy limit (0.70). {turnover_fix}"
+                        f"[FAILED - High Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover exceeded policy limit ({limits.max_turnover:.2f}). {turnover_fix}"
                         if (
-                            idx_item.turnover > 0.70
+                            idx_item.turnover > limits.max_turnover
                             or "HIGH_TURNOVER"
                             in " ".join(idx_item.rejection_reasons).upper()
                         )
                         else (
-                            f"[FAILED - Low Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover below policy floor (< 0.01). Fix: Shorten lookback window or increase signal sensitivity."
+                            f"[FAILED - Low Turnover ({idx_item.turnover:.2f})]: '{idx_item.expression}' -> Reason: Turnover below policy floor (< {limits.min_turnover:.2f}). Fix: Shorten lookback window or increase signal sensitivity."
                             if (
-                                (0.0 < idx_item.turnover <= 0.01)
+                                (0.0 < idx_item.turnover <= limits.min_turnover)
                                 or "LOW_TURNOVER"
                                 in " ".join(idx_item.rejection_reasons).upper()
                             )
@@ -949,8 +954,8 @@ class MemoryRetriever:
                                 if "CONCENTRATED_WEIGHT"
                                 in " ".join(idx_item.rejection_reasons).upper()
                                 else (
-                                    f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below 1.25. {sharpe_fix}"
-                                    if idx_item.sharpe < 1.25
+                                    f"[FAILED - Low Sharpe ({idx_item.sharpe:.2f})]: '{idx_item.expression}' -> Reason: Sharpe below {limits.min_sharpe:.2f}. {sharpe_fix}"
+                                    if idx_item.sharpe < limits.min_sharpe
                                     else (
                                         f"[FAILED - {idx_item.rejection_reasons[0]}]: '{idx_item.expression}' -> Reason: {idx_item.rejection_reasons[0]}. Fix: Check syntax and valid field/operator usage."
                                         if idx_item.rejection_reasons
@@ -1682,7 +1687,7 @@ class ResearchMemory(StrictModel):
         metrics = obj.metrics
         sharpe = metrics.get("sharpe", 0.0)
         passed = self._determine_pass_state(obj, experiment)
-        if passed is True or sharpe >= 1.25:
+        if passed is True or sharpe >= resolve_policy_thresholds().min_sharpe:
             if obj.expression not in self.promising_alphas:
                 self.promising_alphas.append(obj.expression)
         # Update cartography & contextual patterns
@@ -1987,13 +1992,17 @@ class ResearchMemory(StrictModel):
             )
         return hierarchy
 
-    def get_promising_branches(self, min_sharpe: float = 1.25) -> list[Experiment]:
+    def get_promising_branches(
+        self, min_sharpe: float | None = None
+    ) -> list[Experiment]:
         """Retrieve experiments with strong signal exceeding threshold."""
+        limits = resolve_policy_thresholds()
+        sharpe_floor = limits.min_sharpe if min_sharpe is None else min_sharpe
         return [
             e
             for e in self.experiments
-            if e.metrics.get("sharpe", 0.0) >= min_sharpe
-            and e.metrics.get("turnover", 1.0) <= 0.70
+            if e.metrics.get("sharpe", 0.0) >= sharpe_floor
+            and e.metrics.get("turnover", 1.0) <= limits.max_turnover
         ]
 
     def get_frequent_failure_patterns(
