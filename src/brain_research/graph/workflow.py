@@ -32,13 +32,17 @@ from brain_research.domain.evaluation import (
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     DEFAULT_SIMULATION_SETTINGS,
+    AlphaCandidate,
     AuditEvent,
     CandidateStatus,
+    CanonicalHypothesisCard,
     ExecutionMode,
     ExternalOperation,
     ExternalOperationStatus,
+    FieldIntentMap,
     RunStatus,
     SimulationRequest,
+    SimulationResult,
     SubmissionRequest,
     SubmissionStatus,
     utc_now,
@@ -407,245 +411,284 @@ def _load_policy(state: GraphState) -> GraphState:
     return result
 
 
-def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphState]:
-    def node(state: GraphState) -> GraphState:
-        current = GraphStateModel.from_state(state)
-        if _run_budget_expired(current):
-            output = _with_event(
-                current,
+class _LegacyBrowserSimulateStage:
+    """Phase state for one `node` pass of `_browser_simulate` (method-object form)."""
+
+    def __init__(self, browser: Any) -> None:
+        self.browser = browser
+        self.intent_map: FieldIntentMap | None = None
+        self.candidate: AlphaCandidate
+        self.card: CanonicalHypothesisCard
+        self.result: SimulationResult
+
+    def run(self, state: GraphState) -> GraphState:
+        self.state = state
+        self.current = GraphStateModel.from_state(self.state)
+        if _run_budget_expired(self.current):
+            self.output = _with_event(
+                self.current,
                 "browser_simulate",
                 "BUDGET_EXCEEDED",
                 budget="duration",
             )
-            output["status"] = RunStatus.BLOCKED.value
-            output["errors"] = bound_list(
-                [*current.errors, "run duration budget exceeded"],
+            self.output["status"] = RunStatus.BLOCKED.value
+            self.output["errors"] = bound_list(
+                [*self.current.errors, "run duration budget exceeded"],
                 MAX_STATE_ERRORS,
             )
-            return output
-        if current.candidate is None:
-            output = _with_event(
-                current,
+            return self.output
+        if self.current.candidate is None:
+            self.output = _with_event(
+                self.current,
                 "browser_simulate",
                 "SIMULATION_BLOCKED",
                 reason="MISSING_CANDIDATE",
             )
-            output["status"] = RunStatus.BLOCKED.value
-            return output
-        intent_map = None
-        if current.hypothesis_card is not None:
-            mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
-            intent_map = FieldIntentMapper(
-                current.catalog or default_catalog(), mode=mode.value
-            ).map(
-                current.hypothesis_card,
-                excluded_field_names=current.excluded_field_names,
-            )
-            gate = ExpressionFeasibilityGate(
-                current.catalog or default_catalog(), mode=mode.value
-            ).check(
-                current.hypothesis_card,
-                current.candidate.expression,
-                field_intent_map=intent_map,
-                structured_hypothesis=current.current_hypothesis,
-                packet=current.research_packet,
-                prior_experiments=current.experiments,
-                prior_fingerprints=[
-                    experiment.candidate.fingerprint
-                    for experiment in current.experiments
-                ],
-                settings=current.simulation_settings,
-            )
-            gate_admitted = gate.passed or bool(
-                getattr(gate, "simulation_allowed", False)
-            )
-            is_mutation_variant = bool(
-                any(
-                    isinstance(tok, str)
-                    and (
-                        tok.startswith("opt-s")
-                        or tok.startswith("refine")
-                        or tok in ("mutate", "llm_refinement")
-                        or "refinement" in tok
-                    )
-                    for tok in (current.candidate.lineage or [])
-                )
-                or "refine" in current.candidate.candidate_id
-                or "mut" in current.candidate.candidate_id
-                or (
-                    current.parent_candidate is not None
-                    or str(current.research_decision)
-                    in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
-                )
-            )
-            if not gate_admitted and is_mutation_variant:
-                cat = current.catalog or default_catalog()
-                used_f = gate.coverage.used_fields if gate.coverage else []
-                has_invalid_fields = any(
-                    f not in getattr(cat, "field_map", {})
-                    for f in used_f
-                    if f
-                    and f.lower()
-                    not in {
-                        "open",
-                        "close",
-                        "high",
-                        "low",
-                        "volume",
-                        "vwap",
-                        "returns",
-                        "cap",
-                        "market_cap",
-                        "adv20",
-                        "subindustry",
-                        "industry",
-                        "sector",
-                    }
-                )
-                if not has_invalid_fields and gate.blocking_gate in {
-                    "REQUIRED_INTENT_COVERAGE",
-                    "FIELD_COVERAGE",
-                    None,
-                }:
-                    gate_admitted = True
-
-            if not gate_admitted:
-                output = _with_event(
-                    current,
-                    "browser_simulate",
-                    "EXPRESSION_GATE_BLOCKED",
-                    gate=gate.blocking_gate,
-                    reasons=gate.reasons,
-                    field_gate_status=intent_map.status.value,
-                )
-                output.update(
-                    {
-                        "status": RunStatus.BLOCKED.value,
-                        "field_intent_map": intent_map.model_dump(mode="json"),
-                        "expression_coverage": gate.coverage.model_dump(mode="json"),
-                        "candidate": current.candidate.model_copy(
-                            update={"status": CandidateStatus.BLOCKED}
-                        ).model_dump(mode="json"),
-                        "errors": bound_list(
-                            [*current.errors, *gate.reasons], MAX_STATE_ERRORS
-                        ),
-                    }
-                )
-                return output
-        semantic_errors = candidate_validation_errors(
-            current.candidate.expression, current.catalog or default_catalog()
+            self.output["status"] = RunStatus.BLOCKED.value
+            return self.output
+        self.candidate = self.current.candidate
+        if self.current.hypothesis_card is not None:
+            self.card = self.current.hypothesis_card
+            self._run_feasibility_gate()
+            early = self._apply_gate_admission()
+            if early is not None:
+                return early
+        self.semantic_errors = candidate_validation_errors(
+            self.candidate.expression, self.current.catalog or default_catalog()
         )
-        if semantic_errors:
-            output = _with_event(
-                current,
+        if self.semantic_errors:
+            self.output = _with_event(
+                self.current,
                 "browser_simulate",
                 "SEMANTIC_VALIDATION_FAILED",
-                errors=semantic_errors,
+                errors=self.semantic_errors,
             )
-            output["status"] = RunStatus.BLOCKED.value
-            output["errors"] = bound_list(
-                [*current.errors, *semantic_errors], MAX_STATE_ERRORS
+            self.output["status"] = RunStatus.BLOCKED.value
+            self.output["errors"] = bound_list(
+                [*self.current.errors, *self.semantic_errors], MAX_STATE_ERRORS
             )
-            return output
-        request = SimulationRequest(
+            return self.output
+        self.request = SimulationRequest(
             operation_key=_simulation_operation_key(
-                current.run_id,
-                current.iteration_id,
-                current.candidate.candidate_id,
+                self.current.run_id,
+                self.current.iteration_id,
+                self.candidate.candidate_id,
             ),
-            candidate_id=current.candidate.candidate_id,
-            expression=current.candidate.expression,
-            settings=current.simulation_settings or dict(DEFAULT_SIMULATION_SETTINGS),
+            candidate_id=self.candidate.candidate_id,
+            expression=self.candidate.expression,
+            settings=self.current.simulation_settings
+            or dict(DEFAULT_SIMULATION_SETTINGS),
         )
         try:
-            result = browser.simulate(request)
+            self.result = self.browser.simulate(self.request)
         except BrowserOperationTimeoutError as exc:
-            simulation_payload = {
-                "operation_key": exc.operation_key,
-                "candidate_id": current.candidate.candidate_id,
-                "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
-                "error_code": "BROWSER_TIMEOUT",
-            }
-            operation = ExternalOperation(
-                operation_key=exc.operation_key,
-                operation_type="SIMULATE",
-                status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
-                request_hash=_simulation_request_hash(request),
+            return self._record_timeout(exc)
+
+        return self._record_result()
+
+    def _run_feasibility_gate(self) -> None:
+        """Map field intents and run the expression feasibility gate."""
+        self.mode = pipeline_mode_for_run(
+            self.current.run_id, self.current.pipeline_v2_mode
+        )
+        self.intent_map = FieldIntentMapper(
+            self.current.catalog or default_catalog(), mode=self.mode.value
+        ).map(
+            self.card,
+            excluded_field_names=self.current.excluded_field_names,
+        )
+        self.gate = ExpressionFeasibilityGate(
+            self.current.catalog or default_catalog(), mode=self.mode.value
+        ).check(
+            self.card,
+            self.candidate.expression,
+            field_intent_map=self.intent_map,
+            structured_hypothesis=self.current.current_hypothesis,
+            packet=self.current.research_packet,
+            prior_experiments=self.current.experiments,
+            prior_fingerprints=[
+                experiment.candidate.fingerprint
+                for experiment in self.current.experiments
+            ],
+            settings=self.current.simulation_settings,
+        )
+        self.gate_admitted = self.gate.passed or bool(
+            getattr(self.gate, "simulation_allowed", False)
+        )
+        self.is_mutation_variant = bool(
+            any(
+                isinstance(tok, str)
+                and (
+                    tok.startswith("opt-s")
+                    or tok.startswith("refine")
+                    or tok in ("mutate", "llm_refinement")
+                    or "refinement" in tok
+                )
+                for tok in (self.candidate.lineage or [])
             )
-            output = _with_event(
-                current,
-                "browser_simulate",
-                "EXTERNAL_RESULT_UNKNOWN",
-                reason="BROWSER_TIMEOUT",
+            or "refine" in self.candidate.candidate_id
+            or "mut" in self.candidate.candidate_id
+            or (
+                self.current.parent_candidate is not None
+                or str(self.current.research_decision)
+                in ("MUTATE_CANDIDATE", "REFINE", "DEEP_REFINE")
             )
-            output.update(
-                {
-                    "simulation": simulation_payload,
-                    "last_external_operation": operation.model_dump(mode="json"),
-                    "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
-                    "extraction_status": "UNKNOWN",
-                    "evaluation_status": "SKIPPED",
-                    "failure_context": make_failure_context(
-                        current, "BROWSER_TIMEOUT"
-                    ).model_dump(mode="json"),
-                    "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+        )
+
+    def _apply_gate_admission(self) -> GraphState | None:
+        """Admit mutation variants past the gate or block the candidate."""
+        if not self.gate_admitted and self.is_mutation_variant:
+            self.cat = self.current.catalog or default_catalog()
+            self.used_f = self.gate.coverage.used_fields if self.gate.coverage else []
+            self.has_invalid_fields = any(
+                f not in getattr(self.cat, "field_map", {})
+                for f in self.used_f
+                if f
+                and f.lower()
+                not in {
+                    "open",
+                    "close",
+                    "high",
+                    "low",
+                    "volume",
+                    "vwap",
+                    "returns",
+                    "cap",
+                    "market_cap",
+                    "adv20",
+                    "subindustry",
+                    "industry",
+                    "sector",
                 }
             )
-            return output
+            if not self.has_invalid_fields and self.gate.blocking_gate in {
+                "REQUIRED_INTENT_COVERAGE",
+                "FIELD_COVERAGE",
+                None,
+            }:
+                self.gate_admitted = True
 
-        operation = ExternalOperation(
-            operation_key=result.operation_key,
+        if not self.gate_admitted:
+            assert self.intent_map is not None
+            self.output = _with_event(
+                self.current,
+                "browser_simulate",
+                "EXPRESSION_GATE_BLOCKED",
+                gate=self.gate.blocking_gate,
+                reasons=self.gate.reasons,
+                field_gate_status=self.intent_map.status.value,
+            )
+            self.output.update(
+                {
+                    "status": RunStatus.BLOCKED.value,
+                    "field_intent_map": self.intent_map.model_dump(mode="json"),
+                    "expression_coverage": self.gate.coverage.model_dump(mode="json"),
+                    "candidate": self.candidate.model_copy(
+                        update={"status": CandidateStatus.BLOCKED}
+                    ).model_dump(mode="json"),
+                    "errors": bound_list(
+                        [*self.current.errors, *self.gate.reasons], MAX_STATE_ERRORS
+                    ),
+                }
+            )
+            return self.output
+        return None
+
+    def _record_timeout(self, exc: Any) -> GraphState:
+        """Record an unknown external result after a browser timeout."""
+        self.simulation_payload = {
+            "operation_key": exc.operation_key,
+            "candidate_id": self.candidate.candidate_id,
+            "status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+            "execution_mode": ExecutionMode.UNKNOWN_EXTERNAL_RESULT.value,
+            "error_code": "BROWSER_TIMEOUT",
+        }
+        self.operation = ExternalOperation(
+            operation_key=exc.operation_key,
             operation_type="SIMULATE",
-            status=result.status,
-            request_hash=_simulation_request_hash(request),
-            external_id=result.external_id,
-            evidence_refs=result.evidence_refs,
-            completed_at=result.observed_at,
+            status=ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT,
+            request_hash=_simulation_request_hash(self.request),
         )
-        output = _with_event(
-            current,
+        self.output = _with_event(
+            self.current,
+            "browser_simulate",
+            "EXTERNAL_RESULT_UNKNOWN",
+            reason="BROWSER_TIMEOUT",
+        )
+        self.output.update(
+            {
+                "simulation": self.simulation_payload,
+                "last_external_operation": self.operation.model_dump(mode="json"),
+                "graph_status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                "simulation_status": ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT.value,
+                "extraction_status": "UNKNOWN",
+                "evaluation_status": "SKIPPED",
+                "failure_context": make_failure_context(
+                    self.current, "BROWSER_TIMEOUT"
+                ).model_dump(mode="json"),
+                "status": RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
+            }
+        )
+        return self.output
+
+    def _record_result(self) -> GraphState:
+        """Record the reconciled simulation result in the output."""
+        self.operation = ExternalOperation(
+            operation_key=self.result.operation_key,
+            operation_type="SIMULATE",
+            status=self.result.status,
+            request_hash=_simulation_request_hash(self.request),
+            external_id=self.result.external_id,
+            evidence_refs=self.result.evidence_refs,
+            completed_at=self.result.observed_at,
+        )
+        self.output = _with_event(
+            self.current,
             "browser_simulate",
             "EXTERNAL_RESULT_RECONCILED",
-            status=result.status.value,
+            status=self.result.status.value,
         )
-        failure_context = result.failure_context
-        extraction_status = (
+        self.failure_context = self.result.failure_context
+        self.extraction_status = (
             "COMPLETED"
-            if result.status == ExternalOperationStatus.SUCCEEDED
-            and (result.metrics or result.metric_sets)
+            if self.result.status == ExternalOperationStatus.SUCCEEDED
+            and (self.result.metrics or self.result.metric_sets)
             else "FAILED"
-            if result.status == ExternalOperationStatus.FAILED
+            if self.result.status == ExternalOperationStatus.FAILED
             else "UNKNOWN"
         )
-        output.update(
+        self.output.update(
             {
-                "simulation": result.model_dump(mode="json"),
-                "last_external_operation": operation.model_dump(mode="json"),
+                "simulation": self.result.model_dump(mode="json"),
+                "last_external_operation": self.operation.model_dump(mode="json"),
                 "graph_status": RunStatus.RUNNING.value
-                if result.status == ExternalOperationStatus.SUCCEEDED
+                if self.result.status == ExternalOperationStatus.SUCCEEDED
                 else RunStatus.FAILED.value,
-                "simulation_status": result.status.value,
-                "extraction_status": extraction_status,
+                "simulation_status": self.result.status.value,
+                "extraction_status": self.extraction_status,
                 "evaluation_status": "PENDING"
-                if result.status == ExternalOperationStatus.SUCCEEDED
+                if self.result.status == ExternalOperationStatus.SUCCEEDED
                 else "SKIPPED",
                 "status": RunStatus.RUNNING.value
-                if result.status == ExternalOperationStatus.SUCCEEDED
+                if self.result.status == ExternalOperationStatus.SUCCEEDED
                 else RunStatus.FAILED.value,
             }
         )
-        if intent_map is not None:
-            output["field_intent_map"] = intent_map.model_dump(mode="json")
-        if result.status == ExternalOperationStatus.FAILED:
-            output["failure_context"] = (
-                failure_context
+        if self.intent_map is not None:
+            self.output["field_intent_map"] = self.intent_map.model_dump(mode="json")
+        if self.result.status == ExternalOperationStatus.FAILED:
+            self.output["failure_context"] = (
+                self.failure_context
                 or make_failure_context(
-                    current, result.error_code or "SIMULATION_FAILED"
+                    self.current, self.result.error_code or "SIMULATION_FAILED"
                 )
             ).model_dump(mode="json")
-        return output
+        return self.output
+
+
+def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphState]:
+    def node(state: GraphState) -> GraphState:
+        return _LegacyBrowserSimulateStage(browser).run(state)
 
     return node
 
@@ -731,119 +774,95 @@ def _reconcile(state: GraphState) -> GraphState:
     return result
 
 
+def _preflight_blocked(
+    current: GraphStateModel, reason: str, **payload: Any
+) -> GraphState:
+    """Build a blocked submit_preflight output with the given reason."""
+    output = _with_event(
+        current, "submit_preflight", "SUBMISSION_BLOCKED", reason=reason, **payload
+    )
+    output["status"] = RunStatus.BLOCKED.value
+    return output
+
+
+def _harvest_memory_payload(
+    current: GraphStateModel, active_candidate: AlphaCandidate | None
+) -> dict[str, Any]:
+    """Fold a harvested candidate into research memory so later iterations retain it."""
+    # Record harvested candidate into research memory so subsequent iterations retain it
+    mem_payload = current.research_memory
+    if isinstance(mem_payload, ResearchMemory):
+        mem_dict = mem_payload.model_dump(mode="json")
+    elif isinstance(mem_payload, dict):
+        mem_dict = dict(mem_payload)
+    else:
+        mem_dict = {}
+
+    if active_candidate is not None:
+        submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
+        if active_candidate.expression not in submitted_alphas:
+            submitted_alphas.append(active_candidate.expression)
+        mem_dict["submitted_alpha_exprs"] = submitted_alphas
+
+        promising_alphas = list(mem_dict.get("promising_alphas") or [])
+        if active_candidate.expression not in promising_alphas:
+            promising_alphas.append(active_candidate.expression)
+        mem_dict["promising_alphas"] = promising_alphas
+
+        sh_val = float(
+            (current.simulation.metrics if current.simulation else {}).get(
+                "sharpe", 0.0
+            )
+            or 0.0
+        )
+        fit_val = float(
+            (current.simulation.metrics if current.simulation else {}).get(
+                "fitness", 0.0
+            )
+            or 0.0
+        )
+        findings_list = list(mem_dict.get("findings") or [])
+        findings_list.append(
+            {
+                "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
+                "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
+                or "hyp-harvested",
+                "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
+                "failure_patterns": [],
+            }
+        )
+        mem_dict["findings"] = findings_list
+    return mem_dict
+
+
 def _submit_preflight(state: GraphState) -> GraphState:
     current = GraphStateModel.from_state(state)
     if not current.policy.submit_contract_verified:
-        result = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="SUBMIT_CONTRACT_UNVERIFIED",
-        )
-        result["status"] = RunStatus.BLOCKED.value
-        return result
+        return _preflight_blocked(current, "SUBMIT_CONTRACT_UNVERIFIED")
     if not current.policy.autonomous_submit_enabled:
-        result = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="POLICY_DISABLED",
-        )
         # ADR-134: Autonomous Harvester Mode (Policy-Deferred Submission)
+        result = _with_event(
+            current, "submit_preflight", "SUBMISSION_BLOCKED", reason="POLICY_DISABLED"
+        )
         result["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
-
-        mem_payload = current.research_memory
-        if isinstance(mem_payload, ResearchMemory):
-            mem_dict = mem_payload.model_dump(mode="json")
-        elif isinstance(mem_payload, dict):
-            mem_dict = dict(mem_payload)
-        else:
-            mem_dict = {}
-
-        if current.candidate is not None:
-            active_candidate = current.candidate
-            submitted_alphas = list(mem_dict.get("submitted_alpha_exprs") or [])
-            if active_candidate.expression not in submitted_alphas:
-                submitted_alphas.append(active_candidate.expression)
-            mem_dict["submitted_alpha_exprs"] = submitted_alphas
-
-            promising_alphas = list(mem_dict.get("promising_alphas") or [])
-            if active_candidate.expression not in promising_alphas:
-                promising_alphas.append(active_candidate.expression)
-            mem_dict["promising_alphas"] = promising_alphas
-
-            sh_val = float(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "sharpe", 0.0
-                )
-                or 0.0
-            )
-            fit_val = float(
-                (current.simulation.metrics if current.simulation else {}).get(
-                    "fitness", 0.0
-                )
-                or 0.0
-            )
-            findings_list = list(mem_dict.get("findings") or [])
-            findings_list.append(
-                {
-                    "finding_id": f"find-harvest-{active_candidate.candidate_id[:16]}",
-                    "hypothesis_id": getattr(active_candidate, "hypothesis_id", None)
-                    or "hyp-harvested",
-                    "conclusion": f"Alpha candidate {active_candidate.candidate_id} (Sharpe={sh_val:.2f}, Fitness={fit_val:.2f}) passed all policy criteria and was harvested (PENDING_APPROVAL).",
-                    "failure_patterns": [],
-                }
-            )
-            mem_dict["findings"] = findings_list
-
-        result["research_memory"] = mem_dict
+        result["research_memory"] = _harvest_memory_payload(current, current.candidate)
         return result
     if current.simulation is None or not current.simulation.evidence_refs:
-        result = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="MISSING_EVIDENCE",
-        )
-        result["status"] = RunStatus.BLOCKED.value
-        return result
+        return _preflight_blocked(current, "MISSING_EVIDENCE")
     if current.simulation.alpha_id is None:
-        result = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="MISSING_ALPHA_ID",
-        )
-        result["status"] = RunStatus.BLOCKED.value
-        return result
-    eff_policy = (
-        current.evaluation_policy if hasattr(current, "evaluation_policy") else None
-    )
+        return _preflight_blocked(current, "MISSING_ALPHA_ID")
     qual_reasons = evaluate_submission_qualification(
         simulation=current.simulation,
         evaluation=current.evaluation,
-        policy=eff_policy,
+        policy=current.evaluation_policy
+        if hasattr(current, "evaluation_policy")
+        else None,
         strict_holdout=True,
     )
     if qual_reasons:
-        result = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason=qual_reasons[0],
-            reasons=qual_reasons,
-        )
-        result["status"] = RunStatus.BLOCKED.value
-        return result
+        return _preflight_blocked(current, qual_reasons[0], reasons=qual_reasons)
     if current.candidate is None:
-        result = _with_event(
-            current,
-            "submit_preflight",
-            "SUBMISSION_BLOCKED",
-            reason="MISSING_CANDIDATE",
-        )
-        result["status"] = RunStatus.BLOCKED.value
-        return result
+        return _preflight_blocked(current, "MISSING_CANDIDATE")
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,
