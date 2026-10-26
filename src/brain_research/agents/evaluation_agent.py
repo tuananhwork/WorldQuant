@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from brain_research.application.evaluator import Evaluator
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import BrainCatalog, default_catalog
 from brain_research.domain.evaluation import EvaluationPolicy
 from brain_research.domain.models import EvaluationDecision, SimulationResult
@@ -56,26 +57,27 @@ class EvaluationAgent:
         sharpe = metrics.get("sharpe", 0.0)
         fitness = metrics.get("fitness", 0.0)
 
-        # Differentiate between HIGH_TURNOVER (> 0.70) and LOW_TURNOVER (< 0.01)
+        # Differentiate between HIGH_TURNOVER and LOW_TURNOVER against the active policy
+        thresholds = resolve_policy_thresholds(self.policy)
         if (
-            turnover > 0.70
+            turnover > thresholds.max_turnover
             or "THRESHOLD_FAILED:max_turnover" in reasons_set
             or "HIGH_TURNOVER" in reasons_set
         ):
             if "HIGH_TURNOVER" not in extracted:
                 extracted.append("HIGH_TURNOVER")
         elif (
-            (0.0 < turnover <= 0.01)
+            (0.0 < turnover <= thresholds.min_turnover)
             or "THRESHOLD_FAILED:min_turnover" in reasons_set
             or "LOW_TURNOVER" in reasons_set
         ):
             if "LOW_TURNOVER" not in extracted:
                 extracted.append("LOW_TURNOVER")
         elif "THRESHOLD_FAILED:turnover" in reasons_set:
-            if turnover > 0.70:
+            if turnover > thresholds.max_turnover:
                 if "HIGH_TURNOVER" not in extracted:
                     extracted.append("HIGH_TURNOVER")
-            elif turnover <= 0.01:
+            elif turnover <= thresholds.min_turnover:
                 if "LOW_TURNOVER" not in extracted:
                     extracted.append("LOW_TURNOVER")
 

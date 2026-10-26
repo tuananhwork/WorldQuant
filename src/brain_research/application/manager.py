@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.manager import (
     FactorCartography,
     HypothesisScoreCard,
@@ -396,7 +397,7 @@ class ResearchManager:
             else:
                 score += 0.35 * (best_sharpe / 2.0)
                 score += 0.20 * (best_fitness / 2.0)
-                if avg_turnover > 0.70:
+                if avg_turnover > resolve_policy_thresholds().max_turnover:
                     score -= 0.25
                 score += 0.15 * (rem_budget / max(1, per_hypothesis_limit))
                 score -= 0.08 * len(all_failures)
@@ -838,7 +839,13 @@ class ResearchManager:
                 hyp_exps,
                 key=lambda e: (
                     e.metrics.get("sharpe", 0.0)
-                    - 0.5 * (1.0 if e.metrics.get("turnover", 0.0) > 0.70 else 0.0)
+                    - 0.5
+                    * (
+                        1.0
+                        if e.metrics.get("turnover", 0.0)
+                        > resolve_policy_thresholds().max_turnover
+                        else 0.0
+                    )
                 ),
             )
             return ResearchAllocation(

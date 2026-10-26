@@ -47,11 +47,8 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.portfolio import ASTDistanceCalculator
-from brain_research.domain.transformations import has_unconstrained_divide
 from brain_research.graph.nodes.common import (
-    _bounded_mutation_feedback_payload,
     _candidate_is_noop_for_current_request,
-    _mutation_field_replacements,
     _with_event,
     extract_quarantine_culprits,
     is_quarantine_trigger_failure,
@@ -1719,110 +1716,6 @@ def _inner_research_decision_impl(
                     refined_candidates = []
             except Exception:
                 refined_candidates = []
-
-    reflection_feedback = (
-        current.reflection_feedback if not is_peak_rollback else None
-    ) or (
-        f"Candidate evaluation failed: {', '.join(target_evaluation.rejection_reasons)}"
-        if target_evaluation and target_evaluation.rejection_reasons
-        else None
-    )
-    feedback_payload = _bounded_mutation_feedback_payload(
-        reflection_feedback,
-        current.diagnostic_culprits if not is_peak_rollback else [],
-        list(current.reflection_directives or []) if not is_peak_rollback else [],
-    )
-
-    if not refined_candidates and hasattr(active_agent, "mutate") and client is None:
-        try:
-            field_replacements = _mutation_field_replacements(current)
-            cand_metrics = (
-                target_simulation.metrics if target_simulation else {}
-            ) or {}
-            cand_pnl = float(cand_metrics.get("pnl", 0.0) or 0.0)
-            cand_sharpe = float(cand_metrics.get("sharpe", 0.0) or 0.0)
-            mut_res = active_agent.mutate(
-                target_cand,
-                rejection_reasons=(
-                    target_evaluation.rejection_reasons if target_evaluation else []
-                ),
-                reflection_feedback=feedback_payload.get("reflection_feedback"),
-                diagnostic_culprits=feedback_payload.get("diagnostic_culprits"),
-                reflection_directives=feedback_payload.get("reflection_directives"),
-                field_replacements=field_replacements,
-                metrics=cand_metrics,
-                pnl=cand_pnl,
-                sharpe=cand_sharpe,
-            )
-            if mut_res:
-                compiler = ExpressionCompiler(current.catalog or default_catalog())
-                for m_item in mut_res:
-                    cand_variant: AlphaCandidate | None = None
-                    if isinstance(m_item, AlphaCandidate):
-                        if not has_unconstrained_divide(m_item.expression):
-                            cand_variant = m_item
-                    else:
-                        m_expr = str(m_item)
-                        val = compiler.validate(m_expr)
-                        if val.valid and not has_unconstrained_divide(m_expr):
-                            cand_variant = compiler.compile(
-                                candidate_id=safe_candidate_id(
-                                    target_cand.candidate_id,
-                                    action="mut",
-                                    extra=val.normalized_expression,
-                                ),
-                                expression=val.normalized_expression,
-                                lineage=[
-                                    *getattr(target_cand, "lineage", []),
-                                    target_cand.candidate_id,
-                                    "mutation",
-                                ],
-                                hypothesis_id=target_cand.hypothesis_id,
-                                version=getattr(target_cand, "version", 1) + 1,
-                            )
-                    if (
-                        cand_variant is not None
-                        and not _candidate_is_noop_for_current_request(
-                            current, cand_variant
-                        )
-                    ):
-                        refined_candidates.append(cand_variant)
-
-                if mut_res and not refined_candidates and not current.candidate_queue:
-                    output = _with_event(
-                        current,
-                        "research_decision",
-                        "CANDIDATE_REJECTED",
-                        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
-                        reason="NOOP_SIMULATION_REQUEST",
-                    )
-                    output.update(
-                        {
-                            "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
-                            "research_decision_reason": "NOOP_SIMULATION_REQUEST",
-                            "candidate_batch": [],
-                            "candidate_queue": [],
-                            "next_candidate_queued": False,
-                            "reflection_directives": [],
-                            "diagnostic_culprits": [],
-                            "failure_context": None,
-                            "status": _resolve_status_for_running(current),
-                        }
-                    )
-                    return output
-            else:
-                output_empty = _with_event(
-                    current,
-                    "research_decision",
-                    "MUTATION_EMPTY",
-                    reflection_feedback=feedback_payload.get("reflection_feedback"),
-                    mutation_feedback=feedback_payload,
-                )
-                current = GraphStateModel.from_state(
-                    cast(GraphState, {**state, **output_empty})
-                )
-        except Exception:
-            pass
 
     # Check if current evaluated candidate is viable for optimization before consuming queue
     sim_m = current.simulation.metrics if current.simulation else {}

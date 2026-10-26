@@ -14,6 +14,7 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.application.exploration import select_cost_aware_candidates
+from brain_research.application.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.alpha import BrainCatalog, ExpressionCompiler
 from brain_research.domain.manager import ResearchOpportunity
 from brain_research.domain.memory import (
@@ -308,10 +309,12 @@ class ResearchPlanner:
             if target_universe == "TOP3000":
                 univ = dyn_univ
 
+        thresholds = resolve_policy_thresholds()
         return ResearchGoal(
             goal_id=goal_id or f"goal-{uuid.uuid4().hex[:8]}",
             description=(
-                f"Discover robust, high-Sharpe (>1.25), low-turnover (<0.70) "
+                f"Discover robust, high-Sharpe (>{thresholds.min_sharpe:.2f}), "
+                f"low-turnover (<{thresholds.max_turnover:.2f}) "
                 f"alpha signals for {topic}"
             ),
             target_universe=univ,
@@ -453,13 +456,17 @@ class ExperimentPlanner:
         memory: ResearchMemory | None = None,
         config: PlannerConfig | None = None,
         *,
-        max_turnover: float = 0.70,
+        max_turnover: float | None = None,
     ) -> None:
         self.catalog = catalog
         self.compiler = ExpressionCompiler(catalog)
         self.memory = memory or ResearchMemory()
         self.config = config or PlannerConfig()
-        self.max_turnover = max_turnover
+        self.max_turnover = (
+            max_turnover
+            if max_turnover is not None
+            else resolve_policy_thresholds().max_turnover
+        )
 
     def select_best_branch(
         self,
@@ -482,7 +489,7 @@ class ExperimentPlanner:
             sharpe = e.metrics.get("sharpe", 0.0)
             turnover = e.metrics.get("turnover", 1.0)
             fitness = e.metrics.get("fitness", 0.0)
-            penalty = 1.0 if turnover > 0.70 else 0.0
+            penalty = 1.0 if turnover > self.max_turnover else 0.0
             base = float(sharpe) + 0.5 * float(fitness) - 0.8 * penalty
             config = (
                 e.experiment_config if isinstance(e.experiment_config, dict) else {}
@@ -722,7 +729,7 @@ class ExperimentPlanner:
                     or any(
                         not r.is_positive
                         and (
-                            r.turnover > 0.70
+                            r.turnover > self.max_turnover
                             or "HIGH_TURNOVER" in " ".join(r.rejection_reasons).upper()
                             or "turnover" in r.lesson.lower()
                         )
