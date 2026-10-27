@@ -5,112 +5,25 @@ from __future__ import annotations
 import logging
 import re
 
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
+from brain_research.domain.field_roles import GROUP_FIELDS
 
 logger = logging.getLogger(__name__)
 
 
-_KNOWN_NON_DATA_IDENTIFIERS: frozenset[str] = frozenset(
-    {
-        # Price, volume, fundamental basics & grouping identifiers
-        "close",
-        "open",
-        "high",
-        "low",
-        "volume",
-        "vwap",
-        "returns",
-        "cap",
-        "sharesout",
-        "subindustry",
-        "industry",
-        "sector",
-        "exchange",
-        "market",
-        "country",
-        "sub_universe",
-        # Basic math and transformation operators
-        "abs",
-        "add",
-        "subtract",
-        "multiply",
-        "divide",
-        "log",
-        "sign",
-        "signed_power",
-        "sqrt",
-        "power",
-        "max",
-        "min",
-        "densify",
-        "pasteurize",
-        "purify",
-        "truncate",
-        "winsorize",
-        "quantile",
-        "bucket",
-        "trade_when",
-        "scale",
-        "normalize",
-        "rank",
-        "zscore",
-        # Logical & comparison operators
-        "if_else",
-        "and",
-        "or",
-        "not",
-        "equal",
-        "not_equal",
-        "greater",
-        "less",
-        "greater_equal",
-        "less_equal",
-        "true",
-        "false",
-        "nan",
-        # Time-series operators
-        "ts_rank",
-        "ts_zscore",
-        "ts_mean",
-        "ts_std_dev",
-        "ts_sum",
-        "ts_decay_linear",
-        "ts_decay_exp_window",
-        "ts_delta",
-        "ts_delay",
-        "ts_min",
-        "ts_max",
-        "ts_median",
-        "ts_quantile",
-        "ts_backfill",
-        "ts_regression",
-        "ts_corr",
-        "ts_cov",
-        "ts_covariance",
-        "ts_correlation",
-        "ts_av_diff",
-        "ts_product",
-        "ts_skewness",
-        "ts_kurtosis",
-        "ts_moment",
-        "ts_scale",
-        "ts_arg_min",
-        "ts_arg_max",
-        # Group operators
-        "group_neutralize",
-        "group_rank",
-        "group_zscore",
-        "group_scale",
-        "group_sum",
-        "group_mean",
-        "group_median",
-        "group_std_dev",
-        "group_backfill",
-        "group_max",
-        "group_min",
-        "group_count",
+def _non_data_identifiers(catalog: BrainCatalog | None) -> set[str]:
+    """Identifiers that can never be quarantined: operators, group keys, core price fields."""
+    active = catalog or default_catalog()
+    names = {str(op.name).strip().lower() for op in active.operators if op.name}
+    names |= {name.lower() for name in GROUP_FIELDS}
+    names |= {
+        field.name.lower()
+        for field in active.fields
+        if re.sub(r"[\s-]+", "_", str(field.category or "").strip().lower())
+        == "price_volume"
     }
-)
+    return names | {"true", "false", "nan"}
 
 
 def is_quarantine_trigger_failure(
@@ -175,11 +88,7 @@ def extract_quarantine_culprits(
 ) -> list[str]:
     """Extract culprit dataset field names to quarantine upon concentration or sparsity failure."""
     culprits: list[str] = []
-    catalog_non_data = set(_KNOWN_NON_DATA_IDENTIFIERS)
-    if catalog is not None and hasattr(catalog, "operators"):
-        for op in catalog.operators or []:
-            if hasattr(op, "name") and op.name:
-                catalog_non_data.add(str(op.name).strip().lower())
+    catalog_non_data = _non_data_identifiers(catalog)
 
     # 1. Direct fault_culprit from diagnostic report
     if fault_culprit:
@@ -197,28 +106,8 @@ def extract_quarantine_culprits(
             t for t in tokens if t.lower() not in catalog_non_data and not t.isdigit()
         ]
 
-        # Suspect fields: _derivative, _diff, _change, revision_rank, sparse
-        suspects = [
-            t
-            for t in field_tokens
-            if any(
-                pat in t.lower()
-                for pat in (
-                    "_derivative",
-                    "_diff",
-                    "_change",
-                    "revision_rank",
-                    "sparse",
-                )
-            )
-        ]
-        if suspects:
-            for s in suspects:
-                if s not in culprits:
-                    culprits.append(s)
-        else:
-            for f in field_tokens:
-                if f not in culprits:
-                    culprits.append(f)
+        for f in field_tokens:
+            if f not in culprits:
+                culprits.append(f)
 
     return culprits

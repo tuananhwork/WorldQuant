@@ -182,11 +182,11 @@ def test_analyze_selects_current_experiment_over_last_experiment_in_batch():
 def test_quarantine_culprits_never_quarantines_operators():
     """Operators like 'max', 'min', 'quantile', 'trade_when' must NEVER be quarantined."""
     catalog = default_catalog()
-    expr = "group_neutralize(ts_decay_linear(multiply(group_rank(divide(volume, max(abs(max(adv20, 1)), 0.0001)), subindustry), group_rank(divide(close, max(vwap, 0.001)), subindustry)), 5), subindustry)"
+    expr = "group_neutralize(ts_decay_linear(multiply(group_rank(divide(sales, max(abs(max(assets, 1)), 0.0001)), subindustry), group_rank(divide(equity, max(vwap, 0.001)), subindustry)), 5), subindustry)"
 
     culprits = extract_quarantine_culprits(
         expression=expr,
-        fault_culprit="max(abs(max(adv20, 1)), 0.0001)",
+        fault_culprit="max(abs(max(assets, 1)), 0.0001)",
         reasons=["WQ_CHECK_FAILED:CONCENTRATED_WEIGHT"],
         failed_checks=["CONCENTRATED_WEIGHT"],
         catalog=catalog,
@@ -198,9 +198,8 @@ def test_quarantine_culprits_never_quarantines_operators():
     assert "abs" not in culprits, (
         f"Operator 'abs' should not be in quarantined culprits! Got: {culprits}"
     )
-    assert "adv20" in culprits or "volume" in culprits or "close" in culprits, (
-        "Data fields should be extracted"
-    )
+    assert {"assets", "sales"} & set(culprits), "Data fields should be extracted"
+    assert "vwap" not in culprits, "Core price-volume fields are never quarantined"
 
 
 def test_tracing_summaries_include_batch_metadata_and_consistent_ids():
