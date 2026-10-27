@@ -203,39 +203,6 @@ class CorrelationFeedbackParser:
             raw_json=response_json,
         )
 
-    @staticmethod
-    def suggest_adaptive_sweeps(
-        settings: dict[str, Any] | None = None,
-        sharpe: float | None = None,
-        fitness: float | None = None,
-    ) -> list[dict[str, Any]]:
-        """Suggest adaptive sweeping configurations (decay: 5 -> 15 -> 35, neutralization toggles)
-        when a candidate fails SELF_CORRELATION but passes IS standards (Sharpe >= 1.25, Fitness >= 1.0).
-        """
-        if sharpe is not None and sharpe < 1.25:
-            return []
-        if fitness is not None and fitness < 1.0:
-            return []
-
-        curr_decay = int((settings or {}).get("decay", 5))
-        curr_neut = str((settings or {}).get("neutralization", "SUBINDUSTRY")).upper()
-
-        next_decays = (
-            [15, 35]
-            if curr_decay <= 5
-            else ([35] if curr_decay <= 15 else [curr_decay + 10])
-        )
-        next_neuts = (
-            ["INDUSTRY", "MARKET"] if curr_neut == "SUBINDUSTRY" else ["SUBINDUSTRY"]
-        )
-
-        configs: list[dict[str, Any]] = []
-        for decay in next_decays:
-            configs.append({"decay": decay, "neutralization": curr_neut})
-        for neut in next_neuts:
-            configs.append({"decay": curr_decay, "neutralization": neut})
-        return configs
-
 
 def _read_simulation_fields(sim_result: Any) -> tuple[Any, ...]:
     """Metrics, provenance and holdout fields from a dict- or object-shaped simulation."""

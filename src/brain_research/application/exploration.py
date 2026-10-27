@@ -10,24 +10,10 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
 from typing import Any
 
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-
-
-@dataclass
-class DynamicInformationGainTrace:
-    """Recorded trace of information gain for a simulation step."""
-
-    expression: str
-    observed_sharpe: float
-    turnover: float
-    novelty_score: float
-    uncertainty_score: float
-    marginal_information_gain: float
-    evidence_quality_index: float
 
 
 def extract_fields(expr: str, catalog: BrainCatalog | None = None) -> list[str]:

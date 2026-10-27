@@ -158,26 +158,6 @@ def test_correlation_feedback_parser_and_adaptive_sweeps() -> None:
     assert "cap" in feedback.detected_toxic_denominators
     assert feedback.raw_json == resp_403
 
-    # Test Adaptive Sweeping suggestions
-    configs = CorrelationFeedbackParser.suggest_adaptive_sweeps(
-        settings={"decay": 5, "neutralization": "SUBINDUSTRY"},
-        sharpe=1.65,
-        fitness=1.30,
-    )
-
-    assert len(configs) > 0
-    assert any(c["decay"] == 15 for c in configs)
-    assert any(c["decay"] == 35 for c in configs)
-    assert any(c["neutralization"] == "INDUSTRY" for c in configs)
-
-    # Test rejection when Sharpe/Fitness criteria are not met
-    poor_configs = CorrelationFeedbackParser.suggest_adaptive_sweeps(
-        settings={"decay": 5, "neutralization": "SUBINDUSTRY"},
-        sharpe=1.0,  # Below 1.25 threshold
-        fitness=0.8,
-    )
-    assert len(poor_configs) == 0
-
 
 def test_fundamental_factor_taxonomy_diversity() -> None:
     """Acceptance Criteria 3: Test Fundamental Factor Taxonomy rules and candidate diversification."""

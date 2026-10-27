@@ -333,17 +333,6 @@ class CrossDatasetPairingEngine:
     """
 
     @staticmethod
-    def _prioritize(candidates: list[str], priority_list: list[str]) -> list[str]:
-        res: list[str] = []
-        for p in priority_list:
-            if p in candidates and p not in res:
-                res.append(p)
-        for c in candidates:
-            if c not in res:
-                res.append(c)
-        return res
-
-    @staticmethod
     def generate_paired_expressions(
         catalog: BrainCatalog | None = None,
         expressions: list[str] | None = None,
