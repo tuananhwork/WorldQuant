@@ -60,8 +60,6 @@ from brain_research.graph.nodes.hypothesis_contract_mismatches import (
     _allocation_contract_mismatches,
 )
 from brain_research.graph.nodes.hypothesis_formulation import (
-    _CATALOG_INTENT_FALLBACKS,
-    _INTENT_GENERALIZATIONS,
     _build_hypothesis_from_formulation,
     _catalog_backed_intents,
     _fallback_intents_for_packet,
@@ -82,8 +80,6 @@ from brain_research.llm_contracts.hypothesis import (
 )
 
 __all__ = [
-    "_CATALOG_INTENT_FALLBACKS",
-    "_INTENT_GENERALIZATIONS",
     "_align_hypothesis_to_allocation",
     "_allocation_contract_mismatches",
     "_allocation_contract_targets",

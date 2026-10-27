@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from typing import Any
 
@@ -31,22 +32,29 @@ from brain_research.graph.nodes.hypothesis_contract import (
     _retain_supported_target_categories,
 )
 
-_CATALOG_INTENT_FALLBACKS = (
-    "sentiment_score",
-    "volume",
-    "liquidity",
-    "returns",
-    "volatility",
-    "earnings",
-    "analyst_estimates",
-    "profitability",
-    "momentum",
-)
+logger = logging.getLogger(__name__)
 
 
-_INTENT_GENERALIZATIONS = {
-    "bid_ask_spread": "liquidity",
-}
+def _resolve_catalog(catalog: BrainCatalog | dict[str, Any] | None) -> BrainCatalog:
+    if isinstance(catalog, dict):
+        try:
+            return BrainCatalog.model_validate(catalog)
+        except Exception:
+            logger.warning("Catalog payload is invalid; using the default catalog")
+            return default_catalog()
+    return catalog or default_catalog()
+
+
+def _catalog_category_intents(
+    catalog: BrainCatalog | dict[str, Any] | None,
+) -> list[str]:
+    """Intent vocabulary taken from the catalog itself: its dataset categories by size."""
+    counts: dict[str, int] = {}
+    for field in _resolve_catalog(catalog).fields:
+        key = re.sub(r"[^a-z0-9]+", "_", str(field.category or "").lower()).strip("_")
+        if key and str(field.data_type or "").lower() == "matrix":
+            counts[key] = counts.get(key, 0) + 1
+    return sorted(counts, key=lambda key: (-counts[key], key))
 
 
 def _catalog_backed_intents(
@@ -82,7 +90,7 @@ def _catalog_backed_intents(
     if requested_clean:
         return requested_clean
     return mapper.supported_intents(
-        _CATALOG_INTENT_FALLBACKS,
+        _catalog_category_intents(active_catalog),
         require_authoritative=True,
         regular_only=True,
     )
@@ -151,17 +159,6 @@ def _fallback_intents_for_packet(
         require_authoritative=True,
         regular_only=True,
     )
-    for raw_intent in requested:
-        normalized = re.sub(r"[^a-z0-9]+", "_", str(raw_intent).lower()).strip("_")
-        replacement = _INTENT_GENERALIZATIONS.get(normalized)
-        if (
-            replacement
-            and replacement not in resolved
-            and mapper.supported_intents(
-                [replacement], require_authoritative=True, regular_only=True
-            )
-        ):
-            resolved.append(replacement)
     if resolved:
         return resolved[:8]
     if requested:

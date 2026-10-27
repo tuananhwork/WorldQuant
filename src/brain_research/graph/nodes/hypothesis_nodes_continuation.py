@@ -12,7 +12,6 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_formulation,
     sanitize_english_context,
 )
-from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
 from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
@@ -26,6 +25,7 @@ from brain_research.graph.nodes.hypothesis_contract import (
 from brain_research.graph.nodes.hypothesis_formulation import (
     _build_hypothesis_from_formulation,
     _catalog_backed_intents,
+    _catalog_category_intents,
     _fallback_intents_for_packet,
     _fallback_packet_claim,
     _reconcile_formulation_intents,
@@ -186,24 +186,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
         )
         self.all_available_catalog_intents = _catalog_backed_intents(
             self.current.catalog,
-            list(FieldIntentMapper._approved_proxy_names.keys())
-            + [
-                "returns",
-                "volume",
-                "adv20",
-                "vwap",
-                "close",
-                "ebitda",
-                "net_income",
-                "sales",
-                "equity",
-                "assets",
-                "working_capital",
-                "target_price",
-                "eps_estimate_value",
-                "sales_estimate_average",
-                "sentiment",
-            ],
+            _catalog_category_intents(self.current.catalog),
         )
         self.pivot_catalog_intents = _catalog_backed_intents(
             self.current.catalog,
@@ -375,7 +358,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
         self.catalog_backed_intents = _catalog_backed_intents(
             self.current.catalog,
             list(self.dossier.data_intents)
-            + list(FieldIntentMapper._approved_proxy_names.keys()),
+            + _catalog_category_intents(self.current.catalog),
         )
 
         self.existing_hyp_texts: list[str] = []
