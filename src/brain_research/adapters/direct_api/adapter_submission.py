@@ -267,8 +267,11 @@ class _SubmitRun:
                     )
                     self.owner._ingest_correlation_feedback(self.feedback, self.request)
             except Exception:
-                logger.debug("Suppressed exception in _submit()", exc_info=True)
-                pass
+                logger.warning(
+                    "Correlation feedback ingestion failed for %s",
+                    self.alpha_id,
+                    exc_info=True,
+                )
         self.resp = self.resp1
         self.reconciled_details = self.owner._fetch_alpha_details(
             self.client_ctx, self.alpha_id
@@ -376,8 +379,11 @@ class _SubmitRun:
                     )
                     self.owner._ingest_correlation_feedback(self.feedback, self.request)
             except Exception:
-                logger.debug("Suppressed exception in _submit()", exc_info=True)
-                pass
+                logger.warning(
+                    "Correlation feedback ingestion failed for %s",
+                    self.alpha_id,
+                    exc_info=True,
+                )
 
     def _resolve_submit_outcome(self) -> None:
         """Confirm the submit outcome from the response and the alpha details."""
@@ -519,10 +525,9 @@ class _OsPnlSync:
                         self.synced_count += 1
                         return False
             except Exception:
-                logger.debug(
-                    "Suppressed exception in sync_os_daily_pnl()", exc_info=True
+                logger.warning(
+                    "OS daily PnL existence check failed; re-syncing", exc_info=True
                 )
-                pass
         return None
 
     def _store_daily_pnl(self) -> None:

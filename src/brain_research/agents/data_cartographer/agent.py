@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from brain_research.agents.data_cartographer.prompts import (
     DATA_CARTOGRAPHER_SYSTEM_PROMPT,
@@ -180,25 +180,24 @@ class _CartographyExploration:
     def _finalize_from_content(self) -> DataCartographyContract | None:
         """Parse a final contract from the assistant message content."""
         self.content = str(self.msg.get("content") or "").strip()
+        self.clean_json = self.content.strip().strip("`").removeprefix("json").strip()
         try:
-            self.clean_json = (
-                self.content.strip().strip("`").removeprefix("json").strip()
-            )
             self.contract = DataCartographyContract.model_validate_json(self.clean_json)
+        except ValidationError:
             logger.info(
-                "DataCartographerAgent: autonomous exploration finalized contract with %d fields",
-                len(self.contract.final_selected_fields),
-            )
-            return self.owner._sanitize_and_verify_contract(
-                self.contract, self.hypothesis, self.discovered_fields
-            )
-        except Exception:
-            logger.debug(
-                "Suppressed exception in explore_and_map()",
+                "DataCartographerAgent: final message is not a valid contract; "
+                "falling back to structured completion",
                 exc_info=True,
             )
-            pass
-        return None
+            return None
+        logger.info(
+            "DataCartographerAgent: autonomous exploration finalized contract with %d fields",
+            len(self.contract.final_selected_fields),
+        )
+        # Mapping failures are fail-closed signals and must propagate.
+        return self.owner._sanitize_and_verify_contract(
+            self.contract, self.hypothesis, self.discovered_fields
+        )
 
     def _structured_fallback(self) -> DataCartographyContract | None:
         """Fallback to structured completion parsing of the contract."""
@@ -337,8 +336,11 @@ class _CartographyExploration:
                     ):
                         self.suggested_fields.append(self.fname)
             except Exception:
-                logger.debug("Suppressed exception in explore_and_map()", exc_info=True)
-                pass
+                logger.warning(
+                    "DataCartographerAgent: field suggestion lookup failed for %r",
+                    self.concept,
+                    exc_info=True,
+                )
             try:
                 self.exact_hits = self.owner.tools.search_fields_by_exact_terms(
                     self.concept, limit=8
@@ -352,8 +354,11 @@ class _CartographyExploration:
                     ):
                         self.suggested_fields.append(self.fname)
             except Exception:
-                logger.debug("Suppressed exception in explore_and_map()", exc_info=True)
-                pass
+                logger.warning(
+                    "DataCartographerAgent: field suggestion lookup failed for %r",
+                    self.concept,
+                    exc_info=True,
+                )
 
         self.verified_sample = (
             sorted(self.suggested_fields[:80])

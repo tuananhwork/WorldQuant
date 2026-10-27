@@ -414,8 +414,7 @@ class CandidateDeduper:
                 try:
                     self.persist(GraphStateModel.from_state(p_state))
                 except Exception:
-                    logger.debug("Suppressed exception in node()", exc_info=True)
-                    pass
+                    logger.warning("State persistence failed", exc_info=True)
         output = _with_event(
             self.current,
             "dedupe",
@@ -497,8 +496,7 @@ class CandidateDeduper:
             try:
                 self.persist(GraphStateModel.from_state(p_state))
             except Exception:
-                logger.debug("Suppressed exception in node()", exc_info=True)
-                pass
+                logger.warning("State persistence failed", exc_info=True)
         output = _with_event(
             self.current,
             "dedupe",

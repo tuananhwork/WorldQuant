@@ -397,8 +397,9 @@ class _PersistMemoryStage:
                                     0
                                 ].target_alpha_id
                     except Exception:
-                        logger.debug("Suppressed exception in node()", exc_info=True)
-                        pass
+                        logger.warning(
+                            "Correlation feedback extraction failed", exc_info=True
+                        )
 
                     self.memory.record_actual_correlation(
                         expression=self.c_expr,
