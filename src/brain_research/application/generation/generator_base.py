@@ -27,36 +27,47 @@ if TYPE_CHECKING:
     from brain_research.domain.alpha import ExpressionValidation
     from brain_research.domain.alpha_default_catalog import CatalogField
     from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
+if TYPE_CHECKING:
+    from brain_research.application.pipeline_feasibility_check import (
+        ExpressionGateResult,
+    )
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models import CandidateExperiment
+    from brain_research.domain.models_research import (
+        FieldIntentMap,
+        ResearchPacket,
+    )
+
 logger = logging.getLogger(__name__)
 
 
 class _GenerationPassBase:
     _: list[str]
     abstract_grammar_section: str
-    active_card: Any | None
-    active_hyp_id: Any | None
-    active_policy: Any | None
+    active_card: str | None
+    active_hyp_id: str | None
+    active_policy: str | None
     actual_packet: ResearchPacket
     allocation_candidate_fields: list[str]
-    allocation_contract: Any | dict[Any, Any]
-    allocation_contract_data: dict[Any, Any]
+    allocation_contract: dict[str, Any]
+    allocation_contract_data: dict[str, Any]
     allocation_contract_section: str
     allocation_diagnostics: list[dict[str, str]]
     allowed_context_fields: set[str]
     ast_distance_constraints: tuple[float, float] | None
-    b: Any
-    binding: Any
+    b: str
+    binding: str
     binding_is_supported: bool
-    bindings: Any | None
-    cand_hyp: Any | None
+    bindings: str | None
+    cand_hyp: str | None
     cand_id: str
     candidate: AlphaCandidate
     candidates: list[AlphaCandidate]
-    canonical_card: Any | None
+    canonical_card: str | None
     canonical_group_fields: frozenset[str]
     canonical_market_fields: set[str]
-    card: Any | None
-    cartography: Any | None
+    card: str | None
+    cartography: str | None
     cartography_section: str
     cat_field: CatalogField | None
     cat_field_categories: list[str]
@@ -73,27 +84,27 @@ class _GenerationPassBase:
     clean_pkt: str
     cleaned_alloc: list[str]
     combined_topic: str
-    compat_dict: dict[Any, Any]
-    compat_score: Any | None
-    compatibility: dict[Any, Any]
+    compat_dict: dict[str, Any]
+    compat_score: int | None
+    compatibility: dict[str, Any]
     concentration_guard_section: str
     concept_mapping_section: str
     concept_mappings: dict[str, list[str]]
-    context_snapshot_hash: Any | None
+    context_snapshot_hash: str | None
     contract_fields: list[str]
     corr_data: list[dict[str, Any]] | list[Any] | Any | None
     correlation_section: str
-    cov: Any | float
-    curated_groups: Any | list[Any]
+    cov: float
+    curated_groups: list[str]
     decay_val: str
     default_min_cov: float
     delta_items: list[str]
     diagnostic_culprits: list[str] | None
     diagnostic_sample_limit: int
-    dir_str: Any | str
+    dir_str: str
     dynamic_exploration_section: str
     effective_direction: Literal["POSITIVE", "NEGATIVE", "NEUTRAL"]
-    effective_excluded: list[Any]
+    effective_excluded: list[str]
     effective_lower: set[str]
     effective_temperature: float
     enforce_context_fields: bool
@@ -106,23 +117,23 @@ class _GenerationPassBase:
     exhaustion_map_section: str
     expression_coverage: ExpressionCoverage | None
     external_simulation: bool
-    failure_context: Any | None
+    failure_context: str | None
     failure_context_section: str
-    fc: Any | None
-    fc_code: Any | None
-    fc_delta: Any | None
-    fc_deltas_dict: Any | dict[Any, Any]
+    fc: str | None
+    fc_code: str | None
+    fc_delta: str | None
+    fc_deltas_dict: dict[str, Any]
     fc_lines: list[str]
-    fc_obs: Any | None
-    fc_obs_dict: Any | dict[Any, Any]
-    fc_thresh: Any | None
+    fc_obs: str | None
+    fc_obs_dict: dict[str, Any]
+    fc_thresh: str | None
     feasibility_gate_cls: Any
     feedback_section: str
-    field_intent_map: Any | None
-    field_specs_data: dict[Any, Any]
+    field_intent_map: FieldIntentMap | None
+    field_specs_data: dict[str, Any]
     filtered_custom: list[str] | None
     fp: str
-    gate: Any | ExpressionGateResult
+    gate: ExpressionGateResult
     gate_mode: str
     gen_input: AlphaGenerationInput
     has_missing_mandatory: bool
@@ -134,16 +145,16 @@ class _GenerationPassBase:
     historical_validation: ExpressionValidation
     horizon_guidance: str
     hygienic_valid_exprs: list[str]
-    hypothesis_id: Any | None
+    hypothesis_id: str | None
     incompatible_names: str
     incompatible_required_intent_fields: list[str]
     index: int
-    intent: Any | None
-    intent_bindings: list[Any]
+    intent: str | None
+    intent_bindings: list[str]
     intent_contract_instruction: str
     intent_contract_lines: list[str]
     intent_contract_section: str
-    intent_map: Any | None
+    intent_map: FieldIntentMap | None
     intent_map_is_authoritative: bool
     intent_map_status: str
     is_catalog_supported: bool
@@ -152,19 +163,19 @@ class _GenerationPassBase:
     is_f_sparse: bool
     is_matching_scope: bool
     is_pure_liq: bool
-    is_supported: Any | None
+    is_supported: bool | None
     known_correlations: list[dict[str, Any]] | list[Any] | Any | None
     kwargs: dict[str, Any]
-    lineage_id: Any | str
-    mandatory: Any
-    mapped: Any | None
-    mapping_kind: Any | None
+    lineage_id: str
+    mandatory: dict[str, Any]
+    mapped: FieldIntentMap | None
+    mapping_kind: str | None
     mapping_lines: list[str]
     max_prompt_cap: int
-    memory: Any | None
+    memory: ResearchMemory | None
     meta: CatalogField | None
     missing: str
-    mode: Any
+    mode: str
     mutation_targets: list[str] | None
     neg_directives: list[str]
     negative_constraints: str | list[str] | None
@@ -180,8 +191,8 @@ class _GenerationPassBase:
     parent_item: AlphaCandidate | CandidateExperiment | dict[str, Any] | Any | None
     parent_telemetry_section: str
     polarity_directive: str
-    policy: Any | None
-    pre_field_intent_map: Any | None
+    policy: str | None
+    pre_field_intent_map: FieldIntentMap | None
     pre_req_fields: list[str]
     prior_experiments: Sequence[CandidateExperiment] | None
     prompt_contract_fields: list[str]
@@ -189,22 +200,22 @@ class _GenerationPassBase:
     prompt_field_set_lower: set[str]
     prompt_hash: str
     prompt_meta: dict[str, Any]
-    quarantined_fields: Any | None
-    raw_concept_mappings: Any | None
+    quarantined_fields: str | None
+    raw_concept_mappings: str | None
     raw_custom: Any | None
-    raw_d: Any | None
-    raw_direction: Any | None
+    raw_d: str | None
+    raw_direction: str | None
     raw_expr: str
     raw_expressions: list[str]
-    raw_field_specs: Any | None
-    raw_keywords: Any | list[Any]
-    raw_packet_id: Any | None
+    raw_field_specs: str | None
+    raw_keywords: list[str]
+    raw_packet_id: str | None
     raw_prompt_field_set: set[str]
-    raw_select: Any | None
-    raw_selected_prompt_fields: list[Any]
-    raw_sim_settings: Any | None
-    raw_specs: Any | dict[Any, Any]
-    raw_status: Any | None
+    raw_select: str | None
+    raw_selected_prompt_fields: list[str]
+    raw_sim_settings: str | None
+    raw_specs: dict[str, Any]
+    raw_status: str | None
     reflection_directives: list[str] | None
     regime: str | None
     regular_allocation_candidate_fields: list[str]
@@ -220,9 +231,9 @@ class _GenerationPassBase:
     resolved: list[str]
     resolved_regular: list[str]
     response: GeneratedAlphaBatch
-    response_hypothesis_id: Any | None
-    response_lineage: Any | None
-    result: Any | ExpressionGateResult
+    response_hypothesis_id: str | None
+    response_lineage: str | None
+    result: ExpressionGateResult
     runtime_env_section: str
     safe_ctx_hash: str | None
     safe_hyp_id: str | None
@@ -233,19 +244,19 @@ class _GenerationPassBase:
     seen: set[str]
     seen_raw_fingerprints: set[str]
     select_prompt_fields_fn: Callable[..., Any]
-    selected: Any | None
+    selected: str | None
     selected_exprs: list[str]
     semantic_gate: ExpressionFeasibilityGate | None
     semantically_admitted: list[str]
     short_horizon: bool
-    sim_categories: Any | None
-    sim_delay: Any | None
+    sim_categories: str | None
+    sim_delay: int | None
     sim_excluded_fields: list[str] | set[str] | Any | None
-    sim_keywords: Any | None
-    sim_min_cov: Any
-    sim_region: Any | str
+    sim_keywords: str | None
+    sim_min_cov: str
+    sim_region: str
     sim_settings_dict: dict[str, Any]
-    sim_universe: Any | str
+    sim_universe: str
     sparse_fields: list[str]
     structural_fingerprint: str
     suffix: str
@@ -263,13 +274,13 @@ class _GenerationPassBase:
     truncation_val: str
     unresolved_allocation_fields: list[str]
     unresolved_lower: set[str]
-    usage_data: dict[Any, Any]
+    usage_data: dict[str, Any]
     user_prompt: str
     user_prompt_parts: list[str]
     val: Any | None
     valid_unique_exprs: list[str]
     validation: ExpressionValidation
-    vfr_field_list: list[Any]
+    vfr_field_list: list[str]
     visible_allocation_candidate_fields: list[str]
 
     def __init__(self, gen: "AlphaGenerator") -> None:

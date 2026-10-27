@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,
 )
+
+if TYPE_CHECKING:
+    from brain_research.domain.models_research import (
+        ResearchPacket,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +46,11 @@ class _SemanticFieldRetrievalBase:
     category_scores: list[float]
     ck: str
     concept_scores: list[float]
-    conditioning_list: list[Any]
+    conditioning_list: list[str]
     core_pv: set[str]
     cov: float
-    cov_f: Any | None
-    cov_val: Any | None
+    cov_f: float | None
+    cov_val: float | None
     data_type: str
     desc: str
     df: dict[str, int]
@@ -59,25 +64,25 @@ class _SemanticFieldRetrievalBase:
     event_fields_excluded: list[str]
     excluded_set: set[str]
     explicit_target_keywords: list[str]
-    f_cov: Any | None
-    f_delay: Any | None
+    f_cov: str | None
+    f_delay: str | None
     f_desc: str
     f_desc_low: str
     f_ds: str
     f_ds_try: str
     f_low: str
     f_low_try: str
-    f_name: Any
-    f_region: Any | None
+    f_name: str
+    f_region: str | None
     f_sub_try: str
     f_subcat: str
-    f_universe: Any | None
+    f_universe: str | None
     fallback_path: str
     field: str
     field_scores: dict[str, dict[str, Any]]
     field_tokens: set[str]
     field_type: str
-    fields: list[Any]
+    fields: list[str]
     freq: str
     fund_keywords: set[str]
     g: str
@@ -108,14 +113,14 @@ class _SemanticFieldRetrievalBase:
     kw_tokens: set[str]
     lexical_ranked: list[str]
     lexical_ranks: dict[str, int]
-    lineage_id: Any | None
+    lineage_id: str | None
     mapped_target_categories: set[str]
     matches: list[str]
     max_fund_target: int
     max_pv_target: int
     max_rounds: int
     meta: Any
-    meta_f: Any | None
+    meta_f: str | None
     metadata: dict[str, Any]
     min_alt_target: int
     name_low: str
@@ -163,7 +168,7 @@ class _SemanticFieldRetrievalBase:
     semantic_scores: dict[str, float]
     short_horizon: bool
     simple_stem_counts: dict[str, int]
-    snapshot_hash: Any | None
+    snapshot_hash: str | None
     st: str
     stem: str
     stem_counts: dict[str, int]
@@ -173,15 +178,15 @@ class _SemanticFieldRetrievalBase:
     target_data_descs: list[str]
     target_horizon_days: int | None
     telemetry: dict[str, Any]
-    toks: set[Any]
+    toks: set[str]
     unknown_fields: set[str]
     use_vector_search: bool
     v_r: int
     v_rank_idx: int
     v_results: list[dict[str, Any]]
-    val: Any | None
+    val: str | None
     valid_candidates: list[str]
-    values: Any | None
+    values: str | None
     vector_bonus: float
     vector_ranks: dict[str, int]
 

@@ -24,6 +24,17 @@ if TYPE_CHECKING:
 
     from brain_research.application.optimizer import AlphaOptimizerEngine
     from brain_research.config import Settings
+if TYPE_CHECKING:
+    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.models_execution import (
+        EvaluationDecision,
+        SimulationResult,
+    )
+    from brain_research.domain.models_research import (
+        ResearchHypothesis,
+        ResearchPacket,
+    )
+
 logger = logging.getLogger(__name__)
 
 
@@ -46,7 +57,7 @@ class _OptimizeRunBase:
     curr_batch_size: int
     curr_checks: Any | list[Any]
     curr_failing_checks: list[str]
-    curr_rejections: Any | list[Any]
+    curr_rejections: list[str]
     curr_sh: float
     curr_to: float
     deadline_at: datetime | None
@@ -56,22 +67,22 @@ class _OptimizeRunBase:
     eval_res: EvaluationDecision
     evaluation_policy: EvaluationPolicy | None
     executor: ThreadPoolExecutor
-    expr_str: Any | str
+    expr_str: str
     f: Future[SimulationResult | None]
     fix_cand: AlphaCandidate
     fix_eval: EvaluationDecision
     fix_id: str
     fix_idx: int
-    fix_metrics: Any
+    fix_metrics: dict[str, Any]
     fix_req: SimulationRequest
     fix_score: float
     fix_settings: dict[str, Any]
-    fix_sim: Any
+    fix_sim: SimulationResult
     futures: list[Future[SimulationResult | None]]
     gated: AlphaCandidate | None
     has_concentrated: bool
     history: list[dict[str, Any]]
-    hypothesis: Any | None
+    hypothesis: ResearchHypothesis | None
     initial_evaluation: EvaluationDecision
     initial_metrics: dict[str, float]
     initial_simulation: SimulationResult
@@ -86,8 +97,8 @@ class _OptimizeRunBase:
     ladder_settings: list[dict[str, Any]]
     max_simulations: int | None
     max_steps_eff: int
-    obs_id: Any | None
-    packet: Any | None
+    obs_id: str | None
+    packet: ResearchPacket | None
     parallel_workers: int | None
     parent_decay: Any
     prepared_variants: list[
@@ -106,8 +117,8 @@ class _OptimizeRunBase:
     step_best_score: float
     step_best_sim: SimulationResult
     step_improved: bool
-    step_obs: Any
-    target_trace_id: Any | str
+    step_obs: str
+    target_trace_id: str
     termination_reason: str
     used_inherited_only: bool
     var_cand: AlphaCandidate
@@ -116,7 +127,7 @@ class _OptimizeRunBase:
     var_ptr: int
     var_score: float
     variant_improved: bool
-    variant_obs: Any
+    variant_obs: str
     variants: list[str]
     verdict_str: str
 

@@ -24,6 +24,15 @@ if TYPE_CHECKING:
     from brain_research.domain.policy_thresholds import PolicyThresholds
 
 
+if TYPE_CHECKING:
+    from brain_research.domain.models_execution import (
+        SimulationResult,
+    )
+    from brain_research.domain.models_research import (
+        FieldIntentMap,
+    )
+
+
 class _BrowserSimulateStageBase:
     allocation_mismatches: list[str]
     cand: AlphaCandidate
@@ -39,7 +48,7 @@ class _BrowserSimulateStageBase:
     event_payload: dict[str, Any]
     event_type: str
     fail_fast_observation: Any
-    intent_map: Any | None
+    intent_map: FieldIntentMap | None
     inversion_limits: PolicyThresholds
     invertible_sims: list[SimulationResult]
     is_transient_infra_error: list[SimulationResult] | bool
@@ -59,7 +68,7 @@ class _BrowserSimulateStageBase:
     sim_results: list[SimulationResult]
     sim_settings: dict[str, str]
     simulated_ids: set[str]
-    single_res: Any
+    single_res: SimulationResult
     state: GraphState
     succeeded_sims: list[SimulationResult]
     updated_budget: ResearchBudget | None

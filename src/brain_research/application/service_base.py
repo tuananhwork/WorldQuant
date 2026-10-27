@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from brain_research.agents.research_agent import ResearchAgent
 from brain_research.application.artifacts import FileArtifactStore
@@ -20,6 +21,11 @@ from brain_research.persistence.runtime_support import (
     initialize_database,
 )
 from brain_research.persistence.submissions import SqlAlchemySubmissionStore
+
+if TYPE_CHECKING:
+    from brain_research.domain.models_execution import (
+        SimulationResult,
+    )
 
 logger = logging.getLogger(__name__)
 

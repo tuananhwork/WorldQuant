@@ -15,6 +15,9 @@ from brain_research.domain.models import (
 
 if TYPE_CHECKING:
     from brain_research.domain.alpha import _Token
+if TYPE_CHECKING:
+    pass
+
 logger = logging.getLogger(__name__)
 
 

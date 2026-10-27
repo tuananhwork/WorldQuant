@@ -42,12 +42,23 @@ if TYPE_CHECKING:
     from brain_research.domain.alpha_default_catalog import BrainCatalog
     from brain_research.domain.models import ExperimentPlan
     from brain_research.domain.models_research import FieldIntentMap
+if TYPE_CHECKING:
+    from brain_research.domain.models import CandidateExperiment
+    from brain_research.domain.models_execution import (
+        EvaluationDecision,
+        SimulationResult,
+    )
+    from brain_research.domain.models_research import (
+        FieldIntentMap,
+        ResearchHypothesis,
+    )
+
 logger = logging.getLogger(__name__)
 
 
 class _ResearchDecisionStageBase:
     active_agent: AlphaAgent
-    active_hyp_id: Any | str
+    active_hyp_id: str
     active_hypothesis: ResearchHypothesis | None
     active_target_cand: AlphaCandidate | None
     adaptive_ceiling: int
@@ -62,11 +73,11 @@ class _ResearchDecisionStageBase:
     catalog: BrainCatalog
     chosen: StrategicDecisionType
     chosen_decision: StrategicDecisionType
-    client: Any | None
+    client: str | None
     compiled: AlphaCandidate
     compiler: ExpressionCompiler
-    curr_cid: Any | None
-    curr_hyp_id_for_peak: Any | None
+    curr_cid: str | None
+    curr_hyp_id_for_peak: str | None
     curr_rollback_attempts: dict[str, int]
     curr_sharpe: float
     current: GraphStateModel
@@ -75,7 +86,7 @@ class _ResearchDecisionStageBase:
     economic_diagnosis: str
     eval_fit: float
     eval_sh: float
-    exp_hid: Any | None
+    exp_hid: str | None
     extra_promoted_cands: list[Any]
     fallback_target_id: str | None
     filtered_failed_checks: list[dict[str, Any]] | None
@@ -93,7 +104,7 @@ class _ResearchDecisionStageBase:
     is_promote_chosen: bool
     jump_intent_map: FieldIntentMap | None
     max_hyps: int
-    min_continuation_attempts: Any | int
+    min_continuation_attempts: int
     motif_attempts: dict[str, int]
     motif_count: int
     motif_sig: str
@@ -112,12 +123,12 @@ class _ResearchDecisionStageBase:
     primary_promote_cand: AlphaCandidate | None
     primary_promote_id: str | None
     prior_hyp_exp_count: int
-    promoted_from_dispositions: list[Any]
-    quarantined: list[Any]
+    promoted_from_dispositions: list[str]
+    quarantined: list[str]
     reason_str: str
     refined_candidates: list[AlphaCandidate]
-    refl_chosen: Any | None
-    refl_chosen_val: Any | str
+    refl_chosen: str | None
+    refl_chosen_val: str
     reflection_decision: SynthesisReflectionDecision | None
     rest_candidates: list[AlphaCandidate]
     rollback_key: str
@@ -128,19 +139,19 @@ class _ResearchDecisionStageBase:
     target_cand: AlphaCandidate | None
     target_exp: Any
     target_experiment: CandidateExperiment | None
-    target_hyp_id: Any | None
+    target_hyp_id: str | None
     target_id: str | None
     target_sh: float
-    unsupported: list[Any]
+    unsupported: list[str]
     updated_motif_attempts: dict[str, int]
-    updated_quarantined: list[Any]
+    updated_quarantined: list[str]
     updated_rollback_attempts: dict[str, int]
     val: ExpressionValidation
-    valid_dispositions: list[Any]
+    valid_dispositions: list[str]
     valid_queue: list[AlphaCandidate]
     winning_cand: AlphaCandidate | None
-    winning_eval: Any
-    winning_sim: Any
+    winning_eval: EvaluationDecision
+    winning_sim: SimulationResult
 
     def __init__(
         self,

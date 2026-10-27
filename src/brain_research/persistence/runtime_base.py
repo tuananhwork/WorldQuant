@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Engine,
@@ -13,6 +14,9 @@ from brain_research.persistence.runtime_support import (
     create_runtime_engine,
     initialize_database,
 )
+
+if TYPE_CHECKING:
+    pass
 
 logger = logging.getLogger(__name__)
 

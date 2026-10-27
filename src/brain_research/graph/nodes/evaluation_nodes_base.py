@@ -20,6 +20,14 @@ if TYPE_CHECKING:
     from brain_research.domain.evaluation_submission import EvaluationPolicy
     from brain_research.domain.models_core import FailureContext
     from brain_research.domain.models_execution import DiagnosticFeedback
+if TYPE_CHECKING:
+    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.models import CandidateExperiment
+    from brain_research.domain.models_execution import (
+        EvaluationDecision,
+        SimulationResult,
+    )
+
 logger = logging.getLogger(__name__)
 
 
@@ -51,7 +59,7 @@ class _EvaluateStageBase:
     best_item: tuple[
         AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment
     ]
-    best_sc: Any | dict[Any, Any]
+    best_sc: dict[str, Any]
     best_sim: SimulationResult
     cand: AlphaCandidate
     cand_checks_summary: dict[str, str]
@@ -63,14 +71,14 @@ class _EvaluateStageBase:
     cand_pnl: float
     cand_self_corr_val: float | None
     cand_sharpe: float
-    cand_units_msg: Any | None
+    cand_units_msg: str | None
     cleaned_queue: list[dict[str, Any]]
     culprits: list[str]
     current: GraphStateModel
     decision: EvaluationDecision
     diagnostics: list[DiagnosticFeedback]
     directives: list[str]
-    eval_span_obs: Any
+    eval_span_obs: str
     eval_trace_ctx: dict[str, str] | None
     evaluated_candidate: AlphaCandidate
     existing_q: list[str]
@@ -80,7 +88,7 @@ class _EvaluateStageBase:
     failed_chks: list[str]
     failure_code: str
     fc: FailureContext
-    fc_val: Any
+    fc_val: str
     fitness_val: float | None
     hyp_id: str
     margin_val: float | None
@@ -89,7 +97,7 @@ class _EvaluateStageBase:
     metric_quality_issue: str | None
     new_experiment: CandidateExperiment
     new_q: list[str]
-    obs_id: Any | None
+    obs_id: str | None
     output: GraphState
     parent_exp_id: str | None
     passed_backlog: list[dict[str, Any]]
@@ -104,9 +112,9 @@ class _EvaluateStageBase:
         tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]
     ]
     raw_cand: AlphaCandidate | None
-    remote_checks: Any
+    remote_checks: dict[str, Any]
     returns_val: float | None
-    sc_chk: Any
+    sc_chk: dict[str, Any]
     sharpe_val: float | None
     sim_m: dict[str, float]
     sim_metrics: dict[str, float]

@@ -35,11 +35,20 @@ if TYPE_CHECKING:
     from brain_research.domain.memory import ResearchMemory
 
 
+if TYPE_CHECKING:
+    from brain_research.domain.evaluation import EvaluationPolicy
+    from brain_research.domain.memory import ResearchMemory
+    from brain_research.domain.models_research import (
+        ResearchHypothesis,
+        ResearchPacket,
+    )
+
+
 class _HypothesisStageBase:
     _: ResearchPacket
-    active_target_cats: list[Any]
-    active_target_descs: list[Any]
-    active_target_kws: list[Any]
+    active_target_cats: list[str]
+    active_target_descs: list[str]
+    active_target_kws: list[str]
     all_available_catalog_intents: list[str]
     allocation: ResearchAllocation | None
     allocation_categories: list[str]
@@ -49,23 +58,23 @@ class _HypothesisStageBase:
     allocation_objective: str
     anomaly_name: str
     batch_res: ResearchHypothesisBatch
-    c_id: Any | str
-    c_text: Any | str
+    c_id: str
+    c_text: str
     can_call_llm: bool
     card: CanonicalHypothesisCard
     catalog_backed_intents: list[str]
     claim_ids_set: set[str]
     claim_item: ResearchClaim
-    claim_text: Any | str
+    claim_text: str
     claims_context: str
     claims_summary: str
     client: Any | None
-    contract_objective: Any | None
+    contract_objective: str | None
     current: GraphStateModel
     current_categories: list[str]
     current_packet: ResearchPacket
     decision_str: str
-    diag_feedback_lines: list[Any]
+    diag_feedback_lines: list[str]
     diag_feedback_str: str
     dossier: EvidenceDossier
     effective_mode: PipelineV2Mode
@@ -85,24 +94,24 @@ class _HypothesisStageBase:
     fallback_claim: Any
     fallback_claim_ids: list[str]
     fallback_intents: list[str]
-    falsified_mechanisms: Any
+    falsified_mechanisms: str
     fc_val: str
     findings_detail: str
     findings_sections: list[str]
     formulation: HypothesisFormulation | None
     goal: ResearchGoal
-    h_id: Any | str
+    h_id: str
     has_claim_match: bool
     historical_memory_context: str
-    hyp_cats: list[Any]
-    hyp_descs: list[Any]
+    hyp_cats: list[str]
+    hyp_descs: list[str]
     hyp_id: str
-    hyp_kws: list[Any]
+    hyp_kws: list[str]
     hyp_list_str: str
-    hypothesis_context_hash: Any | None
-    hypothesis_lineage_id: Any | str
+    hypothesis_context_hash: str | None
+    hypothesis_lineage_id: str
     hypothesis_llm_metadata: dict[str, list[Any] | Any | None | str]
-    is_fresh_hyp_allocation: Any | bool
+    is_fresh_hyp_allocation: bool
     is_pivot: bool
     llm_formulation_succeeded: bool
     mem: ResearchMemory
@@ -122,23 +131,23 @@ class _HypothesisStageBase:
     pivot_formulation: HypothesisFormulation | None
     pkt_hyp_clean: str
     policy_context: str
-    positive_seeds: Any
+    positive_seeds: str
     prev_criteria_list: list[str]
     prev_criteria_str: str
     prev_hyp: ResearchHypothesis | None
-    prev_mechanism: str | Any
+    prev_mechanism: str
     prev_statement: str
     prior_hyp_context: str
     prompt_catalog_categories: list[str]
     prompt_target_reg: str
     prompt_target_univ: str
     queue_item: dict[str, Any]
-    queue_packet_id: Any | None
+    queue_packet_id: str | None
     raw_fallback_intents: list[str]
-    reasons: Any | list[Any]
+    reasons: str
     reconciled_form: HypothesisFormulation
     remaining_queue: list[dict[str, Any]]
-    rendered_claims: list[Any]
+    rendered_claims: list[str]
     rendered_neg: list[str]
     rendered_pos: list[str]
     res_mem: dict[str, Any]
@@ -146,15 +155,15 @@ class _HypothesisStageBase:
     source_result: ClaimResolutionResult
     state: GraphState
     statement: str
-    stmt: Any | str
+    stmt: str
     synced_claim_text: str
     system_prompt: str
-    target_cats: list[Any]
-    target_cats_source: list[Any]
-    target_descs: list[Any]
-    target_descs_source: list[Any]
-    target_kws: list[Any]
-    target_kws_source: list[Any]
+    target_cats: list[str]
+    target_cats_source: list[str]
+    target_descs: list[str]
+    target_descs_source: list[str]
+    target_kws: list[str]
+    target_kws_source: list[str]
     target_reg: str
     target_univ: str
     topic_context_str: str
