@@ -490,7 +490,7 @@ class _HypothesisStage(_HypothesisStageContinuation):
     def _formulate_pivot(self) -> None:
         """Formulate a pivot hypothesis (LLM first, packet-derived fallback)"""
         self.next_hyp = None
-        if self.client is not None and hasattr(self.client, "complete_json"):
+        if self.client is not None:
             # Prior falsified hypothesis details
             self._build_pivot_context()
 

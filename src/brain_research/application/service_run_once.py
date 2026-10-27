@@ -395,18 +395,12 @@ class _RunOnceExecution:
             metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
             trace_context=self.trace_context,
         ) as self.source_obs:
-            try:
-                self.resolved_sources = self.source_uris or self.owner._resolve_sources(
-                    self.selected_topic,
-                    iteration_index=self.iter_num,
-                    run_id=self.run_id,
-                    historical_runs_count=self.historical_offset,
-                )
-            except TypeError:
-                self.resolved_sources = self.source_uris or self.owner._resolve_sources(
-                    self.selected_topic,
-                    iteration_index=self.iter_num,
-                )
+            self.resolved_sources = self.source_uris or self.owner._resolve_sources(
+                self.selected_topic,
+                iteration_index=self.iter_num,
+                run_id=self.run_id,
+                historical_runs_count=self.historical_offset,
+            )
             if self.source_obs is not None and hasattr(self.source_obs, "update"):
                 try:
                     self.source_obs.update(
@@ -427,50 +421,45 @@ class _RunOnceExecution:
 
     def _build_packet_from_sources(self) -> None:
         """Build the research packet from the resolved sources."""
-        try:
-            with LangfuseTracer.trace_span(
-                "research:build_packet",
-                input_data={
-                    "source_count": len(self.resolved_sources),
-                    "topic": str(self.selected_topic) if self.selected_topic else None,
-                },
-                metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
-                trace_context=self.trace_context,
-            ) as self.packet_obs:
-                self.packet = self.owner._build_research_packet(
-                    self.resolved_sources,
-                    topic=self.selected_topic,
-                    seen_titles=self.seen_titles,
-                    seen_ids=self.seen_ids,
-                    selected_index=self.iter_num,
-                    objective=str(self.selected_topic) if self.selected_topic else None,
-                    lineage_id=f"lineage-{self.run_id}",
-                    call_id=f"research-{self.run_id}-{self.iteration_id}",
-                    iteration_id=self.iteration_id,
-                )
-                if self.packet_obs is not None and hasattr(self.packet_obs, "update"):
-                    try:
-                        self.packet_obs.update(
-                            output={
-                                "packet_id": self.packet.packet_id,
-                                "evidence_quality": self.packet.evidence_quality.value,
-                                "fallback_reason": self.packet.fallback_reason,
-                                "requested_source_count": self.packet.requested_sources_count,
-                                "successful_source_count": self.packet.successful_sources_count,
-                                "claim_count": len(self.packet.claims),
-                                "source_urls": list(self.packet.source_urls.values())[
-                                    :8
-                                ],
-                            }
-                        )
-                    except Exception:
-                        logger.debug(
-                            "Suppressed exception in _run_once_impl()",
-                            exc_info=True,
-                        )
-                        pass
-        except TypeError:
-            self.packet = self.owner._build_research_packet(self.resolved_sources)
+        with LangfuseTracer.trace_span(
+            "research:build_packet",
+            input_data={
+                "source_count": len(self.resolved_sources),
+                "topic": str(self.selected_topic) if self.selected_topic else None,
+            },
+            metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
+            trace_context=self.trace_context,
+        ) as self.packet_obs:
+            self.packet = self.owner._build_research_packet(
+                self.resolved_sources,
+                topic=self.selected_topic,
+                seen_titles=self.seen_titles,
+                seen_ids=self.seen_ids,
+                selected_index=self.iter_num,
+                objective=str(self.selected_topic) if self.selected_topic else None,
+                lineage_id=f"lineage-{self.run_id}",
+                call_id=f"research-{self.run_id}-{self.iteration_id}",
+                iteration_id=self.iteration_id,
+            )
+            if self.packet_obs is not None and hasattr(self.packet_obs, "update"):
+                try:
+                    self.packet_obs.update(
+                        output={
+                            "packet_id": self.packet.packet_id,
+                            "evidence_quality": self.packet.evidence_quality.value,
+                            "fallback_reason": self.packet.fallback_reason,
+                            "requested_source_count": self.packet.requested_sources_count,
+                            "successful_source_count": self.packet.successful_sources_count,
+                            "claim_count": len(self.packet.claims),
+                            "source_urls": list(self.packet.source_urls.values())[:8],
+                        }
+                    )
+                except Exception:
+                    logger.debug(
+                        "Suppressed exception in _run_once_impl()",
+                        exc_info=True,
+                    )
+                    pass
 
     def _resolve_research_packet(self) -> None:
         """Resolve the research packet from sources or the pure-LLM generator."""

@@ -38,24 +38,13 @@ class BrowserAgent(BrowserAdapter):
     ) -> list[SimulationResult]:
         if not requests:
             return []
-        if hasattr(self.adapter, "simulate_batch"):
-            try:
-                res = getattr(self.adapter, "simulate_batch")(
-                    requests,
-                    settings=settings,
-                    max_concurrency=max_concurrency,
-                    max_workers=max_workers,
-                )
-            except TypeError:
-                try:
-                    res = getattr(self.adapter, "simulate_batch")(
-                        requests, max_workers=max_workers
-                    )
-                except TypeError:
-                    res = getattr(self.adapter, "simulate_batch")(requests)
-            if res is not None:
-                return list(res)
-        return [self.adapter.simulate(req) for req in requests]
+        res = self.adapter.simulate_batch(
+            requests,
+            settings=settings,
+            max_concurrency=max_concurrency,
+            max_workers=max_workers,
+        )
+        return list(res)
 
     def check_submission(
         self,

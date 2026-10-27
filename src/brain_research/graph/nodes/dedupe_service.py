@@ -15,7 +15,6 @@ Deduplication scopes:
 
 from __future__ import annotations
 
-import inspect
 from typing import Any
 
 from brain_research.application.context_compiler import bound_excluded_expressions
@@ -94,46 +93,12 @@ class CandidateDeduper:
     def _check_external_duplicate(self, cand: AlphaCandidate) -> bool:
         if self.duplicate_check is None:
             return False
-        try:
-            sig = inspect.signature(self.duplicate_check)
-            params = list(sig.parameters.values())
-            has_varargs = any(
-                p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
-            )
-            pos_params = [
-                p
-                for p in params
-                if p.kind
-                in (
-                    inspect.Parameter.POSITIONAL_ONLY,
-                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                )
-            ]
-            kw: dict[str, Any] = {}
-            if "exclude_candidate_id" in sig.parameters or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in params
-            ):
-                kw["exclude_candidate_id"] = cand.candidate_id
-            if has_varargs or len(pos_params) >= 3:
-                return self.duplicate_check(
-                    self.current.run_id, cand.fingerprint, cand.expression, **kw
-                )
-            return self.duplicate_check(self.current.run_id, cand.fingerprint, **kw)
-        except ValueError, TypeError:
-            try:
-                return self.duplicate_check(
-                    self.current.run_id,
-                    cand.fingerprint,
-                    cand.expression,
-                    exclude_candidate_id=cand.candidate_id,
-                )
-            except TypeError:
-                try:
-                    return self.duplicate_check(
-                        self.current.run_id, cand.fingerprint, cand.expression
-                    )
-                except TypeError:
-                    return self.duplicate_check(self.current.run_id, cand.fingerprint)
+        return self.duplicate_check(
+            self.current.run_id,
+            cand.fingerprint,
+            cand.expression,
+            exclude_candidate_id=cand.candidate_id,
+        )
 
     def _semantic_duplicate(self, cand: AlphaCandidate) -> bool:
         """Detect AST/field/operator duplicates before external simulation."""

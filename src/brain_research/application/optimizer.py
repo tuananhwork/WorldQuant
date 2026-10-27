@@ -192,33 +192,19 @@ class _OptimizeRun(_OptimizeRunVariants):
             # Invoke variant generation gracefully supporting single-arg monkey patches and adaptive turnover pruning (ADR-127)
             self.curr_to = float(self.best_metrics.get("turnover", 0.0) or 0.0)
             self.curr_sh = float(self.best_metrics.get("sharpe", 0.0) or 0.0)
-            try:
-                self.variants = self.owner.generate_optimization_variants(
-                    self.best_cand.expression,
-                    self.curr_failing_checks,
-                    self.curr_rejections,
-                    observed_turnover=self.curr_to,
-                    observed_sharpe=self.curr_sh,
-                    candidate=self.best_cand,
-                    simulation=self.best_sim,
-                    evaluation=self.best_eval,
-                    hypothesis=self.hypothesis,
-                    packet=self.packet,
-                    policy=self.eval_policy,
-                )
-            except TypeError:
-                try:
-                    self.variants = self.owner.generate_optimization_variants(
-                        self.best_cand.expression,
-                        self.curr_failing_checks,
-                        self.curr_rejections,
-                        observed_turnover=self.curr_to,
-                        observed_sharpe=self.curr_sh,
-                    )
-                except TypeError:
-                    self.variants = self.owner.generate_optimization_variants(
-                        self.best_cand.expression
-                    )
+            self.variants = self.owner.generate_optimization_variants(
+                self.best_cand.expression,
+                self.curr_failing_checks,
+                self.curr_rejections,
+                observed_turnover=self.curr_to,
+                observed_sharpe=self.curr_sh,
+                candidate=self.best_cand,
+                simulation=self.best_sim,
+                evaluation=self.best_eval,
+                hypothesis=self.hypothesis,
+                packet=self.packet,
+                policy=self.eval_policy,
+            )
 
         if not self.variants:
             logger.info(

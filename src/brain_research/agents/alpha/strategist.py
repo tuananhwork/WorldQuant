@@ -517,7 +517,7 @@ class _StrategyReflection:
         ):
             self.client = getattr(self.owner.generator, "client")
 
-        if self.client is not None and hasattr(self.client, "complete_json"):
+        if self.client is not None:
             try:
                 self.response = StrategistDecisionTask().execute(
                     self.client,

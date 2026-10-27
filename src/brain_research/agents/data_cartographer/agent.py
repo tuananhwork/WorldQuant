@@ -479,7 +479,7 @@ class _CartographyExploration:
 
     def _complete_json_contract(self) -> DataCartographyContract | None:
         """Formulate the contract from discovered candidates via complete_json."""
-        if hasattr(self.owner.llm_client, "complete_json"):
+        if self.owner.llm_client is not None:
             try:
                 # Pre-discover candidate fields for all atomic concepts using tools
                 self.concepts = self.hypothesis.get("target_concepts", [])

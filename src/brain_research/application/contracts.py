@@ -47,7 +47,12 @@ class BrowserAdapter(Protocol):
         """Run/read/reconcile a simulation without submitting an alpha."""
 
     def simulate_batch(
-        self, requests: Sequence[SimulationRequest]
+        self,
+        requests: Sequence[SimulationRequest],
+        settings: dict[str, Any] | None = None,
+        max_concurrency: int | None = None,
+        *,
+        max_workers: int | None = None,
     ) -> list[SimulationResult]:
         """Run/read/reconcile multiple simulations concurrently or sequentially."""
 

@@ -124,9 +124,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
         """Ask the LLM to formulate a hypothesis from the research packet."""
         self.formulation: HypothesisFormulation | None = None
         self.can_call_llm = (
-            self.client is not None
-            and hasattr(self.client, "complete_json")
-            and self.current_packet.has_falsifiable_contract
+            self.client is not None and self.current_packet.has_falsifiable_contract
         )
         if self.can_call_llm and self.client is not None:
             self._build_continuation_prompts()

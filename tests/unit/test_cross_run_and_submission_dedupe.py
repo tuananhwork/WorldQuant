@@ -155,10 +155,10 @@ def test_cross_run_dedupe_by_expression_match(memory_db):
     )
 
 
-def test_autonomous_dedupe_node_legacy_2_arg_check():
-    """Verify that _dedupe still works with legacy 2-argument duplicate_check callables."""
+def test_autonomous_dedupe_node_fingerprint_only_check():
+    """Verify that _dedupe works with a duplicate_check that only inspects the fingerprint."""
 
-    def legacy_dup_check(run_id: str, fp: str) -> bool:
+    def legacy_dup_check(run_id: str, fp: str, *_: object, **__: object) -> bool:
         return fp == "fp_legacy_dup"
 
     dedupe_node = _dedupe(duplicate_check=legacy_dup_check)

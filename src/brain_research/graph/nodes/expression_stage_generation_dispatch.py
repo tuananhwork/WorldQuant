@@ -54,12 +54,8 @@ class _ExpressionGenerationStageGenerationDispatch(
 ):
     def _invoke_generation(self) -> GraphState | None:
         """Call the alpha agent / generator and record the generated batch."""
-        try:
-            self._resolve_generation_inputs()
-
-            self._generate_with_full_signature()
-        except TypeError:
-            self._generate_with_legacy_signature()
+        self._resolve_generation_inputs()
+        self._generate()
         return None
 
     def _handle_generation_failure(self, exc: Any) -> GraphState | None:
@@ -178,69 +174,13 @@ class _ExpressionGenerationStageGenerationDispatch(
                             str(f) for f in self.c_fields
                         ]
 
-    def _generate_with_full_signature(self) -> None:
+    def _generate(self) -> None:
         """Generate via the alpha agent or generator using the full keyword signature."""
         if self.alpha_agent is not None:
             self._generate_via_alpha_agent()
         else:
             assert self.generator is not None
             self._generate_via_generator()
-
-    def _generate_with_legacy_signature(self) -> None:
-        """Retry generation with progressively narrower keyword signatures."""
-        try:
-            if self.alpha_agent is not None:
-                self.generated = self.alpha_agent.generate(
-                    self.packet_to_use,
-                    mode=self.mode,
-                    parent_candidate=self.parent_candidate,
-                    prior_experiments=self.current.experiments,
-                    cartography=self.cartography_obj,
-                    memory=self.memory_obj,
-                    reflection_directives=self.refl_directives,
-                    diagnostic_culprits=self.diag_culprits,
-                    policy=self.active_evaluation_policy,
-                    excluded_field_names=list(self.current.excluded_field_names or []),
-                    negative_constraints=self.generation_constraints,
-                )
-            else:
-                assert self.generator is not None
-                self.generated = self.generator.generate(
-                    self.packet_to_use,
-                    mode=self.mode,
-                    parent_candidate=self.parent_candidate,
-                    prior_experiments=self.current.experiments,
-                    cartography=self.cartography_obj,
-                    memory=self.memory_obj,
-                    reflection_directives=self.refl_directives,
-                    diagnostic_culprits=self.diag_culprits,
-                    policy=self.active_evaluation_policy,
-                    excluded_field_names=list(self.current.excluded_field_names or []),
-                    negative_constraints=self.generation_constraints,
-                )
-        except TypeError:
-            try:
-                if self.alpha_agent is not None:
-                    self.generated = self.alpha_agent.generate(
-                        self.packet_to_use,
-                        prior_experiments=self.current.experiments,
-                        cartography=self.cartography_obj,
-                        memory=self.memory_obj,
-                    )
-                else:
-                    assert self.generator is not None
-                    self.generated = self.generator.generate(
-                        self.packet_to_use,
-                        prior_experiments=self.current.experiments,
-                        cartography=self.cartography_obj,
-                        memory=self.memory_obj,
-                    )
-            except TypeError:
-                if self.alpha_agent is not None:
-                    self.generated = self.alpha_agent.generate(self.packet_to_use)
-                else:
-                    assert self.generator is not None
-                    self.generated = self.generator.generate(self.packet_to_use)
 
     def _find_next_supported_hypothesis(self) -> None:
         """Pop queued hypotheses until one maps to a supported intent set."""

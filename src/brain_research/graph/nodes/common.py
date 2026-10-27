@@ -6,7 +6,7 @@ import hashlib
 import logging
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import (
@@ -41,7 +41,17 @@ ResearchProvider = Callable[[str], ResearchPacket]
 PersistCallback = Callable[[GraphStateModel], None]
 
 
-DuplicateCheck = Callable[..., bool]
+class DuplicateCheck(Protocol):
+    """Persistent duplicate lookup; bound to the repository in production."""
+
+    def __call__(
+        self,
+        run_id: str,
+        fingerprint: str,
+        expression: str | None = None,
+        *,
+        exclude_candidate_id: str | None = None,
+    ) -> bool: ...
 
 
 def typed_node(

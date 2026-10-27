@@ -174,7 +174,7 @@ class _RefinementLoop:
             not self.val.valid
             and not self.is_unrepairable_constant_or_add
             and self.attempts < self.max_repair_attempts
-            and hasattr(self.client, "complete_json")
+            and self.client is not None
         ):
             self.attempts += 1
             self.hints = _build_syntax_repair_hints(self.raw_expr, self.val)
@@ -375,7 +375,7 @@ class _RefinementLoop:
         ):
             self.client = getattr(self.owner.generator, "client")
 
-        if self.client is None or not hasattr(self.client, "complete_json"):
+        if self.client is None:
             return []
         self.llm = self.client
         return None

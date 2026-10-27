@@ -36,9 +36,7 @@ class StrategicDirective(StrictContractModel):
     """Actionable guidance for mathematical alpha formula engineering."""
 
     action: str = Field(description="Actionable guidance for formula engineering")
-    intended_improvement: str = Field(
-        description="Target evaluation metric to improve"
-    )
+    intended_improvement: str = Field(description="Target evaluation metric to improve")
 
 
 class CandidateBatchDisposition(StrictContractModel):

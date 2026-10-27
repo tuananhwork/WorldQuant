@@ -317,7 +317,7 @@ def test_alpha_optimizer_applies_active_candidate_gate_before_simulation():
         req.candidate_id, req.expression, sharpe=1.60, fitness=1.30, turnover=0.30
     )
 
-    optimizer.generate_optimization_variants = lambda _expression: [
+    optimizer.generate_optimization_variants = lambda _expression, *_a, **_k: [
         "group_neutralize(ts_decay_linear(rank(accrued_liabilities_total), 5), subindustry)"
     ]
 
