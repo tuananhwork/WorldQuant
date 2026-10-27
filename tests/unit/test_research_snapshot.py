@@ -191,3 +191,21 @@ def test_snapshot_includes_optimizer_variants_without_a_candidate_row(
     assert variant["metrics"]["sharpe"] == 0.9
     assert variant["passed"] is None
     assert snapshot["totals"]["simulated"] == 3
+
+
+def test_snapshot_rows_carry_hypothesis_and_creation_time_for_chain_analysis(
+    tmp_path: Path,
+) -> None:
+    engine = _engine(tmp_path)
+    _seed(engine)
+    with Session(engine) as s:
+        cand = s.get(CandidateRecord, "cand-a")
+        assert cand is not None
+        cand.lineage = ["pkt-1", "hyp-777", "alpha-generation-v2"]
+        s.commit()
+
+    by_id = {r["candidate_id"]: r for r in build_research_snapshot(engine)["candidates"]}
+
+    assert by_id["cand-a"]["hypothesis_id"] == "hyp-777"
+    assert by_id["cand-a"]["created_at"].startswith("2026-10-27")
+    assert by_id["cand-b"]["hypothesis_id"] is None
