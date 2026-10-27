@@ -1,4 +1,4 @@
-"""Promotion optimize helpers split from decision_promotion."""
+"""Promotion optimize: _skip_optimization, _optimized_ids, _OptimizeStage."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Portfolio vectors helpers split from portfolio_fit."""
+"""Portfolio vectors: ASTDistanceCalculator, FactorVectorExtractor, PortfolioMatrixEngine."""
 
 from __future__ import annotations
 

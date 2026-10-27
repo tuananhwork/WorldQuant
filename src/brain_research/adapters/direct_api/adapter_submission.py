@@ -1,4 +1,4 @@
-"""Adapter submission helpers split from adapter."""
+"""Adapter submission: _SubmitRun, _OsPnlSync."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Operator enrichment helpers split from catalog."""
+"""Operator enrichment: enrich_catalog_operator."""
 
 from __future__ import annotations
 

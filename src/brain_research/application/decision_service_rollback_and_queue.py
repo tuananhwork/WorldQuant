@@ -1,4 +1,4 @@
-"""_ResearchDecisionStage phase methods: rollback and queue."""
+"""Decision service rollback and queue: _ResearchDecisionStageRollbackAndQueue."""
 
 from __future__ import annotations
 

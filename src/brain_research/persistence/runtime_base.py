@@ -1,4 +1,4 @@
-"""DomainStateRepository phase methods: base."""
+"""Runtime base: _DomainStateRepositoryBase."""
 
 from __future__ import annotations
 

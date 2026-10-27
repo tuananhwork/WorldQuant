@@ -1,4 +1,4 @@
-"""Pipeline feasibility check helpers split from pipeline_feasibility."""
+"""Pipeline feasibility check: ExpressionGateResult, _operator_authoritative, semantic_signature, _FeasibilityCheck."""
 
 from __future__ import annotations
 

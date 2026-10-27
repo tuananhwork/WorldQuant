@@ -1,4 +1,4 @@
-"""Models core helpers split from models."""
+"""Models core: normalize_failure_code, utc_now, StrictModel, RunStatus and related definitions."""
 
 from __future__ import annotations
 

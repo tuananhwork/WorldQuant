@@ -1,4 +1,4 @@
-"""Persistence routes helpers split from persistence_nodes."""
+"""Persistence routes: _has_actionable_candidate, _route_after_manager, _has_stale_cartography_context, _route_after_research_decision and related definitions."""
 
 from __future__ import annotations
 

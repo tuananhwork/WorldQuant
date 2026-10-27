@@ -1,4 +1,4 @@
-"""Common quarantine helpers split from common."""
+"""Common quarantine: is_quarantine_trigger_failure, extract_quarantine_culprits."""
 
 from __future__ import annotations
 

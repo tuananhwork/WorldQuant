@@ -1,4 +1,4 @@
-"""Models execution helpers split from models."""
+"""Models execution: SimulationRequest, normalize_metric_sets, SimulationResult, ExternalOperation and related definitions."""
 
 from __future__ import annotations
 

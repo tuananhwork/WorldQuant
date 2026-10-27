@@ -1,4 +1,4 @@
-"""AutonomousRunService phase methods: run once flow."""
+"""Service run once flow: _AutonomousRunServiceRunOnceFlow."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Policy nodes helpers split from workflow."""
+"""Policy nodes: _load_policy."""
 
 from __future__ import annotations
 

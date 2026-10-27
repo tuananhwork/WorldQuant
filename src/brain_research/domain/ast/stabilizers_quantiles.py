@@ -1,4 +1,4 @@
-"""Stabilizers quantiles helpers split from stabilizers."""
+"""Stabilizers quantiles: auto_align_heterogeneous_quantiles, ensure_anti_concentration_bounds."""
 
 from __future__ import annotations
 

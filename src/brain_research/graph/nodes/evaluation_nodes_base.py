@@ -1,4 +1,4 @@
-"""_EvaluateStage phase methods: base."""
+"""Evaluation nodes base: _EvaluateStageBase."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Pipeline feasibility helpers split from pipeline_contracts."""
+"""Pipeline feasibility: ExpressionFeasibilityGate."""
 
 from __future__ import annotations
 

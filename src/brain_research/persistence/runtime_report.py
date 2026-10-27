@@ -1,4 +1,4 @@
-"""Runtime report helpers split from runtime."""
+"""Runtime report: _RunReportBuild."""
 
 from __future__ import annotations
 

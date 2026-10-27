@@ -1,4 +1,4 @@
-"""Optimizer variant generation helpers split from optimizer."""
+"""Optimizer variant generation: _VariantGeneration."""
 
 from __future__ import annotations
 

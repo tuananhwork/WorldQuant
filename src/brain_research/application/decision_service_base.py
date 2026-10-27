@@ -1,4 +1,4 @@
-"""_ResearchDecisionStage phase methods: base."""
+"""Decision service base: _ResearchDecisionStageBase."""
 
 from __future__ import annotations
 

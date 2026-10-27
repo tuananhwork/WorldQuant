@@ -1,4 +1,4 @@
-"""Adapter simulation helpers split from adapter."""
+"""Adapter simulation: _SimulationRun."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Analysis diagnostics helpers split from analysis."""
+"""Analysis diagnostics: _SubperiodStability, AlphaDiagnosticEngine."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""ExpressionGenerationStage phase methods: base."""
+"""Expression stage base: _ExpressionGenerationStageBase."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Research dedup helpers split from research_synthesis."""
+"""Research dedup: OrthogonalFeedbackPayload, DeduplicationResult, _safe_get_list, _SimilarityCheck and related definitions."""
 
 from __future__ import annotations
 

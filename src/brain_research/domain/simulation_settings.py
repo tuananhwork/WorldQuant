@@ -1,4 +1,4 @@
-"""Settings normalization helpers split from simulation."""
+"""Simulation settings: _normalize_settings."""
 
 from __future__ import annotations
 

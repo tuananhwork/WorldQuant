@@ -1,4 +1,4 @@
-"""ExpressionGenerationStage phase methods: context recovery."""
+"""Expression stage context recovery: _ExpressionGenerationStageContextRecovery."""
 
 from __future__ import annotations
 

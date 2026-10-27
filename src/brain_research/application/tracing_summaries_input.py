@@ -1,4 +1,4 @@
-"""Tracing summaries input helpers split from tracing_summaries."""
+"""Tracing summaries input: _input_summary_load_policy, _input_summary_load_catalog, _input_summary_research_agent, _input_summary_research_manager and related definitions."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Portfolio fit helpers split from portfolio."""
+"""Portfolio fit: PortfolioPolicyOutcome, AlphaReturnSeries, MarginalPortfolioContribution, PortfolioDiversificationAssessment and related definitions."""
 
 from __future__ import annotations
 

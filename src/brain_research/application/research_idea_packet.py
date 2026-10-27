@@ -1,4 +1,4 @@
-"""Research idea packet helpers split from research_synthesis."""
+"""Research idea packet: _LlmIdeaPacketAssembly."""
 
 from __future__ import annotations
 

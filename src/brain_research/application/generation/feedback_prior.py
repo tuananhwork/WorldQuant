@@ -1,4 +1,4 @@
-"""Feedback prior helpers split from feedback."""
+"""Feedback prior: _extract_experiment_details, _format_compact_experiment_feedback, _PriorFeedbackBuild, extract_expression_field_tokens."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Correlation proxy helpers split from evaluator."""
+"""Correlation proxy: LocalCorrelationProxy."""
 
 from __future__ import annotations
 

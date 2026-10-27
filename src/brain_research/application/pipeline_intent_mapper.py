@@ -1,4 +1,4 @@
-"""Pipeline intent search helpers split from pipeline_intent_mapper."""
+"""Pipeline intent mapper: normalize_pipeline_mode, FieldIntentMapper."""
 
 from __future__ import annotations
 

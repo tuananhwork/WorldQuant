@@ -1,4 +1,4 @@
-"""Research lab types helpers split from research_lab_run."""
+"""Research lab types: ResearchLane, NoveltyConflict."""
 
 from __future__ import annotations
 

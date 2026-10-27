@@ -1,4 +1,4 @@
-"""Stabilizers prune helpers split from stabilizers."""
+"""Stabilizers prune: compute_ast_depth, _node_label, _is_call, _rebuilt and related definitions."""
 
 from __future__ import annotations
 

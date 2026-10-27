@@ -1,4 +1,4 @@
-"""_ExpressionValidator phase methods: base."""
+"""Alpha base: _ExpressionValidatorBase."""
 
 from __future__ import annotations
 

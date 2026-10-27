@@ -1,4 +1,4 @@
-"""Planner experiment helpers split from planner."""
+"""Planner experiment: _ExperimentPlanning."""
 
 from __future__ import annotations
 

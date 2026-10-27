@@ -1,4 +1,4 @@
-"""Evaluation analyze helpers split from evaluation_nodes."""
+"""Evaluation analyze: _AnalyzeStage."""
 
 from __future__ import annotations
 

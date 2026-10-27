@@ -1,4 +1,4 @@
-"""Ast validator group helpers split from ast_validator."""
+"""Ast validator group: validate_densify_units, check_group_logical_operators, check_group_operator_unit_and_arity, has_incompatible_vector_operator."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""_OptimizeRun phase methods: base."""
+"""Optimizer base: _OptimizeRunBase."""
 
 from __future__ import annotations
 

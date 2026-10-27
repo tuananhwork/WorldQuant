@@ -1,4 +1,4 @@
-"""Pipeline cards helpers split from pipeline_feasibility."""
+"""Pipeline cards: CardParityResult, validate_card_parity."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Pipeline intent phases helpers split from pipeline_intent_mapper."""
+"""Pipeline intent phases: _norm, _tokens, _field_authoritative, _CandidateSearch and related definitions."""
 
 from __future__ import annotations
 

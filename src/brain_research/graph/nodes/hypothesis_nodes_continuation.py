@@ -1,4 +1,4 @@
-"""_HypothesisStage phase methods: continuation."""
+"""Hypothesis nodes continuation: _HypothesisStageContinuation."""
 
 from __future__ import annotations
 

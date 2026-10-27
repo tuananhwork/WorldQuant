@@ -1,4 +1,4 @@
-"""Tracing core helpers split from tracing."""
+"""Tracing core: _has_active_trace, _mark_observation_error, _activate_observation, sanitize_root_trace_metadata and related definitions."""
 
 from __future__ import annotations
 

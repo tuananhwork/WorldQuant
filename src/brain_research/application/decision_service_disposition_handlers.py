@@ -1,4 +1,4 @@
-"""_ResearchDecisionStage phase methods: disposition handlers."""
+"""Decision service disposition handlers: _ResearchDecisionStageDispositionHandlers."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Hypothesis contract mismatches helpers split from hypothesis_contract."""
+"""Hypothesis contract mismatches: _normalized, _event_field_keys, _expected_candidate_field_keys, _card_and_packet_mismatches and related definitions."""
 
 from __future__ import annotations
 

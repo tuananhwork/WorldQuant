@@ -1,4 +1,4 @@
-"""Robustness analysis helpers split from robustness."""
+"""Robustness analysis: RobustnessTestType, RobustnessStatus, DeflatedSharpeCalculator, RobustnessEvidence and related definitions."""
 
 from __future__ import annotations
 

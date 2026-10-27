@@ -1,4 +1,4 @@
-"""Catalog operators helpers split from catalog_data."""
+"""Catalog operators."""
 
 from __future__ import annotations
 

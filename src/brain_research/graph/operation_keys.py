@@ -1,4 +1,4 @@
-"""Operation keys helpers split from workflow_legacy_nodes."""
+"""Operation keys: _simulation_operation_key, _submission_operation_key, _simulation_request_hash, _run_budget_expired."""
 
 from __future__ import annotations
 

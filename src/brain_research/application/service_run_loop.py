@@ -1,4 +1,4 @@
-"""Service run loop helpers split from service."""
+"""Service run loop: _is_hard_block_token, _is_transient_infrastructure_failure, _hard_block_reason, _RunLoopExecution."""
 
 from __future__ import annotations
 

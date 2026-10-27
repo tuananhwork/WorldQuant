@@ -1,4 +1,4 @@
-"""Tracing summaries output research helpers split from tracing_summaries."""
+"""Tracing summaries output research: _output_summary_load_policy, _output_summary_load_catalog, _output_summary_research_agent, _output_summary_data_cartographer_agent and related definitions."""
 
 from __future__ import annotations
 

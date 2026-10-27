@@ -1,4 +1,4 @@
-"""Alpha default catalog helpers split from alpha."""
+"""Alpha default catalog: CatalogField, CatalogOperator, BrainCatalog, _default_catalog_base."""
 
 from __future__ import annotations
 

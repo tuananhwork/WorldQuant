@@ -1,4 +1,4 @@
-"""Autonomous edges helpers split from autonomous."""
+"""Autonomous edges: _route_after_cartography, _route_after_planner."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Memory items helpers split from memory."""
+"""Memory items: MemoryIsolationError, PublicObservationDTO, ApplicabilityLevel, EvidenceLevel and related definitions."""
 
 from __future__ import annotations
 

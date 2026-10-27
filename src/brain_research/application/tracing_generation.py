@@ -1,4 +1,4 @@
-"""Tracing generation helpers split from tracing."""
+"""Tracing generation: _observation_trace_context, trace_context_for_state, GenerationSpanManager."""
 
 from __future__ import annotations
 

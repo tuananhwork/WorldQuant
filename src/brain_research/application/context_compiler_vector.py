@@ -1,4 +1,4 @@
-"""Context compiler vector helpers split from context_compiler."""
+"""Context compiler vector: is_short_horizon_context, _atomize_data_descriptions, _VectorDescriptionRetrieval."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Manager discovery helpers split from manager."""
+"""Manager discovery: _OpportunityDiscovery, enforce_non_price_field_quota."""
 
 from __future__ import annotations
 

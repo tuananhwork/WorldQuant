@@ -1,4 +1,4 @@
-"""BrainDirectApiAdapter phase methods: transport."""
+"""Adapter transport: _BrainDirectApiAdapterTransport."""
 
 from __future__ import annotations
 

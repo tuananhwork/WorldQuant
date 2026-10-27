@@ -1,4 +1,4 @@
-"""_GenerationPass phase methods: prompt sections."""
+"""Generator prompt sections: _GenerationPassPromptSections."""
 
 from __future__ import annotations
 

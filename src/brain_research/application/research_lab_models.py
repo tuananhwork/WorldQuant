@@ -1,4 +1,4 @@
-"""Research lab models helpers split from research_lab."""
+"""Research lab models: ThesisProposal, ResearchTurn."""
 
 from __future__ import annotations
 

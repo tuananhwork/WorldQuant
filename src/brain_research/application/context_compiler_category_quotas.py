@@ -1,4 +1,4 @@
-"""_SemanticFieldRetrieval phase methods: category quotas."""
+"""Context compiler category quotas: _SemanticFieldRetrievalCategoryQuotas."""
 
 from __future__ import annotations
 

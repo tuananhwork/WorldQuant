@@ -1,4 +1,4 @@
-"""_EvaluateStage phase methods: batch assembly."""
+"""Evaluation nodes batch assembly: _EvaluateStageBatchAssembly."""
 
 from __future__ import annotations
 

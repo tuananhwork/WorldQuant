@@ -1,4 +1,4 @@
-"""Memory retriever helpers split from memory."""
+"""Memory retriever: MemoryRetriever."""
 
 from __future__ import annotations
 

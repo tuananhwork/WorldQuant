@@ -1,4 +1,4 @@
-"""Shared helpers for the hypothesis_nodes split modules."""
+"""Hypothesis nodes support: _ensure_horizon_change_reason, _enforce_hypothesis_intent_feasibility."""
 
 from __future__ import annotations
 

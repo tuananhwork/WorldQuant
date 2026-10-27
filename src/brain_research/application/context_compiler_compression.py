@@ -1,4 +1,4 @@
-"""Context compiler compression helpers split from context_compiler."""
+"""Context compiler compression: clean_evidence_text, truncate_at_sentence_boundary, extract_signal_structural_fingerprint, extract_academic_math_context and related definitions."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Ast metric space helpers split from ast_validator."""
+"""Ast metric space: _is_denominator_offset_guard, _count_accumulative_adds, check_add_accumulation, compute_group_operator_depth and related definitions."""
 
 from __future__ import annotations
 

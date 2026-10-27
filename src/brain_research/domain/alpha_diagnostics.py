@@ -1,4 +1,4 @@
-"""Alpha diagnostics helpers split from alpha."""
+"""Alpha diagnostics: normalize_failure_check_key, _check_metric_lookup, _scorecard_value, _format_number and related definitions."""
 
 from __future__ import annotations
 

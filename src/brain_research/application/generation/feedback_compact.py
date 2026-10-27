@@ -1,4 +1,4 @@
-"""Feedback compact helpers split from feedback."""
+"""Feedback compact: _CompactExperimentFeedback."""
 
 from __future__ import annotations
 

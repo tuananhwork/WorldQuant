@@ -1,4 +1,4 @@
-"""Fundamental fields helpers split from context_compiler_support."""
+"""Fundamental fields."""
 
 from __future__ import annotations
 

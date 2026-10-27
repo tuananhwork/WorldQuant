@@ -1,4 +1,4 @@
-"""Intent markers helpers split from hypothesis_planning."""
+"""Intent markers."""
 
 from __future__ import annotations
 

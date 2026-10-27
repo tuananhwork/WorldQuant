@@ -1,4 +1,4 @@
-"""Analysis finding synthesis helpers split from analysis_synthesis."""
+"""Analysis finding synthesis: _FindingSynthesis."""
 
 from __future__ import annotations
 

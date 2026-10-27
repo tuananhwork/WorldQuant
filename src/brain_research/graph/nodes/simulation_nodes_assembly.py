@@ -1,4 +1,4 @@
-"""_BrowserSimulateStage phase methods: assembly."""
+"""Simulation nodes assembly: _BrowserSimulateStageAssembly."""
 
 from __future__ import annotations
 

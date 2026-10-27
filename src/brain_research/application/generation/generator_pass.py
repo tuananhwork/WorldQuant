@@ -1,4 +1,4 @@
-"""Generator pass helpers split from generator."""
+"""Generator pass: _GenerationPass."""
 
 from __future__ import annotations
 

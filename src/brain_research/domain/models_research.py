@@ -1,4 +1,4 @@
-"""Models research helpers split from models."""
+"""Models research: EvidenceQuality, ExpectedDirection, HorizonUnit, Horizon and related definitions."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Tracing summaries output simulation helpers split from tracing_summaries."""
+"""Tracing summaries output simulation: _output_summary_screening_simulate, _output_summary_screening_evaluate, _output_summary_simulation_polling, _output_summary_browser_simulate and related definitions."""
 
 from __future__ import annotations
 

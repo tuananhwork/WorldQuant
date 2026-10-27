@@ -1,4 +1,4 @@
-"""Adapter batch helpers split from adapter_simulation."""
+"""Adapter batch: _SimulationWorker, _BatchSimulation."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Workflow events helpers split from workflow_legacy_nodes."""
+"""Events: _event, _hash_event, _lineage_payload, _attach_decision_provenance and related definitions."""
 
 from __future__ import annotations
 

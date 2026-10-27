@@ -1,4 +1,4 @@
-"""Sources parsers helpers split from sources."""
+"""Sources parsers: parse_arxiv_atom, parse_rss_feed, parse_sec_atom, parse_fred_csv and related definitions."""
 
 from __future__ import annotations
 

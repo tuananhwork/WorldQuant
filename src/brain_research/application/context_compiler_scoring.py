@@ -1,4 +1,4 @@
-"""_SemanticFieldRetrieval phase methods: scoring."""
+"""Context compiler scoring: _SemanticFieldRetrievalScoring."""
 
 from __future__ import annotations
 

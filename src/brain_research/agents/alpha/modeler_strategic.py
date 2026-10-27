@@ -1,4 +1,4 @@
-"""Modeler strategic helpers split from modeler."""
+"""Modeler strategic: _build_syntax_repair_hints, _settings_policy_requirements, _RefinementLoop, _StrategicRefinement."""
 
 from __future__ import annotations
 

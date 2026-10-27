@@ -1,4 +1,4 @@
-"""Catalog inference helpers split from catalog_data."""
+"""Catalog inference: infer_field_frequency, infer_field_nature, infer_field_characteristics, infer_field_metadata."""
 
 from __future__ import annotations
 

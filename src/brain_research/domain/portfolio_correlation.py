@@ -1,4 +1,4 @@
-"""Portfolio correlation helpers split from portfolio."""
+"""Portfolio correlation: CapabilityStatus, PairwiseCorrelation, PortfolioCorrelationMatrix, compute_pnl_correlation and related definitions."""
 
 from __future__ import annotations
 

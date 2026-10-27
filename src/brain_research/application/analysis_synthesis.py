@@ -1,4 +1,4 @@
-"""Analysis synthesis helpers split from analysis."""
+"""Analysis synthesis: _build_reflection_input, _build_reflection_prompt, _parse_reflection_response, _is_usable_task_reflection and related definitions."""
 
 from __future__ import annotations
 

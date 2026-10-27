@@ -1,4 +1,4 @@
-"""Persistence memory stage helpers split from persistence_nodes."""
+"""Persistence memory stage: _passed_backlog_experiment, _harvest_blocked, _should_restore_passed_backlog, _PersistMemoryStage."""
 
 from __future__ import annotations
 

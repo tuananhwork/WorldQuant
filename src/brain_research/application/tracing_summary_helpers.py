@@ -1,4 +1,4 @@
-"""Tracing summary helpers helpers split from tracing_summaries."""
+"""Tracing summary helpers: _safe_get, _safe_dict, _enum_value, _last_event_payload and related definitions."""
 
 from __future__ import annotations
 

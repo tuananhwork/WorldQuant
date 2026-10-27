@@ -1,4 +1,4 @@
-"""Reconcile node helpers split from workflow_legacy_nodes."""
+"""Reconcile node: _reconcile."""
 
 from __future__ import annotations
 

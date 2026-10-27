@@ -1,4 +1,4 @@
-"""_HypothesisStage phase methods: queue intake."""
+"""Hypothesis nodes queue intake: _HypothesisStageQueueIntake."""
 
 from __future__ import annotations
 

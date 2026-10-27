@@ -1,4 +1,4 @@
-"""Sources evidence helpers split from sources."""
+"""Sources evidence: _SourceEvidenceExtraction, extract_source_evidence, _is_single_stock_equity_relevant, extract_economic_hypothesis."""
 
 from __future__ import annotations
 

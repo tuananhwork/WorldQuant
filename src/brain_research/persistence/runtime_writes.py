@@ -1,4 +1,4 @@
-"""DomainStateRepository phase methods: writes."""
+"""Runtime writes: _DomainStateRepositoryWrites."""
 
 from __future__ import annotations
 

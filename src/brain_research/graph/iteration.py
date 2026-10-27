@@ -1,4 +1,4 @@
-"""Iteration helpers split from workflow."""
+"""Iteration: next_iteration_id."""
 
 from __future__ import annotations
 

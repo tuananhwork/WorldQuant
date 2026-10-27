@@ -1,4 +1,4 @@
-"""_ResearchDecisionStage phase methods: target resolution."""
+"""Decision service target resolution: _ResearchDecisionStageTargetResolution."""
 
 from __future__ import annotations
 

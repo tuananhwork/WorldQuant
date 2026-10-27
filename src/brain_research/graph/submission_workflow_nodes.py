@@ -1,4 +1,4 @@
-"""Workflow legacy nodes helpers split from workflow."""
+"""Submission workflow nodes: _SubmissionSimulateStage, _preflight_blocked, _harvest_memory_payload, _submit_preflight and related definitions."""
 
 from __future__ import annotations
 

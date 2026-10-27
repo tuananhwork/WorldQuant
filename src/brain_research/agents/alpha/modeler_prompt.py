@@ -1,4 +1,4 @@
-"""Modeler prompt helpers split from modeler."""
+"""Modeler prompt: _compute_differential_lineage_contrast, _RefinementPrompt."""
 
 from __future__ import annotations
 

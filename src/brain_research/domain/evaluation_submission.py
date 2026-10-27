@@ -1,4 +1,4 @@
-"""Evaluation submission helpers split from evaluation."""
+"""Evaluation submission: EvaluationPolicy, _integrity_reasons, _at_least, _at_most and related definitions."""
 
 from __future__ import annotations
 

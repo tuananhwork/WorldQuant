@@ -1,4 +1,4 @@
-"""Research lab run helpers split from research_lab."""
+"""Research lab run: ResearchLabRun, _tokens, _jaccard, _hash_payload and related definitions."""
 
 from __future__ import annotations
 

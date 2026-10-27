@@ -1,4 +1,4 @@
-"""Manager allocation helpers split from manager."""
+"""Manager allocation: _AllocationRun."""
 
 from __future__ import annotations
 

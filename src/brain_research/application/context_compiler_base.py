@@ -1,4 +1,4 @@
-"""_SemanticFieldRetrieval phase methods: base."""
+"""Context compiler base: _SemanticFieldRetrievalBase."""
 
 from __future__ import annotations
 

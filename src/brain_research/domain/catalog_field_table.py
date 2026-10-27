@@ -1,4 +1,4 @@
-"""Catalog field table helpers split from catalog_data."""
+"""Catalog field table."""
 
 from __future__ import annotations
 

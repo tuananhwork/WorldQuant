@@ -1,4 +1,4 @@
-"""Promotion submit helpers split from decision_promotion."""
+"""Promotion submit: _BrowserSubmitStage."""
 
 from __future__ import annotations
 

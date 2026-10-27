@@ -1,4 +1,4 @@
-"""_GenerationPass phase methods: base."""
+"""Generator base: _GenerationPassBase."""
 
 from __future__ import annotations
 

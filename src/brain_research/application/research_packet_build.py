@@ -1,4 +1,4 @@
-"""Research packet build helpers split from research."""
+"""Research packet build: LeakagePolicyError, _research_target_metadata, canonical_source_url, topic_objective_alignment and related definitions."""
 
 from __future__ import annotations
 

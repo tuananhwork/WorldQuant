@@ -1,4 +1,4 @@
-"""Memory semantic helpers split from memory."""
+"""Memory semantic: _tokenize, normalize_category_str, extract_expression_fields, infer_category_from_expression_and_fields and related definitions."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Promotion robustness helpers split from decision_promotion."""
+"""Promotion robustness: _all_wq_checks_passed, _candidate_rank_key, _RobustnessStage."""
 
 from __future__ import annotations
 

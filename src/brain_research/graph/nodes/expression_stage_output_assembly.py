@@ -1,4 +1,4 @@
-"""ExpressionGenerationStage phase methods: output assembly."""
+"""Expression stage output assembly: _ExpressionGenerationStageOutputAssembly."""
 
 from __future__ import annotations
 

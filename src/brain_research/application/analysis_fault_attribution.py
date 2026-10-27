@@ -1,4 +1,4 @@
-"""Analysis fault attribution helpers split from analysis_diagnostics."""
+"""Analysis fault attribution: _FaultAttribution."""
 
 from __future__ import annotations
 

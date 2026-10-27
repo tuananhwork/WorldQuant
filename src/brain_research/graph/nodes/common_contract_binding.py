@@ -1,4 +1,4 @@
-"""Common contract binding helpers split from common."""
+"""Common contract binding: _graph_lineage_payload, _resolve_contract_intent_map, _gate_admits_candidate, _merged_field_intents and related definitions."""
 
 from __future__ import annotations
 
