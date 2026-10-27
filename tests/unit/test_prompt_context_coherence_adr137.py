@@ -401,12 +401,12 @@ def test_prompt_deduplicates_intent_section_and_preserves_full_claim_sentence() 
     assert lint_prompt_compliance(usr_p) == []
 
 
-def test_alpha_agent_curate_grouping_and_thematic_fields_excludes_pv13_fnd2_and_flags() -> (
+def test_alpha_agent_curate_grouping_and_curated_fields_excludes_pv13_fnd2_and_flags() -> (
     None
 ):
     from brain_research.agents.alpha_agent import (
         _curate_grouping_fields,
-        _resolve_thematic_fields,
+        _resolve_curated_fields,
     )
 
     base = _build_rich_test_catalog()
@@ -439,7 +439,7 @@ def test_alpha_agent_curate_grouping_and_thematic_fields_excludes_pv13_fnd2_and_
     curated_grp = _curate_grouping_fields(cat, max_fields=8)
     assert not any(g.startswith("pv13_") for g in curated_grp)
 
-    thematic = _resolve_thematic_fields(
+    thematic = _resolve_curated_fields(
         catalog=cat,
         hypothesis={
             "statement": "Operating cash flow and debt refinancing risk predict returns.",

@@ -94,7 +94,7 @@ def _curate_grouping_fields(catalog: Any, max_fields: int = 8) -> list[str]:
 
 
 class _ThematicFieldResolution:
-    """Method-object form of `_resolve_thematic_fields`: locals become attributes, phases become methods."""
+    """Method-object form of `_resolve_curated_fields`: locals become attributes, phases become methods."""
 
     def __init__(
         self,
@@ -144,7 +144,7 @@ class _ThematicFieldResolution:
         self.target_cats: set[str] = set()
         self._resolve_target_categories()
         # ADR-178: Dataset-Level Diversity Quota (Scalable across unlimited datasets)
-        # Never allow any single dataset_id to monopolize thematic_fields.
+        # Never allow any single dataset_id to monopolize curated_fields.
         self.max_fields_per_dataset = 4
         self.dataset_field_counts: dict[str, int] = {}
         self.stem_counts: dict[str, int] = {}
@@ -265,7 +265,7 @@ class _ThematicFieldResolution:
                             self.vector_field_names.append(self.f_name)
             except Exception:
                 logger.debug(
-                    "Suppressed exception in _resolve_thematic_fields()", exc_info=True
+                    "Suppressed exception in _resolve_curated_fields()", exc_info=True
                 )
                 pass
 
@@ -332,7 +332,7 @@ class _ThematicFieldResolution:
         self.dataset_field_counts[ds_id] = self.dataset_field_counts.get(ds_id, 0) + 1
 
 
-def _resolve_thematic_fields(
+def _resolve_curated_fields(
     catalog: Any,
     hypothesis: Any | None = None,
     packet: Any | None = None,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from brain_research.llm_contracts.base import StrictContractModel
 from brain_research.llm_contracts.constraints import (
@@ -34,20 +34,6 @@ class SyntaxRepairResponse(StrictContractModel):
 
     expression: str = Field(min_length=1, max_length=2048)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _extract_from_candidate(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if "expression" not in data and "refined_candidates" in data:
-                cands = data.get("refined_candidates") or []
-                if cands and isinstance(cands[0], dict) and "expression" in cands[0]:
-                    return {"expression": cands[0]["expression"]}
-        elif hasattr(data, "refined_candidates"):
-            cands = getattr(data, "refined_candidates", []) or []
-            if cands and hasattr(cands[0], "expression"):
-                return {"expression": getattr(cands[0], "expression", "")}
-        return data
-
 
 class RefinementInput(StrictContractModel):
     """Strict input contract for the Alpha Refinement Task."""
@@ -66,7 +52,7 @@ class RefinementInput(StrictContractModel):
     failed_checks_and_cues: list[Any] = Field(default_factory=list)
     negative_memory_prior_variants: list[str] = Field(default_factory=list)
     allowed_operators: list[str] = Field(default_factory=list)
-    thematic_fields: list[str] = Field(default_factory=list)
+    curated_fields: list[str] = Field(default_factory=list)
     grouping_fields: list[str] = Field(default_factory=list)
     differential_contrast: dict[str, Any] | None = None
     policy: PolicyRequirements | None = None

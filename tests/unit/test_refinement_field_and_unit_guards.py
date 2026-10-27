@@ -14,7 +14,7 @@ from typing import Any
 
 from brain_research.agents.alpha.fields import (
     _is_invalid_thematic_field,
-    _resolve_thematic_fields,
+    _resolve_curated_fields,
 )
 from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
@@ -81,8 +81,8 @@ def test_is_invalid_thematic_field_filters_synthetic_derivatives() -> None:
     assert not _is_invalid_thematic_field("cash_flow_from_operations", mock_valid_fcf)
 
 
-def test_resolve_thematic_fields_excludes_synthetic_derivatives() -> None:
-    """_resolve_thematic_fields must never return _rank_derivative or model16 fields."""
+def test_resolve_curated_fields_excludes_synthetic_derivatives() -> None:
+    """_resolve_curated_fields must never return _rank_derivative or model16 fields."""
     fields = [
         CatalogField(
             name="cashflow_efficiency_rank_derivative",
@@ -117,7 +117,7 @@ def test_resolve_thematic_fields_excludes_synthetic_derivatives() -> None:
         fields=fields,
         operators=[CatalogOperator(name="abs", category="math")],
     )
-    selected = _resolve_thematic_fields(catalog, max_fields=10)
+    selected = _resolve_curated_fields(catalog, max_fields=10)
     assert "cashflow_efficiency_rank_derivative" not in selected
     assert "cash_flow_from_operations" in selected or "capex" in selected
 

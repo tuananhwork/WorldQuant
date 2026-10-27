@@ -37,7 +37,7 @@ class StrategicDirective(StrictContractModel):
 
     action: str = Field(description="Actionable guidance for formula engineering")
     intended_improvement: str = Field(
-        description="Target metric to improve, e.g. Sharpe, Turnover, Margin"
+        description="Target evaluation metric to improve"
     )
 
 
@@ -88,7 +88,7 @@ class SynthesisReflectionDecision(StrictContractModel):
     )
     quarantined_concept_fields: list[str] = Field(
         default_factory=list,
-        description="Fields causing persistent bottlenecks (e.g. low sub-universe coverage) to be replaced by Cartographer",
+        description="Fields causing persistent bottlenecks, to be replaced by the Cartographer",
     )
 
 
@@ -107,7 +107,7 @@ class StrategistInput(StrictContractModel):
     current_batch_candidates: list[dict[str, Any]] = Field(default_factory=list)
     recent_research_findings: list[Any] = Field(default_factory=list)
     allowed_operators: list[str] = Field(default_factory=list)
-    thematic_fields: list[str] = Field(default_factory=list)
+    curated_fields: list[str] = Field(default_factory=list)
     grouping_fields: list[str] = Field(default_factory=list)
     all_policy_checks_passed: bool = False
     promotion_guidance: str | None = None

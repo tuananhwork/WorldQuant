@@ -28,7 +28,7 @@ def test_refinement_input_carries_operator_signatures_and_cadence() -> None:
             "volume": "daily",
         },
         allowed_operators=["trade_when", "ts_decay_linear", "group_neutralize"],
-        thematic_fields=["cash_flow_from_operations", "volume"],
+        curated_fields=["cash_flow_from_operations", "volume"],
         grouping_fields=["subindustry"],
     )
 

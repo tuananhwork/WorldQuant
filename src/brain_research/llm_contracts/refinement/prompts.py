@@ -84,7 +84,7 @@ def build_refinement_user_prompt(payload: RefinementInput) -> str:
         "negative_memory_prior_variants": payload.negative_memory_prior_variants,
         "available_catalog_context": {
             "allowed_operators": payload.allowed_operators,
-            "thematic_fields": payload.thematic_fields,
+            "curated_fields": payload.curated_fields,
             "grouping_fields": payload.grouping_fields,
         },
         "differential_lineage_contrast": payload.differential_contrast or {},

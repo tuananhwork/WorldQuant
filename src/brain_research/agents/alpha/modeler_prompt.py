@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 from brain_research.agents.alpha.fields import (
     _curate_grouping_fields,
-    _resolve_thematic_fields,
+    _resolve_curated_fields,
 )
 from brain_research.config import load_settings
 from brain_research.domain.alpha import default_catalog
@@ -382,7 +382,7 @@ class _RefinementPrompt:
                 if c and c.isidentifier():
                     self.all_excluded_fields.add(c.lower())
 
-        self.thematic_fields = _resolve_thematic_fields(
+        self.curated_fields = _resolve_curated_fields(
             self.catalog,
             hypothesis=self.hypothesis,
             packet=self.packet,
@@ -598,9 +598,9 @@ class _RefinementPrompt:
             "mathematical_fitness_diagnostic": self.math_diag.model_dump(),
             "available_catalog_context": {
                 "allowed_operators": self.allowed_operators,
-                "thematic_fields": [
+                "curated_fields": [
                     f
-                    for f in self.thematic_fields
+                    for f in self.curated_fields
                     if f.lower() not in self.all_excluded_fields
                 ],
                 "grouping_fields": self.grouping_fields,

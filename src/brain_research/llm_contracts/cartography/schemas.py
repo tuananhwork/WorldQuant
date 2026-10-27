@@ -91,7 +91,7 @@ class DataCartographyContract(StrictContractModel):
     )
     suggested_grouping_field: str | None = Field(
         default=None,
-        description="Recommended grouping field (e.g. subindustry, sector) for neutralization",
+        description="Recommended grouping field for neutralization",
     )
 
 

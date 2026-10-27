@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 from sqlalchemy.orm import Session
 
-from brain_research.agents.alpha_agent import _resolve_thematic_fields
+from brain_research.agents.alpha_agent import _resolve_curated_fields
 from brain_research.application.generation import AlphaGenerator
 from brain_research.application.manager import ResearchManager
 from brain_research.domain.alpha import default_catalog
@@ -473,8 +473,8 @@ def test_dedupe_persistence_and_runtime_save_evaluation_update(tmp_path: Any) ->
         assert rec.scorecard["sharpe"] == 1.96
 
 
-def test_thematic_fields_excludes_vector_data_type() -> None:
-    """Phase 6A: _resolve_thematic_fields in alpha_agent filters out vector event fields."""
+def test_curated_fields_excludes_vector_data_type() -> None:
+    """Phase 6A: _resolve_curated_fields in alpha_agent filters out vector event fields."""
     cat = BrainCatalog(
         catalog_version="test-cat",
         operators=default_catalog().operators[:5],
@@ -512,7 +512,7 @@ def test_thematic_fields_excludes_vector_data_type() -> None:
         ],
     )
 
-    resolved = _resolve_thematic_fields(
+    resolved = _resolve_curated_fields(
         catalog=cat,
         hypothesis=MagicMock(
             target_categories=["Analyst", "Fundamental"],

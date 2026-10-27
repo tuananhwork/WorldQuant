@@ -7,7 +7,7 @@ from typing import Any, Sequence
 
 from brain_research.agents.alpha.fields import (
     _curate_grouping_fields,
-    _resolve_thematic_fields,
+    _resolve_curated_fields,
 )
 from brain_research.agents.alpha.modeler_prompt import (
     _compute_differential_lineage_contrast,
@@ -267,7 +267,7 @@ class _StrategyReflection:
                 if self.c and self.c.isidentifier():
                     self.all_excluded_fields.add(self.c.lower())
 
-        self.thematic_fields = _resolve_thematic_fields(
+        self.curated_fields = _resolve_curated_fields(
             self.active_catalog,
             hypothesis=self.hypothesis,
             packet=self.packet,
@@ -442,9 +442,9 @@ class _StrategyReflection:
             },
             "available_catalog_context": {
                 "allowed_operators": self.allowed_operators,
-                "thematic_fields": [
+                "curated_fields": [
                     f
-                    for f in self.thematic_fields
+                    for f in self.curated_fields
                     if f.lower() not in self.all_excluded_fields
                 ],
                 "grouping_fields": self.grouping_fields,
@@ -494,9 +494,9 @@ class _StrategyReflection:
             ),
             recent_research_findings=self.recent_findings_summary,
             allowed_operators=self.allowed_operators,
-            thematic_fields=[
+            curated_fields=[
                 f
-                for f in self.thematic_fields
+                for f in self.curated_fields
                 if f.lower() not in self.all_excluded_fields
             ],
             grouping_fields=self.grouping_fields,

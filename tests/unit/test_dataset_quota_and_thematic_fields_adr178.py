@@ -7,7 +7,7 @@ Verifies:
 4. No spam of repetitive vendor prefix (e.g., anl4_ cannot exceed quota).
 """
 
-from brain_research.agents.alpha.fields import _resolve_thematic_fields
+from brain_research.agents.alpha.fields import _resolve_curated_fields
 from brain_research.domain.alpha_default_catalog import (
     BrainCatalog,
     CatalogField,
@@ -87,11 +87,11 @@ def _build_mock_multi_dataset_catalog() -> BrainCatalog:
 
 
 def test_dataset_level_quota_limits_fields_per_dataset():
-    """Each dataset_id must have at most MAX_FIELDS_PER_DATASET (4) fields in thematic_fields."""
+    """Each dataset_id must have at most MAX_FIELDS_PER_DATASET (4) fields in curated_fields."""
     catalog = _build_mock_multi_dataset_catalog()
 
     # Even if query/vector search returns many fields from analyst4, quota must cap at 4
-    resolved = _resolve_thematic_fields(
+    resolved = _resolve_curated_fields(
         catalog,
         hypothesis={
             "statement": "Analyst consensus revision momentum",
@@ -119,7 +119,7 @@ def test_truncate_at_empty_does_not_dump_alphabetical_remainder():
     catalog = _build_mock_multi_dataset_catalog()
 
     # Request matching only option fields
-    resolved = _resolve_thematic_fields(
+    resolved = _resolve_curated_fields(
         catalog,
         hypothesis={
             "statement": "Options skew",
@@ -142,7 +142,7 @@ def test_no_substring_keyword_matching_spam():
     catalog = _build_mock_multi_dataset_catalog()
 
     # 'metric' appears in all field names in this mock catalog
-    resolved = _resolve_thematic_fields(
+    resolved = _resolve_curated_fields(
         catalog,
         hypothesis={"statement": "Generic metric", "target_field_keywords": ["metric"]},
         max_fields=50,

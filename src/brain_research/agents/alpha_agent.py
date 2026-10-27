@@ -11,7 +11,7 @@ from brain_research.agents.alpha import (
     AlphaModeler,
     AlphaStrategist,
     _curate_grouping_fields,
-    _resolve_thematic_fields,
+    _resolve_curated_fields,
 )
 from brain_research.agents.alpha.utils import EXTENDED_DATASET_FIELDS
 from brain_research.application.generation import (
@@ -406,6 +406,6 @@ __all__ = [
     "AlphaGenerationPort",
     "EXTENDED_DATASET_FIELDS",
     "_curate_grouping_fields",
-    "_resolve_thematic_fields",
+    "_resolve_curated_fields",
     "_safe_candidate_id",
 ]

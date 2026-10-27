@@ -22,7 +22,7 @@ class LLMResearchIdea(StrictContractModel):
     factor_category: str = Field(
         default="GENERAL_EQUITY_FACTOR",
         max_length=256,
-        description="Factor category (e.g. FUNDAMENTAL_EFFICIENCY, ANALYST_SENTIMENT, ORDER_FLOW, VOLATILITY_SKEW)",
+        description="Factor category drawn from the catalog taxonomy",
     )
     economic_rationale: str = Field(
         min_length=10,
@@ -40,7 +40,7 @@ class LLMResearchIdea(StrictContractModel):
     )
     target_categories: list[str] = Field(
         default_factory=list,
-        description="Target WorldQuant catalog categories (e.g. ['FUNDAMENTAL', 'ANALYST'])",
+        description="Target WorldQuant catalog categories",
     )
     target_field_keywords: list[str] = Field(
         default_factory=list,
@@ -58,7 +58,7 @@ class LLMResearchIdea(StrictContractModel):
     )
     falsification_criteria: list[str] = Field(
         default_factory=list,
-        description="2 to 4 quantifiable conditions that reject this hypothesis under simulation",
+        description="Quantifiable conditions that reject this hypothesis under simulation",
     )
 
 
@@ -80,7 +80,7 @@ class SynthesisReflection(StrictContractModel):
     conclusion: str = Field(
         min_length=1,
         max_length=4_096,
-        description="Concise synthesis under 1000 tokens (1-2 tightly written paragraphs) focusing exclusively on the underlying economic mechanism and key empirical facts.",
+        description="Concise synthesis focusing exclusively on the underlying economic mechanism and key empirical facts.",
     )
     confidence: float = Field(default=0.7, ge=0.0, le=1.0)
     evidence_summary: str = Field(default="", max_length=16_384)

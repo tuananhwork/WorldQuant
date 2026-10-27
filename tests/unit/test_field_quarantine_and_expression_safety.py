@@ -18,7 +18,7 @@ import pytest
 
 from brain_research.agents.alpha_agent import (
     AlphaAgent,
-    _resolve_thematic_fields,
+    _resolve_curated_fields,
 )
 from brain_research.application.ast_validator import (
     StrictAstPreflightValidator,
@@ -136,7 +136,7 @@ def test_batch_evaluation_extracts_and_updates_quarantined_fields(
     )
 
 
-def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(
+def test_curated_fields_and_refinement_prompt_exclude_quarantined_fields(
     test_catalog: BrainCatalog,
 ) -> None:
     """Thematic fields and prompt builders must strictly exclude quarantined_fields."""
@@ -169,7 +169,7 @@ def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(
         target_categories=["FUNDAMENTAL", "ANALYST"],
     )
 
-    thematic = _resolve_thematic_fields(
+    thematic = _resolve_curated_fields(
         test_catalog,
         hypothesis=hyp,
         packet=packet,
@@ -197,12 +197,12 @@ def test_thematic_fields_and_refinement_prompt_exclude_quarantined_fields(
     )
     user_payload = json.loads(user_prompt_str)
     prompt_thematic = user_payload.get("available_catalog_context", {}).get(
-        "thematic_fields", []
+        "curated_fields", []
     )
 
     for qf in quarantined:
         assert qf not in prompt_thematic, (
-            f"Quarantined field '{qf}' leaked into user prompt thematic_fields: {prompt_thematic}"
+            f"Quarantined field '{qf}' leaked into user prompt curated_fields: {prompt_thematic}"
         )
 
 

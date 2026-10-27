@@ -10,7 +10,7 @@ from brain_research.adapters.vector_store import (
     get_embedding_model,
     get_vector_store_client,
 )
-from brain_research.agents.alpha_agent import _resolve_thematic_fields
+from brain_research.agents.alpha_agent import _resolve_curated_fields
 from brain_research.application.context_compiler import retrieve_semantic_fields
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import CatalogField
@@ -73,12 +73,12 @@ def test_ensure_catalog_indexed(tmp_path, embedding_model):
     assert count2 == 2
 
 
-def test_resolve_thematic_fields_hard_blacklisting(embedding_model):
-    """Test _resolve_thematic_fields strictly excludes blacklisted fields."""
+def test_resolve_curated_fields_hard_blacklisting(embedding_model):
+    """Test _resolve_curated_fields strictly excludes blacklisted fields."""
     cat = default_catalog()
     excluded = ["capex", "anl4_fs_guidances_advanced_af_nd_capex_value", "cap"]
 
-    fields = _resolve_thematic_fields(
+    fields = _resolve_curated_fields(
         catalog=cat,
         hypothesis={
             "statement": "Capitalized R&D and intangible asset investment multiple asymmetry."

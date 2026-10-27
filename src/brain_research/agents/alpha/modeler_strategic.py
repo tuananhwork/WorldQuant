@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 from brain_research.agents.alpha.fields import (
     _curate_grouping_fields,
-    _resolve_thematic_fields,
+    _resolve_curated_fields,
 )
 from brain_research.agents.alpha.modeler_prompt import (
     _compute_differential_lineage_contrast,
@@ -25,7 +25,6 @@ from brain_research.domain.models import (
     AlphaRefinementResponse,
     CandidateEvaluation,
     CandidateSimulation,
-    SyntaxRepairResponse,
     SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
@@ -193,25 +192,9 @@ class _RefinementLoop:
                     self.repair_input,
                     temperature=0.2,
                 )
-                if (
-                    isinstance(self.repaired_resp, SyntaxRepairResponse)
-                    and self.repaired_resp.expression
-                ):
-                    self.raw_expr = str(self.repaired_resp.expression).strip()
-                elif (
-                    isinstance(self.repaired_resp, AlphaRefinementResponse)
-                    and self.repaired_resp.refined_candidates
-                ):
-                    self.raw_expr = str(
-                        self.repaired_resp.refined_candidates[0].expression
-                    ).strip()
-                elif (
-                    hasattr(self.repaired_resp, "expression")
-                    and self.repaired_resp.expression
-                ):
-                    self.raw_expr = str(self.repaired_resp.expression).strip()
-                else:
+                if not self.repaired_resp.expression:
                     break
+                self.raw_expr = str(self.repaired_resp.expression).strip()
 
                 self.is_strict_valid, self.strict_errors = (
                     self.preflight_validator.validate_expression(self.raw_expr)
@@ -611,7 +594,7 @@ class _StrategicRefinement(_RefinementLoop):
                 if self.act:
                     self.directives_to_pass.append(self.act)
 
-        self.thematic_fields = _resolve_thematic_fields(
+        self.curated_fields = _resolve_curated_fields(
             self.catalog,
             hypothesis=self.hypothesis,
             packet=self.packet,
@@ -684,7 +667,7 @@ class _StrategicRefinement(_RefinementLoop):
             "available_catalog_context": {
                 "allowed_operators": self.decision.suggested_operator_pool
                 or self.allowed_operators,
-                "thematic_fields": self.thematic_fields,
+                "curated_fields": self.curated_fields,
                 "grouping_fields": self.grouping_fields,
             },
         }

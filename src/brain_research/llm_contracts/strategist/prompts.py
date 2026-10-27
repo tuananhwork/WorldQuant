@@ -66,7 +66,7 @@ def build_strategist_user_prompt(payload: StrategistInput) -> str:
         "recent_research_findings": payload.recent_research_findings,
         "available_catalog_context": {
             "allowed_operators": payload.allowed_operators,
-            "thematic_fields": payload.thematic_fields,
+            "curated_fields": payload.curated_fields,
             "grouping_fields": payload.grouping_fields,
         },
     }
