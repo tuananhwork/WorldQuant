@@ -28,7 +28,7 @@ class GeneratedAlphaBatch(StrictContractModel):
     """Bounded LLM batch whose identity must match the formulation context."""
 
     hypothesis: str = Field(min_length=1, max_length=1024)
-    candidates: list[GeneratedCandidate] = Field(default_factory=list, max_length=16)
+    candidates: list[GeneratedCandidate] = Field(min_length=1, max_length=16)
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
     context_snapshot_hash: str | None = Field(default=None, max_length=64)

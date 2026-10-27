@@ -77,7 +77,7 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
 
         system_prompt = self.build_system_prompt(payload)
         current_user_prompt = self.build_user_prompt(payload)
-        last_response: Any = None
+        last_response: GeneratedAlphaBatch | None = None
 
         for attempt in range(max_reprompt_attempts):
             temp = (
@@ -130,9 +130,6 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
                 "hypothesis mechanism. The structural limits in the system prompt still apply."
             )
 
-        return last_response or GeneratedAlphaBatch(
-            hypothesis=payload.hypothesis_statement,
-            hypothesis_id=payload.hypothesis_id,
-            lineage_id=payload.lineage_id,
-            context_snapshot_hash=payload.context_snapshot_hash,
-        )
+        if last_response is None:
+            raise ValueError("Alpha generation produced no response to validate")
+        return last_response
