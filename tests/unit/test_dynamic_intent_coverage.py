@@ -58,7 +58,11 @@ def test_dynamic_catalog_intent_resolution_operating_profitability():
         target_categories=["Fundamental"],
     )
 
-    intent_mapper = FieldIntentMapper(catalog, mode="enforced")
+    intent_mapper = FieldIntentMapper(
+        catalog,
+        mode="enforced",
+        intent_hints={"operating_profitability": ["operating_income"]},
+    )
     intent_map = intent_mapper.map(card)
 
     gate = ExpressionFeasibilityGate(catalog, mode="enforced")

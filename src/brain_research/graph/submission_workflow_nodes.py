@@ -140,7 +140,9 @@ class _SubmissionSimulateStage:
             self.current.run_id, self.current.pipeline_v2_mode
         )
         self.intent_map = FieldIntentMapper(
-            self.current.catalog or default_catalog(), mode=self.mode.value
+            self.current.catalog or default_catalog(),
+            mode=self.mode.value,
+            intent_hints=self.current.intent_field_hints,
         ).map(
             self.card,
             excluded_field_names=self.current.excluded_field_names,

@@ -449,7 +449,13 @@ def test_news_event_matrix_does_not_displace_regular_sentiment_proxy() -> None:
         }
     )
 
-    result = FieldIntentMapper(catalog, mode="enforced").map(card)
+    result = FieldIntentMapper(
+        catalog,
+        mode="enforced",
+        intent_hints={
+            "sentiment_score": ["mean_composite_sentiment_score", "snt_social_value"]
+        },
+    ).map(card)
 
     assert result.bindings[0].selected_fields == ["snt_social_value"]
 

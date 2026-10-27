@@ -266,7 +266,16 @@ def test_feasibility_gate_blocks_partial_intent_fulfillment(test_catalog: BrainC
         transferability_status=TransferabilityStatus.DIRECT,
     )
 
-    intent_map = FieldIntentMapper(test_catalog, mode="enforced").map(card)
+    intent_map = FieldIntentMapper(
+        test_catalog,
+        mode="enforced",
+        intent_hints={
+            "sentiment_score": ["sentiment_score"],
+            "operating_profitability": ["operating_income"],
+            "volatility": ["volatility"],
+            "liquidity": ["assets"],
+        },
+    ).map(card)
     gate = ExpressionFeasibilityGate(test_catalog, mode="enforced")
 
     # Expression covers only 1 intent: sentiment_score
@@ -307,7 +316,15 @@ def test_feasibility_gate_blocks_zero_intent_coverage(test_catalog: BrainCatalog
         transferability_status=TransferabilityStatus.DIRECT,
     )
 
-    intent_map = FieldIntentMapper(test_catalog, mode="enforced").map(card)
+    intent_map = FieldIntentMapper(
+        test_catalog,
+        mode="enforced",
+        intent_hints={
+            "sentiment_score": ["sentiment_score"],
+            "operating_profitability": ["operating_income"],
+            "volatility": ["volatility"],
+        },
+    ).map(card)
     gate = ExpressionFeasibilityGate(test_catalog, mode="enforced")
 
     # Expression uses only group field subindustry -> 0 covered intents
@@ -364,7 +381,15 @@ def test_source_transferability_catalog_grounded_justification(
         target_field_keywords=["operating_income", "operating_profitability"],
     )
 
-    intent_map = FieldIntentMapper(test_catalog, mode="enforced").map(card)
+    intent_map = FieldIntentMapper(
+        test_catalog,
+        mode="enforced",
+        intent_hints={
+            "sentiment_score": ["sentiment_score"],
+            "operating_profitability": ["operating_income"],
+            "volatility": ["volatility"],
+        },
+    ).map(card)
     assert intent_map.status is IntentMapStatus.SUPPORTED
 
     evaluator = ResearchSourceGate()

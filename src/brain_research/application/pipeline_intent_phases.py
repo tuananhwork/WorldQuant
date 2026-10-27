@@ -53,8 +53,6 @@ def _field_authoritative(field: CatalogField) -> bool:
     if getattr(field, "metadata_status", None) == "authoritative":
         return True
     category = str(field.category or "").strip().lower()
-    name = str(field.name or "").strip().lower()
-    field_name = str(getattr(field, "field_name", "") or "").strip().lower()
 
     authoritative_categories = {
         "fundamental",
@@ -76,62 +74,7 @@ def _field_authoritative(field: CatalogField) -> bool:
         "options",
         "model",
     }
-    authoritative_fundamental_fields = {
-        "sales",
-        "equity",
-        "assets",
-        "liabilities",
-        "working_capital",
-        "operating_income",
-        "ebitda",
-        "net_income",
-        "gross_profit",
-        "ebit",
-        "capex",
-        "cashflow_op",
-        "inventory",
-        "retained_earnings",
-        "debt",
-        "cash",
-        "interest_expense",
-        "fnd_pe",
-        "fnd_pb",
-        "fnd_roe",
-        "fnd_roa",
-        "fnd_debt_to_equity",
-        "fnd_current_ratio",
-        "pe",
-        "pb",
-        "ps",
-        "ev_ebitda",
-        "book_value",
-        "dividend_yield",
-        "roe",
-        "roic",
-        "gross_margin",
-        "operating_margin",
-        "net_margin",
-        "fcf",
-        "asset_turnover",
-        "debt_equity",
-        "current_ratio",
-        "free_cash_flow",
-        "bookvalue",
-        "min_net_income_guidance",
-        "eps",
-        "est_eps",
-        "target_price",
-        "anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean",
-        "scl12_sentiment",
-        "sales_estimate_count_2",
-        "snt_buzz_bfl",
-        "anl4_fs_detail_estimates_basic_af_v4_nd_eps_number",
-    }
-    if (
-        name in authoritative_fundamental_fields
-        or field_name in authoritative_fundamental_fields
-        or category in authoritative_categories
-    ):
+    if category in authoritative_categories:
         return True
 
     data_type = str(field.data_type or "").strip().lower()

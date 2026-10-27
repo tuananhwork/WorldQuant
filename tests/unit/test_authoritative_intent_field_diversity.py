@@ -11,6 +11,8 @@ from brain_research.domain.models_research import (
     ExpectedDirection,
 )
 
+_HINTS = {"capital_efficiency": ["roic", "roa", "asset_turnover"]}
+
 
 def _field(
     name: str, *, metadata_status: str = "authoritative", is_event: bool = False
@@ -67,7 +69,7 @@ def _card(
 def test_same_card_is_deterministic_and_preserves_lineage() -> None:
     catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
     card = _card("hyp-same-card")
-    mapper = FieldIntentMapper(catalog, mode="enforced")
+    mapper = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS)
 
     first = mapper.map(card)
     second = mapper.map(card)
@@ -82,7 +84,7 @@ def test_same_card_is_deterministic_and_preserves_lineage() -> None:
 def test_distinct_card_hashes_rotate_within_bounded_authoritative_pool() -> None:
     pool = {"roic", "roa", "asset_turnover"}
     catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
-    mapper = FieldIntentMapper(catalog, mode="enforced")
+    mapper = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS)
 
     selected = {
         mapper.map(_card(f"hyp-rotation-{index}")).bindings[0].selected_fields[0]
@@ -101,7 +103,7 @@ def test_rotation_excludes_event_and_unknown_metadata_and_keeps_partial_fail_clo
         _field("roa"),
         _field("asset_turnover", metadata_status="unknown"),
     )
-    mapper = FieldIntentMapper(catalog, mode="enforced")
+    mapper = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS)
 
     supported = mapper.map(_card("hyp-regular-only"))
     assert supported.status.value == "SUPPORTED"
@@ -126,7 +128,7 @@ def test_rotation_excludes_event_and_unknown_metadata_and_keeps_partial_fail_clo
 def test_allowed_proxy_intents_still_constrain_rotation_pool() -> None:
     catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
 
-    result = FieldIntentMapper(catalog, mode="enforced").map(
+    result = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS).map(
         _card("hyp-approved-proxy", allowed_proxy_intents=["roa"])
     )
 
@@ -139,7 +141,7 @@ def test_excluded_field_rotates_to_another_authoritative_candidate_deterministic
 ):
     catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
     card = _card("hyp-exclusion-rotation")
-    mapper = FieldIntentMapper(catalog, mode="enforced")
+    mapper = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS)
 
     initial = mapper.map(card)
     excluded = initial.bindings[0].selected_fields[0]
@@ -157,7 +159,7 @@ def test_excluding_all_authoritative_candidates_fails_closed_without_reuse() -> 
     catalog = _catalog(_field("roic"), _field("roa"), _field("asset_turnover"))
     card = _card("hyp-exclusion-empty")
 
-    result = FieldIntentMapper(catalog, mode="enforced").map(
+    result = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS).map(
         card,
         excluded_field_names=["roic", "ROA", "asset_turnover"],
     )
@@ -173,7 +175,7 @@ def test_excluding_regular_candidate_does_not_fall_back_to_event_candidate() -> 
     catalog = _catalog(_field("roic"), _field("roa", is_event=True))
     card = _card("hyp-exclusion-event-fallback")
 
-    result = FieldIntentMapper(catalog, mode="enforced").map(
+    result = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS).map(
         card,
         excluded_field_names=["roic"],
     )

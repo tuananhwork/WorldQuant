@@ -70,6 +70,9 @@ def _catalog() -> BrainCatalog:
     )
 
 
+_HINTS = {"capital_efficiency": ["roa"]}
+
+
 def _card() -> CanonicalHypothesisCard:
     return CanonicalHypothesisCard(
         hypothesis_id="hyp-field-feedback",
@@ -98,7 +101,7 @@ def _candidate(
 
 
 def test_excluded_exact_match_rotates_to_allowed_authoritative_proxy() -> None:
-    result = FieldIntentMapper(_catalog(), mode="enforced").map(
+    result = FieldIntentMapper(_catalog(), mode="enforced", intent_hints=_HINTS).map(
         _card(), excluded_field_names=["capital_efficiency"]
     )
 
@@ -112,6 +115,7 @@ def test_workflow_simulation_forwards_exclusion_snapshot_and_persists_remapped_m
 ):
     catalog = _catalog()
     state = GraphStateModel(
+        intent_field_hints=_HINTS,
         run_id="run-workflow-field-feedback",
         adapter_mode="fixture",
         workflow_mode="fixture",
@@ -132,6 +136,7 @@ def test_empty_authoritative_pool_blocks_workflow_without_external_simulation() 
     catalog = _catalog()
     browser = FixtureBrowserAdapter()
     state = GraphStateModel(
+        intent_field_hints=_HINTS,
         run_id="run-empty-field-pool",
         adapter_mode="fixture",
         workflow_mode="fixture",
@@ -156,6 +161,7 @@ def test_empty_authoritative_pool_blocks_workflow_without_external_simulation() 
 def _stale_map_blocked_state(catalog: BrainCatalog) -> GraphStateModel:
     card = _card()
     return GraphStateModel(
+        intent_field_hints=_HINTS,
         run_id="run-stale-blocked-field-map",
         adapter_mode="fixture",
         workflow_mode="fixture",
@@ -164,7 +170,9 @@ def _stale_map_blocked_state(catalog: BrainCatalog) -> GraphStateModel:
             catalog, "rank(capital_efficiency)", "candidate-stale-blocked-map"
         ),
         hypothesis_card=card,
-        field_intent_map=FieldIntentMapper(catalog, mode="enforced").map(card),
+        field_intent_map=FieldIntentMapper(
+            catalog, mode="enforced", intent_hints=_HINTS
+        ).map(card),
         excluded_field_names=["capital_efficiency", "roa"],
     )
 
@@ -234,6 +242,7 @@ def test_blocked_autonomous_outputs_round_trip_checkpoint_lineage(
         parent_experiment_id="experiment-parent",
     )
     state = GraphStateModel(
+        intent_field_hints=_HINTS,
         run_id=f"run-checkpoint-{node_name}",
         adapter_mode="fixture",
         workflow_mode="fixture",
@@ -241,7 +250,9 @@ def test_blocked_autonomous_outputs_round_trip_checkpoint_lineage(
         candidate=candidate,
         hypothesis_card=card,
         experiment_plan=plan,
-        field_intent_map=FieldIntentMapper(catalog, mode="enforced").map(card),
+        field_intent_map=FieldIntentMapper(
+            catalog, mode="enforced", intent_hints=_HINTS
+        ).map(card),
         excluded_field_names=["capital_efficiency", "roa"],
     )
     browser = FixtureBrowserAdapter()
@@ -304,7 +315,9 @@ def test_exploration_jump_persists_remapped_field_intent_map() -> None:
     current_candidate = _candidate(
         catalog, "rank(capital_efficiency)", "candidate-jump"
     )
-    initial_map = FieldIntentMapper(catalog, mode="enforced").map(card)
+    initial_map = FieldIntentMapper(catalog, mode="enforced", intent_hints=_HINTS).map(
+        card
+    )
 
     class JumpPlanner:
         def plan_next_experiment(self, **_: object) -> ExperimentPlan:
@@ -317,6 +330,7 @@ def test_exploration_jump_persists_remapped_field_intent_map() -> None:
             )
 
     state = GraphStateModel(
+        intent_field_hints=_HINTS,
         run_id="run-exploration-jump-field-feedback",
         catalog=catalog,
         current_hypothesis=hypothesis,

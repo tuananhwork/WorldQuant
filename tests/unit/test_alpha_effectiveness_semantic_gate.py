@@ -310,7 +310,11 @@ def test_expression_feasibility_gate_admits_partial_intent_coverage_in_live_mode
         target_universe="TOP3000",
         transferability_status=TransferabilityStatus.DIRECT,
     )
-    intent_map = FieldIntentMapper(catalog, mode="live").map(card)
+    intent_map = FieldIntentMapper(
+        catalog,
+        mode="live",
+        intent_hints={"operating_profitability": ["operating_income"]},
+    ).map(card)
     gate = ExpressionFeasibilityGate(catalog, mode="live")
 
     # Partial intent fulfillment must be blocked before simulation.

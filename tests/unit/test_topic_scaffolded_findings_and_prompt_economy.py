@@ -411,7 +411,7 @@ def test_hypothesis_prompt_contains_full_conclusion_without_truncation() -> None
     _hypothesis_agent(state, llm_client=mock_client)
 
     assert mock_client.complete_json.called
-    call_args = mock_client.complete_json.call_args
+    call_args = mock_client.complete_json.call_args_list[0]
     user_prompt = (
         call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
     )
@@ -498,7 +498,7 @@ def test_hypothesis_prompt_sections_separation() -> None:
     _hypothesis_agent(state, llm_client=mock_client)
 
     assert mock_client.complete_json.called
-    call_args = mock_client.complete_json.call_args
+    call_args = mock_client.complete_json.call_args_list[0]
     user_prompt = (
         call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
     )
@@ -555,7 +555,7 @@ def test_hypothesis_prompt_theme_isolation() -> None:
     _hypothesis_agent(state, llm_client=mock_client)
 
     assert mock_client.complete_json.called
-    call_args = mock_client.complete_json.call_args
+    call_args = mock_client.complete_json.call_args_list[0]
     user_prompt = (
         call_args.kwargs.get("user") or call_args[1].get("user") or call_args[0][1]
     )
