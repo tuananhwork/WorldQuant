@@ -192,7 +192,17 @@ class _BrowserSubmitStage:
                     self.output["status"] = RunStatus.FAILED.value
                     return self.output
             except Exception as decorr_exc:
-                logger.debug("Decorrelation pre-check skipped: %s", decorr_exc)
+                # [GUARD:FAIL_CLOSED] A broken local safety check must not let a submit through.
+                logger.error("In-memory decorrelation pre-check errored", exc_info=True)
+                self.output = _with_event(
+                    self.current,
+                    "browser_submit",
+                    "SUBMISSION_PREFLIGHT_REJECTED",
+                    reason="DECORRELATION_PRECHECK_ERROR",
+                    detail=str(decorr_exc),
+                )
+                self.output["status"] = RunStatus.FAILED.value
+                return self.output
         return None
 
     def _precheck_pnl_decorrelation(self) -> GraphState | None:
@@ -237,7 +247,8 @@ class _BrowserSubmitStage:
                     self.output["status"] = RunStatus.FAILED.value
                     return self.output
             except Exception as pnl_decorr_exc:
-                logger.debug(
+                # Network-backed advisory check; the platform enforces correlation on submit.
+                logger.warning(
                     "Daily PnL decorrelation pre-check skipped: %s", pnl_decorr_exc
                 )
         return None

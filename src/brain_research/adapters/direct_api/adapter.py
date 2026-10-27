@@ -192,7 +192,7 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
                     }
             return {}
         except Exception as exc:
-            logger.debug("Failed fetching daily-pnl for alpha %s: %s", alpha_id, exc)
+            logger.warning("Failed fetching daily-pnl for alpha %s: %s", alpha_id, exc)
             return {}
         finally:
             if owns_client:
@@ -225,7 +225,7 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
                 }
             return {}
         except Exception as exc:
-            logger.debug("Failed fetching /check for alpha %s: %s", alpha_id, exc)
+            logger.warning("Failed fetching /check for alpha %s: %s", alpha_id, exc)
             return {}
         finally:
             if owns_client:

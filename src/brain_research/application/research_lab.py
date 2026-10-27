@@ -544,8 +544,11 @@ def _load_catalog(settings: Settings) -> BrainCatalog:
                 snapshot.read_text(encoding="utf-8")
             )
         except Exception:
-            logger.debug("Suppressed exception in _load_catalog()", exc_info=True)
-            pass
+            logger.warning(
+                "Catalog snapshot %s is unreadable; using the default catalog",
+                snapshot,
+                exc_info=True,
+            )
     return default_catalog()
 
 
