@@ -19,13 +19,13 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.refinement.prompts import (
     build_refinement_system_prompt,
 )
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 logger = logging.getLogger(__name__)
 

@@ -21,12 +21,7 @@ from brain_research.application.context_compiler_support import (
 )
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
-from brain_research.domain.models import (
-    AlphaCandidate,
-    FalsificationMetricThreshold,
-    HypothesisFormulation,
-    ResearchDecision,
-)
+from brain_research.domain.models import AlphaCandidate, ResearchDecision
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.models_research import (
     ExpectedDirection,
@@ -41,6 +36,10 @@ from brain_research.domain.models_research import (
 from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.llm_contracts.hypothesis import (
+    FalsificationMetricThreshold,
+    HypothesisFormulation,
+)
 
 
 class DummyLLMClient:

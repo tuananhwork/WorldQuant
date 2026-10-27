@@ -6,11 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from brain_research.config import Settings
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
-    HypothesisFormulation,
-    ResearchHypothesisBatch,
-)
+from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     PipelineV2Mode,
@@ -23,6 +19,10 @@ from brain_research.domain.models_research import (
 from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
+)
+from brain_research.llm_contracts.hypothesis import (
+    HypothesisFormulation,
+    ResearchHypothesisBatch,
 )
 
 if TYPE_CHECKING:

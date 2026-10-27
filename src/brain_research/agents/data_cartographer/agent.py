@@ -21,17 +21,15 @@ from brain_research.agents.data_cartographer.prompts import (
 from brain_research.agents.data_cartographer.tools import DataCartographerTools
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.domain.models import (
-    DataCartographyConceptMapping,
-    DataCartographyContract,
-    FieldSpecification,
-)
 from brain_research.llm_contracts.cartography import (
     CartographyInput,
     ConceptSearchTool,
+    DataCartographyConceptMapping,
+    DataCartographyContract,
     DataCartographyTask,
     DatasetBrowseTool,
     ExactSearchTool,
+    FieldSpecification,
     InspectSpecsTool,
 )
 from brain_research.llm_contracts.tools.base import BaseTool

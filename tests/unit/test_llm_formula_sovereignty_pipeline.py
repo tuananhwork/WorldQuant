@@ -8,14 +8,14 @@ from unittest.mock import MagicMock
 
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
-from brain_research.domain.models import (
-    AlphaCandidate,
-    RefinedAlphaCandidate,
-    SyntaxRepairResponse,
-)
+from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.expression_nodes import _static_validate
+from brain_research.llm_contracts.refinement import (
+    RefinedAlphaCandidate,
+    SyntaxRepairResponse,
+)
 
 
 def test_static_validation_node_preserves_raw_expression() -> None:

@@ -9,7 +9,7 @@ from brain_research.agents.data_cartographer.agent import (
     DataCartographerAgent,
 )
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import (
+from brain_research.llm_contracts.cartography import (
     DataCartographyConceptMapping,
     DataCartographyContract,
 )

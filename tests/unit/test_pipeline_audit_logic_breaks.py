@@ -11,8 +11,6 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateExperiment,
-    DataCartographyConceptMapping,
-    DataCartographyContract,
     ExperimentDecision,
 )
 from brain_research.domain.models_core import (
@@ -44,6 +42,10 @@ from brain_research.graph.nodes.persistence_nodes import _persist_memory
 from brain_research.graph.nodes.persistence_routes import (
     _route_after_persist,
     _route_after_research_decision,
+)
+from brain_research.llm_contracts.cartography import (
+    DataCartographyConceptMapping,
+    DataCartographyContract,
 )
 from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
@@ -1162,7 +1164,7 @@ def test_trace2_finding_c_refinement_prompt_enforces_numeric_bounds_and_skips_fu
     and AlphaModeler must not invoke SyntaxRepairTask when validation fails due to out-of-bound numeric literal.
     """
     from brain_research.agents.alpha.modeler import AlphaModeler
-    from brain_research.domain.models import (
+    from brain_research.llm_contracts.refinement import (
         AlphaRefinementResponse,
         RefinedAlphaCandidate,
     )
@@ -1456,11 +1458,11 @@ def test_trace4_finding_budget_expired_blocks_expression_and_cartography_nodes()
 
 def test_trace5_finding_ensure_horizon_change_reason_synthesizes_reason_when_horizon_differs():
     """_ensure_horizon_change_reason must synthesize a reason when horizon differs and reason is empty."""
-    from brain_research.domain.models import HypothesisFormulation
     from brain_research.domain.models_research import Horizon, HorizonUnit
     from brain_research.graph.nodes.hypothesis_nodes_support import (
         _ensure_horizon_change_reason,
     )
+    from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
     packet = _make_packet("pkt-t5").model_copy(
         update={"horizon": Horizon(value=20, unit=HorizonUnit.DAYS)}
@@ -1493,13 +1495,13 @@ def test_trace5_finding_hypothesis_system_prompt_instructs_horizon_change_reason
 
 def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_horizon_change_reason():
     """_hypothesis_agent must not drop extra batch formulation when horizon_change_reason is empty."""
-    from brain_research.domain.models import (
-        HypothesisFormulation,
-        ResearchHypothesisBatch,
-    )
     from brain_research.domain.models_research import Horizon, HorizonUnit
     from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+    from brain_research.llm_contracts.hypothesis import (
+        HypothesisFormulation,
+        ResearchHypothesisBatch,
+    )
 
     class MockBatchClient:
         def __init__(self, batch: ResearchHypothesisBatch):
@@ -1552,7 +1554,6 @@ def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_h
 
 def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_horizon_change():
     """_build_hypothesis_from_formulation must reconcile falsification windows on horizon changes rather than raise."""
-    from brain_research.domain.models import HypothesisFormulation
     from brain_research.domain.models_research import (
         FalsificationCriterion,
         Horizon,
@@ -1561,6 +1562,7 @@ def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_hori
     from brain_research.graph.nodes.hypothesis_formulation import (
         _build_hypothesis_from_formulation,
     )
+    from brain_research.llm_contracts.hypothesis import HypothesisFormulation
     from tests.unit.test_hypothesis_queue import _make_dummy_packet
 
     packet = _make_dummy_packet().model_copy(
@@ -1610,10 +1612,6 @@ def test_trace6_finding_build_hypothesis_reconciles_falsification_window_on_hori
 def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
     """hypothesis_nodes must pass evaluation_policy to _build_hypothesis_from_formulation for policy thresholds."""
     from brain_research.domain.evaluation_submission import EvaluationPolicy
-    from brain_research.domain.models import (
-        HypothesisFormulation,
-        ResearchHypothesisBatch,
-    )
     from brain_research.domain.models_research import (
         FalsificationCriterion,
         Horizon,
@@ -1621,6 +1619,10 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
     )
     from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+    from brain_research.llm_contracts.hypothesis import (
+        HypothesisFormulation,
+        ResearchHypothesisBatch,
+    )
     from tests.unit.test_hypothesis_queue import _make_dummy_packet
 
     packet = _make_dummy_packet().model_copy(

@@ -7,14 +7,14 @@ from brain_research.application.hypothesis_planning import (
     normalize_hypothesis_formulation,
 )
 from brain_research.application.research import ResearchPacketBuilder
-from brain_research.domain.models import (
-    FalsificationMetricThreshold,
-    HypothesisFormulation,
-)
 from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
 from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.llm_contracts.hypothesis import (
+    FalsificationMetricThreshold,
+    HypothesisFormulation,
+)
 
 
 def test_hypothesis_formulation_bounds_large_payloads():

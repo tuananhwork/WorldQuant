@@ -26,16 +26,15 @@ from brain_research.domain.alpha_diagnostics import (
 from brain_research.domain.alpha_diagnostics import (
     normalize_failure_check_key as normalize_failure_check_key,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    StrategicDecisionType,
-    SynthesisReflectionDecision,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType,
+    SynthesisReflectionDecision,
 )
 
 if TYPE_CHECKING:

@@ -7,14 +7,7 @@ from typing import Any
 from langgraph.graph import END
 
 from brain_research.application.optimizer import OptimizationResult
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateBatchDisposition,
-    CandidateDispositionType,
-    CandidateExperiment,
-    StrategicDecisionType,
-    SynthesisReflectionDecision,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import (
     CandidateStatus,
     ExecutionMode,
@@ -32,6 +25,12 @@ from brain_research.graph.nodes.persistence_routes import (
     _route_after_manager,
     _route_after_persist,
     _route_after_research_decision,
+)
+from brain_research.llm_contracts.strategist import (
+    CandidateBatchDisposition,
+    CandidateDispositionType,
+    StrategicDecisionType,
+    SynthesisReflectionDecision,
 )
 
 

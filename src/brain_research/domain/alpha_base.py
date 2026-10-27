@@ -9,7 +9,7 @@ from brain_research.domain.alpha_support import (
     ExpressionValidationError,
     _Parsed,
 )
-from brain_research.domain.models import (
+from brain_research.llm_contracts.refinement import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
 

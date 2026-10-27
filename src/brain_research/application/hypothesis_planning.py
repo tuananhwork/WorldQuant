@@ -12,7 +12,7 @@ from typing import Any
 from brain_research.domain.intent_markers import (
     _UNSUPPORTED_INTENT_MARKERS,
 )
-from brain_research.domain.models import CandidateExperiment, HypothesisFormulation
+from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import StrictModel
 from brain_research.domain.models_research import (
     EvidenceQuality,
@@ -20,6 +20,7 @@ from brain_research.domain.models_research import (
     Horizon,
     ResearchPacket,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 _FASTEXPR_OPERATORS = {
     "abs",

@@ -12,7 +12,7 @@ from brain_research.domain.alpha_default_catalog import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import AlphaCandidate, HypothesisFormulation
+from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
@@ -27,6 +27,7 @@ from brain_research.domain.run_state import (
     make_terminal_summary,
     pipeline_mode_for_run,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 
 def _catalog() -> BrainCatalog:

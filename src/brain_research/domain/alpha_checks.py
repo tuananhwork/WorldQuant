@@ -20,7 +20,7 @@ from brain_research.domain.alpha_support import (
     _single_field,
 )
 from brain_research.domain.field_roles import GROUP_FIELDS
-from brain_research.domain.models import (
+from brain_research.llm_contracts.refinement import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
 

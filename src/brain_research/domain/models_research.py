@@ -17,47 +17,8 @@ from brain_research.domain.models_core import (
     StrictModel,
     utc_now,
 )
-from brain_research.llm_contracts.cartography import (
-    DataCartographyConceptMapping as DataCartographyConceptMapping,
-)
-from brain_research.llm_contracts.cartography import (
-    DataCartographyContract as DataCartographyContract,
-)
-from brain_research.llm_contracts.cartography import (
-    FieldSpecification as FieldSpecification,
-)
 from brain_research.llm_contracts.hypothesis import (
     FalsificationMetricThreshold as FalsificationMetricThreshold,
-)
-from brain_research.llm_contracts.hypothesis import (
-    HypothesisFormulation as HypothesisFormulation,
-)
-from brain_research.llm_contracts.hypothesis import (
-    ResearchHypothesisBatch as ResearchHypothesisBatch,
-)
-from brain_research.llm_contracts.refinement import (
-    AlphaRefinementResponse as AlphaRefinementResponse,
-)
-from brain_research.llm_contracts.refinement import (
-    RefinedAlphaCandidate as RefinedAlphaCandidate,
-)
-from brain_research.llm_contracts.refinement import (
-    SyntaxRepairResponse as SyntaxRepairResponse,
-)
-from brain_research.llm_contracts.strategist import (
-    CandidateBatchDisposition as CandidateBatchDisposition,
-)
-from brain_research.llm_contracts.strategist import (
-    CandidateDispositionType as CandidateDispositionType,
-)
-from brain_research.llm_contracts.strategist import (
-    StrategicDecisionType as StrategicDecisionType,
-)
-from brain_research.llm_contracts.strategist import (
-    StrategicDirective as StrategicDirective,
-)
-from brain_research.llm_contracts.strategist import (
-    SynthesisReflectionDecision as SynthesisReflectionDecision,
 )
 
 
@@ -452,7 +413,7 @@ class CanonicalHypothesisCard(StrictModel):
     @classmethod
     def from_hypothesis(
         cls,
-        hypothesis: "ResearchHypothesis | HypothesisFormulation | dict[str, Any]",
+        hypothesis: BaseModel | dict[str, Any],
         *,
         packet: ResearchPacket | None = None,
         goal: ResearchGoal | None = None,

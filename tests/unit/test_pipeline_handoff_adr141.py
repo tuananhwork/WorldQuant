@@ -23,7 +23,6 @@ from brain_research.domain.alpha_default_catalog import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_core import utc_now
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
@@ -37,6 +36,7 @@ from brain_research.domain.models_research import (
     ResearchPacket,
 )
 from brain_research.domain.run_state import GraphStateModel
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 
 @pytest.fixture
@@ -255,8 +255,8 @@ def test_hypothesis_extra_hypotheses_are_normalized_and_reconciled(
     mock_catalog: BrainCatalog,
 ) -> None:
     """Extra hypotheses in ResearchHypothesisBatch must be normalized and reconciled before enqueuing."""
-    from brain_research.domain.models import ResearchHypothesisBatch
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+    from brain_research.llm_contracts.hypothesis import ResearchHypothesisBatch
 
     packet = ResearchPacket(
         packet_id="pkt-1",

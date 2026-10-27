@@ -22,10 +22,8 @@ from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
 from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
-    AlphaRefinementResponse,
     CandidateEvaluation,
     CandidateSimulation,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
 from brain_research.domain.transformations import (
@@ -33,9 +31,11 @@ from brain_research.domain.transformations import (
 )
 from brain_research.llm_contracts.constraints import PolicyRequirements
 from brain_research.llm_contracts.refinement import (
+    AlphaRefinementResponse,
     SyntaxRepairInput,
     SyntaxRepairTask,
 )
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 if TYPE_CHECKING:
     from brain_research.agents.alpha.modeler import AlphaModeler

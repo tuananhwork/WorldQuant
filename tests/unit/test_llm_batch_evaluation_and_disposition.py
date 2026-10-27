@@ -6,18 +6,20 @@ from unittest.mock import MagicMock
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.domain.models import (
     AlphaCandidate,
-    CandidateBatchDisposition,
-    CandidateDispositionType,
     CandidateEvaluation,
     CandidateExperiment,
     CandidateSimulation,
-    StrategicDecisionType,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.decision_nodes import _research_decision_impl
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
+from brain_research.llm_contracts.strategist import (
+    CandidateBatchDisposition,
+    CandidateDispositionType,
+    StrategicDecisionType,
+    SynthesisReflectionDecision,
+)
 
 
 def test_reflect_and_decide_strategy_includes_entire_batch_in_prompt():

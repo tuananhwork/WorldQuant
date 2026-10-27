@@ -8,12 +8,9 @@ from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    AlphaRefinementResponse,
     CandidateExperiment,
     CandidateSimulation,
     ExperimentDecision,
-    RefinedAlphaCandidate,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import (
     ExecutionMode,
@@ -28,6 +25,11 @@ from brain_research.graph.nodes.decision_nodes import (
     _research_decision,
     compute_adaptive_rollback_ceiling,
 )
+from brain_research.llm_contracts.refinement import (
+    AlphaRefinementResponse,
+    RefinedAlphaCandidate,
+)
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 
 class MockModelerClient:

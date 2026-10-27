@@ -32,10 +32,10 @@ from brain_research.domain.expression_limits import (
     NUMERIC_LITERAL_BOUND,
 )
 from brain_research.domain.models import AlphaCandidate
-from brain_research.domain.models import (
+from brain_research.domain.models_core import CandidateStatus, StrictModel
+from brain_research.llm_contracts.refinement import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
-from brain_research.domain.models_core import CandidateStatus, StrictModel
 
 logger = logging.getLogger(__name__)
 

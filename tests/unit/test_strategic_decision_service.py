@@ -9,13 +9,15 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateSimulation,
     ExperimentDecision,
-    StrategicDecisionType,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.decision.service import StrategicDecisionService
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType,
+    SynthesisReflectionDecision,
+)
 
 
 def test_strategic_decision_service_initialization():

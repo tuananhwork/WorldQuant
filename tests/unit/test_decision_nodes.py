@@ -7,12 +7,9 @@ from typing import Any
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    AlphaRefinementResponse,
     CandidateExperiment,
     CandidateSimulation,
     ExperimentDecision,
-    RefinedAlphaCandidate,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import (
     ExecutionMode,
@@ -27,6 +24,11 @@ from brain_research.graph.nodes.decision_nodes import (
     _research_decision,
 )
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
+from brain_research.llm_contracts.refinement import (
+    AlphaRefinementResponse,
+    RefinedAlphaCandidate,
+)
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 
 class MockModelerClient:

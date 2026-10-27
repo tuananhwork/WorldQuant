@@ -8,7 +8,7 @@ from typing import Any
 from brain_research.domain.expression_limits import (
     FITNESS_TURNOVER_FLOOR,
 )
-from brain_research.domain.models import (
+from brain_research.llm_contracts.refinement import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
 

@@ -5,7 +5,6 @@ from unittest.mock import MagicMock
 
 from brain_research.application.manager import ResearchManager
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
 from brain_research.domain.models_core import PolicySnapshot
 from brain_research.domain.models_research import (
     EvidenceQuality,
@@ -20,6 +19,10 @@ from brain_research.domain.models_research import (
 from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.nodes.research_nodes import _research_manager
+from brain_research.llm_contracts.hypothesis import (
+    HypothesisFormulation,
+    ResearchHypothesisBatch,
+)
 
 
 def _sample_pure_llm_packet() -> ResearchPacket:

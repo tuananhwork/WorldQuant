@@ -26,7 +26,6 @@ from brain_research.domain.models import (
     AlphaCandidate,
     ExperimentDecision,
     ExperimentType,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.run_state import (
     GraphState,
@@ -46,6 +45,7 @@ from brain_research.graph.nodes.common import (
     safe_candidate_id,
 )
 from brain_research.graph.operation_keys import _run_budget_expired
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 logger = logging.getLogger(__name__)
 

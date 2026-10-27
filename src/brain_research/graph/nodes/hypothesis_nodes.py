@@ -21,9 +21,7 @@ from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     ExperimentDecision,
     ExperimentPlan,
-    HypothesisFormulation,
     ResearchDecision,
-    ResearchHypothesisBatch,
 )
 from brain_research.domain.models_core import RunStatus
 from brain_research.domain.models_research import (
@@ -76,7 +74,9 @@ from brain_research.graph.nodes.hypothesis_nodes_support import (
 )
 from brain_research.llm_contracts.hypothesis import (
     HypothesisBatchTask,
+    HypothesisFormulation,
     HypothesisInput,
+    ResearchHypothesisBatch,
 )
 
 __all__ = [

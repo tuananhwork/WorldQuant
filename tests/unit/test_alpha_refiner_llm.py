@@ -9,14 +9,8 @@ from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.models import (
     AlphaCandidate,
-    AlphaRefinementResponse,
     CandidateExperiment,
     ExperimentDecision,
-    RefinedAlphaCandidate,
-    StrategicDecisionType,
-    StrategicDirective,
-    SyntaxRepairResponse,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import (
     ExecutionMode,
@@ -30,6 +24,16 @@ from brain_research.graph.nodes.decision_nodes import (
     _inner_research_decision_impl,
     _research_decision_impl,
     compute_refinement_depth,
+)
+from brain_research.llm_contracts.refinement import (
+    AlphaRefinementResponse,
+    RefinedAlphaCandidate,
+    SyntaxRepairResponse,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType,
+    StrategicDirective,
+    SynthesisReflectionDecision,
 )
 
 

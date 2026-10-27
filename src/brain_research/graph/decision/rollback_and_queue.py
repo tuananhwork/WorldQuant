@@ -17,13 +17,7 @@ from brain_research.domain.alpha_diagnostics import (
 from brain_research.domain.alpha_diagnostics import (
     normalize_failure_check_key as normalize_failure_check_key,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    ExperimentDecision,
-    StrategicDecisionType,
-    StrategicDirective,
-    SynthesisReflectionDecision,
-)
+from brain_research.domain.models import AlphaCandidate, ExperimentDecision
 from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.run_state import (
     GraphState,
@@ -36,6 +30,11 @@ from brain_research.graph.decision.support import (
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _with_event,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType,
+    StrategicDirective,
+    SynthesisReflectionDecision,
 )
 
 logger = logging.getLogger(__name__)

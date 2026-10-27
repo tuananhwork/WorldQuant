@@ -36,12 +36,12 @@ from brain_research.application.cartography_context import (
     restrict_cartography_contract,
 )
 from brain_research.domain.alpha import resolve_active_catalog
-from brain_research.domain.models import DataCartographyContract
 from brain_research.domain.models_core import RunStatus
 from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.domain.run_state import GraphState, GraphStateModel, bound_errors
 from brain_research.graph.nodes.common import _with_event, typed_node
 from brain_research.graph.operation_keys import _run_budget_expired
+from brain_research.llm_contracts.cartography import DataCartographyContract
 
 logger = logging.getLogger(__name__)
 

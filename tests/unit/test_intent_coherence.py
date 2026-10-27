@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ExpectedDirection,
@@ -12,6 +11,7 @@ from brain_research.domain.models_research import (
 from brain_research.graph.nodes.hypothesis_formulation import (
     _reconcile_formulation_intents,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 
 def test_from_hypothesis_preserves_all_required_intents():

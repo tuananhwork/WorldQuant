@@ -4,12 +4,12 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateSimulation,
     ExperimentDecision,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import ExternalOperationStatus, RunStatus
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 
 def test_winsorize_normalization_single_argument():
@@ -157,13 +157,12 @@ def test_near_pass_not_shadowed_by_next_candidate_queued():
 
 def test_strategist_momentum_preservation_guard_near_pass():
     from brain_research.agents.alpha_agent import AlphaAgent
-    from brain_research.domain.models import (
-        AlphaCandidate,
-        CandidateSimulation,
+    from brain_research.domain.models import AlphaCandidate, CandidateSimulation
+    from brain_research.domain.models_core import ExternalOperationStatus
+    from brain_research.llm_contracts.strategist import (
         StrategicDirective,
         SynthesisReflectionDecision,
     )
-    from brain_research.domain.models_core import ExternalOperationStatus
 
     cand = AlphaCandidate(
         candidate_id="cand-near-pass",

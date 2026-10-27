@@ -11,9 +11,6 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateSimulation,
     Experiment,
-    StrategicDecisionType,
-    StrategicDirective,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import (
     CandidateStatus,
@@ -27,6 +24,11 @@ from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PR
 from brain_research.llm_contracts.refinement.prompts import (
     REFINEMENT_SYSTEM_PROMPT,
     SYNTAX_REPAIR_SYSTEM_PROMPT,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType,
+    StrategicDirective,
+    SynthesisReflectionDecision,
 )
 
 

@@ -16,11 +16,7 @@ from typing import Any
 
 from brain_research.application.research import ResearchPacketBuilder
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    ExperimentDecision,
-    FalsificationMetricThreshold,
-    HypothesisFormulation,
-)
+from brain_research.domain.models import ExperimentDecision
 from brain_research.domain.models_research import (
     EvidenceQuality,
     FalsificationCriterion,
@@ -31,6 +27,10 @@ from brain_research.domain.models_research import (
 from brain_research.domain.research import SourceArtifact
 from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.llm_contracts.hypothesis import (
+    FalsificationMetricThreshold,
+    HypothesisFormulation,
+)
 
 
 class MockLLMClient:

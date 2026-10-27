@@ -11,10 +11,10 @@ from pydantic import Field, model_validator
 from typing_extensions import Self
 
 from brain_research.domain.field_roles import GROUP_FIELDS
-from brain_research.domain.models import (
+from brain_research.domain.models_core import StrictModel
+from brain_research.llm_contracts.refinement import (
     SyntaxRepairResponse as SyntaxRepairResponse,
 )
-from brain_research.domain.models_core import StrictModel
 
 logger = logging.getLogger(__name__)
 

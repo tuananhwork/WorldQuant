@@ -16,7 +16,7 @@ from brain_research.application.context_compiler import retrieve_semantic_fields
 from brain_research.application.generation import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
-from brain_research.domain.models import HypothesisFormulation
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 # Ensure environment has LLM API key for local proxy

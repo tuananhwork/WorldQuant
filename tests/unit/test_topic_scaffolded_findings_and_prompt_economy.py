@@ -18,13 +18,7 @@ from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.memory import (
     ResearchMemory,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    Experiment,
-    ExperimentType,
-    HypothesisFormulation,
-    ResearchHypothesisBatch,
-)
+from brain_research.domain.models import AlphaCandidate, Experiment, ExperimentType
 from brain_research.domain.models_core import (
     ExecutionMode,
     ExternalOperationStatus,
@@ -38,6 +32,10 @@ from brain_research.domain.models_research import (
 )
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.llm_contracts.hypothesis import (
+    HypothesisFormulation,
+    ResearchHypothesisBatch,
+)
 from tests.unit.test_pure_llm_research_packet_preservation import (
     _sample_pure_llm_packet,
 )

@@ -10,15 +10,12 @@ from brain_research.application.hypothesis_planning import (
     build_evidence_dossier,
     normalize_hypothesis_formulation,
 )
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    HypothesisFormulation,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_execution import EvaluationDecision
 from brain_research.graph.nodes.evaluation_nodes_support import (
     build_evaluation_reflection_feedback,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 from brain_research.llm_contracts.synthesis.schemas import SynthesisReflection
 
 

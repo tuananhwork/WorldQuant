@@ -25,9 +25,9 @@ from brain_research.domain.models import (
     CandidateEvaluation,
     CandidateExperiment,
     CandidateSimulation,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
+from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 logger = logging.getLogger(__name__)
 

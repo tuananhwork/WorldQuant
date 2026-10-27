@@ -10,7 +10,6 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from brain_research.application.generation import _format_compact_experiment_feedback
-from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
@@ -24,6 +23,7 @@ from brain_research.graph.nodes.hypothesis_nodes import (
     _hypothesis_agent,
     _HypothesisStage,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 from tests.unit.llm_doubles import ground_aware
 
 

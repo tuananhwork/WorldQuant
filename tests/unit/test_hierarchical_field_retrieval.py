@@ -10,7 +10,6 @@ from brain_research.domain.alpha_default_catalog import (
     CatalogField,
     CatalogOperator,
 )
-from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (
     EvidenceQuality,
     ExpectedDirection,
@@ -20,6 +19,7 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 
 def _sample_hierarchical_catalog() -> BrainCatalog:

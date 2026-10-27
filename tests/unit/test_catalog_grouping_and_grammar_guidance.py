@@ -7,7 +7,7 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.manager import ResearchOpportunityEngine
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
-from brain_research.domain.models import (
+from brain_research.llm_contracts.strategist import (
     StrategicDecisionType,
     StrategicDirective,
     SynthesisReflectionDecision,

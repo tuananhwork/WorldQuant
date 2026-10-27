@@ -359,7 +359,7 @@ def test_expression_agent_with_alpha_agent_forwards_excluded_fields() -> None:
 
 def test_hypothesis_formulation_coerces_string_criteria_and_assumptions() -> None:
     """Test that HypothesisFormulation coerces comma-separated and single string values to list[str]."""
-    from brain_research.domain.models import HypothesisFormulation
+    from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
     data = {
         "title": "Short Squeeze Liquidity Anomaly",

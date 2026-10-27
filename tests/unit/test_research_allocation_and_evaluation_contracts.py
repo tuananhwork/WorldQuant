@@ -16,11 +16,7 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogField
 from brain_research.domain.manager import ResearchAction, ResearchBudget
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import (
-    AlphaCandidate,
-    CandidateExperiment,
-    HypothesisFormulation,
-)
+from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import ExecutionMode
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import (
@@ -42,6 +38,7 @@ from brain_research.llm_contracts.generation.schemas import (
     GeneratedAlphaBatch,
     GeneratedCandidate,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 from brain_research.persistence.models import EvaluationRecord
 from brain_research.persistence.runtime import DomainStateRepository
 

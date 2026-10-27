@@ -13,7 +13,6 @@ from brain_research.application.hypothesis_planning import (
     sanitize_english_context,
 )
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
 from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
 from brain_research.graph.nodes.common import (
     logger,
@@ -39,7 +38,9 @@ from brain_research.graph.nodes.hypothesis_nodes_support import (
 )
 from brain_research.llm_contracts.hypothesis import (
     HypothesisBatchTask,
+    HypothesisFormulation,
     HypothesisInput,
+    ResearchHypothesisBatch,
 )
 
 

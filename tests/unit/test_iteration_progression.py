@@ -9,10 +9,8 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
-    AlphaRefinementResponse,
     CandidateExperiment,
     ExperimentDecision,
-    RefinedAlphaCandidate,
 )
 from brain_research.domain.models_core import (
     ExecutionMode,
@@ -32,6 +30,10 @@ from brain_research.graph.nodes.decision_nodes import _inner_research_decision_i
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 from brain_research.graph.operation_keys import _simulation_operation_key
+from brain_research.llm_contracts.refinement import (
+    AlphaRefinementResponse,
+    RefinedAlphaCandidate,
+)
 
 
 class MockModelerClient:

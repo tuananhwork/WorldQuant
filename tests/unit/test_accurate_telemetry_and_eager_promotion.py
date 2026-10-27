@@ -9,8 +9,6 @@ from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
     CandidateSimulation,
-    StrategicDecisionType,
-    SynthesisReflectionDecision,
 )
 from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.domain.run_state import initial_state
@@ -18,6 +16,10 @@ from brain_research.graph.nodes.decision_promotion import _robustness_agent
 from brain_research.graph.nodes.persistence_routes import (
     _route_after_manager,
     _route_after_research_decision,
+)
+from brain_research.llm_contracts.strategist import (
+    StrategicDecisionType,
+    SynthesisReflectionDecision,
 )
 
 

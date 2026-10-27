@@ -17,7 +17,6 @@ from brain_research.domain.alpha_default_catalog import (
     CatalogOperator,
 )
 from brain_research.domain.catalog_data import is_valid_alpha_matrix_field
-from brain_research.domain.models import DataCartographyContract
 from brain_research.domain.models_research import (
     ExpectedDirection,
     Horizon,
@@ -29,6 +28,7 @@ from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agen
 from brain_research.graph.nodes.hypothesis_contract import (
     _align_hypothesis_to_allocation,
 )
+from brain_research.llm_contracts.cartography import DataCartographyContract
 from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
@@ -151,7 +151,7 @@ def test_align_hypothesis_preserves_llm_keywords_via_union():
 def test_cartography_nodes_updates_both_candidate_and_allocation_candidate_fields():
     """DataCartographer node must update both candidate_fields and allocation_candidate_fields in allocation_contract."""
     catalog = _build_test_catalog()
-    from brain_research.domain.models import DataCartographyConceptMapping
+    from brain_research.llm_contracts.cartography import DataCartographyConceptMapping
 
     mock_agent = MagicMock()
     mock_agent.explore_and_map.return_value = DataCartographyContract(

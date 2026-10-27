@@ -15,7 +15,6 @@ from brain_research.application.pipeline_contracts import ResearchSourceGate
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
@@ -31,6 +30,7 @@ from brain_research.graph.nodes.hypothesis_contract import (
     _clean_boundary_truncate,
     _retain_supported_target_categories,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 logger = logging.getLogger(__name__)
 

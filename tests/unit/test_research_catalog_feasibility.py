@@ -12,7 +12,6 @@ from unittest.mock import MagicMock
 from brain_research.application.sources import build_research_sources
 from brain_research.application.sources_evidence import extract_economic_hypothesis
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.domain.models import HypothesisFormulation
 from brain_research.domain.models_research import (
     ExpectedDirection,
     FalsificationCriterion,
@@ -27,6 +26,7 @@ from brain_research.graph.nodes.hypothesis_contract import (
     _hypothesis_statement_consistent,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 from tests.unit.llm_doubles import ground_aware
 
 SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO = """<?xml version="1.0" encoding="UTF-8"?>

@@ -13,7 +13,7 @@ from brain_research.application.pipeline_contracts import (
 )
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.memory import ResearchMemory
-from brain_research.domain.models import AlphaCandidate, HypothesisFormulation
+from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     HypothesisStatus,
@@ -46,6 +46,7 @@ from brain_research.graph.nodes.hypothesis_nodes_base import _HypothesisStageBas
 from brain_research.graph.nodes.hypothesis_nodes_support import (
     _enforce_hypothesis_intent_feasibility,
 )
+from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 
 
 class _HypothesisStageQueueIntake(_HypothesisStageBase):
