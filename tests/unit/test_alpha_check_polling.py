@@ -96,3 +96,36 @@ def test_non_200_status_is_not_polled_and_is_reported(
 
     assert len(calls) == 1
     assert any("alpha-1" in r.getMessage() for r in caplog.records)
+
+
+def test_expired_session_is_renewed_and_the_check_resent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[int] = []
+    queue = [httpx.Response(401), httpx.Response(200, json=READY)]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return queue.pop(0)
+
+    adapter = BrainDirectApiAdapter(
+        Settings(
+            wqb_cookie_string="mock_cookie=1",
+            wqb_email="user@example.com",
+            wqb_password="secret",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    renewals: list[bool] = []
+
+    def fake_renew(**kwargs: object) -> str:
+        renewals.append(bool(kwargs.get("force_refresh")))
+        return "renewed=1"
+
+    monkeypatch.setattr(adapter.auth_session, "get_cookie_header", fake_renew)
+
+    checks = adapter.fetch_alpha_check("alpha-1")
+
+    assert checks["SELF_CORRELATION"]["value"] == 0.4564
+    assert renewals.count(True) == 1
+    assert len(calls) == 2

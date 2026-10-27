@@ -226,9 +226,14 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
         try:
             checks: dict[str, dict[str, Any]] = {}
             for poll in range(_CHECK_MAX_POLLS):
-                resp = client_ctx.get(
-                    url, headers=self._headers(client_ctx), timeout=10.0
-                )
+                self._rate_pacer.acquire()
+                resp = self._send(client_ctx, "GET", url, timeout=10.0)
+                if resp.status_code in {401, 403}:
+                    resp = self._renew_session_and_resend(
+                        client_ctx,
+                        resp,
+                        lambda: self._send(client_ctx, "GET", url, timeout=10.0),
+                    )
                 if resp.status_code != 200:
                     logger.warning(
                         "GET /check for alpha %s returned HTTP %s",
