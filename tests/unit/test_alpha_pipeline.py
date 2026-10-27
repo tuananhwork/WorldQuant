@@ -21,6 +21,7 @@ from brain_research.domain.evaluation_submission import (
     evaluate_simulation,
 )
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def test_expression_compiler_caches_validation_and_tokens():
@@ -290,7 +291,11 @@ def test_structured_generation_compiles_only_valid_candidates(monkeypatch):
     def fake_complete_json(**_: object) -> GeneratedAlphaBatch:
         return GeneratedAlphaBatch(
             hypothesis="Price trend",
-            expressions=["rank(close)", "rank(close)", "rank(secret_field)"],
+            candidates=[
+                GeneratedCandidate(expression="rank(close)"),
+                GeneratedCandidate(expression="rank(close)"),
+                GeneratedCandidate(expression="rank(secret_field)"),
+            ],
         )
 
     monkeypatch.setattr(client, "complete_json", fake_complete_json)
@@ -334,7 +339,11 @@ def test_generation_context_includes_fields_bound_to_required_intents(monkeypatc
         captured_user_prompt.append(user)
         return GeneratedAlphaBatch(
             hypothesis="Required mapped fields",
-            expressions=["multiply(snt_social_value,analyst_revision_rank_derivative)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="multiply(snt_social_value,analyst_revision_rank_derivative)"
+                )
+            ],
         )
 
     monkeypatch.setattr(client, "complete_json", fake_complete_json)
@@ -441,7 +450,7 @@ def test_enforced_generation_admits_parsimonious_candidate_covering_partial_inte
         "complete_json",
         lambda **_: GeneratedAlphaBatch(
             hypothesis="Parsimonious provider batch",
-            expressions=["rank(sentiment_score)"],
+            candidates=[GeneratedCandidate(expression="rank(sentiment_score)")],
         ),
     )
     catalog = BrainCatalog(
@@ -546,7 +555,7 @@ def test_enforced_generation_fails_closed_on_zero_intent_batch(
         "complete_json",
         lambda **_: GeneratedAlphaBatch(
             hypothesis="Zero intent provider batch",
-            expressions=["rank(add(1, 1))"],
+            candidates=[GeneratedCandidate(expression="rank(add(1, 1))")],
         ),
     )
     catalog = BrainCatalog(
@@ -643,7 +652,9 @@ def test_alpha_generator_incorporates_prior_feedback_and_subsets_fields(monkeypa
         captured_user_prompt.append(user)
         return GeneratedAlphaBatch(
             hypothesis="Momentum signal with decay",
-            expressions=["ts_decay_linear(rank(close), 5)"],
+            candidates=[
+                GeneratedCandidate(expression="ts_decay_linear(rank(close), 5)")
+            ],
         )
 
     monkeypatch.setattr(client, "complete_json", fake_complete_json)
@@ -745,7 +756,8 @@ def test_cited_formula_pattern_is_prioritized_before_llm_variants(monkeypatch):
         client,
         "complete_json",
         lambda **_: GeneratedAlphaBatch(
-            hypothesis="Reversal", expressions=["rank(volume)"]
+            hypothesis="Reversal",
+            candidates=[GeneratedCandidate(expression="rank(volume)")],
         ),
     )
     packet = ResearchPacket(
@@ -806,7 +818,7 @@ def test_llm_client_retries_transient_provider_failure(monkeypatch):
                         {
                             "message": {
                                 "content": (
-                                    '{"hypothesis":"h","expressions":["rank(close)"]}'
+                                    '{"hypothesis":"h","candidates":[{"expression":"rank(close)"}]}'
                                 )
                             }
                         }
@@ -847,7 +859,9 @@ def test_raw_expressions_validated_and_deduped_before_selecting_top_n(monkeypatc
         "complete_json",
         lambda **_: GeneratedAlphaBatch(
             hypothesis="Test hypothesis",
-            expressions=invalid_8 + valid_8,
+            candidates=[
+                GeneratedCandidate(expression=_e) for _e in invalid_8 + valid_8
+            ],
         ),
     )
     packet = ResearchPacket(

@@ -10,6 +10,7 @@ from brain_research.application.evaluation import (
 from brain_research.config import Settings
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationResult
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 class DummyLLMClient:
@@ -33,8 +34,7 @@ class DummyLLMClient:
     ) -> type:
         return response_model(
             hypothesis="Mock hypothesis for fallback test",
-            expressions=["invalid_operator_test()"],
-            rationale=["Mock rationale"],
+            candidates=[GeneratedCandidate(expression="invalid_operator_test()")],
         )
 
 

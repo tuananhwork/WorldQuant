@@ -120,7 +120,6 @@ def test_generator_polarity_directive_negative_and_neutral():
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Negative momentum test",
-        expressions=["-rank(fee_rate)"],
         candidates=[GeneratedCandidate(expression="-rank(fee_rate)")],
     )
 
@@ -180,7 +179,6 @@ def test_generator_concept_mappings_injection():
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Efficiency ratio test",
-        expressions=["rank(gross_profit / sga_expense)"],
         candidates=[GeneratedCandidate(expression="rank(gross_profit / sga_expense)")],
     )
 
@@ -235,7 +233,6 @@ def test_generator_sparsity_and_concentration_guard():
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Sparse interaction test",
-        expressions=["rank(sparse_sentiment_field) + rank(sparse_analyst_field)"],
         candidates=[
             GeneratedCandidate(
                 expression="rank(sparse_sentiment_field) + rank(sparse_analyst_field)"

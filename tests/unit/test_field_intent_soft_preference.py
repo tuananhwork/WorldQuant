@@ -19,6 +19,7 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _make_test_packet() -> ResearchPacket:
@@ -52,9 +53,13 @@ def test_soft_intent_guidance_does_not_force_irrelevant_fields():
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Operating margin efficiency relative to assets",
-        expressions=[
-            "group_neutralize(divide(operating_income, max(sales, 1000)), subindustry)",
-            "group_neutralize(divide(subtract(operating_income, debt), max(assets, 1000)), subindustry)",
+        candidates=[
+            GeneratedCandidate(
+                expression="group_neutralize(divide(operating_income, max(sales, 1000)), subindustry)"
+            ),
+            GeneratedCandidate(
+                expression="group_neutralize(divide(subtract(operating_income, debt), max(assets, 1000)), subindustry)"
+            ),
         ],
     )
 

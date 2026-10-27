@@ -27,6 +27,7 @@ from brain_research.domain.catalog_inference import (
 )
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _make_packet() -> ResearchPacket:
@@ -142,7 +143,7 @@ def test_llm_prompt_rules_no_add_abs_denom_or_prescriptive_templates() -> None:
     gen = AlphaGenerator(catalog=default_catalog(), client=MagicMock())
     gen.client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Test",
-        expressions=["rank(close)"],
+        candidates=[GeneratedCandidate(expression="rank(close)")],
     )
     pkt = _make_packet()
 

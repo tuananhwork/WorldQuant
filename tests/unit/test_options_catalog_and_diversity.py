@@ -13,7 +13,10 @@ from brain_research.application.generation import (
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.catalog_categories import DatasetCategory
-from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
+from brain_research.llm_contracts.generation.schemas import (
+    GeneratedAlphaBatch,
+    GeneratedCandidate,
+)
 
 
 def test_options_fields_in_catalog() -> None:
@@ -118,7 +121,7 @@ def test_prompt_expression_neutrality() -> None:
 
     # Capture complete_json arguments
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="test", expressions=["rank(returns)"]
+        hypothesis="test", candidates=[GeneratedCandidate(expression="rank(returns)")]
     )
     with patch(
         "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",

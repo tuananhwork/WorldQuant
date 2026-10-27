@@ -2,7 +2,6 @@
 1. _bind_candidate_to_current_contract inherits active_intent_map and relaxes coverage gates.
 2. [GUARD:CARTOGRAPHY_PRIMACY] preserved during rebinding.
 3. resolve_active_catalog replaces static default_catalog() in node workflows.
-4. Purge legacy selected_theme serialization from Cartographer prompts and schemas.
 5. Migrate HypothesisInput / ResearchHypothesis to ADR-218 category taxonomy with backward compatibility.
 6. Consolidate target_concepts in HypothesisFormulation and drop duplicate expressions in GeneratedAlphaBatch schema.
 """
@@ -23,10 +22,6 @@ from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.common_contract_binding import (
     _bind_candidate_to_current_contract,
 )
-from brain_research.llm_contracts.cartography.prompts import (
-    build_cartography_user_prompt,
-)
-from brain_research.llm_contracts.cartography.schemas import CartographyInput
 from brain_research.llm_contracts.generation.schemas import (
     GeneratedAlphaBatch,
     GeneratedCandidate,
@@ -153,31 +148,6 @@ def test_bind_candidate_preserves_cartography_primacy_guard() -> None:
     )
 
 
-def test_cartographer_prompt_and_schema_purge_legacy_selected_theme() -> None:
-    """Verify CartographyInput and build_cartography_user_prompt purge legacy selected_theme."""
-    alloc_with_legacy = {
-        "allocation_id": "alloc-01",
-        "category": "Fundamental",
-        "selected_theme": "Fundamental",
-        "target_categories": ["Fundamental"],
-        "target_datasets": ["fs_annual"],
-    }
-
-    input_payload = CartographyInput(
-        hypothesis_statement="Cash flow growth predicts equity returns.",
-        allocation_contract=alloc_with_legacy,
-    )
-
-    # Schema must purge selected_theme
-    assert "selected_theme" not in input_payload.allocation_contract
-    assert input_payload.allocation_contract["category"] == "Fundamental"
-
-    # User prompt must not contain selected_theme
-    prompt_str = build_cartography_user_prompt(input_payload)
-    assert "selected_theme" not in prompt_str
-    assert "Fundamental" in prompt_str
-
-
 def test_hypothesis_input_and_model_adr218_category_taxonomy() -> None:
     """Verify category taxonomy on HypothesisInput and ResearchHypothesis per ADR-218."""
     # 1. HypothesisInput with category only
@@ -226,7 +196,7 @@ def test_schema_consolidation_and_generated_alpha_batch_token_optimization() -> 
         "duplicate expressions array must be excluded from validation schema"
     )
 
-    # 3. GeneratedAlphaBatch still provides .expressions property and model_dump serialization
+    # 3. GeneratedAlphaBatch exposes .expressions as a derived property
     batch = GeneratedAlphaBatch(
         hypothesis="Test hypothesis",
         candidates=[
@@ -235,14 +205,3 @@ def test_schema_consolidation_and_generated_alpha_batch_token_optimization() -> 
         ],
     )
     assert batch.expressions == ["rank(close)", "rank(volume)"]
-    dumped = batch.model_dump()
-    assert dumped["expressions"] == ["rank(close)", "rank(volume)"]
-
-    # 4. Backward compatibility: instantiating with expressions kwarg maps to candidates
-    batch_legacy = GeneratedAlphaBatch(
-        hypothesis="Legacy kwarg test",
-        expressions=["rank(returns)", "rank(vwap)"],
-    )
-    assert batch_legacy.expressions == ["rank(returns)", "rank(vwap)"]
-    assert len(batch_legacy.candidates) == 2
-    assert batch_legacy.candidates[0].expression == "rank(returns)"

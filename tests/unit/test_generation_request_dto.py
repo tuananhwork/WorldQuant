@@ -64,7 +64,6 @@ def test_alpha_generator_accepts_generation_request():
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Momentum signal with volume confirmation",
-        expressions=["rank(close)"],
         candidates=[GeneratedCandidate(expression="rank(close)")],
     )
 

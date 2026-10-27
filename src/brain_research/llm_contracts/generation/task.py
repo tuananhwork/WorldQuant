@@ -25,7 +25,7 @@ def _preflight_batch(
     stabilizer = ExpressionStabilizer(getattr(compiler, "catalog", None))
     valid_count = 0
     batch_diagnostics: list[str] = []
-    for e in getattr(batch, "expressions", []) or []:
+    for e in batch.expressions:
         expr_str = str(e)
         comp_val = compiler.validate(expr_str)
         if not comp_val.valid:
@@ -132,7 +132,6 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
 
         return last_response or GeneratedAlphaBatch(
             hypothesis=payload.hypothesis_statement,
-            expressions=[],
             hypothesis_id=payload.hypothesis_id,
             lineage_id=payload.lineage_id,
             context_snapshot_hash=payload.context_snapshot_hash,

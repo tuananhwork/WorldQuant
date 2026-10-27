@@ -9,6 +9,7 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.llm_contracts.generation.schemas import (
     AlphaGenerationInput,
     GeneratedAlphaBatch,
+    GeneratedCandidate,
 )
 from brain_research.llm_contracts.generation.task import AlphaGenerationTask
 
@@ -27,11 +28,17 @@ def test_alpha_generation_task_contract_binding_and_reprompt() -> None:
         if call_count == 1:
             return GeneratedAlphaBatch(
                 hypothesis="Momentum signal",
-                expressions=["invalid_unregistered_func(close)"],
+                candidates=[
+                    GeneratedCandidate(expression="invalid_unregistered_func(close)")
+                ],
             )
         return GeneratedAlphaBatch(
             hypothesis="Momentum signal",
-            expressions=["group_neutralize(rank(close), subindustry)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_neutralize(rank(close), subindustry)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json

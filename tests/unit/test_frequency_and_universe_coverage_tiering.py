@@ -41,6 +41,7 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 @pytest.fixture
@@ -277,8 +278,10 @@ def test_options_sparsity_safeguard_directive_included_when_options_present(
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Option skew reversal",
-            expressions=[
-                "group_neutralize(multiply(implied_volatility_mean_skew_30, volume), subindustry)"
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_neutralize(multiply(implied_volatility_mean_skew_30, volume), subindustry)"
+                )
             ],
         )
 

@@ -34,6 +34,7 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchPacket,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _build_rich_test_catalog() -> BrainCatalog:
@@ -349,8 +350,10 @@ def test_prompt_deduplicates_intent_section_and_preserves_full_claim_sentence() 
         model_cls = kwargs["response_model"]
         return model_cls(
             hypothesis="Clean prompt test",
-            expressions=[
-                "group_neutralize(group_rank(divide(ts_backfill(operating_income, 60), add(abs(ts_backfill(invested_capital, 60)), 1)), subindustry), subindustry)"
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_neutralize(group_rank(divide(ts_backfill(operating_income, 60), add(abs(ts_backfill(invested_capital, 60)), 1)), subindustry), subindustry)"
+                )
             ],
         )
 

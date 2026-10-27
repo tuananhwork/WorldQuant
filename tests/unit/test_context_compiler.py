@@ -42,6 +42,7 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _sample_packet(
@@ -264,7 +265,11 @@ def test_alpha_generator_full_context_compiler_integration() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Accrual anomaly with persistent drift",
-            expressions=["group_rank(divide(cashflow_op, assets), subindustry)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_rank(divide(cashflow_op, assets), subindustry)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json

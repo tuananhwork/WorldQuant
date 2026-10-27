@@ -45,6 +45,7 @@ from brain_research.graph.nodes.persistence_routes import (
     _route_after_persist,
     _route_after_research_decision,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 
@@ -810,14 +811,20 @@ def test_trace_finding3_generation_reprompt_surfaces_compiler_and_additive_trap_
             if len(prompts_seen) == 1:
                 return GeneratedAlphaBatch(
                     hypothesis="Test",
-                    expressions=[
-                        "divide(close, max(volume, 1000000))",
-                        "add(rank(close), add(rank(open), add(rank(high), rank(low))))",
+                    candidates=[
+                        GeneratedCandidate(
+                            expression="divide(close, max(volume, 1000000))"
+                        ),
+                        GeneratedCandidate(
+                            expression="add(rank(close), add(rank(open), add(rank(high), rank(low))))"
+                        ),
                     ],
                 )
             return GeneratedAlphaBatch(
                 hypothesis="Test",
-                expressions=["add(rank(close), rank(volume))"],
+                candidates=[
+                    GeneratedCandidate(expression="add(rank(close), rank(volume))")
+                ],
             )
 
     task = AlphaGenerationTask()

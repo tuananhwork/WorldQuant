@@ -30,6 +30,7 @@ from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.persistence_nodes import _route_after_simulation
 from brain_research.graph.nodes.simulation_nodes import _browser_simulate
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 from brain_research.persistence.runtime import DomainStateRepository
 from brain_research.persistence.runtime_support import (
     create_runtime_engine,
@@ -41,8 +42,7 @@ def _make_mock_client(expressions: list[str]) -> OpenAICompatibleClient:
     mock_client = MagicMock(spec=OpenAICompatibleClient)
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Testing hypothesis for alpha expressions",
-        expressions=expressions,
-        rationale=["Testing rationale"],
+        candidates=[GeneratedCandidate(expression=_e) for _e in expressions],
     )
     mock_client.current_model_name = "test-model"
     mock_client.last_usage = {

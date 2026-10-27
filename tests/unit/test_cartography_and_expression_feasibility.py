@@ -39,6 +39,7 @@ from brain_research.llm_contracts.cartography.schemas import (
     DataCartographyConceptMapping,
     DataCartographyContract,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _dummy_catalog() -> BrainCatalog:
@@ -254,8 +255,10 @@ def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None
     mock_client.current_model_name = "test-model"
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Test hypothesis",
-        expressions=[
-            "group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"
+        candidates=[
+            GeneratedCandidate(
+                expression="group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"
+            )
         ],
     )
 
@@ -289,8 +292,10 @@ def test_generator_purges_quarantined_fields_from_custom_prompt_fields() -> None
         captured_prompt_fields = list(payload.candidate_fields)
         return GeneratedAlphaBatch(
             hypothesis="Test hypothesis",
-            expressions=[
-                "group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_neutralize(rank(operating_profit_before_interest_tax), subindustry)"
+                )
             ],
         )
 

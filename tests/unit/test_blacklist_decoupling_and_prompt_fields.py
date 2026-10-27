@@ -9,6 +9,7 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _make_sample_packet(
@@ -88,7 +89,8 @@ def test_alpha_generator_incorporates_negative_constraints_and_excludes_fields()
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Test output hypothesis", expressions=["rank(sales)"]
+            hypothesis="Test output hypothesis",
+            candidates=[GeneratedCandidate(expression="rank(sales)")],
         )
 
     mock_client.complete_json = mock_complete_json

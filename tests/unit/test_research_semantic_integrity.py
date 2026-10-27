@@ -30,6 +30,7 @@ from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.llm_contracts.base import StepResult
 from brain_research.llm_contracts.cartography.prompts import CARTOGRAPHY_SYSTEM_PROMPT
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 from brain_research.llm_contracts.hypothesis.prompts import HYPOTHESIS_SYSTEM_PROMPT
 from brain_research.llm_contracts.strategist.prompts import STRATEGIST_SYSTEM_PROMPT
 from brain_research.llm_contracts.synthesis.prompts import (
@@ -108,7 +109,7 @@ def test_subuniverse_failure_does_not_invent_concentration_or_sparsity() -> None
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Price reversal",
-        expressions=["rank(close)"],
+        candidates=[GeneratedCandidate(expression="rank(close)")],
     )
     result = AlphaGenerator(client=client, catalog=default_catalog()).generate(
         GenerationRequest(

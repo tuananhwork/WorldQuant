@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from brain_research.llm_contracts.base import StrictContractModel
 from brain_research.llm_contracts.cartography.schemas import FieldSpecification
@@ -22,65 +22,21 @@ class GeneratedCandidate(StrictContractModel):
     rationale: str = ""
     matched_proxies: list[str] = Field(default_factory=list)
     unmatched_proxies: list[str] = Field(default_factory=list)
-    intended_datafields: list[str] = Field(default_factory=list)
-    score: float = 0.0
 
 
 class GeneratedAlphaBatch(StrictContractModel):
     """Bounded LLM batch whose identity must match the formulation context."""
 
     hypothesis: str = Field(min_length=1, max_length=1024)
-    expressions: list[str] = Field(default_factory=list, max_length=16)
-    candidates: list[GeneratedCandidate] = Field(default_factory=list)
-    rationale: str | list[str] | None = Field(default=None)
+    candidates: list[GeneratedCandidate] = Field(default_factory=list, max_length=16)
     hypothesis_id: str | None = Field(default=None, max_length=128)
     lineage_id: str | None = Field(default=None, max_length=128)
     context_snapshot_hash: str | None = Field(default=None, max_length=64)
 
-    @model_validator(mode="before")
-    @classmethod
-    def sync_expressions_and_candidates(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if (
-                "candidates" in data
-                and isinstance(data["candidates"], list)
-                and data["candidates"]
-            ):
-                if not data.get("expressions"):
-                    data["expressions"] = [
-                        c.get("expression")
-                        if isinstance(c, dict)
-                        else getattr(c, "expression", "")
-                        for c in data["candidates"]
-                        if (isinstance(c, dict) and c.get("expression"))
-                        or getattr(c, "expression", None)
-                    ]
-            elif (
-                "expressions" in data
-                and isinstance(data["expressions"], list)
-                and data["expressions"]
-            ):
-                if not data.get("candidates"):
-                    data["candidates"] = [
-                        {"expression": str(e).strip()}
-                        for e in data["expressions"]
-                        if str(e).strip()
-                    ]
-        return data
-
-    @classmethod
-    def model_json_schema(cls, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        """Drop redundant expressions array from LLM schema to save ~40% output tokens."""
-        schema = super().model_json_schema(*args, **kwargs)
-        if "properties" in schema and "expressions" in schema["properties"]:
-            schema["properties"].pop("expressions", None)
-        if (
-            "required" in schema
-            and isinstance(schema["required"], list)
-            and "expressions" in schema["required"]
-        ):
-            schema["required"].remove("expressions")
-        return schema
+    @property
+    def expressions(self) -> list[str]:
+        """Candidate expression strings, in generation order."""
+        return [c.expression for c in self.candidates if c.expression.strip()]
 
 
 class AlphaGenerationInput(StrictContractModel):

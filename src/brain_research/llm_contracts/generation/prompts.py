@@ -30,7 +30,7 @@ GENERATION_ROLE = (
 
 GENERATION_OUTPUT_CONTRACT = render_output_contract(
     "Keys: 'hypothesis' (concise testable statement) and 'candidates' (array of objects; each has "
-    "'expression' plus optional 'rationale' and 'intended_datafields'). "
+    "'expression' plus optional 'rationale'). "
     "Also echo 'hypothesis_id', 'lineage_id' and 'context_snapshot_hash' exactly as given in the "
     "identity block of the user message."
 )

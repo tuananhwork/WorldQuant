@@ -21,6 +21,7 @@ from brain_research.domain.models_research import (
 )
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 @pytest.fixture
@@ -154,7 +155,7 @@ def test_ac2_preserve_llm_ranking_order(sample_catalog):
     ]
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Test hypothesis",
-        expressions=raw_exprs,
+        candidates=[GeneratedCandidate(expression=_e) for _e in raw_exprs],
     )
 
     generator = AlphaGenerator(
@@ -201,7 +202,7 @@ def test_ac4_horizon_guidance_in_prompt(sample_catalog):
     mock_client.current_model_name = "test-llm-model"
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Test horizon",
-        expressions=["rank(close)"],
+        candidates=[GeneratedCandidate(expression="rank(close)")],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=sample_catalog)

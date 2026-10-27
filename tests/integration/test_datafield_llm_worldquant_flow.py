@@ -32,6 +32,7 @@ from brain_research.domain.models_execution import (
     SimulationResult,
 )
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 RAW_PANEL_BAIT = "RAW_PANEL_BAIT_918273645"
 
@@ -98,8 +99,10 @@ def _generator(
         captured.append({"system": system, "user": user})
         return GeneratedAlphaBatch(
             hypothesis="Volume-confirmed momentum",
-            expressions=["ts_decay_linear(rank(close), 5)", "rank(unknown_field)"],
-            rationale=["Synthetic deterministic response"],
+            candidates=[
+                GeneratedCandidate(expression="ts_decay_linear(rank(close), 5)"),
+                GeneratedCandidate(expression="rank(unknown_field)"),
+            ],
         )
 
     monkeypatch.setattr(client, "complete_json", complete_json)
@@ -169,7 +172,9 @@ def test_llm_prompt_hash_is_stable_and_tracks_metadata_and_hypothesis(
         "complete_json",
         lambda **_: GeneratedAlphaBatch(
             hypothesis="Volume-confirmed momentum",
-            expressions=["ts_decay_linear(rank(close), 5)"],
+            candidates=[
+                GeneratedCandidate(expression="ts_decay_linear(rank(close), 5)")
+            ],
         ),
     )
     changed_metadata = AlphaGenerator(

@@ -46,6 +46,7 @@ from brain_research.domain.transformations import (
     stabilize_unstable_denominators,
 )
 from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 @pytest.fixture
@@ -181,7 +182,7 @@ def test_generation_auto_repairs_unconstrained_denominators(test_catalog: BrainC
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Sales to assets efficiency",
-            expressions=["divide(sales, assets)"],
+            candidates=[GeneratedCandidate(expression="divide(sales, assets)")],
         )
 
     mock_client.complete_json = mock_complete_unconstrained
@@ -227,7 +228,9 @@ def test_generation_auto_repairs_unconstrained_denominators(test_catalog: BrainC
         model_cls = kwargs["response_model"]
         return model_cls(
             hypothesis="Sales to assets efficiency",
-            expressions=["divide(sales, add(abs(assets), 0.001))"],
+            candidates=[
+                GeneratedCandidate(expression="divide(sales, add(abs(assets), 0.001))")
+            ],
         )
 
     mock_client.complete_json = mock_complete_safeguarded

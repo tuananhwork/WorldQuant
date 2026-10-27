@@ -10,6 +10,7 @@ from brain_research.application.generation import (
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 class DummyLLMClient(OpenAICompatibleClient):
@@ -40,11 +41,14 @@ class DummyLLMClient(OpenAICompatibleClient):
         self.last_user = user
         return GeneratedAlphaBatch(
             hypothesis="Test financial hypothesis for alpha generation",
-            expressions=[
-                "ts_decay_linear(group_rank(roe, subindustry), 10)",
-                "ts_decay_linear(group_neutralize(divide(close, vwap), subindustry), 5)",
+            candidates=[
+                GeneratedCandidate(
+                    expression="ts_decay_linear(group_rank(roe, subindustry), 10)"
+                ),
+                GeneratedCandidate(
+                    expression="ts_decay_linear(group_neutralize(divide(close, vwap), subindustry), 5)"
+                ),
             ],
-            rationale=["Combines profitability with price volume signal."],
         )
 
 

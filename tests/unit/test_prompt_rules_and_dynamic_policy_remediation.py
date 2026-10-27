@@ -21,6 +21,7 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _sample_packet_with_patterns() -> ResearchPacket:
@@ -59,7 +60,9 @@ def test_system_prompt_no_hardcoded_lookback_or_fitness() -> None:
         captured_prompts["system"] = str(kwargs.get("system", ""))
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")
-        return model_cls(hypothesis="Test", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Test", candidates=[GeneratedCandidate(expression="rank(close)")]
+        )
 
     mock_client.complete_json = mock_complete_json
     custom_policy = EvaluationPolicy(version="custom-fit", min_fitness=1.50)

@@ -12,6 +12,7 @@ from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _sample_packet(packet_id: str, hypothesis: str) -> ResearchPacket:
@@ -54,7 +55,8 @@ def test_system_prompt_anti_bias_no_formula_examples_and_catalog_derived_constra
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Hypothesis without formula bias", expressions=["rank(close)"]
+            hypothesis="Hypothesis without formula bias",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
         )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
@@ -106,7 +108,11 @@ def test_expression_priority_does_not_favor_named_operators() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Neutrality test",
-            expressions=[expr_rank, expr_scale, expr_zscore],
+            candidates=[
+                GeneratedCandidate(expression=expr_rank),
+                GeneratedCandidate(expression=expr_scale),
+                GeneratedCandidate(expression=expr_zscore),
+            ],
         )
 
     client.complete_json = mock_complete_group  # type: ignore[assignment]
@@ -129,7 +135,11 @@ def test_expression_priority_does_not_favor_named_operators() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Stats neutrality test",
-            expressions=[expr_std, expr_skew, expr_kurt],
+            candidates=[
+                GeneratedCandidate(expression=expr_std),
+                GeneratedCandidate(expression=expr_skew),
+                GeneratedCandidate(expression=expr_kurt),
+            ],
         )
 
     client.complete_json = mock_complete_stats  # type: ignore[assignment]
@@ -161,7 +171,11 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
     def mock_complete_json(*args: object, **kwargs: object) -> object:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Priority testing", expressions=[expr_decay, expr_mean]
+            hypothesis="Priority testing",
+            candidates=[
+                GeneratedCandidate(expression=expr_decay),
+                GeneratedCandidate(expression=expr_mean),
+            ],
         )
 
     generator_2 = AlphaGenerator(client=client, catalog=catalog, max_candidates=2)
@@ -188,7 +202,11 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Archetype testing",
-            expressions=[archetype_trigger, expr_decay, archetype_dispersion],
+            candidates=[
+                GeneratedCandidate(expression=archetype_trigger),
+                GeneratedCandidate(expression=expr_decay),
+                GeneratedCandidate(expression=archetype_dispersion),
+            ],
         )
 
     client.complete_json = mock_archetypes  # type: ignore[assignment]
@@ -455,7 +473,9 @@ def test_system_prompt_complete_debiasing_no_named_operators() -> None:
     def mock_complete(*args: object, **kwargs: object) -> object:
         captured["system"] = str(kwargs.get("system", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Test", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Test", candidates=[GeneratedCandidate(expression="rank(close)")]
+        )
 
     client.complete_json = mock_complete  # type: ignore[assignment]
     generator.generate(packet)
@@ -691,7 +711,8 @@ def test_cross_dataset_mandate_in_prompt() -> None:
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Cross dataset hypothesis", expressions=["rank(close)"]
+            hypothesis="Cross dataset hypothesis",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
         )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]

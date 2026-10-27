@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from brain_research.domain.expression_limits import SPARSE_COVERAGE_THRESHOLD
 from brain_research.llm_contracts.base import StrictContractModel
@@ -114,17 +114,6 @@ class CartographyInput(StrictContractModel):
     min_required_coverage: float = Field(
         default=0.65, ge=0, le=1, description="Required field coverage"
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _sanitize_allocation_contract(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            contract = data.get("allocation_contract")
-            if isinstance(contract, dict) and "selected_theme" in contract:
-                contract = dict(contract)
-                contract.pop("selected_theme", None)
-                data["allocation_contract"] = contract
-        return data
 
 
 class ThematicFieldRole(StrictContractModel):

@@ -22,6 +22,7 @@ from brain_research.domain.models_research import (
 from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.evaluation_nodes import _analyze
 from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 from brain_research.llm_contracts.synthesis import SynthesisReflection
 
 
@@ -46,7 +47,10 @@ class DummyLLMClient:
     ) -> Any:
         self.last_system = system
         self.last_user = user
-        return response_model(hypothesis="Test hypothesis", expressions=["rank(close)"])
+        return response_model(
+            hypothesis="Test hypothesis",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
+        )
 
 
 def test_graph_state_model_includes_reflection_directives_and_diagnostic_culprits() -> (

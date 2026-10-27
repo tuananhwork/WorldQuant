@@ -29,6 +29,7 @@ from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agen
 from brain_research.graph.nodes.hypothesis_contract import (
     _align_hypothesis_to_allocation,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _build_test_catalog() -> BrainCatalog:
@@ -211,7 +212,9 @@ def test_generator_consumes_selected_prompt_fields_directly():
 
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Skew momentum signal",
-        expressions=["rank(implied_volatility_mean_skew_20)"],
+        candidates=[
+            GeneratedCandidate(expression="rank(implied_volatility_mean_skew_20)")
+        ],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=catalog)

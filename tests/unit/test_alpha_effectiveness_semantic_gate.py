@@ -23,6 +23,7 @@ from brain_research.domain.models_research import (
     ResearchPacket,
     TransferabilityStatus,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _catalog() -> BrainCatalog:
@@ -93,7 +94,7 @@ def test_enforced_generation_does_not_emit_fallback_for_unmapped_intent() -> Non
     client.last_usage = {}
     client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Unmapped intent hypothesis",
-        expressions=["rank(sentiment_score)"],
+        candidates=[GeneratedCandidate(expression="rank(sentiment_score)")],
     )
 
     result = AlphaGenerator(client=client, catalog=_catalog()).generate(
@@ -398,7 +399,7 @@ def test_semantic_intent_contract_prompt_format_is_batch_level() -> None:
         captured_kwargs.update(kwargs)
         return GeneratedAlphaBatch(
             hypothesis="Batch intent hypothesis",
-            expressions=["rank(sentiment_score)"],
+            candidates=[GeneratedCandidate(expression="rank(sentiment_score)")],
         )
 
     client.complete_json = mock_complete

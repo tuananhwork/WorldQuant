@@ -48,6 +48,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 class MockLLMClient:
@@ -73,7 +74,7 @@ class MockLLMClient:
             return self.response
         return response_model(
             hypothesis="Test anomaly hypothesis",
-            expressions=["rank(close)"],
+            candidates=[GeneratedCandidate(expression="rank(close)")],
         )
 
 

@@ -11,6 +11,7 @@ from brain_research.domain.models_core import RunStatus
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.run_state import GraphState
 from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def test_expression_agent_does_not_inject_rank_variant() -> None:
@@ -114,15 +115,22 @@ def test_alpha_generator_reprompts_when_first_batch_rejected() -> None:
     # Attempt 1 returns expressions that fail or repeat
     batch_attempt_1 = GeneratedAlphaBatch(
         hypothesis="test hypothesis",
-        expressions=["invalid_operator_xyz(close)", "divide(0, 0)"],
+        candidates=[
+            GeneratedCandidate(expression="invalid_operator_xyz(close)"),
+            GeneratedCandidate(expression="divide(0, 0)"),
+        ],
     )
 
     # Attempt 2 (re-prompt) returns valid expressions
     batch_attempt_2 = GeneratedAlphaBatch(
         hypothesis="test hypothesis",
-        expressions=[
-            "group_neutralize(ts_decay_linear(subtract(rank(close), rank(open)), 5), subindustry)",
-            "group_rank(ts_corr(close, volume, 10), sector)",
+        candidates=[
+            GeneratedCandidate(
+                expression="group_neutralize(ts_decay_linear(subtract(rank(close), rank(open)), 5), subindustry)"
+            ),
+            GeneratedCandidate(
+                expression="group_rank(ts_corr(close, volume, 10), sector)"
+            ),
         ],
     )
 

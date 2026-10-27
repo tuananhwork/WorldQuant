@@ -15,7 +15,10 @@ from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
-from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
+from brain_research.llm_contracts.generation.schemas import (
+    GeneratedAlphaBatch,
+    GeneratedCandidate,
+)
 
 
 def packet() -> ResearchPacket:
@@ -51,7 +54,8 @@ def test_generation_hash_matches_provider_messages_and_preserves_zero_settings()
 ):
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Activity", expressions=["rank(volume)"]
+        hypothesis="Activity",
+        candidates=[GeneratedCandidate(expression="rank(volume)")],
     )
     result = AlphaGenerator(client=client, catalog=default_catalog()).generate(
         GenerationRequest(
@@ -150,7 +154,8 @@ def test_generation_renders_typed_field_metadata_even_with_custom_user_prompt() 
     )
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Activity", expressions=["rank(volume)"]
+        hypothesis="Activity",
+        candidates=[GeneratedCandidate(expression="rank(volume)")],
     )
     AlphaGenerationTask().execute_with_reprompt(client, payload)
     assert "SHARE_COUNT" in client.complete_json.call_args.kwargs["user"]
@@ -440,7 +445,8 @@ def test_current_cartography_reaches_generation_with_catalog_metadata() -> None:
 
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Activity", expressions=["rank(volume)"]
+        hypothesis="Activity",
+        candidates=[GeneratedCandidate(expression="rank(volume)")],
     )
     mapping = contract().model_copy(
         update={
@@ -460,7 +466,8 @@ def test_current_cartography_reaches_generation_with_catalog_metadata() -> None:
 def test_generation_preserves_zero_execution_delay() -> None:
     client = MagicMock()
     client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Activity", expressions=["rank(volume)"]
+        hypothesis="Activity",
+        candidates=[GeneratedCandidate(expression="rank(volume)")],
     )
     AlphaGenerator(client=client, catalog=default_catalog()).generate(
         GenerationRequest(packet=packet(), selected_prompt_fields=["volume"], delay=0)

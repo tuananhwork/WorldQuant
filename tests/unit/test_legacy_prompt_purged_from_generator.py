@@ -8,7 +8,10 @@ from unittest.mock import MagicMock
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
+from brain_research.llm_contracts.generation.schemas import (
+    GeneratedAlphaBatch,
+    GeneratedCandidate,
+)
 
 
 def test_generator_does_not_override_with_legacy_multiplication_prompt() -> None:
@@ -24,7 +27,11 @@ def test_generator_does_not_override_with_legacy_multiplication_prompt() -> None
         captured_inputs.append(kwargs)
         return GeneratedAlphaBatch(
             hypothesis="Test hypothesis",
-            expressions=["group_neutralize(rank(close), subindustry)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_neutralize(rank(close), subindustry)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json

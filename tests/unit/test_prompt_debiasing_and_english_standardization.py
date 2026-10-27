@@ -32,6 +32,7 @@ from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _sample_packet(
@@ -71,7 +72,11 @@ def test_zero_vietnamese_in_generated_prompts() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Cashflow accrual divergence",
-            expressions=["group_rank(divide(cashflow_op, assets), subindustry)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_rank(divide(cashflow_op, assets), subindustry)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -164,7 +169,10 @@ def test_positive_and_negative_bias_removed_from_system_prompt() -> None:
         captured_prompts["system"] = str(kwargs.get("system", ""))
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Hypothesis test", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Hypothesis test",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
+        )
 
     mock_client.complete_json = mock_complete_json
     generator = AlphaGenerator(client=mock_client, catalog=catalog)
@@ -231,7 +239,10 @@ def test_excluded_expressions_and_temperature_overrides() -> None:
     def mock_complete_json(*args: Any, **kwargs: Any) -> Any:
         captured_kwargs.update(kwargs)
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Excluded test", expressions=["rank(volume)"])
+        return model_cls(
+            hypothesis="Excluded test",
+            candidates=[GeneratedCandidate(expression="rank(volume)")],
+        )
 
     mock_client.complete_json = mock_complete_json
     generator = AlphaGenerator(client=mock_client, catalog=catalog, temperature=0.5)

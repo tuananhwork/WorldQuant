@@ -27,6 +27,7 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _build_mock_catalog(fields_data: list[dict[str, str]]) -> BrainCatalog:
@@ -228,7 +229,7 @@ def test_generation_records_compatibility_and_is_supported() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Analyst earnings revisions predict alpha",
-            expressions=["rank(est_eps)"],
+            candidates=[GeneratedCandidate(expression="rank(est_eps)")],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -307,7 +308,7 @@ def test_supported_field_intent_map_authorizes_proxy_keyword_context() -> None:
     client.current_model_name = "test-model"
     client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis=packet.hypothesis,
-        expressions=["rank(roic)"],
+        candidates=[GeneratedCandidate(expression="rank(roic)")],
     )
 
     result = AlphaGenerator(client=client, catalog=catalog).generate(

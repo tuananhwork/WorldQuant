@@ -12,6 +12,7 @@ from brain_research.application.generation.formatting import (
 from brain_research.application.generation.generator import AlphaGenerator
 from brain_research.application.generation.models import GeneratedAlphaBatch
 from brain_research.domain.alpha import default_catalog
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def test_retrieve_fields_by_vector_descriptions_top_k_5_resilience(monkeypatch):
@@ -83,7 +84,8 @@ def test_generator_system_prompt_includes_financial_ratio_mandate():
     cat = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Test alpha hypothesis", expressions=["rank(returns)"]
+        hypothesis="Test alpha hypothesis",
+        candidates=[GeneratedCandidate(expression="rank(returns)")],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=cat)

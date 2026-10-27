@@ -18,6 +18,7 @@ from brain_research.domain.models_research import (
 )
 from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 from brain_research.llm_contracts.hypothesis.schemas import (
     HypothesisFormulation,
     ResearchHypothesisBatch,
@@ -288,8 +289,10 @@ def test_expression_intent_guidance_strictly_subsets_allowed_fields() -> None:
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Solvency ratio alpha",
-        expressions=[
-            "group_rank(divide(operating_income, add(abs(debt), 1)), subindustry)",
+        candidates=[
+            GeneratedCandidate(
+                expression="group_rank(divide(operating_income, add(abs(debt), 1)), subindustry)"
+            )
         ],
     )
 

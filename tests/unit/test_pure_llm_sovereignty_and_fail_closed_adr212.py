@@ -9,6 +9,7 @@ from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PR
 from brain_research.llm_contracts.generation.schemas import (
     AlphaGenerationInput,
     GeneratedAlphaBatch,
+    GeneratedCandidate,
 )
 from brain_research.llm_contracts.generation.task import AlphaGenerationTask
 from brain_research.llm_contracts.refinement.prompts import REFINEMENT_SYSTEM_PROMPT
@@ -55,12 +56,20 @@ def test_generation_task_reprompts_on_unconstrained_divide_for_llm_self_correcti
                 # Attempt 1: Valid syntax, but unconstrained denominator 'vwap'
                 return GeneratedAlphaBatch(
                     hypothesis="Liquidity scaled momentum",
-                    expressions=["divide(ts_delta(close, 5), vwap)"],
+                    candidates=[
+                        GeneratedCandidate(
+                            expression="divide(ts_delta(close, 5), vwap)"
+                        )
+                    ],
                 )
             # Attempt 2: LLM self-corrects after receiving diagnostic reprompt
             return GeneratedAlphaBatch(
                 hypothesis="Liquidity scaled momentum",
-                expressions=["divide(ts_delta(close, 5), rank(vwap))"],
+                candidates=[
+                    GeneratedCandidate(
+                        expression="divide(ts_delta(close, 5), rank(vwap))"
+                    )
+                ],
             )
 
     task = AlphaGenerationTask()

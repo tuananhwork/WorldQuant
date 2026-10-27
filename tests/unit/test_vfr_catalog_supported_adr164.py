@@ -7,6 +7,7 @@ from brain_research.application.generation.models import (
     GeneratedAlphaBatch,
 )
 from brain_research.domain.alpha import default_catalog
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def test_vfr_compatibility_sets_catalog_supported(monkeypatch):
@@ -48,7 +49,8 @@ def test_generator_does_not_block_when_vfr_fields_provided_with_allocation_contr
     cat = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Test alpha hypothesis", expressions=["rank(returns)"]
+        hypothesis="Test alpha hypothesis",
+        candidates=[GeneratedCandidate(expression="rank(returns)")],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=cat)
@@ -106,7 +108,8 @@ def test_generator_tolerates_missing_catalog_supported_flag_when_is_supported_is
     cat = default_catalog()
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
-        hypothesis="Test alpha hypothesis", expressions=["rank(returns)"]
+        hypothesis="Test alpha hypothesis",
+        candidates=[GeneratedCandidate(expression="rank(returns)")],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=cat)

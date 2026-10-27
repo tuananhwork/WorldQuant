@@ -48,6 +48,7 @@ from brain_research.graph.nodes.evaluation_nodes_support import (
     build_evaluation_reflection_feedback,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _HypothesisStage
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def _make_packet(
@@ -128,11 +129,11 @@ def _run_provider_topology_rotation_case(
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis=packet.hypothesis,
-            expressions=[
-                provider_expression,
-                "rank(close)",
-                "rank(volume)",
-                "rank(returns)",
+            candidates=[
+                GeneratedCandidate(expression=provider_expression),
+                GeneratedCandidate(expression="rank(close)"),
+                GeneratedCandidate(expression="rank(volume)"),
+                GeneratedCandidate(expression="rank(returns)"),
             ],
         )
 
@@ -220,7 +221,11 @@ def test_formula_patterns_not_injected_into_user_prompt() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Accrual divergence",
-            expressions=["group_rank(divide(cashflow_op, assets), subindustry)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_rank(divide(cashflow_op, assets), subindustry)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -247,7 +252,9 @@ def test_price_volume_contract_adds_bounded_reversion_motif() -> None:
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Price-volume reversion",
-            expressions=["group_rank(volume, subindustry)"],
+            candidates=[
+                GeneratedCandidate(expression="group_rank(volume, subindustry)")
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -301,7 +308,9 @@ def test_price_volume_fallback_respects_historical_exclusions() -> None:
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Price-volume reversion",
-            expressions=["group_rank(volume, subindustry)"],
+            candidates=[
+                GeneratedCandidate(expression="group_rank(volume, subindustry)")
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -369,7 +378,11 @@ def test_generation_separates_field_scope_telemetry_and_filters_out_of_scope_fie
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Scoped field test",
-            expressions=["rank(assets)", "rank(returns)", "rank(close)"],
+            candidates=[
+                GeneratedCandidate(expression="rank(assets)"),
+                GeneratedCandidate(expression="rank(returns)"),
+                GeneratedCandidate(expression="rank(close)"),
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -543,7 +556,7 @@ def test_event_allocation_field_is_unresolved_with_diagnostic() -> None:
     mock_client.last_usage = {}
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="Regular signal",
-        expressions=["rank(regular_signal)"],
+        candidates=[GeneratedCandidate(expression="rank(regular_signal)")],
     )
 
     result = AlphaGenerator(client=mock_client, catalog=catalog).generate(
@@ -581,7 +594,7 @@ def test_unresolved_allocation_field_is_not_rendered_as_a_prompt_field(
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Unresolved allocation test",
-            expressions=["rank(unresolved_signal)"],
+            candidates=[GeneratedCandidate(expression="rank(unresolved_signal)")],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -610,7 +623,11 @@ def test_formula_patterns_bypass_and_score_bonus_removed() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Accrual divergence",
-            expressions=["group_rank(divide(cashflow_op, assets), subindustry)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_rank(divide(cashflow_op, assets), subindustry)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -684,7 +701,11 @@ def test_band2_mutation_directives_neutralized() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Mutated hypothesis",
-            expressions=["group_rank(divide(cashflow_op, assets), sector)"],
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_rank(divide(cashflow_op, assets), sector)"
+                )
+            ],
         )
 
     mock_client.complete_json = mock_complete_json
@@ -831,11 +852,11 @@ def test_generation_block_diagnostics_classify_rejections_and_bound_telemetry(
         model_cls: type = kwargs["response_model"]
         return model_cls(
             hypothesis="Diagnostic block",
-            expressions=[
-                "unknown_operator(close)",
-                "rank(returns)",
-                "rank(rank(rank(volume)))",
-                "rank(rank(rank(volume)))",
+            candidates=[
+                GeneratedCandidate(expression="unknown_operator(close)"),
+                GeneratedCandidate(expression="rank(returns)"),
+                GeneratedCandidate(expression="rank(rank(rank(volume)))"),
+                GeneratedCandidate(expression="rank(rank(rank(volume)))"),
             ],
         )
 

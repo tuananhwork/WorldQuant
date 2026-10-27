@@ -26,6 +26,7 @@ from brain_research.domain.models_execution import EvaluationDecision, Simulatio
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 def test_current_run_metrics_take_precedence_over_persisted_memory() -> None:
@@ -166,7 +167,8 @@ def test_band1_exploration_mode_includes_compact_metric_feedback() -> None:
         captured_prompts["temperature"] = kwargs.get("temperature")
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Novel orthogonal mechanism", expressions=["rank(close)"]
+            hypothesis="Novel orthogonal mechanism",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
         )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
@@ -234,8 +236,10 @@ def test_band2_exploitation_mode_injects_parent_lineage_telemetry() -> None:
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
             hypothesis="Mutated decay and group neutralization",
-            expressions=[
-                "group_neutralize(ts_decay_linear(rank(volume / adv20), 20), subindustry)"
+            candidates=[
+                GeneratedCandidate(
+                    expression="group_neutralize(ts_decay_linear(rank(volume / adv20), 20), subindustry)"
+                )
             ],
         )
 
@@ -343,7 +347,8 @@ def test_band1_default_mode_and_orthogonal_types() -> None:
         captured_prompts["temperature"] = kwargs.get("temperature")
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Default mode hypothesis", expressions=["rank(close)"]
+            hypothesis="Default mode hypothesis",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
         )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
@@ -419,7 +424,10 @@ def test_band2_auto_derives_mutation_goals_when_none_provided() -> None:
         captured_prompts["user"] = str(kwargs.get("user", ""))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
         return model_cls(
-            hypothesis="Hyp", expressions=["ts_decay_linear(rank(close), 10)"]
+            hypothesis="Hyp",
+            candidates=[
+                GeneratedCandidate(expression="ts_decay_linear(rank(close), 10)")
+            ],
         )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
@@ -482,7 +490,10 @@ def test_explicit_temperature_override_honored_in_both_modes() -> None:
     def mock_complete_json(*args: object, **kwargs: object) -> object:
         captured_temps.append(float(kwargs.get("temperature", 0.0)))
         model_cls: type = kwargs.get("response_model")  # type: ignore[assignment]
-        return model_cls(hypothesis="Temp hyp", expressions=["rank(close)"])
+        return model_cls(
+            hypothesis="Temp hyp",
+            candidates=[GeneratedCandidate(expression="rank(close)")],
+        )
 
     client.complete_json = mock_complete_json  # type: ignore[assignment]
 

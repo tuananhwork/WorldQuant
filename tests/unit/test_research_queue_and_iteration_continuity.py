@@ -45,6 +45,7 @@ from brain_research.graph.nodes.expression_nodes import (
     _static_validate,
 )
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
+from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
 @pytest.fixture
@@ -297,7 +298,7 @@ def test_alpha_generator_no_mechanical_fallback(sample_catalog: BrainCatalog) ->
     mock_client = MagicMock()
     mock_client.complete_json.return_value = GeneratedAlphaBatch(
         hypothesis="test",
-        expressions=["rank(sales)"],
+        candidates=[GeneratedCandidate(expression="rank(sales)")],
     )
 
     generator = AlphaGenerator(client=mock_client, catalog=sample_catalog)
