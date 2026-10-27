@@ -140,6 +140,7 @@ All engineering activities must adhere strictly to canonical standards under `do
 ## Architecture & Codebase Map
 
 - **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline compiled in `autonomous.py`; routing tables and routers in `autonomous_edges.py`; node implementations under `graph/nodes/`; strategic decision stage under `graph/decision/`; the minimal simulate→submit graph used by acceptance tests lives in `submission_workflow.py`. Large stages are method-objects split into an inheritance chain of phase modules (`*_base.py` declares the typed state, later modules add phase methods, the entry module holds `run`).
+- **Intent → field mapping is LLM-owned (ADR-220)**: `application/intent_grounding.py` + `llm_contracts/intent_grounding/` ground intents onto catalog fields (stored in `intent_field_hints`); `FieldIntentMapper` only validates; the cartographer declares `satisfies_intents`. Do not add static intent/field vocabularies.
 - **Run state & events (`domain/run_state.py`, `domain/run_events.py`)**: `GraphState` (TypedDict) and `GraphStateModel` live in the domain layer so every layer can use them.
 - **Specialized Agents (`src/brain_research/agents/`)**:
   - `research_agent.py`: Pure LLM quantitative ideation producing structured market anomalies and research packets (fail-closed on LLM failure).

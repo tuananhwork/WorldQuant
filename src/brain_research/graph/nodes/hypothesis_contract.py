@@ -9,6 +9,7 @@ from typing import Any
 from brain_research.application.hypothesis_planning import (
     sanitize_english_context,
 )
+from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.catalog_data import (
     normalize_category_alias,
@@ -200,21 +201,6 @@ _ANALYST_CATEGORY_ALIASES = {
     "social_media": "news",
 }
 
-_TOPIC_INTENT_SEEDS: dict[str, list[str]] = {
-    "analyst": ["analyst_estimates"],
-    "analyst_consensus": ["analyst_estimates"],
-    "short_interest": ["liquidity"],
-    "institutional_flow": ["earnings"],
-    "footnotes_conservatism": ["earnings", "profitability"],
-    "market_microstructure": ["liquidity", "volatility"],
-    "esg_alternative": ["sentiment_score"],
-    "fundamental_quality": ["earnings", "profitability"],
-    "fundamental": ["earnings", "profitability"],
-    "price_volume_reversion": ["volume", "returns"],
-    "price_volume": ["volume", "returns"],
-    "pv": ["volume", "returns"],
-}
-
 
 def _normalize_category(value: object) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
@@ -280,34 +266,34 @@ def _resolve_target_categories(
 
 
 def _seed_requested_intents(
-    topic_lower: str, categories: list[str], requested_categories: list[str]
+    catalog: BrainCatalog | dict[str, Any] | None, categories: list[str]
 ) -> list[str]:
-    """Seed intents from the topic, falling back to the resolved categories."""
-    requested_intents = list(_TOPIC_INTENT_SEEDS.get(topic_lower, []))
-    if not requested_intents and categories:
-        for cat_name in categories:
-            cat_key = _normalize_category(cat_name)
-            if cat_key in _TOPIC_INTENT_SEEDS:
-                requested_intents.extend(_TOPIC_INTENT_SEEDS[cat_key])
-            elif "fundamental" in cat_key:
-                requested_intents.extend(["earnings", "profitability"])
-            elif "analyst" in cat_key:
-                requested_intents.extend(["analyst_estimates"])
-            elif "price" in cat_key or "volume" in cat_key:
-                requested_intents.extend(["volume", "returns"])
-            elif "sentiment" in cat_key or "news" in cat_key:
-                requested_intents.extend(["sentiment_score"])
-    requested_intents = list(dict.fromkeys(requested_intents))
-    if topic_lower in _ANALYST_TOPICS:
-        for category in requested_categories:
-            abstract_category = _ANALYST_CATEGORY_ALIASES.get(
-                _normalize_category(category)
-            )
-            if abstract_category == "analyst":
-                requested_intents.append("analyst_estimates")
-            elif abstract_category == "news":
-                requested_intents.append("sentiment_score")
-    return requested_intents
+    """Seed intents from the catalog: field roles inside the allocated categories.
+
+    A category without any role metadata contributes its own key; the LLM then grounds
+    every seeded intent onto catalog fields.
+    """
+    if isinstance(catalog, dict):
+        try:
+            active = BrainCatalog.model_validate(catalog)
+        except ValueError:
+            return [_normalize_category(name) for name in categories]
+    else:
+        active = catalog or default_catalog()
+    wanted = {_normalize_category(name) for name in categories}
+    roles: dict[str, int] = {}
+    for field in active.fields:
+        if _normalize_category(field.category) in wanted and field.field_role:
+            role = _normalize_category(field.field_role)
+            roles[role] = roles.get(role, 0) + 1
+    seeds = sorted(roles, key=lambda role: (-roles[role], role))[:8]
+    covered = {
+        _normalize_category(f.category)
+        for f in active.fields
+        if f.field_role and _normalize_category(f.category) in wanted
+    }
+    seeds += [key for key in wanted - covered if key]
+    return list(dict.fromkeys(seeds))
 
 
 def _allocation_contract_targets(
@@ -336,9 +322,7 @@ def _allocation_contract_targets(
     categories = _resolve_target_categories(
         requested_categories, valid_categories, topic_lower
     )
-    requested_intents = _seed_requested_intents(
-        topic_lower, categories, requested_categories
-    )
+    requested_intents = _seed_requested_intents(catalog, categories)
     if topic_lower in _ANALYST_TOPICS:
         # Keep the abstract AND contract intact. FieldIntentMapper is the
         # authoritative gate for missing/unsupported representations; calling

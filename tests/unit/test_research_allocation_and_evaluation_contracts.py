@@ -110,7 +110,7 @@ def test_manager_preserves_fresh_packet_theme_when_run_has_prior_experiments() -
     assert allocation.category == "QUALITY_PROFITABILITY"
 
 
-def test_align_hypothesis_merges_llm_intents_with_theme_seeds() -> None:
+def test_align_hypothesis_merges_llm_intents_with_catalog_seeds() -> None:
     """Phase 2: _align_hypothesis_to_allocation preserves valid catalog-backed LLM intents."""
     catalog = default_catalog()
     raw_hypothesis = ResearchHypothesis(
@@ -132,11 +132,9 @@ def test_align_hypothesis_merges_llm_intents_with_theme_seeds() -> None:
         allocation=None,
     )
 
-    # Theme seed for INSTITUTIONAL_FLOW is ['earnings']
-    # Aligned hypothesis must merge the LLM intents with theme seeds rather than replacing with ['earnings'] alone
+    # The aligned hypothesis merges the LLM intents with catalog-derived seeds.
     assert "volatility" in aligned.target_intents
     assert "debt_equity" in aligned.target_intents
-    assert "earnings" in aligned.target_intents
     assert len(aligned.target_intents) <= 8
 
 

@@ -76,7 +76,7 @@ def test_price_allocation_keywords_do_not_become_model_intents() -> None:
 
     assert categories == ["PRICE_VOLUME"]
     assert keywords == ["momentum", "reversal", "exhaustion"]
-    assert intents == ["volume", "returns"]
+    assert intents == ["price_volume"]
     assert "momentum" not in intents
 
 
