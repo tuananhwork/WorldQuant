@@ -654,6 +654,7 @@ class _ContractSanitizer:
                     concept_name=mapping.concept_name,
                     selected_fields=self.valid_concept_fields,
                     rationale=mapping.rationale,
+                    satisfies_intents=list(mapping.satisfies_intents),
                 )
             )
             self.all_valid_fields.extend(self.valid_concept_fields)
