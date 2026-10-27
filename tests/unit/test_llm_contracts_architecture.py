@@ -167,10 +167,6 @@ class MockAgenticTask(BaseAgenticTask[MockInput, MockOutput]):
     def build_user_prompt(self, payload: MockInput) -> str:
         return f"Explore tools for: {payload.query}"
 
-    def fallback_synthesis(
-        self, payload: MockInput, observations: list[Any]
-    ) -> MockOutput:
-        return MockOutput(summary="Fallback deterministic summary", confidence=0.5)
 
 
 def test_base_agentic_task_execution():

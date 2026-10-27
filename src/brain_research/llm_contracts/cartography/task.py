@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from brain_research.llm_contracts.base_agentic import BaseAgenticTask
 from brain_research.llm_contracts.cartography.prompts import (
     CARTOGRAPHY_SYSTEM_PROMPT,
@@ -13,7 +11,6 @@ from brain_research.llm_contracts.cartography.schemas import (
     CartographyInput,
     DataCartographyContract,
 )
-from brain_research.llm_contracts.tools.base import BaseTool
 
 
 class DataCartographyTask(BaseAgenticTask[CartographyInput, DataCartographyContract]):
@@ -25,19 +22,8 @@ class DataCartographyTask(BaseAgenticTask[CartographyInput, DataCartographyContr
     max_turns = 6
     default_temperature = 0.2
 
-    def __init__(
-        self, tools: list[BaseTool[Any, Any]], fallback_synthesizer: Any = None
-    ) -> None:
-        super().__init__(tools)
-        self._fallback_synthesizer = fallback_synthesizer
-
     def build_system_prompt(self, payload: CartographyInput) -> str:
         return CARTOGRAPHY_SYSTEM_PROMPT
 
     def build_user_prompt(self, payload: CartographyInput) -> str:
         return build_cartography_user_prompt(payload)
-
-    def fallback_synthesis(
-        self, payload: CartographyInput, observations: list[Any]
-    ) -> DataCartographyContract:
-        raise RuntimeError("Data cartography exhausted structured synthesis attempts")

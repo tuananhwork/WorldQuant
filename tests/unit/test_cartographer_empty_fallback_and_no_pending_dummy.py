@@ -16,8 +16,8 @@ from brain_research.llm_contracts.cartography.schemas import (
 from brain_research.llm_contracts.cartography.task import DataCartographyTask
 
 
-def test_cartography_task_invokes_fallback_when_llm_returns_empty_fields() -> None:
-    """When LLM returns an empty contract with no fields, task must invoke fallback_synthesis."""
+def test_cartography_task_fails_closed_when_llm_returns_empty_fields() -> None:
+    """When LLM returns an empty contract with no fields, task must fail closed."""
     task = DataCartographyTask(tools=[])
     mock_client = MagicMock()
 

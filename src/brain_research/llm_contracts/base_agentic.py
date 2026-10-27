@@ -88,11 +88,6 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
         """Construct the initial user prompt for the agent."""
         ...
 
-    @abstractmethod
-    def fallback_synthesis(self, payload: InputT, observations: list[Any]) -> OutputT:
-        """Deterministic fallback synthesis when LLM tool-calling fails or times out."""
-        ...
-
     def execute(
         self,
         client: LLMClientProtocol,
@@ -129,7 +124,7 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
         if structured is not None:
             return structured
         return self._finalize(
-            client, payload, system_prompt, user_prompt, observations, metadata
+            client, system_prompt, user_prompt, observations, metadata
         )
 
     def _run_tool_turns(
@@ -215,7 +210,6 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
     def _finalize(
         self,
         client: LLMClientProtocol,
-        payload: InputT,
         system_prompt: str,
         user_prompt: str,
         observations: list[Any],
@@ -265,22 +259,13 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                     f"include the non-empty deduplicated list in final_selected_fields. Return valid JSON only."
                 )
 
-        # [GUARD:FAIL_CLOSED] Fail-closed: Never patch or synthesize fake contracts in Python (ADR-212, ADR-213)
-        if hasattr(self, "fallback_synthesis") and callable(
-            getattr(self, "fallback_synthesis")
-        ):
-            logger.warning(
-                "%s: All schema finalize attempts failed (%s). Invoking fallback_synthesis.",
-                self.task_name,
-                last_error,
-            )
-            return self.fallback_synthesis(payload, observations)
-
+        # [GUARD:FAIL_CLOSED] Never patch or synthesize contracts in Python (ADR-212, ADR-213)
         logger.error(
             "%s: All schema finalize attempts failed (%s). Failing closed.",
             self.task_name,
             last_error,
         )
         raise RuntimeError(
-            f"{self.task_name} strict schema validation failed after {max_finalize_attempts} attempts: {last_error}"
+            f"{self.task_name} exhausted structured synthesis attempts "
+            f"({max_finalize_attempts} tries): {last_error}"
         )
