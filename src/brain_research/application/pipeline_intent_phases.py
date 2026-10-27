@@ -415,23 +415,8 @@ class _CandidateSearch:
                                 )
                             )
                             break
-            if not self.fallback_matches:
-                # Ultimate fallback: return any valid matrix catalog fields
-                for self.field in self.owner.catalog.fields:
-                    if self.owner._is_excluded(self.field, self.excluded_field_keys):
-                        continue
-                    if self.field.name.lower().endswith(
-                        ("_currency", "_code", "_flag", "_id")
-                    ):
-                        continue
-                    self.fallback_matches.append(
-                        (
-                            self.field,
-                            MappingKind.APPROVED_PROXY,
-                            0.60,
-                            f"general catalog field proxy for intent '{self.intent}'",
-                        )
-                    )
+            # [GUARD:FAIL_CLOSED] No evidence-backed match: leave the intent unresolved
+            # instead of binding it to an arbitrary catalog field.
             self.proxies = self.fallback_matches
 
         # Prefer regular matrix inputs for ordinary cross-sectional intents.
