@@ -24,6 +24,7 @@ from brain_research.graph.nodes.common_contract_binding import (
 from brain_research.graph.nodes.expression_stage_base import (
     _ExpressionGenerationStageBase,
 )
+from brain_research.graph.nodes.generation_failure import is_infrastructure_error
 from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
 )
@@ -362,28 +363,7 @@ class _ExpressionGenerationStageOutputAssembly(_ExpressionGenerationStageBase):
 
     def _classify_infra_error(self) -> None:
         """Flag infrastructure-level errors from the error message."""
-        self.is_infra_error = (
-            any(
-                code in self.error_message
-                for code in (
-                    "302",
-                    "429",
-                    "502",
-                    "503",
-                    "504",
-                    "RATE_LIMITED",
-                    "PROVIDER_UNAVAILABLE",
-                    "SERVICE_UNAVAILABLE",
-                )
-            )
-            or "rate limit" in self.error_message.lower()
-            or "service unavailable" in self.error_message.lower()
-            or "provider unavailable" in self.error_message.lower()
-            or "connection" in self.error_message.lower()
-            or "timeout" in self.error_message.lower()
-            or "auth_required" in self.error_message.lower()
-            or "authentication required" in self.error_message.lower()
-        )
+        self.is_infra_error = is_infrastructure_error(self.error_message)
 
     def _copy_batch_metadata(self) -> None:
         """Copy candidates, prompt identity and rejection data from the generated batch."""

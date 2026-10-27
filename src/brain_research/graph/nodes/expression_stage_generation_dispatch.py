@@ -30,6 +30,10 @@ from brain_research.graph.nodes.common import (
 from brain_research.graph.nodes.expression_stage_output_assembly import (
     _ExpressionGenerationStageOutputAssembly,
 )
+from brain_research.graph.nodes.generation_failure import (
+    is_auth_required,
+    is_rate_limited,
+)
 from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
     _scope_hypothesis_to_run,
@@ -369,13 +373,10 @@ class _ExpressionGenerationStageGenerationDispatch(
     def _infra_error_output(self, exc: Any) -> GraphState | None:
         """Map infrastructure / LLM-contract failures to a blocked output."""
         if self.is_infra_error or isinstance(exc, LLMContractError):
-            if "429" in self.error_message or "rate" in self.error_message.lower():
+            if is_rate_limited(self.error_message):
                 self.event_type = "GENERATION_RATE_LIMITED"
                 self.status_val = RunStatus.RATE_LIMITED.value
-            elif (
-                "auth_required" in self.error_message.lower()
-                or "authentication required" in self.error_message.lower()
-            ):
+            elif is_auth_required(self.error_message):
                 self.event_type = "GENERATION_PAUSED"
                 self.status_val = RunStatus.PAUSED.value
             else:
