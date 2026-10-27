@@ -158,7 +158,7 @@ def _route_after_screening_evaluate(
 
 def _route_after_simulation(
     state: GraphState,
-) -> Literal["evaluate", "reconcile", "persist_memory"]:
+) -> Literal["evaluate", "persist_memory"]:
     current = GraphStateModel.from_state(state)
     terminal_statuses = _TERMINAL_RUN_STATUSES
     status_val = (

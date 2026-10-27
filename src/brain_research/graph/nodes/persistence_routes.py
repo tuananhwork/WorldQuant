@@ -76,6 +76,15 @@ def _has_actionable_candidate(current: GraphStateModel) -> bool:
     )
 
 
+def _continue_hypothesis_target(
+    current: GraphStateModel,
+) -> Literal["data_cartographer_agent", "expression_agent"]:
+    """Re-map fields first when the cartography contract is stale for this context."""
+    if _has_stale_cartography_context(current):
+        return "data_cartographer_agent"
+    return "expression_agent"
+
+
 def _route_after_manager(
     state: GraphState,
 ) -> Literal[
@@ -84,6 +93,7 @@ def _route_after_manager(
     "static_validate",
     "persist_memory",
     "expression_agent",
+    "data_cartographer_agent",
 ]:
     current = GraphStateModel.from_state(state)
     has_concrete_candidate = (
@@ -110,7 +120,7 @@ def _route_after_manager(
         else current.research_decision
     )
     if decision_val == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        return "expression_agent"
+        return _continue_hypothesis_target(current)
 
     is_unprocessed_restored_candidate = (
         has_concrete_candidate
@@ -162,8 +172,6 @@ def _route_after_research_decision(
     "expression_agent",
     "optimize_agent",
     "robustness_agent",
-    "promotion_agent",
-    "static_validate",
     "hypothesis_agent",
     "research_agent",
     "data_cartographer_agent",
@@ -236,9 +244,7 @@ def _route_after_research_decision(
         return "persist_memory"
 
     if decision_value == ExperimentDecision.CONTINUE_HYPOTHESIS.value:
-        if _has_stale_cartography_context(current):
-            return "data_cartographer_agent"
-        return "expression_agent"
+        return _continue_hypothesis_target(current)
 
     return "persist_memory"
 
