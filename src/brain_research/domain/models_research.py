@@ -679,19 +679,6 @@ class ResearchFinding(StrictModel):
     history_count: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=utc_now)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _adapt_legacy_keys(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        legacy_key = "".join(["th", "eme"])
-        if legacy_key in data:
-            data = dict(data)
-            legacy_val = data.pop(legacy_key)
-            if not data.get("category") and legacy_val:
-                data["category"] = legacy_val
-        return data
-
 
 class ResearchMemoryItem(StrictModel):
     """A prioritized knowledge item retrieved across research runs."""

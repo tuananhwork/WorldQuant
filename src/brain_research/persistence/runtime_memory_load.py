@@ -191,13 +191,8 @@ class _ResearchMemoryLoad:
     def _build_findings_and_hypotheses(self) -> None:
         """Convert finding and hypothesis rows into payload dicts."""
         self.findings = []
-        self.legacy_key = "".join(["th", "eme"])
         for r in reversed(self.findings_records):
             self.f_json = dict(r.finding_json or {})
-            if self.legacy_key in self.f_json:
-                self.legacy_val = self.f_json.pop(self.legacy_key)
-                if not r.category and self.legacy_val:
-                    r.category = self.legacy_val
             self.findings.append(
                 {
                     "finding_id": r.finding_id,

@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from brain_research.domain.models_core import (
     CandidateStatus,
@@ -223,19 +223,6 @@ class CandidateExperiment(StrictModel):
     root_cause_code: str | None = None
     candidate_disposition: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _adapt_legacy_keys(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        legacy_key = "".join(["th", "eme"])
-        if legacy_key in data:
-            data = dict(data)
-            legacy_val = data.pop(legacy_key)
-            if not data.get("category") and legacy_val:
-                data["category"] = legacy_val
-        return data
 
     def model_post_init(self, __context: Any) -> None:
         if self.hypothesis_id == "default-hypothesis" and self.candidate.hypothesis_id:

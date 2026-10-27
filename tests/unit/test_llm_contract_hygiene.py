@@ -42,3 +42,13 @@ def test_production_code_has_no_legacy_concept_names_or_mock_probes() -> None:
         if probe.search(text) or legacy.search(text):
             offenders.append(str(path.relative_to(SRC)))
     assert offenders == []
+
+
+def test_no_obfuscated_legacy_key_shims() -> None:
+    pattern = re.compile(r'"".join\(\[\s*"th"')
+    offenders = [
+        str(p.relative_to(SRC))
+        for p in SRC.rglob("*.py")
+        if pattern.search(p.read_text())
+    ]
+    assert offenders == []

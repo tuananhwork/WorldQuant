@@ -7,7 +7,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from brain_research.domain.models_core import StrictModel, utc_now
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
@@ -132,19 +132,6 @@ class ContextualPattern(StrictModel):
     success_count: int = Field(default=0, ge=0)
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     created_at: datetime = Field(default_factory=utc_now)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _adapt_legacy_keys(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        legacy_key = "".join(["th", "eme"])
-        if legacy_key in data:
-            data = dict(data)
-            val = data.pop(legacy_key)
-            if "category" not in data:
-                data["category"] = val
-        return data
 
     @field_validator("pattern_text", "expression_archetype", mode="before")
     @classmethod

@@ -87,13 +87,7 @@ class FactorCartography(StrictModel):
     def _adapt_legacy_keys(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        sanitized: dict[str, Any] = {}
-        legacy_token = "".join(["th", "eme"])
-        for k, v in data.items():
-            new_k = k.replace(legacy_token, "category") if legacy_token in k else k
-            if new_k in cls.model_fields:
-                sanitized[new_k] = v
-        return sanitized
+        return {k: v for k, v in data.items() if k in cls.model_fields}
 
     def record_experiment(
         self,
