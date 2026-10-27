@@ -21,6 +21,9 @@ from brain_research.llm_contracts.base import StepResult
 
 logger = logging.getLogger(__name__)
 
+# A reply cut off at max_tokens cannot parse; retries grow the budget up to this ceiling.
+_MAX_COMPLETION_TOKENS = 8192
+
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -279,6 +282,8 @@ class _JsonCompletion(Generic[ModelT]):
                 raise LLMContractError(
                     f"structured completion did not match {self.response_model.__name__} after {self.attempts} attempts ({self.last_failure})"
                 ) from exc
+            if self._finish_reason() == "length":
+                self._grow_token_budget()
             logger.warning(
                 "Structured completion for %s rejected (%s); retry %d/%d",
                 self.response_model.__name__,
@@ -289,6 +294,31 @@ class _JsonCompletion(Generic[ModelT]):
             self.client._sleep_backoff(self.attempt)
             return None
         return result
+
+    def _finish_reason(self) -> str | None:
+        """Provider finish_reason of the current reply, when present."""
+        try:
+            reason = self.payload["choices"][0].get("finish_reason")
+        except KeyError, IndexError, TypeError, AttributeError:
+            return None
+        return str(reason) if reason is not None else None
+
+    def _grow_token_budget(self) -> None:
+        """Double max_tokens for the retry of a reply truncated at the budget."""
+        current = self.current_body.get("max_tokens")
+        if not isinstance(current, int):
+            return
+        grown = min(current * 2, _MAX_COMPLETION_TOKENS)
+        if grown <= current:
+            return
+        logger.warning(
+            "Structured completion for %s was truncated at max_tokens=%d; retrying with %d",
+            self.response_model.__name__,
+            current,
+            grown,
+        )
+        self.body = {**self.body, "max_tokens": grown}
+        self.current_body = {**self.current_body, "max_tokens": grown}
 
     def _record_success(self, result: ModelT) -> None:
         """Log the parsed output and attach usage and cost to the trace generation."""
