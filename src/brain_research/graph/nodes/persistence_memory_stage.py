@@ -17,7 +17,6 @@ from brain_research.domain.models_core import (
     SubmissionStatus,
 )
 from brain_research.graph.nodes.common import (
-    _research_memory_from_payload,
     _with_event,
 )
 from brain_research.graph.state import (
@@ -292,7 +291,7 @@ class _PersistMemoryStage:
     def _update_research_memory(self) -> None:
         """Fold experiments, hypotheses and findings into research memory."""
         self.memory = (
-            _research_memory_from_payload(self.current.research_memory)
+            ResearchMemory.from_payload(self.current.research_memory)
             if self.current.research_memory
             else ResearchMemory()
         )

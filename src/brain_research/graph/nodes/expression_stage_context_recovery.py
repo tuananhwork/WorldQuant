@@ -7,6 +7,7 @@ from typing import Any, cast
 from brain_research.application.llm import LLMContractError
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import ExpressionCompiler, resolve_active_catalog
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate, ExperimentType
 from brain_research.domain.models_core import CandidateStatus, RunStatus
 from brain_research.domain.models_research import (
@@ -17,7 +18,6 @@ from brain_research.domain.models_research import (
 )
 from brain_research.graph.nodes.common import (
     _allocation_candidate_fields,
-    _research_memory_from_payload,
     _with_event,
 )
 from brain_research.graph.nodes.common_contract_binding import (
@@ -452,7 +452,7 @@ class _ExpressionGenerationStageContextRecovery(
     def _select_generation_mode(self) -> GraphState | None:
         """Load memory/cartography context and choose exploration vs exploitation."""
         self.memory_obj = (
-            _research_memory_from_payload(self.current.research_memory)
+            ResearchMemory.from_payload(self.current.research_memory)
             if self.current.research_memory
             else None
         )

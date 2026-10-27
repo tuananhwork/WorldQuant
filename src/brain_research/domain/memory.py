@@ -91,6 +91,21 @@ class ResearchMemory(StrictModel):
     updated_at: datetime = Field(default_factory=utc_now)
     _semantic_retriever: MemoryRetriever | None = PrivateAttr(default=None)
 
+    @classmethod
+    def from_payload(cls, payload: Any) -> ResearchMemory:
+        """Normalize a repository memory DTO at the graph boundary.
+
+        ``DomainStateRepository.load_research_memory`` adds loader-only metadata such as
+        ``raw_experiment_count``; those keys are not part of this strict model and are
+        dropped here once instead of crashing the next node after a restart.
+        """
+        if isinstance(payload, cls):
+            return payload
+        if not isinstance(payload, dict):
+            return cls()
+        allowed = set(cls.model_fields)
+        return cls.model_validate({k: v for k, v in payload.items() if k in allowed})
+
     def score_candidate(
         self,
         expression: str,

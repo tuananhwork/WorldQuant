@@ -7,10 +7,10 @@ import re
 
 from brain_research.application.context_compiler_base import _SemanticFieldRetrievalBase
 from brain_research.application.context_compiler_support import (
-    CANONICAL_FUNDAMENTAL_FIELDS,
     _field_matches_concept,
     _metric_stem,
 )
+from brain_research.domain.fundamental_fields import CANONICAL_FUNDAMENTAL_FIELDS
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,
 )

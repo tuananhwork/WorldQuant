@@ -19,15 +19,13 @@ from brain_research.application.context_compiler_compression import (
 from brain_research.application.context_compiler_scoring import (
     _SemanticFieldRetrievalScoring,
 )
-from brain_research.application.context_compiler_support import (
-    CANONICAL_FUNDAMENTAL_FIELDS,
-    _metric_stem,
-)
+from brain_research.application.context_compiler_support import _metric_stem
 from brain_research.application.context_compiler_vector import (
     _VectorDescriptionRetrieval,
     is_short_horizon_context,
 )
 from brain_research.domain.alpha_default_catalog import BrainCatalog
+from brain_research.domain.fundamental_fields import CANONICAL_FUNDAMENTAL_FIELDS
 from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,

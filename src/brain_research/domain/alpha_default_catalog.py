@@ -151,7 +151,9 @@ class BrainCatalog(StrictModel):
         if isinstance(data, dict):
             raw_ops = data.get("operators")
             if isinstance(raw_ops, list):
-                from brain_research.adapters.direct_api import enrich_catalog_operator
+                from brain_research.domain.operator_enrichment import (
+                    enrich_catalog_operator,
+                )
 
                 enriched: list[Any] = []
                 for op in raw_ops:

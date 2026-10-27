@@ -8,8 +8,9 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from brain_research.application.evaluator import LocalCorrelationProxy
+from brain_research.domain.correlation_proxy import LocalCorrelationProxy
 from brain_research.persistence.models import Base, KnownOsDailyPnlRecord
+from brain_research.persistence.os_pnl import load_os_daily_pnl_from_db
 
 
 def test_date_aligned_pearson_correlation_identical() -> None:
@@ -118,7 +119,7 @@ def test_proxy_load_from_database() -> None:
         session.commit()
 
     proxy = LocalCorrelationProxy()
-    loaded_count = proxy.load_os_daily_pnl_from_db(engine)
+    loaded_count = load_os_daily_pnl_from_db(proxy, engine)
     assert loaded_count == 1
     assert "ALPHA_DB_1" in proxy.os_daily_pnl
 

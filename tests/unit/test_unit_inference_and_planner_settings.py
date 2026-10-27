@@ -167,7 +167,7 @@ def test_concentration_stabilization_does_not_mask_low_core_metrics():
 
 def test_catalog_operator_normalizes_standard_output_unit():
     """enrich_catalog_operator should populate standard output units when None."""
-    from brain_research.adapters.direct_api import enrich_catalog_operator
+    from brain_research.domain.operator_enrichment import enrich_catalog_operator
 
     op_rank = enrich_catalog_operator(
         CatalogOperator(name="rank", min_args=1, max_args=1, output_unit=None)

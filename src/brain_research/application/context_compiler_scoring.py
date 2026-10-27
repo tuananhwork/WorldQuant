@@ -11,7 +11,6 @@ from brain_research.application.context_compiler_category_quotas import (
     _SemanticFieldRetrievalCategoryQuotas,
 )
 from brain_research.application.context_compiler_support import (
-    CANONICAL_FUNDAMENTAL_FIELDS,
     COMMON_STOPWORDS,
     DOMAIN_SCAFFOLDING_STOPWORDS,
     SemanticFieldSelection,
@@ -22,6 +21,7 @@ from brain_research.application.context_compiler_support import (
     compute_semantic_compatibility,
     is_field_incompatible_with_short_horizon,
 )
+from brain_research.domain.fundamental_fields import CANONICAL_FUNDAMENTAL_FIELDS
 from brain_research.domain.transformations import (
     parse_fast_expr as parse_fast_expr,
 )

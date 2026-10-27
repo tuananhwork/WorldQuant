@@ -348,7 +348,7 @@ def auto_flatten_nested_group_ranks(expression: str, max_depth: int = 2) -> str:
     Converts inner group_rank(expr, group) to rank(expr) to eliminate
     EXCESSIVE_GROUP_OPERATOR_NESTING validation errors without requiring costly LLM repairs.
     """
-    from brain_research.application.ast_validator import compute_group_operator_depth
+    from brain_research.domain.ast.ast_metric_space import compute_group_operator_depth
 
     depth = compute_group_operator_depth(expression)
     if depth <= max_depth:

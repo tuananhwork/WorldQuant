@@ -25,17 +25,14 @@ from brain_research.adapters.direct_api.adapter_transport import (
 from brain_research.adapters.direct_api.catalog import (
     _is_rich_catalog,
     _normalize_catalog_snapshot_payload,
-    enrich_catalog_operator,
 )
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
 )
-from brain_research.application.evaluator import (
-    LocalCorrelationProxy,
-)
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
+from brain_research.domain.correlation_proxy import LocalCorrelationProxy
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_execution import (
     SimulationRequest,
@@ -43,6 +40,8 @@ from brain_research.domain.models_execution import (
     SubmissionRecord,
     SubmissionRequest,
 )
+from brain_research.domain.operator_enrichment import enrich_catalog_operator
+from brain_research.persistence.os_pnl import load_os_daily_pnl_from_db
 from brain_research.persistence.runtime import (
     QuotaExceededError,
 )
@@ -280,7 +279,7 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
                 )
                 pass
         if db_engine is not None:
-            proxy.load_os_daily_pnl_from_db(db_engine)
+            load_os_daily_pnl_from_db(proxy, db_engine)
 
         # 2. Fallback to known submitted records or OS JSON snapshot if db is empty
         if not proxy.os_daily_pnl and not proxy.os_pnl:

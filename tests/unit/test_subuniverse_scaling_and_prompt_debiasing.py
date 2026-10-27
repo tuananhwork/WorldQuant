@@ -3,8 +3,8 @@ from brain_research.application.context_compiler import (
     build_abstract_operator_grammar_and_intuition,
 )
 from brain_research.application.dynamic_diagnostic import build_simulation_diagnostics
-from brain_research.application.evaluator import LocalCorrelationProxy
 from brain_research.application.generation import ABSTRACT_MATH_PRIMITIVES
+from brain_research.domain.correlation_proxy import LocalCorrelationProxy
 from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import (
     AlphaCandidate,

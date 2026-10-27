@@ -13,7 +13,6 @@ from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
 )
-from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.domain.models_research import (
@@ -90,24 +89,6 @@ def _allocation_candidate_fields(contract: dict[str, Any] | None) -> list[str]:
     return list(
         dict.fromkeys(str(value).strip() for value in values if str(value).strip())
     )
-
-
-def _research_memory_from_payload(payload: Any) -> ResearchMemory:
-    """Normalize repository memory DTOs before crossing the graph model boundary.
-
-    ``DomainStateRepository.load_research_memory`` includes diagnostic metadata
-    such as ``raw_experiment_count``.  That metadata is useful to the loader,
-    but it is not part of the strict ``ResearchMemory`` domain model.  The
-    graph must therefore strip loader-only keys once, at its boundary, instead
-    of allowing a persisted DTO to crash the next node after a restart.
-    """
-    if isinstance(payload, ResearchMemory):
-        return payload
-    if not isinstance(payload, dict):
-        return ResearchMemory()
-    allowed = set(ResearchMemory.model_fields)
-    normalized = {key: value for key, value in payload.items() if key in allowed}
-    return ResearchMemory.model_validate(normalized)
 
 
 def safe_candidate_id(

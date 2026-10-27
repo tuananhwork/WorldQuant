@@ -21,7 +21,7 @@ def auto_align_heterogeneous_quantiles(expression: str) -> str:
     except Exception:
         return expression
 
-    from brain_research.application.ast_validator import _get_node_metric_space
+    from brain_research.domain.ast.ast_metric_space import _get_node_metric_space
 
     def _align(node: ASTNode) -> ASTNode:
         children = node.children or node.args
@@ -113,7 +113,7 @@ def ensure_anti_concentration_bounds(expression: str) -> str:
     except Exception:
         return expression
 
-    from brain_research.application.ast_validator import _get_node_metric_space
+    from brain_research.domain.ast.ast_metric_space import _get_node_metric_space
 
     def _protect(node: ASTNode) -> ASTNode:
         val = (

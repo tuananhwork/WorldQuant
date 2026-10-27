@@ -426,9 +426,7 @@ class _PacketBuild:
         self.mech = self.contract.mechanism if self.contract else None
         self.exp_dir = self.contract.expected_direction if self.contract else None
         self.horiz = self.contract.horizon if self.contract else None
-        from brain_research.application.hypothesis_planning import (
-            _UNSUPPORTED_INTENT_MARKERS,
-        )
+        from brain_research.domain.intent_markers import _UNSUPPORTED_INTENT_MARKERS
 
         self.cond = [
             c

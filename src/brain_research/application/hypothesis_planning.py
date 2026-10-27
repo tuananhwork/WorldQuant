@@ -9,6 +9,9 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
+from brain_research.domain.intent_markers import (
+    _UNSUPPORTED_INTENT_MARKERS,
+)
 from brain_research.domain.models import CandidateExperiment, HypothesisFormulation
 from brain_research.domain.models_core import StrictModel
 from brain_research.domain.models_research import (
@@ -120,16 +123,6 @@ _FASTEXPR_OPERATORS = {
 
 _FORMULA_CALL_START = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 _FORMULA_LABEL = re.compile(r"\bformula\s+patterns?\s*:\s*.*", re.IGNORECASE)
-_UNSUPPORTED_INTENT_MARKERS = (
-    "13f",
-    "insider",
-    "borrow_fee",
-    "loan_utilization",
-    "t10y2y",
-    "macro_yield_curve",
-    "macro_regime",
-    "short_interest",
-)
 
 
 def _redact_balanced_formula_calls(text: str) -> str:

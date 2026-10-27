@@ -8,6 +8,7 @@ import logging
 import re
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field
@@ -474,6 +475,12 @@ class ExpressionCompiler:
 
 
 _ACTIVE_CATALOG_CACHE: BrainCatalog | None = None
+_RICH_CATALOG_MIN_FIELDS = 100
+_CATALOG_SNAPSHOT_PATHS = (
+    Path("data/catalog_snapshot.json"),
+    Path("data/fields/catalog_snapshot.json"),
+    Path(".local/artifacts/catalog_snapshot.json"),
+)
 
 
 def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
@@ -484,28 +491,21 @@ def resolve_active_catalog(catalog: BrainCatalog | None = None) -> BrainCatalog:
     if _ACTIVE_CATALOG_CACHE is not None:
         return _ACTIVE_CATALOG_CACHE.model_copy(deep=True)
 
-    from pathlib import Path
-
-    snapshot_path = Path("data/catalog_snapshot.json")
-    if not snapshot_path.exists():
-        snapshot_path = Path("data/fields/catalog_snapshot.json")
-    if not snapshot_path.exists():
-        snapshot_path = Path(".local/artifacts/catalog_snapshot.json")
-    if snapshot_path.exists():
+    for candidate in _CATALOG_SNAPSHOT_PATHS:
+        if not candidate.is_file():
+            continue
         try:
-            from brain_research.adapters.direct_api import BrainDirectApiAdapter
-            from brain_research.config import Settings
-
-            adapter = BrainDirectApiAdapter(Settings())
-            cat = adapter.read_catalog()
-            if hasattr(cat, "fields") and len(cat.fields) > 100:
-                _ACTIVE_CATALOG_CACHE = cat
-                return cat.model_copy(deep=True)
-        except Exception:
-            logger.debug(
-                "Suppressed exception in resolve_active_catalog()", exc_info=True
+            snapshot = BrainCatalog.model_validate_json(
+                candidate.read_text(encoding="utf-8")
             )
-            pass
+        except OSError, ValueError:
+            logger.warning(
+                "Catalog snapshot %s is unreadable", candidate, exc_info=True
+            )
+            continue
+        if len(snapshot.fields) > _RICH_CATALOG_MIN_FIELDS:
+            _ACTIVE_CATALOG_CACHE = snapshot
+            return snapshot.model_copy(deep=True)
     return default_catalog()
 
 

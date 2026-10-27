@@ -60,7 +60,7 @@ def compute_settings_hash(
     app_settings: Settings | None = None,
 ) -> str:
     """Compute deterministic SHA-256 digest of normalized simulation settings."""
-    from brain_research.adapters.direct_api import _normalize_settings
+    from brain_research.domain.simulation_settings import _normalize_settings
 
     norm = _normalize_settings(settings, app_settings=app_settings)
     serialized = json.dumps(norm, sort_keys=True)

@@ -237,9 +237,7 @@ class ResearchPacket(StrictModel):
     def sanitize_conditioning(cls, value: list[str] | None) -> list[str]:
         if not value:
             return []
-        from brain_research.application.hypothesis_planning import (
-            _UNSUPPORTED_INTENT_MARKERS,
-        )
+        from brain_research.domain.intent_markers import _UNSUPPORTED_INTENT_MARKERS
 
         return [
             str(item)

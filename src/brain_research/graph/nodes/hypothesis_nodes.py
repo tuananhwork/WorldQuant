@@ -35,7 +35,6 @@ from brain_research.domain.models_research import (
     ResearchPacket,
 )
 from brain_research.graph.nodes.common import (
-    _research_memory_from_payload,
     _target_scope,
     _with_event,
     logger,
@@ -262,14 +261,12 @@ class _HypothesisStage(_HypothesisStageContinuation):
         if isinstance(self.current.research_memory, ResearchMemory):
             self.mem_domain = self.current.research_memory
         elif isinstance(self.memory_payload, dict) and self.memory_payload:
-            self.mem_domain = _research_memory_from_payload(self.memory_payload)
+            self.mem_domain = ResearchMemory.from_payload(self.memory_payload)
         elif (
             isinstance(self.current.research_memory, dict)
             and self.current.research_memory
         ):
-            self.mem_domain = _research_memory_from_payload(
-                self.current.research_memory
-            )
+            self.mem_domain = ResearchMemory.from_payload(self.current.research_memory)
 
         if self.mem_domain is None:
             self.mem_domain = ResearchMemory()

@@ -22,7 +22,6 @@ from brain_research.graph.nodes.common import (
     _ensure_research_memory_loaded,
     _inject_memory_lessons_into_packet,
     _is_processed_candidate,
-    _research_memory_from_payload,
     _target_scope,
     _with_event,
 )
@@ -288,7 +287,7 @@ def _research_manager(
         budget = _manager_budget(current, goal, raw_memory)
 
         active_manager = manager or ResearchManager(
-            memory=_research_memory_from_payload(current.research_memory)
+            memory=ResearchMemory.from_payload(current.research_memory)
             if current.research_memory
             else None,
             budget=budget,

@@ -18,6 +18,7 @@ from brain_research.application.submission import SubmissionService
 from brain_research.config import load_settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -31,7 +32,6 @@ from brain_research.domain.readiness import (
     CandidateReadinessService,
 )
 from brain_research.graph.nodes.common import (
-    _research_memory_from_payload,
     _with_event,
     logger,
 )
@@ -138,7 +138,7 @@ def _promotion_agent(
         active_candidate = current.candidate
         existing_portfolio: list[str] = []
         if current.research_memory:
-            mem = _research_memory_from_payload(current.research_memory)
+            mem = ResearchMemory.from_payload(current.research_memory)
             existing_portfolio = [
                 e.expression
                 for e in mem.experiments
@@ -219,7 +219,7 @@ def _known_correlation_block(
     """Block when research memory already knows a correlated alpha."""
     if not current.research_memory:
         return None
-    memory = _research_memory_from_payload(current.research_memory)
+    memory = ResearchMemory.from_payload(current.research_memory)
     is_corr, max_corr, corr_id = memory.is_known_correlated(
         candidate.expression, threshold=load_settings().evaluation_max_correlation
     )

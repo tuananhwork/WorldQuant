@@ -2,10 +2,8 @@
 Prevent Group Operator Nesting Avalanche, Align Fundamental Delays, and Compress Turnover for Target Fitness.
 """
 
-from brain_research.application.ast_validator import (
-    check_group_operator_nesting,
-    compute_group_operator_depth,
-)
+from brain_research.application.ast_validator import check_group_operator_nesting
+from brain_research.domain.ast.ast_metric_space import compute_group_operator_depth
 from brain_research.domain.ast.stabilizers import auto_flatten_nested_group_ranks
 from brain_research.llm_contracts.refinement.prompts import REFINEMENT_SYSTEM_PROMPT
 

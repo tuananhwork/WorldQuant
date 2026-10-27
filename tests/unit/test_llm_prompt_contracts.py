@@ -85,10 +85,10 @@ def test_structural_limits_in_prompts_come_from_validator_constants() -> None:
 
 def test_validators_default_to_the_prompt_limits() -> None:
     from brain_research.application.ast_validator import (
-        check_add_accumulation,
         check_group_operator_nesting,
         check_rank_hygiene,
     )
+    from brain_research.domain.ast.ast_metric_space import check_add_accumulation
 
     deep = "group_rank(group_rank(group_rank(close, sector), sector), sector)"
     assert check_group_operator_nesting(deep)[0] is True

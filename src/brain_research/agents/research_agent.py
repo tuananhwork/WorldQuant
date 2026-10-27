@@ -598,9 +598,7 @@ class ResearchAgent:
         if isinstance(memory, ResearchMemory):
             mem_obj = memory
         elif isinstance(memory, dict) and memory:
-            from brain_research.graph.nodes.common import _research_memory_from_payload
-
-            mem_obj = _research_memory_from_payload(memory)
+            mem_obj = ResearchMemory.from_payload(memory)
         else:
             self_mem = getattr(self, "memory", None)
             if isinstance(self_mem, ResearchMemory):

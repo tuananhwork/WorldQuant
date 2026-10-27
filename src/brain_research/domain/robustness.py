@@ -61,7 +61,7 @@ def check_cross_correlation_decorrelation(
     Flags any candidate with correlation > threshold against existing submitted alphas.
     Returns tuple of (is_pass, max_correlation, correlated_alpha_id, rejection_reasons).
     """
-    from brain_research.application.evaluator import LocalCorrelationProxy
+    from brain_research.domain.correlation_proxy import LocalCorrelationProxy
 
     eff_threshold = (
         threshold

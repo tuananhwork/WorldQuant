@@ -137,7 +137,7 @@ class _ThematicFieldResolution:
         # 1. Try vector store search if query is present
         self._vector_candidates()
 
-        from brain_research.application.context_compiler_support import (
+        from brain_research.domain.fundamental_fields import (
             CANONICAL_FUNDAMENTAL_FIELDS,
         )
 

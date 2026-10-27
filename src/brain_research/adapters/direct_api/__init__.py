@@ -14,18 +14,19 @@ from brain_research.adapters.direct_api.catalog import (
     _operator_specs,
     _optional_text,
     _parse_signature_arity,
-    enrich_catalog_operator,
 )
 from brain_research.adapters.direct_api.client import (
     ApiRatePacer,
     _PoolRateLimiter,
 )
 from brain_research.adapters.direct_api.simulation import (
-    DEFAULT_WQB_SETTINGS,
     _finite_metrics,
     _metric_sets,
-    _normalize_settings,
     _safe_checks,
+)
+from brain_research.domain.simulation_settings import (
+    DEFAULT_WQB_SETTINGS,
+    _normalize_settings,
 )
 
 __all__ = [
@@ -47,5 +48,4 @@ __all__ = [
     "_optional_text",
     "_parse_signature_arity",
     "_safe_checks",
-    "enrich_catalog_operator",
 ]

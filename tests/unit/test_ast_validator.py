@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from brain_research.application.ast_validator import (
-    StrictAstPreflightValidator,
-    check_add_accumulation,
-)
+from brain_research.application.ast_validator import StrictAstPreflightValidator
+from brain_research.domain.ast.ast_metric_space import check_add_accumulation
 
 
 def test_check_add_accumulation_raw_chaining_triggers_trap() -> None:

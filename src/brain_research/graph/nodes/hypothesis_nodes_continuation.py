@@ -13,10 +13,10 @@ from brain_research.application.hypothesis_planning import (
     sanitize_english_context,
 )
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import HypothesisFormulation, ResearchHypothesisBatch
 from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
 from brain_research.graph.nodes.common import (
-    _research_memory_from_payload,
     logger,
 )
 from brain_research.graph.nodes.hypothesis_contract import (
@@ -394,7 +394,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
 
         if self.memory_payload:
             try:
-                self.mem = _research_memory_from_payload(self.memory_payload)
+                self.mem = ResearchMemory.from_payload(self.memory_payload)
                 for h in getattr(self.mem, "hypotheses", []):
                     self.stmt = getattr(h, "statement", "") or ""
                     if (

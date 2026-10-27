@@ -11,10 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
-from brain_research.application.ast_validator import (
-    check_add_accumulation,
-    check_normalize_arity,
-)
+from brain_research.application.ast_validator import check_normalize_arity
 from brain_research.application.ast_validator_group import (
     check_group_logical_operators,
     check_group_operator_unit_and_arity,
@@ -30,6 +27,7 @@ from brain_research.application.pipeline_intent_phases import (
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog, CatalogOperator
+from brain_research.domain.ast.ast_metric_space import check_add_accumulation
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import StrictModel
 from brain_research.domain.models_research import (

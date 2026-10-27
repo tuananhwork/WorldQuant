@@ -10,11 +10,7 @@ from typing import TYPE_CHECKING, Any
 from brain_research.adapters.direct_api.catalog import (
     _optional_text,
 )
-from brain_research.adapters.direct_api.simulation import (
-    _finite_metrics,
-    _metric_sets,
-    _normalize_settings,
-)
+from brain_research.adapters.direct_api.simulation import _finite_metrics, _metric_sets
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
@@ -27,6 +23,7 @@ from brain_research.domain.models_core import (
     FitnessMode,
 )
 from brain_research.domain.models_execution import SimulationRequest, SimulationResult
+from brain_research.domain.simulation_settings import _normalize_settings
 from brain_research.persistence.simulation_cache import (
     compute_ast_fingerprint,
     compute_settings_hash,

@@ -111,7 +111,7 @@ def is_valid_alpha_matrix_field(
     if cov is not None:
         try:
             f_name = str(getattr(field_meta, "name", "") or "").lower().strip()
-            from brain_research.application.context_compiler_support import (
+            from brain_research.domain.fundamental_fields import (
                 CANONICAL_FUNDAMENTAL_FIELDS,
             )
 

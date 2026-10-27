@@ -19,7 +19,7 @@ def _preflight_batch(
     batch: GeneratedAlphaBatch, compiler: Any
 ) -> tuple[int, list[str]]:
     """Count expressions passing AST invariants and collect diagnostics for the rest."""
-    from brain_research.application.ast_validator import check_add_accumulation
+    from brain_research.domain.ast.ast_metric_space import check_add_accumulation
     from brain_research.domain.ast.stabilizers import ExpressionStabilizer
 
     stabilizer = ExpressionStabilizer(getattr(compiler, "catalog", None))

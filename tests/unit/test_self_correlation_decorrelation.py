@@ -8,11 +8,9 @@ from __future__ import annotations
 
 import pytest
 
-from brain_research.application.evaluator import (
-    CorrelationFeedbackParser,
-    LocalCorrelationProxy,
-)
+from brain_research.application.evaluator import CorrelationFeedbackParser
 from brain_research.application.generation import _build_correlation_feedback
+from brain_research.domain.correlation_proxy import LocalCorrelationProxy
 from brain_research.domain.models import (
     CorrelationFeedback,
     CorrelationRecord,
@@ -225,8 +223,8 @@ def test_robustness_analyzer_decorrelation_check() -> None:
 
 
 def test_configurable_evaluation_thresholds_and_decorrelation() -> None:
-    from brain_research.application.evaluator import LocalCorrelationProxy
     from brain_research.config import Settings
+    from brain_research.domain.correlation_proxy import LocalCorrelationProxy
     from brain_research.domain.promotion import AlphaPromotionPolicy
 
     settings = Settings(

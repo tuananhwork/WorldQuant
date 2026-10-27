@@ -17,6 +17,7 @@ from brain_research.domain.alpha import (
     default_catalog,
 )
 from brain_research.domain.evaluation_submission import evaluate_simulation
+from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationRequest
@@ -24,7 +25,6 @@ from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.robustness_analysis import RobustnessTestType
 from brain_research.domain.unit_validation import expression_validation_errors
 from brain_research.graph.nodes.common import (
-    _research_memory_from_payload,
     _with_event,
     logger,
 )
@@ -359,7 +359,7 @@ class _RobustnessStage:
             if self.exp_model.metrics and "sharpe" in self.exp_model.metrics:
                 self.trial_sharpes.append(float(self.exp_model.metrics["sharpe"]))
         if self.current.research_memory:
-            self.mem = _research_memory_from_payload(self.current.research_memory)
+            self.mem = ResearchMemory.from_payload(self.current.research_memory)
             for self.m_exp in self.mem.experiments:
                 if self.m_exp.metrics and "sharpe" in self.m_exp.metrics:
                     self.trial_sharpes.append(float(self.m_exp.metrics["sharpe"]))
