@@ -10,9 +10,9 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.common_quarantine import extract_quarantine_culprits
 from brain_research.graph.nodes.evaluation_nodes import _analyze
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def test_analyze_selects_current_experiment_over_last_experiment_in_batch():
@@ -415,8 +415,8 @@ def test_evaluate_cleans_evaluated_candidates_from_queue() -> None:
 
     Failed members are dropped; only passed non-primary members would be kept as backlog.
     """
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.evaluation_nodes import _evaluate_impl
-    from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()
     cand1 = AlphaCandidate(
@@ -493,8 +493,8 @@ def test_rollback_to_peak_candidate_on_severe_degradation() -> None:
     """Spec 68 AC-4: If candidate at depth >= 2 degrades severely compared to lineage peak, decision rollbacks to peak candidate."""
     from unittest.mock import MagicMock
 
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.decision_nodes import _inner_research_decision_impl
-    from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()
     alpha_agent = MagicMock()
@@ -691,8 +691,8 @@ def test_planner_agent_synchronizes_pivoted_hypothesis_statement_with_card() -> 
         CanonicalHypothesisCard,
         ResearchHypothesis,
     )
+    from brain_research.domain.run_state import GraphStateModel, initial_state
     from brain_research.graph.nodes.planning_nodes import _planner_agent
-    from brain_research.graph.state import GraphStateModel, initial_state
 
     catalog = default_catalog()
     raw_stmt = "Sovereign Spread & Currency Regime Spillover Dynamics: Foreign exchange volatility and sovereign yield differentials inducing persistent capital reallocations."

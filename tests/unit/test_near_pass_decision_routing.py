@@ -7,9 +7,9 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
-from brain_research.graph.state import GraphStateModel
 
 
 class _NoMutationAgent:

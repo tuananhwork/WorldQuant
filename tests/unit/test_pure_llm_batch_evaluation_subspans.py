@@ -6,8 +6,8 @@ from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate, CandidateSimulation
 from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
-from brain_research.graph.state import initial_state
 
 
 def test_evaluate_node_spawns_subspans_for_each_candidate():

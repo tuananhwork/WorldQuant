@@ -13,7 +13,7 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 def test_service_reconciles_passed_candidate_as_completed_without_submission() -> None:

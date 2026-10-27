@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus, utc_now
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.expression_nodes import _dedupe
-from brain_research.graph.state import initial_state
 from brain_research.persistence.models import Base, RunRecord
 from brain_research.persistence.runtime import DomainStateRepository
 

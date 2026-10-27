@@ -21,12 +21,12 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.hypothesis_contract import (
     _clean_boundary_truncate,
     _hypothesis_statement_consistent,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-from brain_research.graph.state import GraphStateModel
 
 SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">

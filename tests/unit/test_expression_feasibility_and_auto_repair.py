@@ -39,13 +39,13 @@ from brain_research.domain.models_research import (
     ResearchPacket,
     TransferabilityStatus,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.domain.transformations import (
     find_unconstrained_denominators,
     has_unconstrained_divide,
     stabilize_unstable_denominators,
 )
 from brain_research.graph.nodes.expression_nodes import _expression_agent
-from brain_research.graph.state import GraphStateModel
 
 
 @pytest.fixture

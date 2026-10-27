@@ -14,7 +14,7 @@ from brain_research.application.tracing_core import (
     _ACTIVE_TRACE_CONTEXT,
     LangfuseTracer,
 )
-from brain_research.graph.state import GraphState
+from brain_research.domain.run_state import GraphState
 
 
 def test_record_score_multi_tier_fallback() -> None:

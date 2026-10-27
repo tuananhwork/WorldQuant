@@ -14,7 +14,7 @@ from brain_research.application.planner import (
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import INFRASTRUCTURE_FAILURE_REASON, RunStatus
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.persistence.runtime import (
     PauseControl,
     QuotaGuard,

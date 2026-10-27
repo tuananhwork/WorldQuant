@@ -22,12 +22,12 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import (
     _inner_research_decision_impl,
     _research_decision,
     compute_adaptive_rollback_ceiling,
 )
-from brain_research.graph.state import GraphStateModel
 
 
 class MockModelerClient:

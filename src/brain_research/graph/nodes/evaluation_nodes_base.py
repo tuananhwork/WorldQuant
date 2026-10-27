@@ -11,7 +11,7 @@ from brain_research.domain.models import (
     ExperimentType,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
 )

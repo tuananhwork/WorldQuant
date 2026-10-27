@@ -1,7 +1,7 @@
 """Shared, deterministic routing predicates for the autonomous research graph.
 
 Routers in ``graph/nodes/persistence_nodes.py``, the decision harness in
-``application/decision_service.py`` and the optimizer node in
+``graph/decision/service.py`` and the optimizer node in
 ``graph/nodes/decision_promotion.py`` must agree on three questions:
 
 * does the current evaluation belong to the current candidate?
@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 OptimizerRoute = Literal["PASSED", "NEAR_PASS"]
 

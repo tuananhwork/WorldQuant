@@ -9,9 +9,9 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def test_mutate_candidate_does_not_inherit_stale_queue_pollution() -> None:

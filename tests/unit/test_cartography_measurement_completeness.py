@@ -256,8 +256,8 @@ def test_cartography_node_unblocks_when_all_intents_covered() -> None:
         ResearchHypothesis,
         ResearchPacket,
     )
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
-    from brain_research.graph.state import GraphStateModel
 
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-test-node",
@@ -351,8 +351,8 @@ def test_cartography_node_permits_partial_intent_coverage_without_blocking() -> 
         ResearchHypothesis,
         ResearchPacket,
     )
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
-    from brain_research.graph.state import GraphStateModel
 
     # Hypothesis has 3 intents; cartography covers 2 and misses 1
     hyp = ResearchHypothesis(
@@ -431,8 +431,8 @@ def test_cartography_node_blocks_when_zero_intents_covered() -> None:
         ResearchHypothesis,
         ResearchPacket,
     )
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
-    from brain_research.graph.state import GraphStateModel
 
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-zero-cov",

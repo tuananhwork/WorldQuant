@@ -49,6 +49,9 @@ from brain_research.domain.evaluation import (
 from brain_research.domain.models_research import (
     ResearchPacket,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+)
 from brain_research.graph.autonomous_edges import (
     _FIXED_EDGES,
     _ROUTED_EDGES,
@@ -93,9 +96,6 @@ from brain_research.graph.nodes.research_nodes import (
 from brain_research.graph.nodes.simulation_nodes import (
     _browser_simulate,
     _screening_simulate,
-)
-from brain_research.graph.state import (
-    GraphState,
 )
 
 

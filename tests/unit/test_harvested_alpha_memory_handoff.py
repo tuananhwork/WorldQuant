@@ -22,8 +22,8 @@ from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,
 )
+from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.graph.nodes.decision_promotion import _submit_preflight_full
-from brain_research.graph.state import GraphState, GraphStateModel
 
 
 def test_submit_preflight_records_harvested_alpha_in_research_memory() -> None:

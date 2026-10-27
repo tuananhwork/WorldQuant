@@ -16,15 +16,15 @@ from brain_research.domain.models_core import (
     RunStatus,
     SubmissionStatus,
 )
-from brain_research.graph.nodes.common import (
-    _with_event,
-)
-from brain_research.graph.operation_keys import _run_budget_expired
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
     make_terminal_summary,
 )
+from brain_research.graph.nodes.common import (
+    _with_event,
+)
+from brain_research.graph.operation_keys import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 

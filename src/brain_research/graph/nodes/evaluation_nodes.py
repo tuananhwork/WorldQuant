@@ -29,6 +29,11 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+    make_failure_context,
+)
 from brain_research.graph.nodes.common import _with_event
 from brain_research.graph.nodes.common_quarantine import (
     extract_quarantine_culprits,
@@ -45,11 +50,6 @@ from brain_research.graph.nodes.evaluation_nodes_support import (
     _metric_quality_issue,
     build_evaluation_reflection_feedback,
     compute_candidate_composite_score,
-)
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-    make_failure_context,
 )
 
 logger = logging.getLogger(__name__)

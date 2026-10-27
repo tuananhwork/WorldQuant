@@ -25,12 +25,12 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import (
     _inner_research_decision_impl,
     _research_decision_impl,
     compute_refinement_depth,
 )
-from brain_research.graph.state import GraphStateModel
 
 
 class MockDualAgentLLMClient:

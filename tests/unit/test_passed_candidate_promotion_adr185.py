@@ -17,9 +17,9 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.decision_promotion import _robustness_agent
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def test_passed_candidate_immediate_promotion():

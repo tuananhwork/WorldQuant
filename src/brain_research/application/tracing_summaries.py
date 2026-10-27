@@ -11,7 +11,7 @@ import logging
 from typing import TYPE_CHECKING, Any, Callable
 
 if TYPE_CHECKING:
-    from brain_research.graph.state import GraphState
+    from brain_research.domain.run_state import GraphState
 from brain_research.application.tracing_summaries_output_research import (
     _output_summary_data_cartographer_agent,
     _output_summary_dedupe,

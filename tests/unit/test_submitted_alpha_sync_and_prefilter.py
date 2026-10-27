@@ -74,8 +74,8 @@ def test_browser_submit_blocks_when_decorrelation_fails():
         SimulationResult,
         SubmissionRequest,
     )
+    from brain_research.domain.run_state import GraphStateModel, initial_state
     from brain_research.graph.nodes.decision_promotion import _browser_submit
-    from brain_research.graph.state import GraphStateModel, initial_state
 
     store = InMemorySubmissionStore()
     mock_browser = MagicMock()

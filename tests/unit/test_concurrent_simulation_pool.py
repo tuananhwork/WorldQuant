@@ -16,10 +16,10 @@ from brain_research.config import Settings
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationRequest, SimulationResult
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.nodes.expression_nodes import _dedupe, _static_validate
 from brain_research.graph.nodes.simulation_nodes import _browser_simulate
-from brain_research.graph.state import initial_state
 from brain_research.persistence.simulation_cache import (
     SimulationCache,
     compute_ast_fingerprint,

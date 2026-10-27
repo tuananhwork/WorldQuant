@@ -71,8 +71,8 @@ def test_fastexpr_infix_pre_sanitization():
 
 def test_new_hypothesis_resets_stale_contracts():
     """Verify that when research_decision chooses NEW_HYPOTHESIS, stale allocation contracts and intent maps are cleared."""
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.decision_nodes import _research_decision_impl
-    from brain_research.graph.state import GraphStateModel
 
     cand = AlphaCandidate(
         candidate_id="cand-156",
@@ -130,8 +130,8 @@ def test_new_hypothesis_resets_stale_contracts():
 
 def test_refinement_gating_threshold():
     """Verify that a candidate with low Sharpe (<0.70) is not refined, pivoting to NEW_HYPOTHESIS."""
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.decision_nodes import _research_decision_impl
-    from brain_research.graph.state import GraphStateModel
 
     cand = AlphaCandidate(
         candidate_id="cand-weak",

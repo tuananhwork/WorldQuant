@@ -17,8 +17,8 @@ from brain_research.domain.models_research import (
     ExpectedDirection,
     ResearchPacket,
 )
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.research_nodes import _research_agent
-from brain_research.graph.state import initial_state
 
 
 def test_assemble_research_packet_from_llm_idea() -> None:

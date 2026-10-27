@@ -8,8 +8,8 @@ from brain_research.domain.models import (
     CandidateSimulation,
 )
 from brain_research.domain.models_core import ExternalOperationStatus
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
-from brain_research.graph.state import GraphStateModel
 
 
 def test_optimizer_gate_rejects_weak_candidates():

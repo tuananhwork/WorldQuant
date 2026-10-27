@@ -8,7 +8,7 @@ import brain_research.api as api_module
 from brain_research.api import create_app
 from brain_research.config import Settings
 from brain_research.domain.models_core import RunStatus
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 def test_api_health_readiness_and_emergency_stop(tmp_path):

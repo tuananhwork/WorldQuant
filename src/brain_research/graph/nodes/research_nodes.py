@@ -17,6 +17,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.graph.nodes.common import (
     ResearchProvider,
     _ensure_research_memory_loaded,
@@ -27,7 +28,6 @@ from brain_research.graph.nodes.common import (
 )
 from brain_research.graph.nodes.hypothesis_nodes import _materialize_allocation_contract
 from brain_research.graph.nodes.policy_nodes import _load_policy
-from brain_research.graph.state import GraphState, GraphStateModel
 
 __all__ = ["_load_catalog", "_load_policy", "_research_agent", "_research_manager"]
 

@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from brain_research.domain.models_core import (
@@ -14,7 +15,7 @@ from brain_research.domain.models_core import (
     utc_now,
 )
 from brain_research.domain.observability import make_decision_audit
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     MAX_STATE_AUDIT_EVENTS,
     GraphState,
     GraphStateModel,
@@ -123,18 +124,29 @@ def _attach_decision_provenance(
     event["payload"]["decision_audit_id"] = decision_audit.decision_id
 
 
+_active_trace_context_provider: Callable[[], dict[str, str] | None] | None = None
+
+
+def register_active_trace_context_provider(
+    provider: Callable[[], dict[str, str] | None],
+) -> None:
+    """Let the observability layer expose the active trace context to event builders."""
+    global _active_trace_context_provider
+    _active_trace_context_provider = provider
+
+
 def _event_trace_context(state: GraphStateModel) -> dict[str, Any]:
     """Merge the active trace context with the hypothesis/card identity."""
     trace_context = dict(state.trace_context or {})
     if not trace_context or "trace_id" not in trace_context:
-        try:
-            from brain_research.application.tracing import get_active_trace_context
-
-            act_ctx = get_active_trace_context()
+        if _active_trace_context_provider is not None:
+            try:
+                act_ctx = _active_trace_context_provider()
+            except Exception:
+                logger.warning("Active trace context lookup failed", exc_info=True)
+                act_ctx = None
             if act_ctx:
                 trace_context.update(act_ctx)
-        except Exception:
-            logger.debug("Suppressed exception in _with_event()", exc_info=True)
     if state.current_hypothesis is not None:
         trace_context["hypothesis_id"] = state.current_hypothesis.hypothesis_id
     if state.hypothesis_card is not None:

@@ -17,6 +17,10 @@ from brain_research.domain.models_research import (
     IntentMapStatus,
     MappingKind,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    bound_errors,
+)
 from brain_research.graph.nodes.common import _allocation_candidate_fields, _with_event
 from brain_research.graph.nodes.common_contract_binding import (
     _bind_candidate_to_current_contract,
@@ -27,10 +31,6 @@ from brain_research.graph.nodes.expression_stage_base import (
 from brain_research.graph.nodes.generation_failure import is_infrastructure_error
 from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
-)
-from brain_research.graph.state import (
-    GraphState,
-    bound_errors,
 )
 
 

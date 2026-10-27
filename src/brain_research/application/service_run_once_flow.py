@@ -27,7 +27,7 @@ from brain_research.domain.models_core import (
     SubmissionStatus,
 )
 from brain_research.domain.models_research import HypothesisStatus, ResearchHypothesis
-from brain_research.graph.state import GraphState, GraphStateModel
+from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.persistence.runtime import (
     RunLeaseManager,
 )

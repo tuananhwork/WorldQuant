@@ -13,15 +13,15 @@ from brain_research.domain.alpha import (
 from brain_research.domain.models import (
     AlphaCandidate,
 )
+from brain_research.domain.run_state import (
+    GraphStateModel,
+    pipeline_mode_for_run,
+)
 from brain_research.graph.nodes.common import (
     _field_intent_map_for_state,
 )
 from brain_research.graph.nodes.persistence_nodes import (
     _route_after_simulation as _route_after_simulation,  # canonical router; re-exported
-)
-from brain_research.graph.state import (
-    GraphStateModel,
-    pipeline_mode_for_run,
 )
 
 

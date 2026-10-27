@@ -188,8 +188,8 @@ def test_cartography_node_injects_saturation_feedback():
     from brain_research.domain.memory import ResearchMemory
     from brain_research.domain.models import DataCartographyContract
     from brain_research.domain.models_research import ResearchHypothesis
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
-    from brain_research.graph.state import GraphStateModel
 
     mock_agent = MagicMock()
     from brain_research.domain.models import DataCartographyConceptMapping

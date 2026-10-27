@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from brain_research.application.decision_service import StrategicDecisionService
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
@@ -15,7 +14,8 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
+from brain_research.graph.decision.service import StrategicDecisionService
 
 
 def test_strategic_decision_service_initialization():

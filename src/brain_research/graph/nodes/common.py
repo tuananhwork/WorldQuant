@@ -18,18 +18,18 @@ from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.domain.models_research import (
     ResearchPacket,
 )
-from brain_research.domain.transformations import (
-    is_noop_simulation_request,
-)
-from brain_research.graph.events import _with_event as _workflow_with_event
-from brain_research.graph.nodes.common_contract_binding import (
-    _bind_candidate_to_current_contract,
-    _graph_lineage_payload,
-)
-from brain_research.graph.state import (
+from brain_research.domain.run_events import _with_event as _workflow_with_event
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
     pipeline_mode_for_run,
+)
+from brain_research.domain.transformations import (
+    is_noop_simulation_request,
+)
+from brain_research.graph.nodes.common_contract_binding import (
+    _bind_candidate_to_current_contract,
+    _graph_lineage_payload,
 )
 
 logger = logging.getLogger(__name__)

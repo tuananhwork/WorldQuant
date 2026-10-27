@@ -16,6 +16,11 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    bound_errors,
+    pipeline_mode_for_run,
+)
 from brain_research.graph.nodes.common import (
     _allocation_candidate_fields,
     _with_event,
@@ -30,11 +35,6 @@ from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
 )
 from brain_research.graph.operation_keys import _run_budget_expired
-from brain_research.graph.state import (
-    GraphState,
-    bound_errors,
-    pipeline_mode_for_run,
-)
 
 
 class _ExpressionGenerationStageContextRecovery(

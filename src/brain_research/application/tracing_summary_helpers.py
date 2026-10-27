@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from brain_research.graph.state import GraphState
+    from brain_research.domain.run_state import GraphState
 
 logger = logging.getLogger(__name__)
 

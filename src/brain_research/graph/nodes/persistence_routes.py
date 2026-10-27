@@ -22,6 +22,10 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
     RunStatus,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.nodes.common import (
     _is_processed_candidate,
 )
@@ -30,10 +34,6 @@ from brain_research.graph.nodes.persistence_memory_stage import (
     _passed_backlog_experiment,
 )
 from brain_research.graph.operation_keys import _run_budget_expired
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-)
 
 logger = logging.getLogger(__name__)
 

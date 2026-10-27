@@ -36,7 +36,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 @pytest.fixture
@@ -202,8 +202,8 @@ def test_generation_prompt_forbids_rank_denominator_protection(
 
 def test_hypothesis_prompt_anti_frankenstein_directive() -> None:
     """Hypothesis node system prompt must not force combining fundamental with analyst revisions."""
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-    from brain_research.graph.state import GraphStateModel
 
     packet = ResearchPacket(
         packet_id="pkt-1",

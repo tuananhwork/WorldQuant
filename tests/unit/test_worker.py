@@ -7,7 +7,7 @@ import pytest
 from brain_research.application.worker import AutonomousWorker
 from brain_research.config import Settings
 from brain_research.domain.models_core import RunStatus
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 class FakeStop:

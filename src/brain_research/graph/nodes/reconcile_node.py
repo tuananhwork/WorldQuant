@@ -9,10 +9,10 @@ from brain_research.domain.models_core import (
     RunStatus,
     SubmissionStatus,
 )
-from brain_research.graph.events import (
+from brain_research.domain.run_events import (
     _with_event,
 )
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
     make_terminal_summary,

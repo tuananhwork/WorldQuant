@@ -7,13 +7,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     pass
-from brain_research.application.decision_service_disposition_handlers import (
-    _ResearchDecisionStageDispositionHandlers,
-)
-from brain_research.application.decision_service_support import (
-    _near_pass_shortcut_blocked,
-    _resolve_status_for_running,
-)
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.routing_policy import (
     evaluation_belongs_to_candidate,
@@ -35,6 +28,17 @@ from brain_research.domain.models import (
     ExperimentType,
     SynthesisReflectionDecision,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    pipeline_mode_for_run,
+)
+from brain_research.graph.decision.disposition_handlers import (
+    _ResearchDecisionStageDispositionHandlers,
+)
+from brain_research.graph.decision.support import (
+    _near_pass_shortcut_blocked,
+    _resolve_status_for_running,
+)
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _candidate_is_noop_for_current_request,
@@ -42,10 +46,6 @@ from brain_research.graph.nodes.common import (
     safe_candidate_id,
 )
 from brain_research.graph.operation_keys import _run_budget_expired
-from brain_research.graph.state import (
-    GraphState,
-    pipeline_mode_for_run,
-)
 
 logger = logging.getLogger(__name__)
 

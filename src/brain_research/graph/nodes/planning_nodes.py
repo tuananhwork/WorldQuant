@@ -39,6 +39,12 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+    pipeline_mode_for_run,
+)
 from brain_research.graph.nodes.common import (
     _target_scope,
     _with_event,
@@ -49,12 +55,6 @@ from brain_research.graph.nodes.hypothesis_nodes import (
     _fallback_packet_claim,
     _scope_hypothesis_to_run,
     _sync_allocation_contract_with_hypothesis,
-)
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-    bound_errors,
-    pipeline_mode_for_run,
 )
 
 

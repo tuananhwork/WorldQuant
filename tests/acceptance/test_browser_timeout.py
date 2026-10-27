@@ -5,11 +5,11 @@ from __future__ import annotations
 from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS
 from brain_research.domain.models_execution import SimulationRequest
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.operation_keys import (
     _simulation_operation_key,
     _simulation_request_hash,
 )
-from brain_research.graph.state import initial_state
 from brain_research.graph.submission_workflow import build_submission_workflow
 
 

@@ -29,8 +29,8 @@ from brain_research.domain.models_research import (
     ResearchPacket,
 )
 from brain_research.domain.research import SourceArtifact
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-from brain_research.graph.state import initial_state
 
 
 class MockLLMClient:

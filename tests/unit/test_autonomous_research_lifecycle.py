@@ -31,8 +31,8 @@ from brain_research.domain.robustness import (
     LocalPortfolioNoveltyHook,
     RobustnessSuite,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import _research_decision
-from brain_research.graph.state import GraphStateModel
 
 
 def test_hypothesis_and_experiment_object_model():

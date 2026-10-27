@@ -8,7 +8,7 @@ from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     ResearchHypothesis,
 )
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 def _make_card(

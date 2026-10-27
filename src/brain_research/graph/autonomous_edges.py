@@ -9,6 +9,10 @@ from langgraph.graph import END, START
 from brain_research.domain.alpha import (
     resolve_active_catalog,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.nodes.persistence_nodes import (
     _route_after_analyze,
     _route_after_evaluation,
@@ -27,10 +31,6 @@ from brain_research.graph.nodes.persistence_routes import (
     _route_after_manager,
     _route_after_persist,
     _route_after_research_decision,
-)
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
 )
 
 

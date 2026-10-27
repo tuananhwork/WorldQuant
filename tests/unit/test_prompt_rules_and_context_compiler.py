@@ -226,8 +226,8 @@ def test_synthesis_reflection_fallback_next_actions_on_empty() -> None:
 
 def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
     from brain_research.domain.models_research import ResearchHypothesis
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.expression_nodes import _expression_agent
-    from brain_research.graph.state import initial_state
 
     # Mock generator returning adapted hypothesis
     class MockGenBatchResult:

@@ -22,9 +22,9 @@ from brain_research.domain.models_execution import EvaluationDecision, Simulatio
 from brain_research.domain.models_research import EvidenceQuality, ResearchPacket
 from brain_research.domain.promotion import AlphaPromotionPolicy, PromotionStage
 from brain_research.domain.research import SourceArtifact
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.decision_promotion import _submit_preflight_full
 from brain_research.graph.nodes.research_nodes import _research_agent
-from brain_research.graph.state import initial_state
 
 
 class _FailingCollector:

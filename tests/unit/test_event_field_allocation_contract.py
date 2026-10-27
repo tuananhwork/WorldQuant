@@ -20,10 +20,10 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.hypothesis_contract_mismatches import (
     _allocation_contract_mismatches,
 )
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def test_allocation_contract_mismatches_ignores_event_fields_present_in_catalog() -> (

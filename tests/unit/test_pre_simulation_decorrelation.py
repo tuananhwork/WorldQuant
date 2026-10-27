@@ -4,8 +4,8 @@ from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.expression_nodes import _dedupe
-from brain_research.graph.state import GraphStateModel
 
 
 def test_dedupe_blocks_candidate_correlated_with_os_alpha():

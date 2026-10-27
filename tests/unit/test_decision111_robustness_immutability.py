@@ -12,11 +12,11 @@ from brain_research.domain.models_execution import (
     SimulationResult,
     SubmissionRequest,
 )
+from brain_research.domain.run_state import GraphState
 from brain_research.graph.nodes.decision_promotion import (
     _browser_submit,
     _robustness_agent,
 )
-from brain_research.graph.state import GraphState
 
 
 def test_robustness_agent_preserves_already_passed_candidate() -> None:

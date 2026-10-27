@@ -144,7 +144,7 @@ def test_optimize_agent_registers_evaluated_candidate_and_experiment():
         EvaluationDecision,
         SimulationResult,
     )
-    from brain_research.graph.state import GraphStateModel
+    from brain_research.domain.run_state import GraphStateModel
 
     initial_candidate = AlphaCandidate(
         candidate_id="cand-base",

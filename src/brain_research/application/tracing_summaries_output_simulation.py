@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from brain_research.graph.state import GraphState
+    from brain_research.domain.run_state import GraphState
 from brain_research.application.tracing_summary_helpers import (
     _enum_value,
     _last_event_payload,

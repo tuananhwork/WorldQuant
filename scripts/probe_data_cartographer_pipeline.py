@@ -38,10 +38,10 @@ from brain_research.domain.alpha import resolve_active_catalog  # noqa: E402
 from brain_research.domain.manager import FactorTheme  # noqa: E402
 from brain_research.domain.models import DataCartographyContract
 from brain_research.domain.models_research import ResearchGoal
+from brain_research.domain.run_state import GraphStateModel, initial_state  # noqa: E402
 from brain_research.graph.nodes.hypothesis_nodes import (  # noqa: E402
     _hypothesis_agent,
 )
-from brain_research.graph.state import GraphStateModel, initial_state  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("probe_pipeline")

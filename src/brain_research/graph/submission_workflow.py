@@ -17,6 +17,10 @@ from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.models_core import (
     ExternalOperationStatus,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.iteration import (
     next_iteration_id,
 )
@@ -24,10 +28,6 @@ from brain_research.graph.nodes.policy_nodes import (
     _load_policy,
 )
 from brain_research.graph.nodes.reconcile_node import _reconcile
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-)
 from brain_research.graph.submission_workflow_nodes import (
     _browser_submit,
     _SubmissionSimulateStage,

@@ -24,12 +24,12 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     TransferabilityStatus,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.simulation_nodes import (
     _browser_simulate as _autonomous_browser_simulate,
 )
 from brain_research.graph.nodes.simulation_nodes import _screening_simulate
-from brain_research.graph.state import GraphStateModel
 from brain_research.graph.submission_workflow import _browser_simulate
 
 

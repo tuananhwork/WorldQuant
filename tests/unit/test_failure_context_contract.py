@@ -9,7 +9,7 @@ from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import FailureContext
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
     initial_state,
     make_failure_context,

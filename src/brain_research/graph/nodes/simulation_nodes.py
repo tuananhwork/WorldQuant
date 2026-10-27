@@ -26,6 +26,12 @@ from brain_research.domain.models_execution import (
     SimulationRequest,
     SimulationResult,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+    make_failure_context,
+)
 from brain_research.graph.nodes.common import (
     _field_intent_map_for_state,
     _with_event,
@@ -43,12 +49,6 @@ from brain_research.graph.operation_keys import (
     _run_budget_expired,
     _simulation_operation_key,
     _simulation_request_hash,
-)
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-    bound_errors,
-    make_failure_context,
 )
 from brain_research.persistence.runtime import (
     EmergencyStopError,

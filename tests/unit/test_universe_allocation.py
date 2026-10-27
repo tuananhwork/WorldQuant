@@ -13,9 +13,9 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchPacket,
 )
+from brain_research.domain.run_state import initial_state
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.research_nodes import _research_agent
-from brain_research.graph.state import initial_state
 
 
 def _make_sample_packet() -> ResearchPacket:

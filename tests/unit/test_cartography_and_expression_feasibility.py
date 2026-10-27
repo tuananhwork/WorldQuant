@@ -33,8 +33,8 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
-from brain_research.graph.state import GraphStateModel
 from brain_research.llm_contracts.cartography.schemas import (
     DataCartographyConceptMapping,
     DataCartographyContract,

@@ -17,7 +17,7 @@ from brain_research.domain.models_research import (
     IntentMapStatus,
     PipelineV2Mode,
 )
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
     pipeline_mode_for_run,
 )

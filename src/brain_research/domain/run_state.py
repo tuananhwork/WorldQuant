@@ -10,7 +10,6 @@ from typing import Any, NotRequired, TypedDict
 
 from pydantic import Field, field_validator
 
-from brain_research.application.pipeline_intent_mapper import normalize_pipeline_mode
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.evaluation import DiagnosticReport
 from brain_research.domain.evaluation_submission import EvaluationPolicy
@@ -52,6 +51,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.pipeline_mode import normalize_pipeline_mode
 from brain_research.domain.portfolio_fit import PortfolioAssessment
 from brain_research.domain.promotion import PromotionDecision
 from brain_research.domain.readiness import CandidateReadinessDecision

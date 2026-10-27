@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.domain.models_core import CandidateStatus
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.graph.nodes.expression_nodes import _dedupe
-from brain_research.graph.state import GraphState, GraphStateModel
 
 
 def test_graph_state_has_adaptive_dedup_fields() -> None:

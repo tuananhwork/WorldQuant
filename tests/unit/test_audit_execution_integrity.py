@@ -12,8 +12,8 @@ from brain_research.application.generation import AlphaGenerator
 from brain_research.application.generation.models import GenerationRequest
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
-from brain_research.graph.state import GraphStateModel
 from brain_research.llm_contracts.cartography.schemas import DataCartographyContract
 from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 

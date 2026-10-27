@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from brain_research.graph.nodes.expression_stage_context_recovery import (
-    _ExpressionGenerationStageContextRecovery,
-)
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
+)
+from brain_research.graph.nodes.expression_stage_context_recovery import (
+    _ExpressionGenerationStageContextRecovery,
 )
 
 

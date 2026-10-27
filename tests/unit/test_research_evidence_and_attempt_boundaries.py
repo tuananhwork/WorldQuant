@@ -119,10 +119,10 @@ def test_low_sharpe_diagnostic_does_not_identify_a_causal_component() -> None:
 
 
 def test_remap_does_not_quarantine_valid_fields_from_model_assertion() -> None:
-    from brain_research.application.decision_service import StrategicDecisionService
     from brain_research.domain.models import AlphaCandidate
     from brain_research.domain.models_research import ResearchHypothesis
-    from brain_research.graph.state import GraphStateModel
+    from brain_research.domain.run_state import GraphStateModel
+    from brain_research.graph.decision.service import StrategicDecisionService
     from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
     agent = MagicMock()
@@ -153,10 +153,10 @@ def test_remap_does_not_quarantine_valid_fields_from_model_assertion() -> None:
 
 
 def test_new_hypothesis_clears_previous_packet_and_attempt_telemetry() -> None:
-    from brain_research.application.decision_service import StrategicDecisionService
     from brain_research.domain.models import AlphaCandidate
     from brain_research.domain.models_research import ResearchHypothesis
-    from brain_research.graph.state import GraphStateModel
+    from brain_research.domain.run_state import GraphStateModel
+    from brain_research.graph.decision.service import StrategicDecisionService
     from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
     agent = MagicMock()
@@ -210,13 +210,13 @@ def test_cartography_correction_cannot_drop_a_measurement_dependency() -> None:
 
 
 def test_motif_circuit_breaker_clears_prior_attempt_at_public_seam() -> None:
-    from brain_research.application.decision_service import StrategicDecisionService
-    from brain_research.application.decision_service_support import (
-        compute_motif_signature,
-    )
     from brain_research.domain.models import AlphaCandidate
     from brain_research.domain.models_research import ResearchHypothesis
-    from brain_research.graph.state import GraphStateModel
+    from brain_research.domain.run_state import GraphStateModel
+    from brain_research.graph.decision.service import StrategicDecisionService
+    from brain_research.graph.decision.support import (
+        compute_motif_signature,
+    )
 
     candidate = AlphaCandidate(
         candidate_id="old", expression="rank(close)", fingerprint="old"
@@ -241,14 +241,14 @@ def test_motif_circuit_breaker_clears_prior_attempt_at_public_seam() -> None:
 def test_concentration_does_not_quarantine_catalog_valid_field_without_measurements() -> (
     None
 ):
-    from brain_research.application.decision_service import StrategicDecisionService
     from brain_research.domain.evaluation import DiagnosticReport
     from brain_research.domain.models import AlphaCandidate
     from brain_research.domain.models_execution import (
         EvaluationDecision,
         SimulationResult,
     )
-    from brain_research.graph.state import GraphStateModel
+    from brain_research.domain.run_state import GraphStateModel
+    from brain_research.graph.decision.service import StrategicDecisionService
 
     candidate = AlphaCandidate(
         candidate_id="conc", expression="rank(close)", fingerprint="conc"

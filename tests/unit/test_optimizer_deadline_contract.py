@@ -19,9 +19,9 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.run_state import GraphState, initial_state
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.nodes.persistence_nodes import _route_after_optimize
-from brain_research.graph.state import GraphState, initial_state
 
 
 def _candidate() -> AlphaCandidate:

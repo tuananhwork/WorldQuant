@@ -18,6 +18,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.common import _with_event
 from brain_research.graph.nodes.common_contract_binding import (
     _bind_candidate_to_current_contract,
@@ -27,7 +28,6 @@ from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.hypothesis_contract_mismatches import (
     _allocation_contract_mismatches,
 )
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def _lineage_state() -> GraphStateModel:

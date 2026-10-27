@@ -28,7 +28,12 @@ FORBIDDEN_IMPORTS: dict[str, set[str]] = {
     },
     "persistence": {"adapters", "graph", "agents", "api_routes"},
     "adapters": {"graph", "agents", "api_routes"},
-    "application": {"api_routes"},
+    "application": {"graph", "api_routes"},
+}
+
+# Composition root: builds and runs the compiled research graph.
+ALLOWED_EXCEPTIONS: dict[str, set[str]] = {
+    "application/service_run_once.py": {"graph"},
 }
 
 
@@ -52,6 +57,10 @@ def test_layer_does_not_import_higher_layers(layer: str) -> None:
     violations = [
         f"{path.relative_to(ROOT)} -> {sorted(bad)}"
         for path in (ROOT / layer).rglob("*.py")
-        if (bad := _imported_layers(path) & FORBIDDEN_IMPORTS[layer])
+        if (
+            bad := _imported_layers(path)
+            & FORBIDDEN_IMPORTS[layer]
+            - ALLOWED_EXCEPTIONS.get(path.relative_to(ROOT).as_posix(), set())
+        )
     ]
     assert not violations, "\n".join(violations)

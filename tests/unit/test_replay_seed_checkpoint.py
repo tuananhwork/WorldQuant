@@ -1,4 +1,4 @@
-from brain_research.graph.state import GraphStateModel, initial_state
+from brain_research.domain.run_state import GraphStateModel, initial_state
 
 
 def test_checkpoint_preserves_replay_seed_and_audit():

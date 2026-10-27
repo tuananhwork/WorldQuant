@@ -10,10 +10,10 @@ from brain_research.domain.models_core import (
     PolicySnapshot,
 )
 from brain_research.domain.models_execution import SimulationResult
-from brain_research.graph.events import _with_event
+from brain_research.domain.run_events import _with_event
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.operation_keys import _simulation_operation_key
-from brain_research.graph.state import GraphStateModel
 
 
 def test_repeated_same_node_events_have_unique_ids_and_chain():

@@ -26,6 +26,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.evaluation_nodes import _analyze
 from brain_research.graph.nodes.expression_nodes import (
@@ -36,7 +37,6 @@ from brain_research.graph.nodes.expression_nodes import (
 from brain_research.graph.nodes.simulation_nodes_support import (
     _simulation_semantic_errors,
 )
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def test_strict_ast_preflight_validator_rejects_invalid_syntax_and_arity():

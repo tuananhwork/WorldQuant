@@ -9,15 +9,6 @@ from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
 if TYPE_CHECKING:
     pass
-from brain_research.application.decision_service_rollback_and_queue import (
-    _ResearchDecisionStageRollbackAndQueue,
-)
-from brain_research.application.decision_service_support import (
-    _is_valid_promote_target,
-    _promote_experiment,
-    _resolve_status_for_running,
-    compute_motif_signature,
-)
 from brain_research.application.routing_policy import (
     evaluation_belongs_to_candidate,
 )
@@ -38,16 +29,25 @@ from brain_research.domain.models import (
     StrategicDecisionType,
 )
 from brain_research.domain.models_core import RunStatus
+from brain_research.domain.run_state import (
+    GraphState,
+    bound_errors,
+    make_terminal_summary,
+)
+from brain_research.graph.decision.rollback_and_queue import (
+    _ResearchDecisionStageRollbackAndQueue,
+)
+from brain_research.graph.decision.support import (
+    _is_valid_promote_target,
+    _promote_experiment,
+    _resolve_status_for_running,
+    compute_motif_signature,
+)
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _with_event,
 )
 from brain_research.graph.operation_keys import _run_budget_expired
-from brain_research.graph.state import (
-    GraphState,
-    bound_errors,
-    make_terminal_summary,
-)
 
 logger = logging.getLogger(__name__)
 

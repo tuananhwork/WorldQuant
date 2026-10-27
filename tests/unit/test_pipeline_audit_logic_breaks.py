@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from brain_research.application.cartography_context import cartography_context_identity
-from brain_research.application.decision_service import StrategicDecisionService
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -30,6 +29,8 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel, initial_state
+from brain_research.graph.decision.service import StrategicDecisionService
 from brain_research.graph.nodes.decision_promotion import (
     _optimize_agent,
     _submit_preflight_full,
@@ -44,7 +45,6 @@ from brain_research.graph.nodes.persistence_routes import (
     _route_after_persist,
     _route_after_research_decision,
 )
-from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 
@@ -1345,15 +1345,15 @@ def test_trace4_finding_budget_expired_skips_modeler_refinement():
     from datetime import datetime, timedelta, timezone
     from unittest.mock import MagicMock
 
-    from brain_research.application.decision_service import (
-        _inner_research_decision_impl,
-    )
     from brain_research.domain.models import (
         AlphaCandidate,
         CandidateEvaluation,
         CandidateSimulation,
     )
     from brain_research.domain.models_core import PolicySnapshot, RunLimits
+    from brain_research.graph.decision.service import (
+        _inner_research_decision_impl,
+    )
     from brain_research.llm_contracts.strategist.schemas import (
         StrategicDecisionType,
         SynthesisReflectionDecision,
@@ -1405,7 +1405,7 @@ def test_trace4_finding_budget_expired_skips_modeler_refinement():
     with pytest.MonkeyPatch.context() as mp:
         for module in ("disposition_handlers", "target_resolution"):
             mp.setattr(
-                f"brain_research.application.decision_service_{module}._run_budget_expired",
+                f"brain_research.graph.decision.{module}._run_budget_expired",
                 lambda s: budget_calls.pop(0) if budget_calls else True,
             )
         _inner_research_decision_impl(dict(state), alpha_agent=agent)
@@ -1491,8 +1491,8 @@ def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_h
         ResearchHypothesisBatch,
     )
     from brain_research.domain.models_research import Horizon, HorizonUnit
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-    from brain_research.graph.state import initial_state
 
     class MockBatchClient:
         def __init__(self, batch: ResearchHypothesisBatch):
@@ -1612,8 +1612,8 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
         Horizon,
         HorizonUnit,
     )
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-    from brain_research.graph.state import initial_state
     from tests.unit.test_hypothesis_queue import _make_dummy_packet
 
     packet = _make_dummy_packet().model_copy(
@@ -1674,9 +1674,9 @@ def test_trace7_finding_persist_memory_recovers_or_completes_on_generation_faile
     """_persist_memory must recover to RUNNING if queue has items, or transition to COMPLETED_WITHOUT_SUBMISSION on GENERATION_FAILED."""
     from brain_research.domain.models_core import RunStatus
     from brain_research.domain.models_research import ResearchHypothesis
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.persistence_nodes import _persist_memory
     from brain_research.graph.nodes.persistence_routes import _route_after_persist
-    from brain_research.graph.state import GraphStateModel
 
     packet = _make_packet("pkt-t7")
     queued_hyp = ResearchHypothesis(
@@ -1750,8 +1750,8 @@ def test_trace8_finding_optimize_node_preserves_improved_candidate_on_deadline_e
         CandidateSimulation,
     )
     from brain_research.domain.models_core import PolicySnapshot, RunLimits, RunStatus
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.decision_promotion import _optimize_agent
-    from brain_research.graph.state import initial_state
 
     started_at = datetime.now(timezone.utc) - timedelta(seconds=120)
     state = initial_state(
@@ -1855,8 +1855,8 @@ def test_trace10_finding_expression_agent_clears_candidate_on_llm_failure():
 
     from brain_research.domain.models import AlphaCandidate
     from brain_research.domain.models_core import CandidateStatus, RunStatus
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.expression_nodes import _expression_agent
-    from brain_research.graph.state import initial_state
 
     old_cand = AlphaCandidate(
         candidate_id="cand-stale-dup",
@@ -1921,8 +1921,8 @@ def test_trace10_finding_static_validate_sets_running_status_on_valid_candidate(
     """_static_validate must ensure status=RUNNING and clear transient errors when validation passes."""
     from brain_research.domain.models import AlphaCandidate
     from brain_research.domain.models_core import CandidateStatus, RunStatus
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.expression_nodes import _static_validate
-    from brain_research.graph.state import initial_state
 
     valid_cand = AlphaCandidate(
         candidate_id="cand-val-test",
@@ -2109,8 +2109,8 @@ def test_trace24_finding_optimize_agent_handles_engine_exception_without_crashin
         RunLimits,
         RunStatus,
     )
+    from brain_research.domain.run_state import initial_state
     from brain_research.graph.nodes.decision_promotion import _optimize_agent
-    from brain_research.graph.state import initial_state
 
     state = initial_state(
         run_id="run-opt-exc-test",
@@ -2300,13 +2300,13 @@ def test_trace32_finding_hypothesis_queue_fallback_synchronizes_experiment_plan_
         ResearchHypothesis,
         ResearchPacket,
     )
+    from brain_research.domain.run_state import GraphStateModel, initial_state
     from brain_research.graph.nodes.hypothesis_contract_mismatches import (
         _allocation_contract_mismatches,
     )
     from brain_research.graph.nodes.hypothesis_nodes import (
         _handle_hypothesis_queue_fallback,
     )
-    from brain_research.graph.state import GraphStateModel, initial_state
 
     catalog = default_catalog()
     hyp1 = ResearchHypothesis(

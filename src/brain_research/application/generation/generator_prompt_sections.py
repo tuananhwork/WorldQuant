@@ -28,10 +28,10 @@ from brain_research.application.generation.models import (
     GenerationScopeUnsupportedError,
 )
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
-from brain_research.application.pipeline_intent_mapper import normalize_pipeline_mode
 from brain_research.domain.expression_limits import SPARSE_COVERAGE_THRESHOLD
 from brain_research.domain.field_roles import GROUP_FIELDS_WITH_CURRENCY
 from brain_research.domain.models_research import CanonicalHypothesisCard
+from brain_research.domain.pipeline_mode import normalize_pipeline_mode
 
 logger = logging.getLogger(__name__)
 

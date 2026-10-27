@@ -7,9 +7,8 @@ import json
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import AuditEvent
 from brain_research.domain.models_research import ResearchFinding, ResearchHypothesis
-from brain_research.graph.events import _with_event
-from brain_research.graph.nodes.research_nodes import _research_manager
-from brain_research.graph.state import (
+from brain_research.domain.run_events import _with_event
+from brain_research.domain.run_state import (
     MAX_PAYLOAD_LIST_ITEMS,
     MAX_PAYLOAD_STR_LEN,
     MAX_STATE_AUDIT_EVENTS,
@@ -22,6 +21,7 @@ from brain_research.graph.state import (
     bound_list,
     bound_payload,
 )
+from brain_research.graph.nodes.research_nodes import _research_manager
 
 
 def test_bound_list_utility():

@@ -33,7 +33,7 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
 )

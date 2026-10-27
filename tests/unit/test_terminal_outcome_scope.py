@@ -3,7 +3,7 @@
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.state import GraphStateModel, make_terminal_summary
+from brain_research.domain.run_state import GraphStateModel, make_terminal_summary
 
 
 def _experiment(hypothesis_id: str = "old") -> CandidateExperiment:

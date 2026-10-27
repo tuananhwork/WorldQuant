@@ -6,7 +6,7 @@ from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import AuditEvent, RunStatus
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 def test_run_loop_continues_when_submission_blocked_by_policy_disabled(
@@ -125,7 +125,7 @@ def test_run_loop_breaks_on_other_blocked_reasons(tmp_path, monkeypatch):
 def test_iteration_simulation_budget_defaults_to_500():
     """Verify that the default simulation/experiment budget per iteration is 500."""
     from brain_research.domain.manager import ResearchBudget
-    from brain_research.graph.state import initial_state
+    from brain_research.domain.run_state import initial_state
 
     budget = ResearchBudget()
     assert budget.max_total_experiments == 500

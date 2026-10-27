@@ -9,8 +9,8 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import RunStatus
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
+from brain_research.domain.run_state import GraphState
 from brain_research.graph.nodes.expression_nodes import _expression_agent
-from brain_research.graph.state import GraphState
 
 
 def test_expression_agent_does_not_inject_rank_variant() -> None:

@@ -22,7 +22,7 @@ from brain_research.domain.models_research import (
     ResearchPacket,
     TransferabilityStatus,
 )
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
     make_terminal_summary,
     pipeline_mode_for_run,

@@ -39,12 +39,12 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.expression_nodes import (
     _expression_agent,
     _static_validate,
 )
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
-from brain_research.graph.state import GraphStateModel
 
 
 @pytest.fixture

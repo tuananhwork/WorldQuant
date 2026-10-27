@@ -11,12 +11,12 @@ from brain_research.domain.models_execution import (
     SimulationRequest,
     SimulationResult,
 )
-from brain_research.graph.nodes.persistence_nodes import (
-    _route_after_simulation as _route_after_simulation,  # canonical router; re-exported
-)
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
+)
+from brain_research.graph.nodes.persistence_nodes import (
+    _route_after_simulation as _route_after_simulation,  # canonical router; re-exported
 )
 
 if TYPE_CHECKING:

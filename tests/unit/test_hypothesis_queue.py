@@ -23,8 +23,8 @@ from brain_research.domain.models_research import (
     ResearchPacket,
 )
 from brain_research.domain.research import SourceArtifact
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def _make_dummy_packet() -> ResearchPacket:
@@ -254,8 +254,8 @@ def test_candidate_queue_resumes_on_simulation_failure() -> None:
         CandidateStatus,
         ExternalOperationStatus,
     )
+    from brain_research.domain.run_state import GraphStateModel, initial_state
     from brain_research.graph.nodes.persistence_nodes import _persist_memory
-    from brain_research.graph.state import GraphStateModel, initial_state
 
     cand1 = AlphaCandidate(
         candidate_id="cand-fail-1",

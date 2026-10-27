@@ -26,11 +26,11 @@ from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,
 )
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.decision_promotion import (
     _make_submit_preflight_node,
     _optimize_agent,
 )
-from brain_research.graph.state import GraphStateModel, initial_state
 
 # --------------------------------------------------------------------------- loop
 

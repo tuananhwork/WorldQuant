@@ -22,10 +22,7 @@ from brain_research.application.pipeline_feasibility_check import (
     ExpressionGateResult,
     semantic_signature,
 )
-from brain_research.application.pipeline_intent_mapper import (
-    FieldIntentMapper,
-    normalize_pipeline_mode,
-)
+from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.pipeline_intent_phases import _norm, _tokens
 from brain_research.domain.models_core import StrictModel
 from brain_research.domain.models_research import (
@@ -36,6 +33,7 @@ from brain_research.domain.models_research import (
     ResearchPacket,
     TransferabilityStatus,
 )
+from brain_research.domain.pipeline_mode import normalize_pipeline_mode
 
 logger = logging.getLogger(__name__)
 

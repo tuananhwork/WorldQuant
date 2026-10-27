@@ -11,15 +11,15 @@ from brain_research.application.contracts import (
 )
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
-from brain_research.graph.nodes.common import _with_event, logger
-from brain_research.graph.nodes.common_contract_binding import (
-    _bind_candidate_to_current_contract,
-)
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
     bound_errors,
     make_terminal_summary,
+)
+from brain_research.graph.nodes.common import _with_event, logger
+from brain_research.graph.nodes.common_contract_binding import (
+    _bind_candidate_to_current_contract,
 )
 
 

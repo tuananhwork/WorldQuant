@@ -13,12 +13,12 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.domain.run_state import initial_state
 from brain_research.domain.transformations import (
     classify_component_role,
     decompose_signal_components,
 )
 from brain_research.graph.nodes.evaluation_nodes import _analyze
-from brain_research.graph.state import initial_state
 
 
 def test_decompose_signal_components_basic_and_nested() -> None:

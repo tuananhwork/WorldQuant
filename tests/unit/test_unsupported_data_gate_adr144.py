@@ -22,8 +22,8 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.planning_nodes import _planner_agent
-from brain_research.graph.state import GraphStateModel
 
 
 @pytest.fixture

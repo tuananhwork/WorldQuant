@@ -8,10 +8,10 @@ from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus, ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.run_state import GraphState, initial_state
 from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.nodes.expression_nodes import _static_validate
-from brain_research.graph.state import GraphState, initial_state
 
 GOOD_EXPR = "group_neutralize(ts_decay_linear(rank(close), 10), industry)"
 GOOD_METRICS = {"sharpe": 2.0, "fitness": 1.6, "turnover": 0.10, "margin": 0.004}

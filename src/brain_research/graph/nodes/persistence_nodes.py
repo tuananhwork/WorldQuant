@@ -14,6 +14,10 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
     RunStatus,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.nodes.common import (
     PersistCallback,
 )
@@ -22,10 +26,6 @@ from brain_research.graph.nodes.persistence_memory_stage import (
 )
 from brain_research.graph.nodes.persistence_routes import (
     _TERMINAL_RUN_STATUSES,
-)
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
 )
 
 logger = logging.getLogger(__name__)

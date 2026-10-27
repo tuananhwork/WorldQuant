@@ -7,11 +7,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     pass
-from brain_research.application.decision_service_base import _ResearchDecisionStageBase
-from brain_research.application.decision_service_support import (
-    _resolve_status_for_running,
-    compute_adaptive_rollback_ceiling,
-)
 from brain_research.domain.alpha import (
     ExpressionCompiler,
     default_catalog,
@@ -30,12 +25,17 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.domain.run_state import (
+    GraphState,
+)
+from brain_research.graph.decision.base import _ResearchDecisionStageBase
+from brain_research.graph.decision.support import (
+    _resolve_status_for_running,
+    compute_adaptive_rollback_ceiling,
+)
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _with_event,
-)
-from brain_research.graph.state import (
-    GraphState,
 )
 
 logger = logging.getLogger(__name__)

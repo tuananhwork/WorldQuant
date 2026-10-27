@@ -18,8 +18,8 @@ from brain_research.domain.readiness import (
     CandidateReadiness,
     CandidateReadinessDecision,
 )
+from brain_research.domain.run_state import GraphStateModel, initial_state
 from brain_research.graph.nodes.decision_promotion import _make_submit_preflight_node
-from brain_research.graph.state import GraphStateModel, initial_state
 
 
 def test_submit_preflight_persists_promoted_alpha_to_store_when_autonomous_disabled() -> (

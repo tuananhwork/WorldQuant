@@ -34,6 +34,10 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.nodes.common import (
     _target_scope,
     _with_event,
@@ -71,10 +75,6 @@ from brain_research.graph.nodes.hypothesis_nodes_continuation import (
 from brain_research.graph.nodes.hypothesis_nodes_support import (
     _enforce_hypothesis_intent_feasibility,
     _ensure_horizon_change_reason,
-)
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
 )
 from brain_research.llm_contracts.hypothesis import (
     HypothesisBatchTask,

@@ -17,8 +17,8 @@ from brain_research.domain.robustness_analysis import (
     RobustnessStatus,
     RobustnessTestType,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_promotion import _robustness_agent
-from brain_research.graph.state import GraphStateModel
 
 
 def test_robustness_agent_inherits_optimized_simulation_settings_and_enforces_zero_decay() -> (

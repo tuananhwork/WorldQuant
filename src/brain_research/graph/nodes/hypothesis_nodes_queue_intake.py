@@ -19,6 +19,10 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchHypothesis,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    pipeline_mode_for_run,
+)
 from brain_research.graph.nodes.common import (
     _target_scope,
     _with_event,
@@ -39,10 +43,6 @@ from brain_research.graph.nodes.hypothesis_formulation import (
 from brain_research.graph.nodes.hypothesis_nodes_base import _HypothesisStageBase
 from brain_research.graph.nodes.hypothesis_nodes_support import (
     _enforce_hypothesis_intent_feasibility,
-)
-from brain_research.graph.state import (
-    GraphState,
-    pipeline_mode_for_run,
 )
 
 

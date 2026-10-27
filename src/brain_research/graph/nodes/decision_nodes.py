@@ -27,6 +27,7 @@ from brain_research.domain.alpha_diagnostics import (
     _extract_failed_checks_and_cues,
     normalize_failure_check_key,
 )
+from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.graph.nodes.common import typed_node
 from brain_research.graph.nodes.decision_promotion import (
     _browser_submit,
@@ -36,11 +37,10 @@ from brain_research.graph.nodes.decision_promotion import (
     _submit_preflight_full,
 )
 from brain_research.graph.nodes.evaluation_nodes import _analyze
-from brain_research.graph.state import GraphState, GraphStateModel
 
 
 def compute_motif_signature(expression: str) -> str:
-    from brain_research.application.decision_service_support import (
+    from brain_research.graph.decision.support import (
         compute_motif_signature as _fn,
     )
 
@@ -48,7 +48,7 @@ def compute_motif_signature(expression: str) -> str:
 
 
 def compute_refinement_depth(lineage: list[str]) -> int:
-    from brain_research.application.decision_service import (
+    from brain_research.graph.decision.service import (
         compute_refinement_depth as _fn,
     )
 
@@ -56,7 +56,7 @@ def compute_refinement_depth(lineage: list[str]) -> int:
 
 
 def compute_adaptive_rollback_ceiling(peak_exp: Any, settings: Any = None) -> int:
-    from brain_research.application.decision_service_support import (
+    from brain_research.graph.decision.support import (
         compute_adaptive_rollback_ceiling as _fn,
     )
 
@@ -68,7 +68,7 @@ def _inner_research_decision_impl(
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
-    from brain_research.application.decision_service import (
+    from brain_research.graph.decision.service import (
         _inner_research_decision_impl as _fn,
     )
 
@@ -80,7 +80,7 @@ def _research_decision_impl(
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
-    from brain_research.application.decision_service import (
+    from brain_research.graph.decision.service import (
         _research_decision_impl as _fn,
     )
 
@@ -92,7 +92,7 @@ def _research_decision(
     alpha_agent: AlphaAgent | None = None,
     planner: ExperimentPlanner | None = None,
 ) -> GraphState:
-    from brain_research.application.decision_service import _research_decision as _fn
+    from brain_research.graph.decision.service import _research_decision as _fn
 
     return _fn(state, alpha_agent=alpha_agent, planner=planner)
 
@@ -110,7 +110,7 @@ def _decision_agent(
       - current.evaluation: CandidateEvaluation (Chứa Rejection Reasons và Scorecard)
       - current.experiments: Sequence[CandidateExperiment] (Lịch sử mô phỏng)
     [DEEP DELEGATE]:
-      - brain_research.application.decision_service.StrategicDecisionService
+      - brain_research.graph.decision.service.StrategicDecisionService
     [INVARIANTS]:
       - [GUARD:PROMOTE_PRIORITY] Candidate đạt chuẩn (Sharpe >= 1.25, Fitness >= 1.00) bắt buộc PROMOTE.
       - [GUARD:PURITY] Node adapter tuyệt đối không chứa logic tính toán PnL hay crossover heuristic.
@@ -118,7 +118,7 @@ def _decision_agent(
     [EVENTS]:
       - DECISION_MADE, CANDIDATE_REJECTED, FIELD_QUARANTINED, BUDGET_EXCEEDED
     """
-    from brain_research.application.decision_service import StrategicDecisionService
+    from brain_research.graph.decision.service import StrategicDecisionService
 
     service = StrategicDecisionService(alpha_agent=alpha_agent, planner=planner)
 

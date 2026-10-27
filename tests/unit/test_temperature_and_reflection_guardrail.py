@@ -16,7 +16,7 @@ from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models import CandidateExperiment, ExperimentType
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 def test_config_temperature_bounds() -> None:

@@ -8,7 +8,7 @@ from typing import Any
 from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
     make_failure_context,
 )

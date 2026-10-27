@@ -12,8 +12,8 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
     RunStatus,
 )
+from brain_research.domain.run_state import GraphStateModel, bound_errors
 from brain_research.graph.nodes.common import _with_event
-from brain_research.graph.state import GraphStateModel, bound_errors
 
 _TERMINAL_CANDIDATE_STATUSES = {
     CandidateStatus.REJECTED_PREFLIGHT,

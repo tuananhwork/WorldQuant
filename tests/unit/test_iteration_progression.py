@@ -26,12 +26,12 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.decision_nodes import _inner_research_decision_impl
 from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 from brain_research.graph.operation_keys import _simulation_operation_key
-from brain_research.graph.state import GraphStateModel
 
 
 class MockModelerClient:

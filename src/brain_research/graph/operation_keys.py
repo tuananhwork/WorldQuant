@@ -13,7 +13,7 @@ from brain_research.domain.models_core import (
 from brain_research.domain.models_execution import (
     SimulationRequest,
 )
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
 )
 

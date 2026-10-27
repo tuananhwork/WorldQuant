@@ -25,6 +25,10 @@ from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.application.generation import (
     AlphaGenerator,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.nodes.common import (
     DuplicateCheck,
     PersistCallback,
@@ -33,10 +37,6 @@ from brain_research.graph.nodes.common import (
 from brain_research.graph.nodes.dedupe_service import CandidateDeduper
 from brain_research.graph.nodes.expression_stage import ExpressionGenerationStage
 from brain_research.graph.nodes.static_validation import StaticCandidateValidator
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-)
 
 # Denominator stabilization mutations removed for LLM formula sovereignty
 

@@ -26,6 +26,10 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchHypothesis,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    bound_errors,
+)
 from brain_research.graph.nodes.common import (
     _target_scope,
     _with_event,
@@ -42,10 +46,6 @@ from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
     _scope_hypothesis_to_run,
     _sync_allocation_contract_with_hypothesis,
-)
-from brain_research.graph.state import (
-    GraphState,
-    bound_errors,
 )
 
 

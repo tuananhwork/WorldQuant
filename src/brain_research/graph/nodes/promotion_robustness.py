@@ -23,16 +23,16 @@ from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunSt
 from brain_research.domain.models_execution import EvaluationDecision, SimulationRequest
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.robustness_analysis import RobustnessTestType
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.domain.unit_validation import expression_validation_errors
 from brain_research.graph.nodes.common import (
     _with_event,
     logger,
 )
 from brain_research.graph.operation_keys import _simulation_operation_key
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-)
 
 
 def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:

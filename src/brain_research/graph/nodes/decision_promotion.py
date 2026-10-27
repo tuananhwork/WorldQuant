@@ -31,6 +31,10 @@ from brain_research.domain.readiness import (
     CandidateReadinessDecision,
     CandidateReadinessService,
 )
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+)
 from brain_research.graph.nodes.common import (
     _with_event,
     logger,
@@ -45,10 +49,6 @@ from brain_research.graph.nodes.promotion_submit import (
     _BrowserSubmitStage,
 )
 from brain_research.graph.operation_keys import _submission_operation_key
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-)
 from brain_research.graph.submission_workflow_nodes import (
     _harvest_memory_payload,
     _preflight_blocked,

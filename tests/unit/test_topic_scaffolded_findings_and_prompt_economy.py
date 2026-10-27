@@ -36,8 +36,8 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchHypothesis,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-from brain_research.graph.state import GraphStateModel
 from tests.unit.test_pure_llm_research_packet_preservation import (
     _sample_pure_llm_packet,
 )

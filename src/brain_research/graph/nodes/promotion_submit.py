@@ -25,14 +25,14 @@ from brain_research.domain.models_core import (
     utc_now,
 )
 from brain_research.domain.models_execution import ExternalOperation
-from brain_research.graph.nodes.common import (
-    _with_event,
-    logger,
-)
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
     make_failure_context,
+)
+from brain_research.graph.nodes.common import (
+    _with_event,
+    logger,
 )
 from brain_research.persistence.runtime import (
     EmergencyStopError,

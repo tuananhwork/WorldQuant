@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import cast
 from unittest.mock import MagicMock
 
-from brain_research.application.decision_service import StrategicDecisionService
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -22,7 +21,8 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
 )
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.state import GraphState, GraphStateModel
+from brain_research.domain.run_state import GraphState, GraphStateModel
+from brain_research.graph.decision.service import StrategicDecisionService
 from brain_research.llm_contracts.generation.prompts import GENERATION_SYSTEM_PROMPT
 from brain_research.llm_contracts.refinement.prompts import (
     REFINEMENT_SYSTEM_PROMPT,

@@ -22,7 +22,7 @@ from brain_research.domain.alpha_diagnostics import (
 )
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import RunStatus
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
 )
 

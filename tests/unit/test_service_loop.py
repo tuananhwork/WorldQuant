@@ -10,7 +10,7 @@ from sqlalchemy import text
 from brain_research.application.service import AutonomousRunService
 from brain_research.config import Settings
 from brain_research.domain.models_core import RunStatus
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 pytestmark = pytest.mark.slow
 

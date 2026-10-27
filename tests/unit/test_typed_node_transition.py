@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from brain_research.domain.run_state import GraphState, GraphStateModel
 from brain_research.graph.nodes.common import typed_node
-from brain_research.graph.state import GraphState, GraphStateModel
 
 
 def test_typed_node_handles_dict_updates():

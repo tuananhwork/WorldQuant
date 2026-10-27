@@ -20,8 +20,8 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_nodes import _research_decision
-from brain_research.graph.state import GraphStateModel
 
 
 def test_research_decision_preserves_refined_candidates_when_routing_to_optimizer():

@@ -12,11 +12,11 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import SimulationResult
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.simulation_nodes import (
     _browser_simulate,
     _screening_simulate,
 )
-from brain_research.graph.state import GraphStateModel
 from brain_research.persistence.runtime import RunPausedError
 
 

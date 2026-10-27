@@ -14,13 +14,13 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
-from brain_research.graph.nodes.evaluation_nodes import _analyze
-from brain_research.graph.nodes.expression_nodes import _expression_agent
-from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
-from brain_research.graph.state import (
+from brain_research.domain.run_state import (
     GraphStateModel,
     initial_state,
 )
+from brain_research.graph.nodes.evaluation_nodes import _analyze
+from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 
 
 def test_graph_state_model_serialization_deserialization_with_excluded_field_names() -> (

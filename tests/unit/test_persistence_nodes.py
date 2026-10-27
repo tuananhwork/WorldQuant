@@ -6,9 +6,9 @@ from langgraph.graph import END
 
 from brain_research.domain.models import AlphaCandidate, ExperimentDecision
 from brain_research.domain.models_core import RunStatus
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.persistence_nodes import _route_after_simulation
 from brain_research.graph.nodes.persistence_routes import _route_after_persist
-from brain_research.graph.state import GraphStateModel
 
 
 def _dummy_candidate(

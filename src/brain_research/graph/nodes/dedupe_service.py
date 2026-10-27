@@ -30,13 +30,13 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.models_core import AuditEvent, CandidateStatus
 from brain_research.domain.models_research import PipelineV2Mode
+from brain_research.domain.run_state import GraphStateModel, pipeline_mode_for_run
 from brain_research.graph.nodes.common import (
     DuplicateCheck,
     PersistCallback,
     _with_event,
     logger,
 )
-from brain_research.graph.state import GraphStateModel, pipeline_mode_for_run
 from brain_research.persistence.simulation_cache import compute_settings_hash
 
 # Sampling temperature raised after consecutive duplicate batches.

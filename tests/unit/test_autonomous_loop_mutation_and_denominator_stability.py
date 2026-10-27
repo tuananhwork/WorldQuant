@@ -16,6 +16,7 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.domain.transformations import (
     find_unconstrained_denominators,
     stabilize_unstable_denominators,
@@ -24,7 +25,6 @@ from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.nodes.hypothesis_contract_mismatches import (
     _allocation_contract_mismatches,
 )
-from brain_research.graph.state import GraphStateModel
 
 
 def test_stabilize_unstable_denominators_wraps_raw_denominator():

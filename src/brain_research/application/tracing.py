@@ -25,9 +25,10 @@ from brain_research.application.tracing_summaries_input import (
 )
 from brain_research.application.tracing_summary_helpers import _safe_dict, _safe_get
 from brain_research.config import Settings, load_settings
+from brain_research.domain.run_events import register_active_trace_context_provider
 
 if TYPE_CHECKING:
-    from brain_research.graph.state import GraphState
+    from brain_research.domain.run_state import GraphState
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,9 @@ def get_active_trace_context() -> dict[str, str] | None:
     if act is None:
         return None
     return trace_context_for_state(act)
+
+
+register_active_trace_context_provider(get_active_trace_context)
 
 
 @contextmanager
@@ -177,7 +181,7 @@ def traced_graph_route(
     """Trace a LangGraph conditional-edge decision with bounded lineage data."""
 
     global GraphState
-    from brain_research.graph.state import GraphState
+    from brain_research.domain.run_state import GraphState
 
     def wrapped(state: GraphState, *args: Any, **kwargs: Any) -> str:
         events = _safe_get(state, "audit_events", []) or []
@@ -239,7 +243,10 @@ def _refresh_terminal_summary(
     if not (isinstance(result, dict) and result.get("terminal_summary")):
         return
     try:
-        from brain_research.graph.state import GraphStateModel, make_terminal_summary
+        from brain_research.domain.run_state import (
+            GraphStateModel,
+            make_terminal_summary,
+        )
 
         summary = _safe_dict(result, "terminal_summary")
         result["terminal_summary"] = make_terminal_summary(

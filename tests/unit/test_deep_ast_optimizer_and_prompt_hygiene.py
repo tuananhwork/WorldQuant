@@ -233,8 +233,8 @@ def test_modeler_refinement_prompt_quantitative_diagnostic_packet():
 
 def test_decision_promotion_inverted_viability():
     """Verify that an inverted candidate with severe negative Sharpe is marked viable for optimizer."""
+    from brain_research.domain.run_state import GraphStateModel
     from brain_research.graph.nodes.decision_promotion import _optimize_agent
-    from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()
     mock_modeler = MagicMock()

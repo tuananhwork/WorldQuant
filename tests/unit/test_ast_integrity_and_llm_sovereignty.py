@@ -28,6 +28,7 @@ from brain_research.domain.models import (
     SyntaxRepairResponse,
 )
 from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.domain.transformations import (
     SubUniverseStabilizer,
     find_unconstrained_denominators,
@@ -35,7 +36,6 @@ from brain_research.domain.transformations import (
     stabilize_unstable_denominators,
 )
 from brain_research.graph.nodes.expression_nodes import _static_validate
-from brain_research.graph.state import GraphStateModel
 
 
 @pytest.fixture

@@ -3,8 +3,8 @@
 from unittest.mock import MagicMock, patch
 
 from brain_research.domain.models_research import CanonicalHypothesisCard
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.expression_nodes import _expression_agent
-from brain_research.graph.state import GraphStateModel
 
 
 def test_expression_nodes_tuple_handling_with_nonempty_auth_cands():

@@ -13,8 +13,8 @@ from brain_research.domain.robustness_analysis import (
     RobustnessStatus,
     RobustnessTestType,
 )
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.persistence_routes import _route_after_manager
-from brain_research.graph.state import GraphStateModel
 
 
 def test_route_after_manager_rejects_pending_generation_from_robustness() -> None:

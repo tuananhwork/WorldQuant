@@ -16,10 +16,10 @@ from brain_research.domain.evaluation_submission import (
 )
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus
+from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.simulation_nodes_support import (
     _simulation_semantic_errors,
 )
-from brain_research.graph.state import GraphStateModel
 
 
 def test_ac1_bucket_invalid_3_arguments_blocked_locally():

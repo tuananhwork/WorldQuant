@@ -17,6 +17,11 @@ from brain_research.domain.field_roles import (
 )
 from brain_research.domain.models_core import RunStatus
 from brain_research.domain.models_research import ResearchFinding
+from brain_research.domain.run_state import (
+    GraphState,
+    GraphStateModel,
+    bound_errors,
+)
 from brain_research.domain.transformations import (
     has_division_operator,
 )
@@ -24,11 +29,6 @@ from brain_research.graph.nodes.common import (
     _with_event,
 )
 from brain_research.graph.operation_keys import _run_budget_expired
-from brain_research.graph.state import (
-    GraphState,
-    GraphStateModel,
-    bound_errors,
-)
 
 logger = logging.getLogger(__name__)
 

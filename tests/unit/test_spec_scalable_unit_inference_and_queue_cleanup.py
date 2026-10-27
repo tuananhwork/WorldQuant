@@ -10,7 +10,7 @@ from brain_research.domain.alpha_default_catalog import (
 )
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus
-from brain_research.graph.state import GraphStateModel
+from brain_research.domain.run_state import GraphStateModel
 
 
 @pytest.fixture
