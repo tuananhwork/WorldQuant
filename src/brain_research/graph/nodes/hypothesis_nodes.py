@@ -588,7 +588,7 @@ class _HypothesisStage(_HypothesisStageContinuation):
             getattr(self.current_packet, "target_field_keywords", []) or []
         )
         self.target_descs_source = list(
-            getattr(self.current_packet, "target_data_descriptions", []) or []
+            getattr(self.current_packet, "target_concepts", []) or []
         )
 
     def _adopt_pivot_formulations(self) -> None:

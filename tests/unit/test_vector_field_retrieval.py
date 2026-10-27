@@ -101,26 +101,23 @@ def mock_catalog() -> BrainCatalog:
     )
 
 
-def test_models_support_target_field_descriptions() -> None:
-    """HypothesisFormulation, ResearchPacket, and ResearchHypothesis must support target_field_descriptions."""
+def test_models_support_target_concepts() -> None:
+    """HypothesisFormulation, ResearchPacket, and ResearchHypothesis must support target_concepts."""
     form = HypothesisFormulation(
         title="Test Liquidity Alpha",
         statement="High intraday volume shock relative to adv20 predicts short-term returns.",
-        target_field_descriptions=[
+        target_concepts=[
             "Daily stock trading volume",
             "Average daily volume in past 20 days",
             "30-day option implied volatility skew",
             "Subindustry classification grouping",
         ],
     )
-    assert len(form.target_field_descriptions) == 4
-    assert form.target_field_descriptions[0] == "Daily stock trading volume"
+    assert len(form.target_concepts) == 4
+    assert form.target_concepts[0] == "Daily stock trading volume"
 
-    # Alias / backward-compatibility check with target_data_descriptions
-    assert (
-        form.target_data_descriptions == form.target_field_descriptions
-        or len(form.target_data_descriptions) > 0
-    )
+    # Alias / backward-compatibility check with target_concepts
+    assert form.target_concepts == form.target_concepts or len(form.target_concepts) > 0
 
     claim = ResearchClaim(
         claim_id="clm-001",
@@ -135,16 +132,16 @@ def test_models_support_target_field_descriptions() -> None:
         claims=[claim],
         hypothesis=form.statement,
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=form.target_field_descriptions,
+        target_concepts=form.target_concepts,
     )
-    assert len(packet.target_field_descriptions) == 4
+    assert len(packet.target_concepts) == 4
 
     hyp = ResearchHypothesis(
         hypothesis_id="hyp-001",
         statement=form.statement,
-        target_field_descriptions=form.target_field_descriptions,
+        target_concepts=form.target_concepts,
     )
-    assert len(hyp.target_field_descriptions) == 4
+    assert len(hyp.target_concepts) == 4
 
 
 def test_batch_search_field_descriptions_mocked() -> None:
@@ -270,7 +267,7 @@ def test_retrieve_fields_by_vector_descriptions_count_and_grouping(
         claims=[claim],
         hypothesis="Intraday volume shock scaled by adv20.",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=[
+        target_concepts=[
             "Daily continuous stock trading volume",
             "Average daily volume in past 20 days",
             "30-day option implied volatility skew",
@@ -301,7 +298,7 @@ def test_retrieve_fields_by_vector_descriptions_count_and_grouping(
 
 
 def test_select_prompt_fields_uses_vfr_compact(mock_catalog: BrainCatalog) -> None:
-    """_select_prompt_fields returns 4-6 elite fields when packet has target_field_descriptions."""
+    """_select_prompt_fields returns 4-6 elite fields when packet has target_concepts."""
     claim = ResearchClaim(
         claim_id="clm-003",
         text="Volume shock hypothesis test.",
@@ -315,7 +312,7 @@ def test_select_prompt_fields_uses_vfr_compact(mock_catalog: BrainCatalog) -> No
         claims=[claim],
         hypothesis="Volume shock test.",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=[
+        target_concepts=[
             "Daily continuous stock trading volume",
             "Average daily volume in past 20 days",
             "30-day option implied volatility skew",
@@ -380,10 +377,10 @@ def test_real_catalog_batch_search_field_descriptions() -> None:
     assert not any("inventory" in f.lower() for f in res)
 
 
-def test_select_prompt_fields_uses_vfr_with_target_data_descriptions(
+def test_select_prompt_fields_uses_vfr_with_target_concepts(
     mock_catalog: BrainCatalog,
 ) -> None:
-    """_select_prompt_fields activates VFR when packet only has target_data_descriptions."""
+    """_select_prompt_fields activates VFR when packet only has target_concepts."""
     claim = ResearchClaim(
         claim_id="clm-004",
         text="Volume shock hypothesis test with data descriptions.",
@@ -397,7 +394,7 @@ def test_select_prompt_fields_uses_vfr_with_target_data_descriptions(
         claims=[claim],
         hypothesis="Volume shock test.",
         created_at=datetime.now(timezone.utc),
-        target_data_descriptions=[
+        target_concepts=[
             "Daily continuous stock trading volume",
             "Average daily volume in past 20 days",
             "30-day option implied volatility skew",
@@ -437,7 +434,7 @@ def test_vfr_raises_unsupported_for_fewer_than_four_fields(
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_data_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
     )
 
     with patch(
@@ -539,7 +536,7 @@ def test_vfr_rejects_scope_event_and_unknown_fields_including_grouping_fallback(
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
     )
 
     with patch(
@@ -577,7 +574,7 @@ def test_vfr_rejects_stale_lineage_before_search(mock_catalog: BrainCatalog) -> 
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
         lineage_id="lineage-old",
         context_snapshot_hash="o" * 64,
     )
@@ -612,7 +609,7 @@ def test_vfr_rejects_stale_context_snapshot_before_search(
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
         lineage_id="lineage-current",
         context_snapshot_hash="a" * 64,
     )
@@ -649,7 +646,7 @@ def test_vfr_honors_minimum_coverage_gate(mock_catalog: BrainCatalog) -> None:
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
     )
     with patch(
         "brain_research.adapters.vector_store.batch_search_field_descriptions",
@@ -681,7 +678,7 @@ def test_vfr_rejects_unknown_coverage_when_minimum_is_required(
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_field_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
     )
     with patch(
         "brain_research.adapters.vector_store.batch_search_field_descriptions",
@@ -709,7 +706,7 @@ def test_select_prompt_fields_forwards_vfr_context_gates(
         claims=[claim],
         hypothesis="Volume behavior",
         created_at=datetime.now(timezone.utc),
-        target_data_descriptions=["Daily stock trading volume"],
+        target_concepts=["Daily stock trading volume"],
     )
     with patch(
         "brain_research.application.context_compiler.retrieve_fields_by_vector_descriptions",

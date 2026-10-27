@@ -176,8 +176,7 @@ class ResearchPacket(StrictModel):
     )
     target_categories: list[str] = Field(default_factory=list, max_length=16)
     target_field_keywords: list[str] = Field(default_factory=list, max_length=32)
-    target_data_descriptions: list[str] = Field(default_factory=list, max_length=16)
-    target_field_descriptions: list[str] = Field(default_factory=list, max_length=16)
+    target_concepts: list[str] = Field(default_factory=list, max_length=16)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -191,15 +190,6 @@ class ResearchPacket(StrictModel):
     call_id: str | None = Field(default=None, max_length=128)
     iteration_id: str | None = Field(default=None, max_length=128)
     card_hash: str | None = Field(default=None, max_length=64)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _sync_descriptions(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            descs = data.get("target_field_descriptions")
-            if descs and not data.get("target_data_descriptions"):
-                data["target_data_descriptions"] = list(descs)
-        return data
 
     @property
     def has_falsifiable_contract(self) -> bool:
@@ -668,9 +658,6 @@ class ResearchHypothesis(StrictModel):
     target_categories: list[str] = Field(default_factory=list)
     target_field_keywords: list[str] = Field(default_factory=list)
     target_concepts: list[str] = Field(default_factory=list)
-    target_data_descriptions: list[str] = Field(default_factory=list)
-    target_field_descriptions: list[str] = Field(default_factory=list)
-    target_atomic_concepts: list[str] = Field(default_factory=list)
     supporting_claim_ids: list[str] = Field(default_factory=list, max_length=8)
     target_intents: list[str] = Field(default_factory=list, max_length=8)
     assumptions: list[str] = Field(default_factory=list, max_length=8)
@@ -681,48 +668,12 @@ class ResearchHypothesis(StrictModel):
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
 
-    @model_validator(mode="before")
+    @field_validator("target_concepts", mode="before")
     @classmethod
-    def _sync_descriptions(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            legacy_key = "".join(["th", "eme"])
-            if legacy_key in data:
-                data = dict(data)
-                val = data.pop(legacy_key)
-                if not data.get("category") and val:
-                    data["category"] = val
-            # Sync target_concepts with legacy description lists
-            raw_c = data.get("target_concepts")
-            if isinstance(raw_c, list) and raw_c:
-                clean_c = [str(x).strip() for x in raw_c if str(x).strip()]
-                data["target_concepts"] = clean_c
-                if not data.get("target_data_descriptions"):
-                    data["target_data_descriptions"] = list(clean_c)
-                if not data.get("target_atomic_concepts"):
-                    data["target_atomic_concepts"] = list(clean_c)
-            else:
-                legacy = (
-                    data.get("target_data_descriptions")
-                    or data.get("target_atomic_concepts")
-                    or data.get("target_field_descriptions")
-                    or []
-                )
-                if isinstance(legacy, list) and legacy:
-                    clean_legacy = [str(x).strip() for x in legacy if str(x).strip()]
-                    data["target_concepts"] = list(clean_legacy)
-
-            descs = data.get("target_field_descriptions")
-            if descs and not data.get("target_data_descriptions"):
-                data["target_data_descriptions"] = list(descs)
-            if "target_atomic_concepts" in data:
-                raw_atomic = data["target_atomic_concepts"]
-                if isinstance(raw_atomic, list):
-                    data["target_atomic_concepts"] = [
-                        str(x).strip() for x in raw_atomic if str(x).strip()
-                    ]
-            elif data.get("target_data_descriptions"):
-                data["target_atomic_concepts"] = list(data["target_data_descriptions"])
-        return data
+    def _clean_concepts(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return [str(x).strip() for x in value if str(x).strip()]
+        return value
 
     @property
     def has_falsifiable_contract(self) -> bool:

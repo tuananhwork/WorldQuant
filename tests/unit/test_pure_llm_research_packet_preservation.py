@@ -56,7 +56,7 @@ def _sample_pure_llm_packet() -> ResearchPacket:
         ],
         target_categories=["Price Volume"],
         target_field_keywords=["volume", "vwap", "close"],
-        target_data_descriptions=[
+        target_concepts=[
             "trading volume",
             "volume weighted average price",
             "closing price",
@@ -138,7 +138,7 @@ def test_hypothesis_agent_preserves_pure_llm_packet_and_calls_llm_formulation() 
                 target_proxies=["volume", "returns"],
                 target_intents=["volume", "returns"],
                 target_field_keywords=["volume", "vwap", "close"],
-                target_data_descriptions=[
+                target_concepts=[
                     "trading volume",
                     "volume weighted average price",
                 ],

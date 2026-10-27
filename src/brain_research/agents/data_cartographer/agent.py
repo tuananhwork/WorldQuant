@@ -280,10 +280,7 @@ class _CartographyExploration:
             anomaly_name=str(
                 self.hypothesis.get("anomaly_name", self.hypothesis.get("title", ""))
             ),
-            target_concepts=list(
-                self.hypothesis.get("target_atomic_concepts", [])
-                or self.hypothesis.get("target_data_descriptions", [])
-            ),
+            target_concepts=list(self.hypothesis.get("target_concepts", [])),
             required_intents=[
                 str(intent) for intent in self.hypothesis.get("required_intents") or []
             ],
@@ -406,7 +403,7 @@ class _CartographyExploration:
             # or merged concept name is replaced by the exact required name.
             self.required_norms = {
                 _norm_concept(c)
-                for c in self.hypothesis.get("target_atomic_concepts") or []
+                for c in self.hypothesis.get("target_concepts") or []
                 if c
             }
             self.preserved_mappings = [
@@ -485,9 +482,7 @@ class _CartographyExploration:
         if hasattr(self.owner.llm_client, "complete_json"):
             try:
                 # Pre-discover candidate fields for all atomic concepts using tools
-                self.concepts = self.hypothesis.get(
-                    "target_data_descriptions", []
-                ) or self.hypothesis.get("target_atomic_concepts", [])
+                self.concepts = self.hypothesis.get("target_concepts", [])
                 self.candidate_pool: list[dict[str, Any]] = []
                 for c in self.concepts[:8]:
                     self.res = self.owner.tools.find_fields_by_semantic_concept(
@@ -617,12 +612,7 @@ class _ContractSanitizer:
 
     def _verify_required_concepts(self) -> None:
         """Require every atomic concept of the hypothesis to be mapped."""
-        self.required_raw = (
-            self.hypothesis.get("target_atomic_concepts")
-            or self.hypothesis.get("target_concepts")
-            or self.hypothesis.get("target_data_descriptions")
-            or []
-        )
+        self.required_raw = self.hypothesis.get("target_concepts") or []
         self.required_norm_map = {
             _norm_concept(c): c for c in self.required_raw if c and _norm_concept(c)
         }

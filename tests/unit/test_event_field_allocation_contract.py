@@ -165,7 +165,7 @@ def test_assemble_research_packet_filters_out_event_and_footnote_vector_hits() -
         expected_direction="NEGATIVE",
         target_categories=["PRICE VOLUME", "OPTION", "FUNDAMENTAL"],
         target_field_keywords=["turnover_ratio", "vwap_deviation"],
-        target_data_descriptions=["Daily volume and option breakeven skew"],
+        target_concepts=["Daily volume and option breakeven skew"],
         holding_horizon_days=20,
         falsification_criteria=["Sharpe < 0.5"],
     )

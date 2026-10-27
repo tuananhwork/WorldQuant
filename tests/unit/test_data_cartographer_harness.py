@@ -169,7 +169,7 @@ def test_data_cartographer_agent_fallback_synthesis():
     hypothesis = {
         "title": "Analyst Consensus and Volume Dynamics",
         "statement": "Earnings revisions corroborated by volume turnover predict returns.",
-        "target_data_descriptions": [
+        "target_concepts": [
             "Daily trading volume of common shares",
             "Consensus mean analyst earnings per share estimate",
         ],

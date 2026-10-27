@@ -472,8 +472,8 @@ def bound_state_dict(state: dict[str, Any]) -> dict[str, Any]:
     if "hypotheses" in bounded and isinstance(bounded["hypotheses"], list):
         clamped_hyps = bound_list(bounded["hypotheses"], MAX_STATE_HYPOTHESES)
         for h in clamped_hyps:
-            if isinstance(h, dict) and not h.get("target_field_descriptions"):
-                h.pop("target_field_descriptions", None)
+            if isinstance(h, dict) and not h.get("target_concepts"):
+                h.pop("target_concepts", None)
         bounded["hypotheses"] = clamped_hyps
     if "hypothesis_queue" in bounded and isinstance(bounded["hypothesis_queue"], list):
         if not bounded["hypothesis_queue"]:

@@ -182,7 +182,7 @@ def test_cartography_nodes_updates_both_candidate_and_allocation_candidate_field
         "current_hypothesis": {
             "hypothesis_id": "hyp-1",
             "statement": "Test hypothesis",
-            "target_data_descriptions": ["trading volume", "implied volatility skew"],
+            "target_concepts": ["trading volume", "implied volatility skew"],
         },
     }
 
@@ -222,7 +222,7 @@ def test_generator_consumes_selected_prompt_fields_directly():
         hypothesis="Skew momentum signal",
         target_categories=["OPTION"],
         target_field_keywords=["implied_volatility_mean_skew_20"],
-        target_data_descriptions=["options skew"],
+        target_concepts=["options skew"],
         source_manifest=["synthetic://test"],
         claims=[
             {

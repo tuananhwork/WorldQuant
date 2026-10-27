@@ -31,7 +31,7 @@ def test_assemble_research_packet_from_llm_idea() -> None:
         expected_direction="POSITIVE",
         target_categories=["ANALYST", "FUNDAMENTAL"],
         target_field_keywords=["operating_profit_min_guidance", "sales_min_guidance"],
-        target_data_descriptions=[
+        target_concepts=[
             "minimum operating profit guidance provided by management",
             "minimum quarterly sales guidance",
         ],
@@ -75,7 +75,7 @@ def test_research_agent_synthesizes_pure_llm_packet() -> None:
         expected_direction="POSITIVE",
         target_categories=["FUNDAMENTAL"],
         target_field_keywords=["cashflow_op", "assets"],
-        target_data_descriptions=["cash flow from operations", "total assets"],
+        target_concepts=["cash flow from operations", "total assets"],
         holding_horizon_days=20,
     )
     mock_llm.complete_json.return_value = idea
@@ -115,7 +115,7 @@ def test_langgraph_research_node_pure_llm_resilience() -> None:
         expected_direction="POSITIVE",
         target_categories=["PRICE", "MODEL"],
         target_field_keywords=["returns", "beta_last_90_days_spy"],
-        target_data_descriptions=["stock returns", "market beta"],
+        target_concepts=["stock returns", "market beta"],
         holding_horizon_days=10,
     )
     mock_llm.complete_json.return_value = idea

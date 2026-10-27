@@ -203,7 +203,7 @@ def test_research_agent_purges_legacy_theme_references_per_adr218() -> None:
         market_mechanism="Test mechanism",
         target_categories=["FUNDAMENTAL"],
         target_field_keywords=["revenue"],
-        target_data_descriptions=["Sales"],
+        target_concepts=["Sales"],
         holding_horizon_days=20,
         expected_direction="POSITIVE",
     )

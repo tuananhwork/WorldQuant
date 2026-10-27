@@ -95,11 +95,11 @@ def _output_summary_research_agent(result: GraphState, output: dict[str, Any]) -
     )
     output["target_field_keywords"] = keywords[:8] if isinstance(keywords, list) else []
     descs = (
-        packet.get("target_data_descriptions")
-        if "target_data_descriptions" in packet
-        else _safe_get(rp_raw, "target_data_descriptions")
+        packet.get("target_concepts")
+        if "target_concepts" in packet
+        else _safe_get(rp_raw, "target_concepts")
     )
-    output["target_data_descriptions"] = descs[:8] if isinstance(descs, list) else []
+    output["target_concepts"] = descs[:8] if isinstance(descs, list) else []
     claims = packet.get("claims") if "claims" in packet else _safe_get(rp_raw, "claims")
     output["claims_count"] = len(claims) if isinstance(claims, list) else 0
     output["sufficient_for_promotion"] = bool(
@@ -177,9 +177,7 @@ def _output_summary_hypothesis_agent(
     )
     output["target_categories"] = (hyp.get("target_categories") or [])[:16]
     output["target_field_keywords"] = (hyp.get("target_field_keywords") or [])[:32]
-    output["target_data_descriptions"] = (hyp.get("target_data_descriptions") or [])[
-        :16
-    ]
+    output["target_concepts"] = (hyp.get("target_concepts") or [])[:16]
 
 
 def _output_summary_planner_agent(result: GraphState, output: dict[str, Any]) -> None:

@@ -369,7 +369,7 @@ def test_generator_nodes_inherit_unified_retry() -> None:
                                 '"expected_direction": "POSITIVE", '
                                 '"holding_horizon_days": 10, '
                                 '"target_categories": ["price_volume"], '
-                                '"target_data_descriptions": ["volume and returns measures"], '
+                                '"target_concepts": ["volume and returns measures"], '
                                 '"target_field_keywords": ["returns", "volume"], '
                                 '"falsification_criteria": ["Sharpe below 1.0"]}'
                             )

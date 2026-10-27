@@ -229,7 +229,7 @@ def test_research_synthesis_filters_cross_category_option_hits() -> None:
         expected_direction="POSITIVE",
         target_categories=["FUNDAMENTAL", "ANALYST", "PRICE VOLUME"],
         target_field_keywords=["cash flow from operations", "invested capital"],
-        target_data_descriptions=[
+        target_concepts=[
             "Sell-side consensus forward earnings per share revision momentum"
         ],
         holding_horizon_days=30,

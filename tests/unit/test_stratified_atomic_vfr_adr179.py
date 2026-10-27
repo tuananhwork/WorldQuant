@@ -1,7 +1,7 @@
 """Tests for ADR-179: Stratified Atomic VFR Allocation & Concept Coverage Guarantee.
 
 Verifies:
-1. Each atomic concept in target_data_descriptions contributes at least 1 representative field.
+1. Each atomic concept in target_concepts contributes at least 1 representative field.
 2. Multi-domain hypothesis (Volume + Option Skew + Analyst Revision) receives fields from all 3 domains.
 3. No single domain or dataset monopolizes the prompt field list.
 4. Conforms 100% with LLM_PROMPT_RULES.md.
@@ -109,7 +109,7 @@ def _build_test_multi_domain_catalog() -> BrainCatalog:
 
 
 def test_stratified_atomic_vfr_covers_all_distinct_concepts():
-    """VFR must guarantee representation for every distinct atomic description in target_data_descriptions."""
+    """VFR must guarantee representation for every distinct atomic description in target_concepts."""
     catalog = _build_test_multi_domain_catalog()
 
     # Packet with 3 distinct concept descriptions: Volume, Option Skew, Analyst Revisions
@@ -135,7 +135,7 @@ def test_stratified_atomic_vfr_covers_all_distinct_concepts():
             )
         ],
         target_categories=["Price Volume", "Option", "Analyst"],
-        target_data_descriptions=atomic_descriptions,
+        target_concepts=atomic_descriptions,
         created_at=utc_now(),
     )
 
@@ -215,7 +215,7 @@ def test_stratified_vfr_respects_dataset_diversity_quota():
             )
         ],
         target_categories=["Option"],
-        target_data_descriptions=atomic_descriptions,
+        target_concepts=atomic_descriptions,
         created_at=utc_now(),
     )
 

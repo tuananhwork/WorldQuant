@@ -68,7 +68,7 @@ def test_cartographer_filters_out_hallucinated_fields() -> None:
 
     hypothesis = {
         "statement": "Firms with earnings surprise have option skew.",
-        "target_data_descriptions": ["Reported quarterly EPS", "Options skew"],
+        "target_concepts": ["Reported quarterly EPS", "Options skew"],
     }
 
     # Removing all fields of a required concept cannot yield a successful mapping.

@@ -290,19 +290,9 @@ class _VectorDescriptionRetrieval:
         self.excluded_set = {str(f).lower() for f in (self.excluded_field_names or [])}
 
         self.raw_descriptions: list[str] = []
-        if (
-            hasattr(self.packet, "target_field_descriptions")
-            and self.packet.target_field_descriptions
-        ):
+        if hasattr(self.packet, "target_concepts") and self.packet.target_concepts:
             self.raw_descriptions.extend(
-                str(d) for d in self.packet.target_field_descriptions if d
-            )
-        elif (
-            hasattr(self.packet, "target_data_descriptions")
-            and self.packet.target_data_descriptions
-        ):
-            self.raw_descriptions.extend(
-                str(d) for d in self.packet.target_data_descriptions if d
+                str(d) for d in self.packet.target_concepts if d
             )
         elif (
             hasattr(self.packet, "target_field_keywords")

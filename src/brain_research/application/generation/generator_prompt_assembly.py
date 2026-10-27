@@ -66,7 +66,7 @@ class _GenerationPassPromptAssembly(_GenerationPassPromptSections):
         # ADR-175 Pure VFR Architecture: 100% Vector RAG Primacy.
         # Completely eliminate legacy regex contract fields (FieldIntentMapper) from prompt_fields.
         # The fields presented to the LLM are exclusively the semantic fields retrieved by VFR
-        # matching the research hypothesis target_data_descriptions.
+        # matching the research hypothesis target_concepts.
         self.max_prompt_cap = 20
         self.vfr_field_list = list(self.prompt_fields)[: self.max_prompt_cap]
 

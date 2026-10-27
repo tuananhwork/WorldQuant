@@ -379,8 +379,8 @@ class _ExpressionGenerationStageContextRecovery(
                 or getattr(self.current.research_packet, "target_field_keywords", [])
             )[:32]
             self.hyp_descs = list(
-                getattr(self.current.current_hypothesis, "target_data_descriptions", [])
-                or getattr(self.current.research_packet, "target_data_descriptions", [])
+                getattr(self.current.current_hypothesis, "target_concepts", [])
+                or getattr(self.current.research_packet, "target_concepts", [])
             )[:16]
             self.packet_to_use = self.packet_to_use.model_copy(
                 update={
@@ -400,7 +400,7 @@ class _ExpressionGenerationStageContextRecovery(
                     ),
                     "target_categories": self.hyp_cats,
                     "target_field_keywords": self.hyp_kws,
-                    "target_data_descriptions": self.hyp_descs,
+                    "target_concepts": self.hyp_descs,
                 }
             )
         self.target_reg = (

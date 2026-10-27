@@ -235,12 +235,9 @@ class _SemanticFieldRetrievalScoring(_SemanticFieldRetrievalCategoryQuotas):
 
         # Extract target data descriptions if present
         self.target_data_descs: list[str] = []
-        if (
-            hasattr(self.packet, "target_data_descriptions")
-            and self.packet.target_data_descriptions
-        ):
+        if hasattr(self.packet, "target_concepts") and self.packet.target_concepts:
             self.target_data_descs.extend(
-                str(d) for d in self.packet.target_data_descriptions if d
+                str(d) for d in self.packet.target_concepts if d
             )
 
         # Query self.tokens from hypothesis, mechanism, topic, conditioning, keywords, and data descriptions.

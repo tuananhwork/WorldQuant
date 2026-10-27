@@ -13,13 +13,12 @@ def test_vfr_compatibility_sets_catalog_supported(monkeypatch):
     """Verify that _select_prompt_fields sets catalog_supported=True in compatibility dict when VFR succeeds."""
     cat = default_catalog()
     packet = MagicMock()
-    packet.target_field_descriptions = [
+    packet.target_concepts = [
         "operating cash flow",
         "asset turnover",
         "capital expenditure",
         "liabilities",
     ]
-    packet.target_data_descriptions = None
     packet.target_field_keywords = []
     packet.target_categories = []
     packet.target_horizon_days = None

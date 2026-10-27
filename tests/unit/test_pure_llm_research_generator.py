@@ -21,7 +21,7 @@ def test_llm_research_idea_schema_validation() -> None:
         expected_direction="POSITIVE",
         target_categories=["FUNDAMENTAL", "EARNINGS"],
         target_field_keywords=["cashflow_op", "capex", "sales"],
-        target_data_descriptions=[
+        target_concepts=[
             "operating cash flow from business operations",
             "capital expenditures on fixed assets and equipment",
         ],
@@ -88,7 +88,7 @@ def test_pure_llm_research_generator_invokes_client() -> None:
             "implied_volatility_call_30",
             "implied_volatility_put_30",
         ],
-        target_data_descriptions=[
+        target_concepts=[
             "30-day implied volatility for call options",
             "30-day implied volatility for put options",
         ],

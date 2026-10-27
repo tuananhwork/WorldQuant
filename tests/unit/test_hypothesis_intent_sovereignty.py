@@ -140,7 +140,7 @@ def test_debt_refinancing_hypothesis_unblocks_under_cartography() -> None:
             "interest_expense",
             "operating_income",
         ],
-        target_atomic_concepts=[
+        target_concepts=[
             "Short-term borrowings and current maturities of long-term debt due within one operating cycle",
             "Total long-term debt, total cash and cash equivalents, and total enterprise liabilities",
             "Operating income before depreciation and net interest expense from the income statement",

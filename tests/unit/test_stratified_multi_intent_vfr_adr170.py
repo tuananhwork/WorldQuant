@@ -10,11 +10,10 @@ def test_stratified_multi_intent_vfr_allocation(monkeypatch):
     """Verify retrieve_fields_by_vector_descriptions allocates fields across multiple distinct descriptions (ADR-170)."""
     cat = default_catalog()
     packet = MagicMock()
-    packet.target_field_descriptions = [
+    packet.target_concepts = [
         "Analyst consensus earnings per share revisions drift",
         "Equity options implied volatility skew metrics",
     ]
-    packet.target_data_descriptions = None
     packet.target_field_keywords = []
     packet.hypothesis = "Test hypothesis"
     packet.lineage_id = "test-lineage"
@@ -63,10 +62,9 @@ def test_dynamic_frequency_catalytic_pairing(monkeypatch):
     cat = default_catalog()
     packet = MagicMock()
     # Query only requests quarterly accounting metrics
-    packet.target_field_descriptions = [
+    packet.target_concepts = [
         "Quarterly corporate sales turnover",
     ]
-    packet.target_data_descriptions = None
     packet.target_field_keywords = []
     packet.hypothesis = "Test hypothesis"
     packet.lineage_id = "test-lineage"

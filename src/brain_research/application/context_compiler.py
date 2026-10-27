@@ -123,10 +123,10 @@ def retrieve_fields_by_vector_descriptions(
     expected_context_snapshot_hash: str | None = None,
     regular_inputs_only: bool = True,
 ) -> list[str]:
-    """Retrieve 4 to 6 elite fields matching hypothesis target_field_descriptions.
+    """Retrieve 4 to 6 elite fields matching hypothesis target_concepts.
 
     Pure Vector-Semantic Field Retrieval (VFR):
-    1. Extracts target_field_descriptions from packet (falls back to target_data_descriptions).
+    1. Extracts target_concepts from the packet.
     2. Runs batch_search_field_descriptions against Qdrant vector store.
     3. Filters out excluded and event fields.
     4. Guarantees presence of 1 canonical grouping field (subindustry / industry / sector).

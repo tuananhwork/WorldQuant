@@ -46,9 +46,9 @@ class LLMResearchIdea(StrictContractModel):
         default_factory=list,
         description="Keywords representing underlying financial measurements for catalog mapping",
     )
-    target_data_descriptions: list[str] = Field(
+    target_concepts: list[str] = Field(
         default_factory=list,
-        description="Natural language descriptions of required data fields for vector catalog lookup",
+        description="Natural language descriptions of the measurements the signal requires, used for catalog lookup",
     )
     holding_horizon_days: int = Field(
         default=20,

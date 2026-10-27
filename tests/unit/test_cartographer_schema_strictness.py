@@ -40,7 +40,7 @@ def test_reasoning_summary_does_not_substitute_for_verified_mapping() -> None:
 
     hypothesis = {
         "statement": "Price momentum with volatility skew.",
-        "target_data_descriptions": [
+        "target_concepts": [
             "30-day option implied volatility",
             "Daily trading volume",
         ],

@@ -23,7 +23,7 @@ def test_sanitize_and_verify_contract_tolerates_trailing_punctuation():
     hypothesis = {
         "statement": "Inventory and sales divergence predicts returns.",
         # Hypothesis lists concepts WITH trailing period
-        "target_atomic_concepts": [
+        "target_concepts": [
             "Quarterly recognized top-line net sales from financial statements.",
             "Quarterly balance sheet inventory.",
         ],
@@ -115,7 +115,7 @@ def test_explore_and_map_self_correction_tolerates_punctuation_and_field_replace
 
         hypothesis = {
             "statement": "Deferred revenue predicts sales.",
-            "target_atomic_concepts": [
+            "target_concepts": [
                 "Quarterly balance sheet deferred revenue.",
                 "Quarterly net sales.",
             ],
@@ -196,7 +196,7 @@ def test_cartography_self_correction_accepts_contract_assets_single_field_replac
 
         hypothesis = {
             "statement": "Contract assets and cash flow predict returns.",
-            "target_atomic_concepts": [
+            "target_concepts": [
                 "Quarterly balance sheet contract assets representing unbilled rights to consideration under ASC 606",
                 "Quarterly cash flow from operations from the statement of cash flows",
             ],
@@ -251,7 +251,7 @@ def test_missing_atomic_measurements_correction_accepts_exact_required_concept_n
         contract = agent.explore_and_map(
             hypothesis={
                 "statement": "Volume stability predicts returns.",
-                "target_atomic_concepts": ["Daily share volume"],
+                "target_concepts": ["Daily share volume"],
             }
         )
     assert contract.cartography_status == "COMPLETED"
@@ -259,7 +259,7 @@ def test_missing_atomic_measurements_correction_accepts_exact_required_concept_n
 
 
 def test_sanitize_and_verify_contract_enforces_concept_coverage_from_target_concepts_fallback():
-    """_sanitize_and_verify_contract must check target_concepts when target_atomic_concepts is absent."""
+    """_sanitize_and_verify_contract must check target_concepts when target_concepts is absent."""
     catalog = default_catalog()
     mock_client = MagicMock()
     agent = DataCartographerAgent(llm_client=mock_client, catalog=catalog)
@@ -276,7 +276,7 @@ def test_sanitize_and_verify_contract_enforces_concept_coverage_from_target_conc
         final_selected_fields=["volume", "subindustry"],
         suggested_grouping_field="subindustry",
     )
-    # Hypothesis has target_concepts, NOT target_atomic_concepts
+    # Hypothesis has target_concepts, NOT target_concepts
     hypothesis = {
         "statement": "Volume and sales predict returns.",
         "target_concepts": ["Trading Volume", "Net Sales"],

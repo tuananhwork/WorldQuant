@@ -95,7 +95,7 @@ class _LlmIdeaPacketAssembly:
                     else self.idea.target_field_keywords[:16]
                 )
             ),
-            target_data_descriptions=self.idea.target_data_descriptions[:16],
+            target_concepts=self.idea.target_concepts[:16],
             evidence_quality=EvidenceQuality.SYNTHETIC_LLM_DEDUPLICATED,
             supporting_claim_ids=[c.claim_id for c in self.claims],
             created_at=self.now,
@@ -115,7 +115,7 @@ class _LlmIdeaPacketAssembly:
         self.matched_fields: list[str] = []
         self.seen_matched_stems: set[str] = set()
         self.queries = [
-            *self.idea.target_data_descriptions,
+            *self.idea.target_concepts,
             *self.idea.target_field_keywords,
             self.idea.anomaly_name,
         ]

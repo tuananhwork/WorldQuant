@@ -250,7 +250,7 @@ class _PacketBuild:
             hypothesis_payload=self.hypothesis_payload,
             target_categories=self.target_categories,
             target_field_keywords=self.target_field_keywords,
-            target_data_descriptions=self.target_descs,
+            target_concepts=self.target_descs,
             requested_sources_count=self.requested_sources_count or len(self.artifacts),
             successful_sources_count=len(self.artifacts),
             topic=str(self.topic.value if hasattr(self.topic, "value") else self.topic)

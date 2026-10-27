@@ -320,7 +320,7 @@ def test_telemetry_matrix_nodes() -> None:
         "source_uris": ["src1", "src2"],
         "target_categories": [],
         "target_field_keywords": [],
-        "target_data_descriptions": [],
+        "target_concepts": [],
         "claims_count": 0,
         "requested_source_count": None,
         "sufficient_for_promotion": False,
@@ -368,7 +368,7 @@ def test_telemetry_matrix_nodes() -> None:
         "transferability_status": None,
         "target_categories": [],
         "target_field_keywords": [],
-        "target_data_descriptions": [],
+        "target_concepts": [],
     }
 
     # 4. planner_agent

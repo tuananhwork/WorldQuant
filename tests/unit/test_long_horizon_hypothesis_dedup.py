@@ -69,7 +69,7 @@ def test_load_historical_hypothesis_signatures_and_dedup(test_db):
         holding_horizon_days=30,
         target_categories=["Fundamental", "Analyst"],
         target_field_keywords=["accruals", "cashflow", "net_income"],
-        target_data_descriptions=[
+        target_concepts=[
             "Net operating working capital",
             "Operating cash flow",
         ],
@@ -129,7 +129,7 @@ def test_orthogonal_hypothesis_passes_long_horizon_dedup(test_db):
             "inventory_turnover",
             "shipping_backlog",
         ],
-        target_data_descriptions=[
+        target_concepts=[
             "Supplier lead-time index",
             "Days sales of inventory",
         ],

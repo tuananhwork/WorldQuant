@@ -118,7 +118,7 @@ def test_provider_failure_does_not_create_successful_cartography() -> None:
     client.complete_json.side_effect = RuntimeError("offline")
     with pytest.raises(RuntimeError):
         DataCartographerAgent(client, default_catalog()).explore_and_map(
-            {"statement": "Activity", "target_data_descriptions": ["trading activity"]}
+            {"statement": "Activity", "target_concepts": ["trading activity"]}
         )
 
 

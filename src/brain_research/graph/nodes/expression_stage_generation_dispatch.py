@@ -324,10 +324,10 @@ class _ExpressionGenerationStageGenerationDispatch(
             or []
         )
         self.target_descs = list(
-            getattr(self.scoped_hyp, "target_data_descriptions", [])
+            getattr(self.scoped_hyp, "target_concepts", [])
             or getattr(
                 self.current.research_packet,
-                "target_data_descriptions",
+                "target_concepts",
                 [],
             )
             or []
@@ -345,7 +345,7 @@ class _ExpressionGenerationStageGenerationDispatch(
                 or self.scoped_hyp.hypothesis_id,
                 "target_categories": self.target_cats[:16],
                 "target_field_keywords": self.target_kws[:32],
-                "target_data_descriptions": self.target_descs[:16],
+                "target_concepts": self.target_descs[:16],
                 "supporting_claim_ids": list(self.scoped_hyp.supporting_claim_ids),
                 "target_intents": list(self.scoped_hyp.target_intents)[:8],
                 "card_hash": None,

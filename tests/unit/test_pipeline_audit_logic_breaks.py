@@ -692,7 +692,7 @@ def test_trace_finding1_cartographer_correction_includes_already_verified_fields
     res = agent.explore_and_map(
         {
             "statement": "Skew and cash flow",
-            "target_atomic_concepts": [
+            "target_concepts": [
                 "Concept 1 volatility skew",
                 "Concept 2 free cash flow",
             ],
@@ -970,7 +970,7 @@ def test_trace_finding6_semantic_deduplicator_checks_dict_memory_and_records_gen
         expected_direction="POSITIVE",
         target_categories=["OPTION", "FUNDAMENTAL"],
         target_field_keywords=["implied_volatility_skew"],
-        target_data_descriptions=["60-day implied volatility skew"],
+        target_concepts=["60-day implied volatility skew"],
         holding_horizon_days=20,
         falsification_criteria=["Sharpe < 0.70"],
     )

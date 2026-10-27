@@ -34,7 +34,7 @@ def test_mapping_cannot_omit_requested_atomic_measurement() -> None:
         DataCartographerAgent(client, default_catalog()).explore_and_map(
             {
                 "statement": "Price conditioned on trading volume",
-                "target_atomic_concepts": ["price", "trading volume"],
+                "target_concepts": ["price", "trading volume"],
             }
         )
 
@@ -58,7 +58,7 @@ def test_mapping_accepts_complete_requested_measurement() -> None:
     result = DataCartographerAgent(client, default_catalog()).explore_and_map(
         {
             "statement": "Price persistence",
-            "target_atomic_concepts": ["price"],
+            "target_concepts": ["price"],
         }
     )
     assert result.final_selected_fields == ["close"]
@@ -86,7 +86,7 @@ def test_cartography_intent_map_covers_atomic_concept_measurements_for_required_
             "analyst_estimates",
             "dispersion",
         ],
-        target_atomic_concepts=[
+        target_concepts=[
             "Cash flow from operating activities reported on the statement of cash flows",
             "Stock-based compensation expense added back to net income within operating activities",
             "Diluted weighted average common shares outstanding",
@@ -210,7 +210,7 @@ def test_cartography_intent_map_fails_closed_when_required_intent_unmapped() -> 
         hypothesis_id="hyp-test-missing",
         statement="Operating cash flow conditioned on unmapped patent momentum",
         target_intents=["operating_cash_flow", "unmapped_patent_momentum"],
-        target_atomic_concepts=[
+        target_concepts=[
             "Cash flow from operating activities reported on the statement of cash flows",
             "Patent grant citation momentum",
         ],
@@ -267,7 +267,7 @@ def test_cartography_node_unblocks_when_all_intents_covered() -> None:
         hypothesis_id="hyp-test-node",
         statement="Operating cash flow predicts returns",
         target_intents=["operating_cash_flow"],
-        target_atomic_concepts=[
+        target_concepts=[
             "Cash flow from operating activities reported on the statement of cash flows",
         ],
     )
@@ -364,7 +364,7 @@ def test_cartography_node_permits_partial_intent_coverage_without_blocking() -> 
         hypothesis_id="hyp-partial-intent",
         statement="Options implied volatility smirk and liquidity drift predict returns",
         target_intents=["volatility", "liquidity", "systematic_risk"],
-        target_atomic_concepts=[
+        target_concepts=[
             "30-day out-of-the-money put option implied volatility",
             "Average daily equity trading volume",
         ],
@@ -445,7 +445,7 @@ def test_cartography_node_blocks_when_zero_intents_covered() -> None:
         hypothesis_id="hyp-zero-cov",
         statement="Completely unmapped concept predicts returns",
         target_intents=["completely_unmapped_concept_xyz"],
-        target_atomic_concepts=["Completely unmapped concept"],
+        target_concepts=["Completely unmapped concept"],
     )
     packet = ResearchPacket(
         packet_id="pkt-zero",

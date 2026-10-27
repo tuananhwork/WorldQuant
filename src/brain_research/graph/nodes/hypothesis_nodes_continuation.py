@@ -79,8 +79,8 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             or []
         )
         self.target_descs = list(
-            getattr(self.hyp, "target_data_descriptions", [])
-            or getattr(self.current_packet, "target_data_descriptions", [])
+            getattr(self.hyp, "target_concepts", [])
+            or getattr(self.current_packet, "target_concepts", [])
             or []
         )
         if not self.target_descs:
@@ -93,16 +93,13 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             or (
                 not getattr(self.hyp, "target_field_keywords", None) and self.target_kws
             )
-            or (
-                not getattr(self.hyp, "target_data_descriptions", None)
-                and self.target_descs
-            )
+            or (not getattr(self.hyp, "target_concepts", None) and self.target_descs)
         ):
             self.hyp = self.hyp.model_copy(
                 update={
                     "target_categories": self.target_cats,
                     "target_field_keywords": self.target_kws,
-                    "target_data_descriptions": self.target_descs,
+                    "target_concepts": self.target_descs,
                 }
             )
         self.updated_packet = self.current_packet.model_copy(
@@ -115,7 +112,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
                 "falsification_criteria": list(self.hyp.falsification_criteria),
                 "target_categories": self.target_cats[:16],
                 "target_field_keywords": self.target_kws[:32],
-                "target_data_descriptions": self.target_descs[:16],
+                "target_concepts": self.target_descs[:16],
             }
         )
         self.current_packet = self.updated_packet
@@ -218,8 +215,8 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
             "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
             "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
-            "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_data_descriptions, target_field_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
-            "VECTOR RETRIEVAL DIRECTIVE: Provide target_field_descriptions with 3 to 5 precise English descriptions. ATOMIC VARIABLE PRINCIPLE: Each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions ('and', 'alongside', 'as well as') into a single compound description item.\n"
+            "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_concepts, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
+            "VECTOR RETRIEVAL DIRECTIVE: Provide target_concepts as precise English descriptions. ATOMIC VARIABLE PRINCIPLE: Each item MUST describe exactly ONE single financial variable or accounting concept in isolation. NEVER combine multiple variables or conjunctions ('and', 'alongside', 'as well as') into a single compound description item.\n"
             "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
             "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
             "You MUST select target_categories ONLY from the available platform dataset categories list above. "
@@ -282,7 +279,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
                 or self.target_kws_source
             )
             self.hyp_descs = list(
-                getattr(self.next_hyp, "target_data_descriptions", [])
+                getattr(self.next_hyp, "target_concepts", [])
                 or self.target_descs_source
             )
             self.next_hyp = self.next_hyp.model_copy(
@@ -294,7 +291,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
                     ),
                     "target_categories": self.hyp_cats,
                     "target_field_keywords": self.hyp_kws,
-                    "target_data_descriptions": self.hyp_descs,
+                    "target_concepts": self.hyp_descs,
                 }
             )
 
@@ -315,8 +312,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             getattr(self.hyp, "target_field_keywords", []) or self.target_kws_source
         )
         self.active_target_descs = list(
-            getattr(self.hyp, "target_data_descriptions", [])
-            or self.target_descs_source
+            getattr(self.hyp, "target_concepts", []) or self.target_descs_source
         )
         self.updated_packet = self.current_packet.model_copy(
             update={
@@ -328,7 +324,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
                 "falsification_criteria": list(self.next_hyp.falsification_criteria),
                 "target_categories": self.active_target_cats[:16],
                 "target_field_keywords": self.active_target_kws[:32],
-                "target_data_descriptions": self.active_target_descs[:16],
+                "target_concepts": self.active_target_descs[:16],
                 "supporting_claim_ids": list(self.next_hyp.supporting_claim_ids),
                 "target_intents": list(self.next_hyp.target_intents)[:8],
             }
@@ -576,7 +572,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             provenance_refs=list(self.current_packet.provenance_refs),
             target_categories=self.target_cats_source,
             target_field_keywords=self.target_kws_source,
-            target_data_descriptions=self.target_descs_source,
+            target_concepts=self.target_descs_source,
             supporting_claim_ids=self.fallback_claim_ids,
             target_intents=self.fallback_intents[:8],
             tags=["pivoted_hypothesis"],
@@ -609,12 +605,12 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             "Do not use pure macro series as single-stock features. "
             "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
             "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
-            "target_proxies, target_intents, target_field_keywords, target_data_descriptions, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
+            "target_proxies, target_intents, target_field_keywords, target_concepts, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
             "target_categories, assumptions. "
             "expected_direction must be exactly positive, negative, or null. "
             "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
             "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
-            "ATOMIC VARIABLE PRINCIPLE: In target_data_descriptions, each item MUST describe exactly ONE single financial variable or accounting concept in isolation (e.g. 1 item for operating cash flow, 1 item for total assets, 1 item for option implied volatility skew). NEVER combine multiple variables or conjunctions into a single compound description item. "
+            "ATOMIC VARIABLE PRINCIPLE: In target_concepts, each item MUST describe exactly ONE single financial variable or accounting concept in isolation. NEVER combine multiple variables or conjunctions into a single compound description item. "
             "Prefer a distinct and orthogonal mechanism to prior hypotheses."
         )
 

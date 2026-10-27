@@ -18,8 +18,7 @@ def test_retrieve_fields_by_vector_descriptions_top_k_5_resilience(monkeypatch):
     """Verify retrieve_fields_by_vector_descriptions picks 2nd candidate when 1st is excluded."""
     cat = default_catalog()
     packet = MagicMock()
-    packet.target_field_descriptions = ["operating profitability", "trading liquidity"]
-    packet.target_data_descriptions = None
+    packet.target_concepts = ["operating profitability", "trading liquidity"]
     packet.target_field_keywords = []
     packet.hypothesis = "Test hypothesis"
     packet.lineage_id = "test-lineage"

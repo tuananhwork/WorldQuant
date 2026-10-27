@@ -203,7 +203,7 @@ def test_hypothesis_input_and_model_adr218_category_taxonomy() -> None:
     )
     assert rh.category == "Fundamental"
     assert rh.target_concepts == ["operating cash flow", "interest coverage"]
-    assert "operating cash flow" in rh.target_data_descriptions
+    assert "operating cash flow" in rh.target_concepts
 
 
 def test_schema_consolidation_and_generated_alpha_batch_token_optimization() -> None:
@@ -215,8 +215,6 @@ def test_schema_consolidation_and_generated_alpha_batch_token_optimization() -> 
         target_concepts=["free cash flow", "capex intensity"],
     )
     assert hf.target_concepts == ["free cash flow", "capex intensity"]
-    assert hf.target_data_descriptions == ["free cash flow", "capex intensity"]
-    assert hf.target_atomic_concepts == ["free cash flow", "capex intensity"]
 
     # 2. GeneratedAlphaBatch validation schema does not duplicate expressions
     validation_schema = GeneratedAlphaBatch.model_json_schema(mode="validation")

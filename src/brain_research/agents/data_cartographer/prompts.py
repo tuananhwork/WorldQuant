@@ -34,9 +34,7 @@ def build_data_cartographer_user_prompt(
     title = hypothesis.get("title", "Market Anomaly")
     statement = hypothesis.get("statement", "")
     mechanism = hypothesis.get("mechanism", "")
-    concepts = hypothesis.get("target_data_descriptions", []) or hypothesis.get(
-        "target_atomic_concepts", []
-    )
+    concepts = hypothesis.get("target_concepts", [])
     categories = hypothesis.get("target_categories", [])
 
     parts.append(f"- Anomaly Title: {title}")

@@ -339,10 +339,8 @@ class _HypothesisStageQueueIntake(_HypothesisStageBase):
             or []
         )
         self.target_descs = list(
-            getattr(self.hyp, "target_field_descriptions", [])
-            or getattr(self.hyp, "target_data_descriptions", [])
-            or getattr(self.current_packet, "target_field_descriptions", [])
-            or getattr(self.current_packet, "target_data_descriptions", [])
+            getattr(self.hyp, "target_concepts", [])
+            or getattr(self.current_packet, "target_concepts", [])
             or []
         )
         if not self.target_descs:
@@ -364,8 +362,7 @@ class _HypothesisStageQueueIntake(_HypothesisStageBase):
                 or getattr(self.current_packet, "context_snapshot_hash", None),
                 "target_categories": self.target_cats[:16],
                 "target_field_keywords": self.target_kws[:32],
-                "target_data_descriptions": self.target_descs[:16],
-                "target_field_descriptions": self.target_descs[:16],
+                "target_concepts": self.target_descs[:16],
                 "supporting_claim_ids": list(self.hyp.supporting_claim_ids),
                 "target_intents": list(self.hyp.target_intents)[:8],
                 "card_hash": None,

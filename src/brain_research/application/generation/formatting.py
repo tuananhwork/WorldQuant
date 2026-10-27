@@ -282,9 +282,7 @@ def _select_prompt_fields(
             + (list(quarantined_fields) if quarantined_fields is not None else [])
         )
     )
-    if getattr(packet, "target_field_descriptions", None) or getattr(
-        packet, "target_data_descriptions", None
-    ):
+    if getattr(packet, "target_concepts", None):
         return _select_by_vector_descriptions(
             catalog,
             packet,

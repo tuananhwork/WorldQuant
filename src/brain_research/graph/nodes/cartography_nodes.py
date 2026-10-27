@@ -101,12 +101,8 @@ def _explore(
         "market_delay": settings.get("delay", 1),
         "min_required_coverage": 0.65,
     }
-    if current.hypothesis_card is not None and not hyp_dict.get(
-        "target_atomic_concepts"
-    ):
-        hyp_dict["target_atomic_concepts"] = list(
-            current.hypothesis_card.required_intents
-        )
+    if current.hypothesis_card is not None and not hyp_dict.get("target_concepts"):
+        hyp_dict["target_concepts"] = list(current.hypothesis_card.required_intents)
     if current.hypothesis_card is not None:
         hyp_dict["required_intents"] = list(current.hypothesis_card.required_intents)
     try:

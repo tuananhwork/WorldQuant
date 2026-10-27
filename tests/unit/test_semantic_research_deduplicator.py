@@ -38,7 +38,7 @@ def test_semantic_deduplicator_detects_collision() -> None:
         expected_direction="POSITIVE",
         target_categories=["FUNDAMENTAL"],
         target_field_keywords=["cashflow_op", "capex"],
-        target_data_descriptions=["operating cash flow", "capital expenditures"],
+        target_concepts=["operating cash flow", "capital expenditures"],
         holding_horizon_days=20,
     )
 
@@ -62,7 +62,7 @@ def test_semantic_deduplicator_detects_collision() -> None:
             "implied_volatility_put_30",
             "implied_volatility_call_30",
         ],
-        target_data_descriptions=["put implied volatility", "call implied volatility"],
+        target_concepts=["put implied volatility", "call implied volatility"],
         holding_horizon_days=5,
     )
 
@@ -95,7 +95,7 @@ def test_orthogonal_loop_retries_until_unique() -> None:
         expected_direction="POSITIVE",
         target_categories=["PRICE"],
         target_field_keywords=["returns", "close"],
-        target_data_descriptions=["stock returns", "closing price"],
+        target_concepts=["stock returns", "closing price"],
         holding_horizon_days=20,
     )
 
@@ -107,7 +107,7 @@ def test_orthogonal_loop_retries_until_unique() -> None:
         expected_direction="NEGATIVE",
         target_categories=["SUPPLY_CHAIN", "FUNDAMENTAL"],
         target_field_keywords=["sales", "operating_income"],
-        target_data_descriptions=["supplier sales", "operating income"],
+        target_concepts=["supplier sales", "operating income"],
         holding_horizon_days=30,
     )
 

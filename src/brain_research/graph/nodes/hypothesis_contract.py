@@ -463,9 +463,9 @@ def _sync_allocation_contract_with_hypothesis(
     target_kws = _clean_strings(hypothesis, "target_field_keywords") or _clean_strings(
         packet, "target_field_keywords"
     )
-    target_descs = _clean_strings(
-        hypothesis, "target_data_descriptions"
-    ) or _clean_strings(packet, "target_data_descriptions")
+    target_descs = _clean_strings(hypothesis, "target_concepts") or _clean_strings(
+        packet, "target_concepts"
+    )
 
     if target_cats:
         contract["target_categories"] = target_cats
@@ -481,7 +481,7 @@ def _sync_allocation_contract_with_hypothesis(
         contract["candidate_fields"] = verified_candidates
         contract["allocation_candidate_fields"] = verified_candidates
     if target_descs:
-        contract["target_data_descriptions"] = target_descs
+        contract["target_concepts"] = target_descs
 
     horizon_days = _holding_horizon_days(hypothesis, packet)
     if horizon_days is not None:
