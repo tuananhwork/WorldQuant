@@ -335,6 +335,20 @@ class _BrainDirectApiAdapterTransport(_BrainDirectApiAdapterBase):
                     f"Unexpected status code {resp.status_code} on GET {path}: {resp.text}"
                 )
 
+            # [INVARIANT:ASYNC_RECORDSET] Lazily computed resources (checks, recordsets)
+            # answer 200 with an empty body and Retry-After until the data is ready.
+            if (
+                resp.status_code == 200
+                and not resp.content.strip()
+                and "Retry-After" in resp.headers
+                and attempt < max_retries - 1
+            ):
+                self._sleep_with_deadline(
+                    self._retry_after_seconds(resp, default=1.0),
+                    deadline=deadline,
+                    operation_key=operation_key,
+                )
+                continue
             try:
                 return resp.json()
             except Exception as exc:
