@@ -328,6 +328,10 @@ class Settings(BaseSettings):
     # Harvest loop: BLOCKED cycles caused by candidate/hypothesis-level failures are
     # skipped; the loop stops only after this many consecutive soft-blocked cycles.
     research_max_consecutive_soft_blocks: int = Field(default=5, ge=1, le=100)
+    # Transient provider/network failures (timeouts, connection resets) fail one cycle only;
+    # the loop backs off and retries, and stops after this many consecutive failed cycles.
+    research_max_consecutive_infra_failures: int = Field(default=3, ge=1, le=50)
+    research_infra_failure_backoff_seconds: float = Field(default=30.0, ge=0, le=900)
     # Multi-fidelity screening simulation before the full simulation (off by default).
     research_enable_screening: bool = Field(default=False)
 

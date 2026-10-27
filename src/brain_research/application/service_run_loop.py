@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -12,7 +13,7 @@ from brain_research.application.planner import (
 )
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.models import CandidateExperiment
-from brain_research.domain.models_core import RunStatus
+from brain_research.domain.models_core import INFRASTRUCTURE_FAILURE_REASON, RunStatus
 from brain_research.graph.state import GraphStateModel
 from brain_research.persistence.runtime import (
     PauseControl,
@@ -46,6 +47,21 @@ def _is_hard_block_token(token: str) -> bool:
     )
 
 
+def _is_transient_infrastructure_failure(result: GraphStateModel) -> bool:
+    """True when a FAILED cycle ended on a provider/network error that may clear itself."""
+    if result.status != RunStatus.FAILED:
+        return False
+    for event in result.audit_events or []:
+        payload = (
+            event.get("payload")
+            if isinstance(event, dict)
+            else getattr(event, "payload", None)
+        ) or {}
+        if payload.get("reason") == INFRASTRUCTURE_FAILURE_REASON:
+            return True
+    return False
+
+
 def _hard_block_reason(result: GraphStateModel) -> str | None:
     """Return the hard-stop reason of a BLOCKED cycle, or None when it is soft."""
 
@@ -73,6 +89,7 @@ class _RunLoopExecution:
         self.owner = owner
         self.index = 0
         self.consecutive_soft_blocks = 0
+        self.consecutive_infra_failures = 0
 
     def _duration_budget_exhausted(self) -> bool | None:
         """Stop when the run duration budget is spent."""
@@ -172,6 +189,9 @@ class _RunLoopExecution:
 
     def _stop_after_cycle(self) -> bool | None:
         """Decide from the cycle status whether the loop must stop."""
+        if _is_transient_infrastructure_failure(self.result):
+            return self._after_infrastructure_failure()
+        self.consecutive_infra_failures = 0
         if self.result.status in {
             RunStatus.PAUSED,
             RunStatus.NEEDS_REVIEW,
@@ -210,6 +230,27 @@ class _RunLoopExecution:
         else:
             self.consecutive_soft_blocks = 0
         return None
+
+    def _after_infrastructure_failure(self) -> bool | None:
+        """Back off and retry a transient provider failure; stop once it persists."""
+        self.consecutive_infra_failures += 1
+        limit = self.owner.settings.research_max_consecutive_infra_failures
+        logger.warning(
+            "Cycle %d failed on a transient provider/network error (%d/%d consecutive).",
+            self.index,
+            self.consecutive_infra_failures,
+            limit,
+        )
+        if self.consecutive_infra_failures >= limit:
+            return True
+        self._backoff(self.owner.settings.research_infra_failure_backoff_seconds)
+        return None
+
+    def _backoff(self, seconds: float) -> None:
+        """Sleep in short slices so an emergency stop interrupts the wait."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not self.owner.stop.is_set():
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
 
     def _run_iteration(self) -> bool:
         """Run one loop iteration; True stops the loop (former ``break``)."""

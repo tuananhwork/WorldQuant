@@ -95,6 +95,9 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+INFRASTRUCTURE_FAILURE_REASON = "INFRASTRUCTURE_OR_NETWORK_ERROR"
+
+
 class StrictModel(BaseModel):
     """Base model that rejects undocumented fields at contract boundaries."""
 

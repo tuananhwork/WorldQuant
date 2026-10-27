@@ -14,7 +14,11 @@ from brain_research.application.llm import LLMContractError
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.models import ExperimentDecision
-from brain_research.domain.models_core import CandidateStatus, RunStatus
+from brain_research.domain.models_core import (
+    INFRASTRUCTURE_FAILURE_REASON,
+    CandidateStatus,
+    RunStatus,
+)
 from brain_research.domain.models_research import (
     CanonicalHypothesisCard,
     HypothesisStatus,
@@ -387,7 +391,7 @@ class _ExpressionGenerationStageGenerationDispatch(
                         self.effective_mode,
                         blocked_status=HypothesisStatus.CONTRACT_GATE_BLOCKED,
                         event_type="GENERATION_FAILED_HYPOTHESIS_POPPED_NEXT",
-                        reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
+                        reason=INFRASTRUCTURE_FAILURE_REASON
                         if self.is_infra_error
                         else "LLM_CONTRACT_ERROR",
                         error_code=self.error_code or type(exc).__name__,
@@ -404,7 +408,7 @@ class _ExpressionGenerationStageGenerationDispatch(
                 self.current,
                 "expression_agent",
                 self.event_type,
-                reason="INFRASTRUCTURE_OR_NETWORK_ERROR"
+                reason=INFRASTRUCTURE_FAILURE_REASON
                 if self.is_infra_error
                 else "LLM_CONTRACT_ERROR",
                 error_code=self.error_code or type(exc).__name__,
