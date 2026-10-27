@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from pydantic import Field
+from typing import Annotated
 
-from brain_research.llm_contracts.base import StrictContractModel
+from pydantic import BeforeValidator, Field
+
+from brain_research.llm_contracts.base import StrictContractModel, bounded_text
 
 
 class GroundingCandidate(StrictContractModel):
@@ -40,7 +42,9 @@ class IntentGrounding(StrictContractModel):
         max_length=6,
         description="Candidate names measuring the intent; empty when none does",
     )
-    rationale: str = Field(default="", max_length=512)
+    rationale: Annotated[
+        str, BeforeValidator(bounded_text(512)), Field(default="", max_length=512)
+    ]
 
 
 class IntentGroundingOutput(StrictContractModel):

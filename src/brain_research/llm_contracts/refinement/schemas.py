@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field, model_validator
 
-from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.base import (
+    StrictContractModel,
+    bounded_text,
+    known_keys_only,
+)
 from brain_research.llm_contracts.constraints import (
     ExpressionConstraints,
     PolicyRequirements,
@@ -17,8 +21,15 @@ class RefinedAlphaCandidate(StrictContractModel):
     """Single candidate expression produced by the LLM Alpha Refiner."""
 
     expression: str = Field(min_length=1, max_length=16_384)
-    rationale: str = Field(default="", max_length=4096)
+    rationale: Annotated[
+        str, BeforeValidator(bounded_text(4096)), Field(default="", max_length=4096)
+    ]
     intended_improvements: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_unknown_keys(cls, data: Any) -> Any:
+        return known_keys_only(cls, data)
 
 
 class AlphaRefinementResponse(StrictContractModel):
@@ -27,6 +38,11 @@ class AlphaRefinementResponse(StrictContractModel):
     refined_candidates: list[RefinedAlphaCandidate] = Field(
         default_factory=list, max_length=12
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_unknown_keys(cls, data: Any) -> Any:
+        return known_keys_only(cls, data)
 
 
 class SyntaxRepairResponse(StrictContractModel):

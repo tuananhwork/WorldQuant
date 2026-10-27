@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import httpx
@@ -97,3 +98,18 @@ def test_successful_first_attempt_logs_nothing(
         )
 
     assert _retry_records(caplog) == []
+
+
+def test_transport_retry_warnings_report_how_long_the_attempt_took(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _ = _client(
+        [_response(503, text="busy"), _response(200, '{"alpha_name": "a"}')]
+    )
+
+    with caplog.at_level(logging.WARNING):
+        client.complete_json(
+            system="s", user="u", response_model=Output, strict_schema=False
+        )
+
+    assert re.search(r"after \d+(\.\d+)?s", _retry_records(caplog)[0].getMessage())

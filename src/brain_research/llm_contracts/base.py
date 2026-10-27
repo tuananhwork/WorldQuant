@@ -3,9 +3,33 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import Any, Generic, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+def known_keys_only(model: type[BaseModel], data: Any) -> Any:
+    """Drop keys the contract does not define: extra LLM commentary must not void a response."""
+    if isinstance(data, dict):
+        return {key: value for key, value in data.items() if key in model.model_fields}
+    return data
+
+
+def bounded_text(limit: int) -> Callable[[Any], Any]:
+    """Coerce a narrative or echoed-id field to a string of at most ``limit`` characters.
+
+    Free text carries no semantics the pipeline relies on, and runaway generation in it must
+    not discard an otherwise usable response. Fields that feed formulas or identifiers stay
+    strict.
+    """
+
+    def coerce(value: Any) -> Any:
+        if value is None:
+            return None
+        return (value if isinstance(value, str) else str(value))[:limit]
+
+    return coerce
 
 
 class StrictContractModel(BaseModel):

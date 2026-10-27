@@ -164,6 +164,7 @@ class _JsonCompletion(Generic[ModelT]):
 
     def _post(self) -> bool:
         """POST the current body; False means a transient transport failure to retry."""
+        self.request_started = time.monotonic()
         try:
             self.response = self.client._client.post(
                 "/chat/completions", json=self.current_body
@@ -175,9 +176,10 @@ class _JsonCompletion(Generic[ModelT]):
                     f"LLM provider request failed ({self.last_failure})"
                 ) from exc
             logger.warning(
-                "LLM request for %s failed (%s); retry %d/%d",
+                "LLM request for %s failed (%s) after %.0fs; retry %d/%d",
                 self.response_model.__name__,
                 self.last_failure,
+                time.monotonic() - self.request_started,
                 self.attempt + 1,
                 self.attempts - 1,
             )
@@ -230,9 +232,10 @@ class _JsonCompletion(Generic[ModelT]):
                 f"LLM provider remained unavailable ({self.last_failure})"
             )
         logger.warning(
-            "LLM provider unavailable for %s (%s); retry %d/%d",
+            "LLM provider unavailable for %s (%s) after %.0fs; retry %d/%d",
             self.response_model.__name__,
             self.last_failure,
+            time.monotonic() - self.request_started,
             self.attempt + 1,
             self.attempts - 1,
         )

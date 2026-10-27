@@ -2,35 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 
-from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.base import (
+    StrictContractModel,
+    bounded_text,
+    known_keys_only,
+)
 from brain_research.llm_contracts.cartography.schemas import FieldSpecification
 from brain_research.llm_contracts.constraints import (
     ExpressionConstraints,
     PolicyRequirements,
 )
-
-
-def _known_keys_only(model: type[BaseModel], data: Any) -> Any:
-    """Drop keys the contract does not define: extra LLM commentary must not void a batch."""
-    if isinstance(data, dict):
-        return {key: value for key, value in data.items() if key in model.model_fields}
-    return data
-
-
-def _bounded_text(limit: int) -> Callable[[Any], Any]:
-    """Coerce non-semantic text fields (echoed ids, statement) to a bounded string."""
-
-    def coerce(value: Any) -> Any:
-        if value is None:
-            return None
-        return (value if isinstance(value, str) else str(value))[:limit]
-
-    return coerce
 
 
 class GeneratedCandidate(StrictContractModel):
@@ -44,7 +30,7 @@ class GeneratedCandidate(StrictContractModel):
     @model_validator(mode="before")
     @classmethod
     def _ignore_unknown_keys(cls, data: Any) -> Any:
-        return _known_keys_only(cls, data)
+        return known_keys_only(cls, data)
 
 
 class GeneratedAlphaBatch(StrictContractModel):
@@ -57,29 +43,29 @@ class GeneratedAlphaBatch(StrictContractModel):
     """
 
     hypothesis: Annotated[
-        str, BeforeValidator(_bounded_text(1024)), Field(default="", max_length=1024)
+        str, BeforeValidator(bounded_text(1024)), Field(default="", max_length=1024)
     ]
     candidates: list[GeneratedCandidate] = Field(min_length=1, max_length=16)
     hypothesis_id: Annotated[
         str | None,
-        BeforeValidator(_bounded_text(128)),
+        BeforeValidator(bounded_text(128)),
         Field(default=None, max_length=128),
     ]
     lineage_id: Annotated[
         str | None,
-        BeforeValidator(_bounded_text(128)),
+        BeforeValidator(bounded_text(128)),
         Field(default=None, max_length=128),
     ]
     context_snapshot_hash: Annotated[
         str | None,
-        BeforeValidator(_bounded_text(64)),
+        BeforeValidator(bounded_text(64)),
         Field(default=None, max_length=64),
     ]
 
     @model_validator(mode="before")
     @classmethod
     def _ignore_unknown_keys(cls, data: Any) -> Any:
-        return _known_keys_only(cls, data)
+        return known_keys_only(cls, data)
 
     @property
     def expressions(self) -> list[str]:
