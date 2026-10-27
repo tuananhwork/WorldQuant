@@ -204,7 +204,9 @@ def test_snapshot_rows_carry_hypothesis_and_creation_time_for_chain_analysis(
         cand.lineage = ["pkt-1", "hyp-777", "alpha-generation-v2"]
         s.commit()
 
-    by_id = {r["candidate_id"]: r for r in build_research_snapshot(engine)["candidates"]}
+    by_id = {
+        r["candidate_id"]: r for r in build_research_snapshot(engine)["candidates"]
+    }
 
     assert by_id["cand-a"]["hypothesis_id"] == "hyp-777"
     assert by_id["cand-a"]["created_at"].startswith("2026-10-27")

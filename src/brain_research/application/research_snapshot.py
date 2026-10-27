@@ -86,9 +86,12 @@ def _row(
     expression = cand.expression if cand is not None else None
     if expression is None and sim is not None:
         expression = sim.result_json.get("expression")
+    lineage = list(cand.lineage) if cand is not None else []
     return {
         "candidate_id": candidate_id,
         "run_id": cand.run_id if cand is not None else None,
+        "hypothesis_id": lineage[1] if len(lineage) > 1 else None,
+        "created_at": cand.created_at.isoformat() if cand is not None else None,
         "expression": expression,
         "simulation_status": sim.status if sim is not None else None,
         "settings": dict(sim.settings) if sim is not None else {},
