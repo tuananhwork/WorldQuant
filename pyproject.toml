@@ -61,6 +61,10 @@ extend-exclude = [".claude", "notebooks"]
 select = ["E", "F", "I", "N", "W"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# Standalone scripts extend sys.path before importing the package.
+"scripts/*.py" = ["E402"]
+
 [tool.mypy]
 python_version = "3.14"
 strict = true
