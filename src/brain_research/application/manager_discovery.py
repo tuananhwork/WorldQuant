@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import TYPE_CHECKING, Any
 
 from brain_research.domain.manager import (
@@ -215,6 +216,17 @@ class _OpportunityDiscovery:
                 f"Cross-sectional factor research in {self.cat} domain."
             )
 
+    def _price_volume_field_names(self) -> set[str]:
+        """Catalog fields in the Price/Volume category (never a hardcoded name list)."""
+        if self.catalog is None:
+            return set()
+        return {
+            str(getattr(f, "name", "")).lower()
+            for f in getattr(self.catalog, "fields", [])
+            if re.sub(r"[\s-]+", "_", str(getattr(f, "category", "")).strip().lower())
+            == "price_volume"
+        }
+
     def _append_opportunity(self) -> None:
         """Append the scored opportunity."""
         self.target_cats = list(dict.fromkeys(d.category for d in self.cat_datasets))
@@ -223,7 +235,9 @@ class _OpportunityDiscovery:
 
         self.opp_id = f"opp-{self.cat.lower()[:8]}-{uuid.uuid4().hex[:6]}"
         self.balanced_fields = (
-            enforce_non_price_field_quota(self.cand_fields, min_ratio=0.50)
+            enforce_non_price_field_quota(
+                self.cand_fields, self._price_volume_field_names(), min_ratio=0.50
+            )
             if self.cand_fields
             else self.cand_fields
         )
@@ -357,22 +371,9 @@ class _OpportunityDiscovery:
         return self.opportunities
 
 
-PRICE_VOLUME_FIELDS: set[str] = {
-    "close",
-    "open",
-    "high",
-    "low",
-    "volume",
-    "vwap",
-    "returns",
-    "adv20",
-    "turnover",
-    "volume_usd",
-}
-
-
 def enforce_non_price_field_quota(
     fields: Sequence[Any],
+    price_volume_fields: Collection[str],
     sample_size: int | None = None,
     min_ratio: float = 0.50,
 ) -> list[Any]:
@@ -397,7 +398,7 @@ def enforce_non_price_field_quota(
 
     for f in fields:
         fname = _field_name(f).lower().strip()
-        if fname in PRICE_VOLUME_FIELDS:
+        if fname in price_volume_fields:
             price_fields.append(f)
         else:
             non_price_fields.append(f)
