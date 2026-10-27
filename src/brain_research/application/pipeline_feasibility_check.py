@@ -109,8 +109,10 @@ def semantic_signature(
             else:
                 normalized = canonical_norm
         except Exception:
-            logger.debug("Suppressed exception in semantic_signature()", exc_info=True)
-            pass
+            logger.warning(
+                "Canonical expression validation failed; using raw normalization",
+                exc_info=True,
+            )
     fields = []
     for name in validation.referenced_fields:
         field = active_catalog.field_map.get(name)

@@ -166,8 +166,8 @@ def _reflect_via_clients(
                 candidate_client, finding_input, metadata=reflection_metadata
             )
         except Exception:
-            logger.debug(
-                "Suppressed exception in _reflect_with_generator()", exc_info=True
+            logger.warning(
+                "Reflection attempt failed; trying next client", exc_info=True
             )
             continue
         if _is_usable_task_reflection(res):

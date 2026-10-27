@@ -173,7 +173,11 @@ class BaseAgenticTask(Generic[InputT, OutputT], ABC):
                 try:
                     return self.output_schema.model_validate_json(clean_content)
                 except Exception:
-                    logger.debug("Suppressed exception in execute()", exc_info=True)
+                    logger.warning(
+                        "Final assistant message was not valid %s JSON",
+                        self.output_schema.__name__,
+                        exc_info=True,
+                    )
         return None
 
     def _execute_tool_call(

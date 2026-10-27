@@ -284,10 +284,7 @@ class _HypothesisStage(_HypothesisStageContinuation):
                     self.existing_f_ids.add(self.f_obj.finding_id)
                     self.mem_domain.findings.append(self.f_obj)
             except Exception:
-                logger.debug(
-                    "Suppressed exception in _hypothesis_agent()", exc_info=True
-                )
-                pass
+                logger.warning("Skipping unreadable memory finding", exc_info=True)
 
         self.positive_seeds, self.falsified_mechanisms = (
             self.mem_domain.get_topic_scaffolded_findings(
