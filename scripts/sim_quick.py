@@ -18,7 +18,7 @@ if str(repo_root / "src") not in sys.path:
 
 from brain_research.adapters.direct_api import BrainDirectApiAdapter  # noqa: E402
 from brain_research.config import load_settings  # noqa: E402
-from brain_research.domain.models_execution import SimulationRequest
+from brain_research.domain.models_execution import SimulationRequest  # noqa: E402
 
 
 def run_quick_simulation(
@@ -103,7 +103,8 @@ def run_quick_simulation(
 
     return {
         "expression": expression,
-        "simulation_id": sim_result.simulation_id,
+        "operation_key": sim_result.operation_key,
+        "external_id": sim_result.external_id,
         "status": status_val,
         "alpha_id": sim_result.alpha_id,
         "execution_mode": exec_mode_val,
@@ -117,8 +118,7 @@ def run_quick_simulation(
         "metric_sets": sim_result.metric_sets,
         "checks": sim_result.checks,
         "submission_checks": submission_checks_data,
-        "pnl_length": len(sim_result.pnl_series) if sim_result.pnl_series else 0,
-        "error_message": sim_result.error_message,
+        "error_code": sim_result.error_code,
         "observed_at": (
             sim_result.observed_at.isoformat() if sim_result.observed_at else None
         ),
@@ -203,7 +203,6 @@ def main() -> int:
         print(f"  Turnover : {res['turnover'] if res['turnover'] is not None else 'N/A'}")
         print(f"  Returns  : {res['returns'] if res['returns'] is not None else 'N/A'}")
         print(f"  Drawdown : {res['drawdown'] if res['drawdown'] is not None else 'N/A'}")
-        print(f"  PnL Days : {res['pnl_length']}")
         print("-" * 60)
         if res.get("checks"):
             print(f"CHECKS     : {len(res['checks'])} platform criteria evaluated")

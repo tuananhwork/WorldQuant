@@ -35,6 +35,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+# The platform marks some ERROR outcomes as retryable in its own message; resubmit a bounded
+# number of times instead of discarding a candidate that already cost an LLM generation.
+_MAX_TRANSIENT_RESUBMITS = 2
+_RETRYABLE_MARKER = "please try again"
+
+
 class _SimulationRun:
     """Method-object form of `BrainDirectApiAdapter.simulate`: locals become attributes, phases become methods."""
 
@@ -58,6 +64,7 @@ class _SimulationRun:
 
         self.client_ctx = self.owner._client()
         self.sim_id: str | None = None
+        self.transient_resubmits = 0
         self.timeout = (
             getattr(self.owner.settings, "wqb_simulation_poll_timeout_seconds", 300.0)
             or 300.0
@@ -404,6 +411,24 @@ class _SimulationRun:
                 or self.poll_data.get("error")
                 or self.status
             )
+            # [FALLBACK:TRANSIENT_RESUBMIT] Platform asked the caller to retry: resubmit
+            # and keep polling; only the final outcome is persisted.
+            if (
+                self.status != "CANCELLED"
+                and _RETRYABLE_MARKER in str(self.reason).lower()
+                and self.transient_resubmits < _MAX_TRANSIENT_RESUBMITS
+            ):
+                self.transient_resubmits += 1
+                logger.warning(
+                    "Simulation %s reported a retryable platform error; resubmitting (%d/%d)",
+                    self.sim_id,
+                    self.transient_resubmits,
+                    _MAX_TRANSIENT_RESUBMITS,
+                )
+                self.sim_id = None
+                self.post_deadline = time.monotonic() + self.post_timeout
+                self._submit_simulation()
+                return None
             self.evidence = self.owner._evidence(
                 {
                     "operation": "simulate",
