@@ -139,13 +139,16 @@ All engineering activities must adhere strictly to canonical standards under `do
 
 ## Architecture & Codebase Map
 
-- **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline (`autonomous.py`), workflow builder (`workflow.py`), state model (`state.py`), modular nodes under `graph/nodes/` (cartography, hypothesis, expression, decision, simulation, persistence).
+- **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline compiled in `autonomous.py`; routing tables and routers in `autonomous_edges.py`; node implementations under `graph/nodes/`; strategic decision stage under `graph/decision/`; the minimal simulate→submit graph used by acceptance tests lives in `submission_workflow.py`. Large stages are method-objects split into an inheritance chain of phase modules (`*_base.py` declares the typed state, later modules add phase methods, the entry module holds `run`).
+- **Run state & events (`domain/run_state.py`, `domain/run_events.py`)**: `GraphState` (TypedDict) and `GraphStateModel` live in the domain layer so every layer can use them.
 - **Specialized Agents (`src/brain_research/agents/`)**:
   - `research_agent.py`: Pure LLM quantitative ideation producing structured market anomalies and research packets (fail-closed on LLM failure).
   - `data_cartographer/`: Explores and maps catalog datafields to hypothesis concepts via autonomous tools.
   - `alpha/`: Modeler (FASTEXPR compilation, AST repair, LLM refinement; no rule-based mutation per ADR-219) and Strategist (reflection and disposition decisions).
   - `browser_agent.py`: Simulation polling, gated submission, post-action state verification.
   - `evaluation_agent.py`: Multi-metric evaluation against versioned policy.
-- **Application Services (`src/brain_research/application/`)**: LLM client (`llm.py`), generator (`generation/`), optimizer (`optimizer.py`), analysis (`analysis.py`), robustness suite (`robustness.py`), tracing (`tracing.py`).
-- **Domain Models & FastExpr (`src/brain_research/domain/`)**: Catalog models (`catalog_data.py`), AST parser, stabilizers and transformations (`ast/`), evaluation policy and core entities (`models.py`).
+- **Application Services (`src/brain_research/application/`)**: LLM client (`llm.py`), generator (`generation/`), optimizer (`optimizer*.py`), analysis (`analysis*.py`), robustness suite (`robustness.py`), tracing (`tracing*.py`), run service (`service*.py`, the only module that builds the graph).
+- **Domain Models & FastExpr (`src/brain_research/domain/`)**: Core/research/execution models (`models_core.py`, `models_research.py`, `models_execution.py`), catalog tables (`catalog_*.py`), AST parser, stabilizers and transformations (`ast/`), evaluation policy.
 - **Persistence & API (`src/brain_research/persistence/`, `api.py`)**: SQLite/PostgreSQL checkpointing, SQLAlchemy 2.0 models, FastAPI routes, SSE telemetry.
+- **CLI (`src/brain_research/cli/`)**: One module per command group (`run_commands`, `control_commands`, `report_commands`, `catalog_commands`, `maintenance_commands`, `doctor_command`) composed by `cli/parser.py`; `main.py` is a thin entrypoint.
+- **Layering (enforced by `tests/unit/test_architecture_layers.py`)**: `domain` and `llm_contracts` import no higher layer; `persistence` never imports `adapters`/`graph`/`agents`; `adapters` never import `graph`/`agents`; `application` does not import `graph` (except the composition root `service_run_once.py`).
