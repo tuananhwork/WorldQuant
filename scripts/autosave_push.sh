@@ -31,6 +31,8 @@ cycle() {
     log "rebase/merge in progress; skipping"
     return
   fi
+  # The research database is git-ignored; keep a portable copy of its results in the repo.
+  uv run python scripts/export_research_snapshot.py >/dev/null 2>&1 || log "research snapshot export failed"
   git add -- "${PATHS[@]}" 2>/dev/null
   if ! git diff --cached --quiet; then
     if uv run python -m compileall -q src main.py >/dev/null 2>&1; then
