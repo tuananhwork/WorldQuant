@@ -146,6 +146,7 @@ class GraphState(TypedDict, total=False):
     # Additive v2 contract state. Legacy checkpoints simply omit these keys.
     hypothesis_card: dict[str, Any] | None
     field_intent_map: dict[str, Any] | None
+    intent_field_hints: dict[str, list[str]]
     expression_coverage: dict[str, Any] | None
     experiment_directive: dict[str, Any] | None
     terminal_summary: dict[str, Any] | None
@@ -636,6 +637,8 @@ class GraphStateModel(StrictModel):
     failure_context: FailureContext | None = None
     hypothesis_card: CanonicalHypothesisCard | None = None
     field_intent_map: FieldIntentMap | None = None
+    # LLM-grounded catalog fields per normalized intent (empty list = grounded, none fit).
+    intent_field_hints: dict[str, list[str]] = Field(default_factory=dict)
     expression_coverage: ExpressionCoverage | None = None
     experiment_directive: ExperimentDirective | None = None
     terminal_summary: TerminalSummary | None = None

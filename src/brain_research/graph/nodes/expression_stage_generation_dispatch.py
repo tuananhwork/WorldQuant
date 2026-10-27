@@ -369,6 +369,7 @@ class _ExpressionGenerationStageGenerationDispatch(
         self.cand_intent_map = FieldIntentMapper(
             resolve_active_catalog(self.current.catalog),
             mode=self.effective_mode.value,
+            intent_hints=self.current.intent_field_hints,
         ).map(
             self.cand_card,
             excluded_field_names=self.current.excluded_field_names,

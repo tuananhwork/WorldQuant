@@ -95,6 +95,7 @@ class _HypothesisStageBase:
     extra_formulations: list[HypothesisFormulation]
     extra_h: ResearchHypothesis
     extra_hypotheses_to_enqueue: list[dict[str, Any]]
+    grounded_hints: dict[str, list[str]]
     f_obj: ResearchFinding
     fail_str: str
     fallback_c: ResearchClaim

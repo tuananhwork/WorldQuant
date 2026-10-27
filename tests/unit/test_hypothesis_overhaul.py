@@ -50,6 +50,8 @@ class MockLLMClient:
         temperature: float = 0.5,
         **kwargs: object,
     ) -> HypothesisFormulation:
+        if getattr(response_model, "__name__", "") == "IntentGroundingOutput":
+            return response_model()
         self.call_count += 1
         self.last_system = system
         self.last_user = user

@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 from typing import Any, cast
 
+from brain_research.application.intent_grounding import IntentGroundingService
 from brain_research.application.pipeline_cards import validate_card_parity
 from brain_research.application.pipeline_contracts import (
     ResearchSourceGate,
     set_card_transferability,
 )
+from brain_research.domain.alpha import resolve_active_catalog
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate, HypothesisFormulation
 from brain_research.domain.models_research import (
@@ -100,6 +102,20 @@ class _HypothesisStageQueueIntake(_HypothesisStageBase):
 
         self.res_mem = dict(self.memory_payload)
 
+    def _ground_intents(self) -> None:
+        """Let the LLM ground every intent of the active and queued hypotheses onto catalog fields."""
+        queued_intents = [
+            str(intent)
+            for item in self.extra_hypotheses_to_enqueue
+            for intent in (item.get("target_intents") or [])
+        ]
+        self.grounded_hints = IntentGroundingService(self.client).ground(
+            resolve_active_catalog(self.current.catalog),
+            [*self.card.required_intents, *queued_intents],
+            statement=self.hyp.statement,
+            known=self.current.intent_field_hints,
+        )
+
     def _emit_accepted_output(self) -> GraphState:
         """Emit the HYPOTHESIS_ACCEPTED output and optional pending candidate."""
         self.output = _with_event(
@@ -145,6 +161,7 @@ class _HypothesisStageQueueIntake(_HypothesisStageBase):
                 "allocation_contract": self.updated_contract,
                 "hypotheses": [h.model_dump(mode="json") for h in self.existing_hyps],
                 "hypothesis_queue": self.extra_hypotheses_to_enqueue,
+                "intent_field_hints": self.grounded_hints,
                 "research_decision": cast(Any, None),
                 "research_memory": self.res_mem,
                 "reflection_directives": [],

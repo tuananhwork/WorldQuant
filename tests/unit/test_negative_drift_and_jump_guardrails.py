@@ -24,6 +24,7 @@ from brain_research.graph.nodes.hypothesis_nodes import (
     _hypothesis_agent,
     _HypothesisStage,
 )
+from tests.unit.llm_doubles import ground_aware
 
 
 def test_compact_feedback_severe_negative_drift() -> None:
@@ -148,16 +149,18 @@ def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() ->
 
     # Also verify via runtime complete_json capture
     mock_client = MagicMock()
-    mock_client.complete_json.return_value = HypothesisFormulation(
-        title="Test Anomaly",
-        statement="High short interest exhibits informed directional decay over 20-day horizon",
-        rationale="Informed short sellers anticipate fundamental deterioration",
-        target_proxies=["short_interest"],
-        expected_direction="negative",
-        holding_horizon_days=20,
-        falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
-        target_categories=["PRICE_VOLUME"],
-        target_field_keywords=["short_interest"],
+    mock_client.complete_json.side_effect = ground_aware(
+        HypothesisFormulation(
+            title="Test Anomaly",
+            statement="High short interest exhibits informed directional decay over 20-day horizon",
+            rationale="Informed short sellers anticipate fundamental deterioration",
+            target_proxies=["short_interest"],
+            expected_direction="negative",
+            holding_horizon_days=20,
+            falsification_criteria=["sharpe < 1.25", "turnover > 0.70"],
+            target_categories=["PRICE_VOLUME"],
+            target_field_keywords=["short_interest"],
+        )
     )
 
     packet = ResearchPacket(
@@ -201,7 +204,7 @@ def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() ->
     _hypothesis_agent(state, llm_client=mock_client)
 
     assert mock_client.complete_json.called
-    kwargs = mock_client.complete_json.call_args.kwargs
+    kwargs = mock_client.complete_json.call_args_list[0].kwargs
     system_prompt = kwargs.get("system", "")
 
     assert (

@@ -105,7 +105,11 @@ def _resolve_contract_intent_map(
                 intent_map = None
 
     if intent_map is None:
-        intent_map = FieldIntentMapper(catalog, mode=effective_mode.value).map(
+        intent_map = FieldIntentMapper(
+            catalog,
+            mode=effective_mode.value,
+            intent_hints=current.intent_field_hints,
+        ).map(
             card,
             excluded_field_names=current.excluded_field_names,
         )

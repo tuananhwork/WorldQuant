@@ -69,7 +69,11 @@ def _mode_name(effective_mode: Any) -> str:
 def _resolve_intent_map(current: GraphStateModel, effective_mode: Any) -> Any | None:
     """Field intent map for the active hypothesis (reusing the state map once cartography ran)."""
     catalog = resolve_active_catalog(current.catalog)
-    mapper = FieldIntentMapper(catalog, mode=_mode_name(effective_mode))
+    mapper = FieldIntentMapper(
+        catalog,
+        mode=_mode_name(effective_mode),
+        intent_hints=current.intent_field_hints,
+    )
     if current.hypothesis_card is not None:
         if current.data_cartography_contract is None:
             return mapper.map(
@@ -548,7 +552,9 @@ def _pop_next_supported_hypothesis(
         cand_packet = _packet_for_hypothesis(current.research_packet, scoped_hyp)
         cand_card = _card_for_queued_hypothesis(current, scoped_hyp, cand_packet)
         cand_intent_map = FieldIntentMapper(
-            resolve_active_catalog(current.catalog), mode=effective_mode.value
+            resolve_active_catalog(current.catalog),
+            mode=effective_mode.value,
+            intent_hints=current.intent_field_hints,
         ).map(
             cand_card,
             excluded_field_names=[],

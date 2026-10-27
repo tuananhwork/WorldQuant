@@ -117,6 +117,7 @@ class _ExpressionGenerationStageContextRecovery(
                 self.temp_mapper = FieldIntentMapper(
                     resolve_active_catalog(self.current.catalog),
                     mode=self.effective_mode.value,
+                    intent_hints=self.current.intent_field_hints,
                 )
                 self.req_fields_set = set()
                 for self.intent in self.card_intents:
@@ -150,6 +151,7 @@ class _ExpressionGenerationStageContextRecovery(
                 self.active_intent_map = FieldIntentMapper(
                     resolve_active_catalog(self.current.catalog),
                     mode=self.effective_mode.value,
+                    intent_hints=self.current.intent_field_hints,
                 ).map(
                     self.hyp_card,
                     excluded_field_names=self.current.excluded_field_names,

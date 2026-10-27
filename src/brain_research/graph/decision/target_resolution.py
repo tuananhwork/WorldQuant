@@ -503,6 +503,7 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
                 mode=pipeline_mode_for_run(
                     self.current.run_id, self.current.pipeline_v2_mode
                 ).value,
+                intent_hints=self.current.intent_field_hints,
             ).map(
                 self.current.hypothesis_card,
                 excluded_field_names=self.current.excluded_field_names,

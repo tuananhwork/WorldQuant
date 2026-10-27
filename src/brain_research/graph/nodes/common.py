@@ -221,7 +221,9 @@ def _field_intent_map_for_state(
         return current.field_intent_map
     effective_mode = pipeline_mode_for_run(current.run_id, current.pipeline_v2_mode)
     return FieldIntentMapper(
-        current.catalog or default_catalog(), mode=effective_mode.value
+        current.catalog or default_catalog(),
+        mode=effective_mode.value,
+        intent_hints=current.intent_field_hints,
     ).map(
         current.hypothesis_card,
         excluded_field_names=current.excluded_field_names,

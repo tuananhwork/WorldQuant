@@ -15,7 +15,6 @@ from brain_research.application.generation.models import (
     CatalogContextUnsupportedError,
     CompatibleFieldList,
 )
-from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models_research import ResearchPacket
 
@@ -71,8 +70,6 @@ class _CatalogFieldResolution:
             if isinstance(self.field_names, str)
             else (self.field_names or [])
         )
-
-        self.proxy_map = FieldIntentMapper._approved_proxy_names
 
         self.catalog_fields = getattr(self.catalog, "fields", [])
 
@@ -157,25 +154,6 @@ class _CatalogFieldResolution:
             if self.canon not in self.resolved:
                 self.resolved.append(self.canon)
             return False
-        # 3. Mapped intent or proxy pool match
-        self.mapped_proxies = self.proxy_map.get(self.name_lower) or (
-            self.proxy_map.get(self.snake_name) if self.snake_name else None
-        )
-        if self.mapped_proxies:
-            self.matched_any = False
-            for self.p in sorted(self.mapped_proxies):
-                if self.p in self.available and self.p not in self.resolved:
-                    self.resolved.append(self.p)
-                    self.matched_any = True
-                elif (
-                    self.p.lower() in self.lower_map
-                    and self.lower_map[self.p.lower()] not in self.resolved
-                ):
-                    self.resolved.append(self.lower_map[self.p.lower()])
-                    self.matched_any = True
-            if self.matched_any:
-                return False
-
         # 4. Partial concept / description / role match against catalog fields
         # Require word boundary matching on field name or description.
         # Skip cross-category false positives (e.g. trading volume 'turnover' matching accounting 'Sales/Turnover')

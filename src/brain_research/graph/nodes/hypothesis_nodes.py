@@ -142,6 +142,8 @@ class _HypothesisStage(_HypothesisStageContinuation):
 
         self._build_canonical_card()
 
+        self._ground_intents()
+
         return self._emit_accepted_output()
 
     def _init_hypothesis_context(self) -> None:

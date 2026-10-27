@@ -27,6 +27,7 @@ from brain_research.graph.nodes.hypothesis_contract import (
     _hypothesis_statement_consistent,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
+from tests.unit.llm_doubles import ground_aware
 
 SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO = """<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -277,7 +278,7 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
         falsification_criteria=["Sharpe < 1.25", "Turnover > 0.70"],
     )
     client = MagicMock()
-    client.complete_json.return_value = formulation
+    client.complete_json.side_effect = ground_aware(formulation)
     state = GraphStateModel(
         run_id="run-live-intents",
         iteration_id="iteration-1",
@@ -292,7 +293,7 @@ def test_hypothesis_agent_reconciles_unavailable_intents_with_live_catalog() -> 
     card = out["hypothesis_card"]
     assert card["required_intents"] == ["sentiment_score", "bid_ask_spread"]
     assert card["allowed_proxy_intents"] == []
-    prompt = client.complete_json.call_args.kwargs["user"]
+    prompt = client.complete_json.call_args_list[0].kwargs["user"]
     assert "bid_ask_spread" not in prompt
 
 

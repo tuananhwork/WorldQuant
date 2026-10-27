@@ -34,6 +34,21 @@ def _tokens(value: object) -> set[str]:
     }
 
 
+def _field_metadata_tokens(field: CatalogField) -> set[str]:
+    """Tokens of the catalog metadata that describe a field."""
+    return _tokens(
+        " ".join(
+            [
+                field.name,
+                field.field_name or "",
+                field.field_role or "",
+                field.description or "",
+                field.category or "",
+            ]
+        )
+    )
+
+
 def _field_authoritative(field: CatalogField) -> bool:
     if getattr(field, "metadata_status", None) == "authoritative":
         return True
@@ -264,7 +279,7 @@ class _CandidateSearch:
                 )
             )
             return False
-        if _norm(self.field.name) in self.owner._approved_proxy_names.get(
+        if _norm(self.field.name) in self.owner.intent_hints.get(
             self.intent_key, set()
         ):
             self.proxies.append(
@@ -549,7 +564,7 @@ class _IntentMapping:
             self.approved = {_norm(value) for value in self.card.allowed_proxy_intents}
             self.has_abstract_proxies = any(
                 _norm(self.field.name)
-                in self.owner._approved_proxy_names.get(_norm(value), set())
+                in self.owner.intent_hints.get(_norm(value), set())
                 for value in self.card.allowed_proxy_intents
             )
             if (
