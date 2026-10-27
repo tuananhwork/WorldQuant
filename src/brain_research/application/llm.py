@@ -171,6 +171,13 @@ class _JsonCompletion(Generic[ModelT]):
                 raise LLMContractError(
                     f"LLM provider request failed ({self.last_failure})"
                 ) from exc
+            logger.warning(
+                "LLM request for %s failed (%s); retry %d/%d",
+                self.response_model.__name__,
+                self.last_failure,
+                self.attempt + 1,
+                self.attempts - 1,
+            )
             self.client._sleep_backoff(self.attempt)
             return False
         return True
@@ -219,6 +226,13 @@ class _JsonCompletion(Generic[ModelT]):
             raise LLMContractError(
                 f"LLM provider remained unavailable ({self.last_failure})"
             )
+        logger.warning(
+            "LLM provider unavailable for %s (%s); retry %d/%d",
+            self.response_model.__name__,
+            self.last_failure,
+            self.attempt + 1,
+            self.attempts - 1,
+        )
         self.client._sleep_backoff(self.attempt)
         return True
 
@@ -265,6 +279,13 @@ class _JsonCompletion(Generic[ModelT]):
                 raise LLMContractError(
                     f"structured completion did not match {self.response_model.__name__} after {self.attempts} attempts ({self.last_failure})"
                 ) from exc
+            logger.warning(
+                "Structured completion for %s rejected (%s); retry %d/%d",
+                self.response_model.__name__,
+                str(exc)[:240].replace("\n", " "),
+                self.attempt + 1,
+                self.attempts - 1,
+            )
             self.client._sleep_backoff(self.attempt)
             return None
         return result
@@ -553,6 +574,12 @@ class OpenAICompatibleClient:
                     raise LLMContractError(
                         f"LLM provider request failed ({last_failure})"
                     ) from exc
+                logger.warning(
+                    "LLM request failed (%s); retry %d/%d",
+                    last_failure,
+                    attempt + 1,
+                    attempts - 1,
+                )
                 self._sleep_backoff(attempt)
                 continue
             if response.status_code not in {429, *range(500, 600)}:
@@ -565,6 +592,12 @@ class OpenAICompatibleClient:
                 raise LLMContractError(
                     f"LLM provider remained unavailable ({last_failure})"
                 )
+            logger.warning(
+                "LLM provider unavailable (%s); retry %d/%d",
+                last_failure,
+                attempt + 1,
+                attempts - 1,
+            )
             self._sleep_backoff(attempt)
         raise LLMContractError(
             f"LLM provider request did not complete ({last_failure})"
