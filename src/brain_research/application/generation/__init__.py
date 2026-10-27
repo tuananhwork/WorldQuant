@@ -43,24 +43,11 @@ from brain_research.application.generation.models import (
     GenerationResult,
     GenerationScopeUnsupportedError,
 )
-from brain_research.application.generation.taxonomy import (
-    ABSTRACT_MATH_PRIMITIVES,
-    DATASET_SAMPLING_WEIGHTS,
-    EXPLORATION_DIVERSITY_GUIDANCE,
-    FIELD_MAPPINGS,
-    FUNDAMENTAL_TAXONOMY,
-    OPERATOR_FAMILIES,
-    CrossDatasetPairingEngine,
-    estimate_turnover_risk,
-    generate_taxonomy_expressions,
-    generate_technical_drivers,
-)
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.application.pipeline_feasibility import ExpressionFeasibilityGate
 from brain_research.domain.memory_items import RelevantMemoryItem
 
 __all__ = [
-    "ABSTRACT_MATH_PRIMITIVES",
     "AlphaGenerator",
     "CatalogContextUnsupportedError",
     "CompatibleFieldList",
@@ -70,18 +57,12 @@ __all__ = [
     "StructuralFieldSlots",
     "format_structural_slots_for_prompt",
     "organize_structural_field_slots",
-    "CrossDatasetPairingEngine",
-    "DATASET_SAMPLING_WEIGHTS",
     "EVENT_TYPE_BACKFILL_DIRECTIVE",
-    "EXPLORATION_DIVERSITY_GUIDANCE",
     "ExpressionFeasibilityGate",
-    "FIELD_MAPPINGS",
-    "FUNDAMENTAL_TAXONOMY",
     "GeneratedAlphaBatch",
     "GenerationResult",
     "GenerationScopeUnsupportedError",
     "LOOKBACK_POSITIVE_DIRECTIVE",
-    "OPERATOR_FAMILIES",
     "OpenAICompatibleClient",
     "RelevantMemoryItem",
     "_build_cartography_feedback",
@@ -99,9 +80,6 @@ __all__ = [
     "_select_prompt_fields",
     "abstract_diagnostic_culprit",
     "build_remediation_feedback",
-    "estimate_turnover_risk",
-    "generate_taxonomy_expressions",
-    "generate_technical_drivers",
     "lint_prompt_compliance",
     "lint_prompt_text",
     "synthesize_remediation_directives",

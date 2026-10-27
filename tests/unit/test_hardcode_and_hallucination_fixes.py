@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from brain_research.adapters.direct_api import _normalize_settings
 from brain_research.application.evaluator import CorrelationFeedbackParser
-from brain_research.application.generation import (
-    CrossDatasetPairingEngine,
-    estimate_turnover_risk,
-)
 from brain_research.application.planner import ExperimentPlanner
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
+from brain_research.domain.ast.remediation import estimate_turnover_risk
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
@@ -61,26 +58,6 @@ def test_estimate_turnover_risk_extracts_nested_decay_windows() -> None:
     assert estimate_turnover_risk("ts_mean(close, 20)") == "LOW"
     assert estimate_turnover_risk("ts_decay_linear(close, 3)") == "MEDIUM"
     assert estimate_turnover_risk("rank(close)") == "HIGH"
-
-
-def test_pairing_engine_has_no_cap_denominator() -> None:
-    """Paired expressions fail closed by default and do not divide fundamental features by market cap ('cap')."""
-    assert CrossDatasetPairingEngine.generate_paired_expressions() == []
-    catalog = default_catalog()
-    assert CrossDatasetPairingEngine.generate_paired_expressions(catalog) == []
-
-    test_exprs = [
-        "divide(fnd_roa, add(ts_std_dev(returns, 20), 0.001))",
-        "ts_decay_linear(group_rank(est_eps, subindustry), 10)",
-    ]
-    exprs = CrossDatasetPairingEngine.generate_paired_expressions(
-        catalog, expressions=test_exprs
-    )
-    assert exprs == test_exprs
-    for expr in exprs:
-        assert "/ cap" not in expr.lower()
-        assert "divide(" not in expr.lower() or ", cap)" not in expr.lower()
-        assert ", add(cap," not in expr.lower()
 
 
 def test_normalize_settings_respects_matrix_profile() -> None:

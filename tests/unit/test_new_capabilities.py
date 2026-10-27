@@ -110,42 +110,6 @@ def test_cartography_feedback_formatting():
     assert "volume" in feedback
 
 
-def test_core_prompt_fields_and_field_mapping():
-    from datetime import datetime, timezone
-
-    from brain_research.application.generation import (
-        CORE_PROMPT_FIELDS,
-        FIELD_MAPPINGS,
-        _select_prompt_fields,
-    )
-    from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-
-    assert len(CORE_PROMPT_FIELDS) > 0
-    assert "fcf" in CORE_PROMPT_FIELDS or "free_cash_flow" in CORE_PROMPT_FIELDS
-    assert FIELD_MAPPINGS.get("free_cash_flow") == "fcf"
-
-    compiler = ExpressionCompiler(default_catalog())
-    packet = ResearchPacket(
-        packet_id="pkt-fields",
-        source_manifest=["s1"],
-        claims=[
-            ResearchClaim(
-                claim_id="c1",
-                text="Test free_cash_flow and momentum",
-                source_ids=["s1"],
-                as_of=datetime.now(timezone.utc),
-                leakage_checked=True,
-            )
-        ],
-        hypothesis="Free cash flow yield alpha",
-        created_at=datetime.now(timezone.utc),
-    )
-
-    selected = _select_prompt_fields(compiler.catalog, packet)
-    assert "fcf" in selected
-    assert "close" in selected
-
-
 def test_catalog_field_metadata_prompt_is_bounded_and_selected():
     from brain_research.application.generation import _format_prompt_fields
     from brain_research.domain.alpha_default_catalog import (

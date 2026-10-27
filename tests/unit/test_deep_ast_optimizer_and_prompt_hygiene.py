@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import re
-from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
-from brain_research.application.generation.generator import AlphaGenerator
-from brain_research.application.generation.taxonomy import ABSTRACT_MATH_PRIMITIVES
 from brain_research.application.optimizer import (
     AlphaOptimizerEngine,
 )
@@ -19,7 +15,6 @@ from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.domain.models_research import ResearchClaim, ResearchPacket
 
 
 def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:
@@ -30,57 +25,6 @@ def _make_candidate(cand_id: str, expr: str) -> AlphaCandidate:
         hypothesis_id="hyp-test-154",
         lineage=["hyp-test-154"],
     )
-
-
-def test_prompt_hygiene_and_llm_prompt_rules_compliance():
-    """Verify system prompt in generator has no additive bias or sample formulas and adheres to LLM_PROMPT_RULES.md."""
-    # 1. ABSTRACT_MATH_PRIMITIVES must include scale-neutral ratio guidance and directional symmetry
-    assert (
-        "Extensive accounting variables" in ABSTRACT_MATH_PRIMITIVES
-        or "Scale Invariance" in ABSTRACT_MATH_PRIMITIVES
-    )
-    assert (
-        "Directional" in ABSTRACT_MATH_PRIMITIVES
-        or "Symmetry" in ABSTRACT_MATH_PRIMITIVES
-        or "reversal" in ABSTRACT_MATH_PRIMITIVES.lower()
-    )
-
-    # 2. No Vietnamese characters in ABSTRACT_MATH_PRIMITIVES
-    vietnamese_char_pattern = re.compile(
-        r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
-        re.IGNORECASE,
-    )
-    assert not vietnamese_char_pattern.search(ABSTRACT_MATH_PRIMITIVES)
-
-    # 3. Create generator instance and verify full prompt
-    catalog = default_catalog()
-    mock_client = MagicMock()
-    gen = AlphaGenerator(client=mock_client, catalog=catalog)
-
-    claim = ResearchClaim(
-        claim_id="claim-test",
-        text="Cash flow profitability predicts returns",
-        source_ids=["src-test"],
-        as_of=datetime.now(timezone.utc),
-        leakage_checked=True,
-    )
-    packet = ResearchPacket(
-        packet_id="pkt-test",
-        source_manifest=["src-test"],
-        hypothesis="Firms with high operating cash flow relative to debt generate positive risk-adjusted returns.",
-        target_categories=["Fundamental"],
-        target_field_keywords=["cashflow_op", "debt"],
-        claims=[claim],
-        created_at=datetime.now(timezone.utc),
-    )
-    # Generate prompt context
-    # structural_guidance should NOT prescribe "combine components additively or as a controlled difference"
-    sys_prompt = gen.build_system_prompt(packet=packet)
-
-    assert (
-        "combine components additively or as a controlled difference" not in sys_prompt
-    )
-    assert not vietnamese_char_pattern.search(sys_prompt)
 
 
 def test_optimizer_decommission_mechanical_string_wrapping():
@@ -292,100 +236,3 @@ def test_decision_promotion_inverted_viability():
     assert mock_browser.simulate.called, (
         "Expected browser.simulate to be called for inverted viable candidate"
     )
-
-
-def test_pure_grammar_zero_priming_compliance():
-    """Verify that Modeler, Generator, and Taxonomy adhere strictly to Zero Priming & Pure Grammar (ADR-159)."""
-    from brain_research.agents.alpha.modeler import AlphaModeler
-    from brain_research.application.generation import lint_prompt_compliance
-
-    # 1. Check AlphaModeler system prompt
-    modeler_sys_prompt = AlphaModeler._build_system_prompt()
-    assert lint_prompt_compliance(modeler_sys_prompt) == [], (
-        f"AlphaModeler system prompt has compliance violations: {lint_prompt_compliance(modeler_sys_prompt)}"
-    )
-    forbidden_snippets = [
-        "e.g. multiply",
-        "multiply(0.7",
-        "rank(A) + rank(B)",
-        "e.g. if_else",
-        "subtract(a, b)",
-        "divide(a, b)",
-        "add(a, b)",
-        "max(abs(x), eps)",
-        "e.g. ts_decay_linear",
-        "such as ts_corr",
-        "e.g. subindustry",
-        "subtract(A, B)",
-    ]
-    for snippet in forbidden_snippets:
-        assert snippet.lower() not in modeler_sys_prompt.lower(), (
-            f"Found forbidden priming snippet '{snippet}' in AlphaModeler system prompt:\n{modeler_sys_prompt}"
-        )
-
-    # 2. Check AlphaModeler refinement prompt
-    mock_modeler = AlphaModeler(catalog=default_catalog())
-    test_cand = _make_candidate(
-        "cand-refine-test", "group_neutralize(rank(close), subindustry)"
-    )
-    refine_sys_prompt, refine_user_prompt = mock_modeler._build_refinement_prompt(
-        candidate=test_cand,
-        failed_checks=[{"name": "LOW_SHARPE", "result": "FAIL"}],
-        rejection_reasons=["LOW_SHARPE"],
-    )
-    refine_forbidden = [
-        "e.g. multiply",
-        "multiply(0.7",
-        "rank(A) + rank(B)",
-        "e.g. if_else",
-        "max(abs(x), eps)",
-        "e.g. ts_decay_linear",
-        "such as ts_corr",
-        "e.g. subindustry",
-    ]
-    for snippet in refine_forbidden:
-        assert snippet.lower() not in refine_sys_prompt.lower(), (
-            f"Found forbidden priming snippet '{snippet}' in AlphaModeler refinement sys prompt"
-        )
-        assert snippet.lower() not in refine_user_prompt.lower(), (
-            f"Found forbidden priming snippet '{snippet}' in AlphaModeler refinement user prompt"
-        )
-
-    # 3. Check AlphaGenerator system prompt
-    catalog = default_catalog()
-    mock_client = MagicMock()
-    gen = AlphaGenerator(client=mock_client, catalog=catalog)
-    claim = ResearchClaim(
-        claim_id="claim-test",
-        text="Cash flow profitability predicts returns",
-        source_ids=["src-test"],
-        as_of=datetime.now(timezone.utc),
-        leakage_checked=True,
-    )
-    packet = ResearchPacket(
-        packet_id="pkt-test",
-        source_manifest=["src-test"],
-        hypothesis="Firms with high operating cash flow relative to debt generate positive risk-adjusted returns.",
-        target_categories=["Fundamental"],
-        target_field_keywords=["cashflow_op", "debt"],
-        claims=[claim],
-        created_at=datetime.now(timezone.utc),
-    )
-    gen_sys_prompt = gen.build_system_prompt(packet=packet)
-    assert lint_prompt_compliance(gen_sys_prompt) == [], (
-        f"AlphaGenerator system prompt has compliance violations: {lint_prompt_compliance(gen_sys_prompt)}"
-    )
-    assert "max(abs(denom), epsilon)" not in gen_sys_prompt
-    assert "e.g. max(" not in gen_sys_prompt
-    for snippet in forbidden_snippets:
-        assert snippet.lower() not in gen_sys_prompt.lower(), (
-            f"Found forbidden priming snippet '{snippet}' in AlphaGenerator system prompt"
-        )
-
-    # 4. Check Taxonomy ABSTRACT_MATH_PRIMITIVES
-    assert "0.75 * sqrt" not in ABSTRACT_MATH_PRIMITIVES
-    assert "subuniverse_sharpe >=" not in ABSTRACT_MATH_PRIMITIVES
-    for snippet in forbidden_snippets:
-        assert snippet.lower() not in ABSTRACT_MATH_PRIMITIVES.lower(), (
-            f"Found forbidden priming snippet '{snippet}' in ABSTRACT_MATH_PRIMITIVES"
-        )

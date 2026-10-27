@@ -10,30 +10,19 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from brain_research.application.generation import (
-    ABSTRACT_MATH_PRIMITIVES,
-)
 from brain_research.application.optimizer import AlphaOptimizerEngine
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate
 
 
-def test_abstract_math_primitives_contains_wq_portfolio_mechanics() -> None:
-    """Verify ABSTRACT_MATH_PRIMITIVES incorporates official WQ standards."""
-    # 1. Weight Dispersion & Anti-Concentration (CONCENTRATED_WEIGHT)
-    assert "CONCENTRATED_WEIGHT" in ABSTRACT_MATH_PRIMITIVES
-    assert "dispersed" in ABSTRACT_MATH_PRIMITIVES.lower()
-    assert "cross-sectional" in ABSTRACT_MATH_PRIMITIVES.lower()
-
-    # 2. Fitness Optimization & Turnover Floor (12.5%)
-    # The turnover floor is injected from the validator constant, never typed in a prompt.
+def test_policy_requirements_inject_fitness_turnover_floor() -> None:
+    """The turnover floor is injected from the validator constant, never typed in a prompt."""
     from brain_research.domain.expression_limits import FITNESS_TURNOVER_FLOOR
     from brain_research.llm_contracts.constraints import render_policy_requirements
 
     rendered = render_policy_requirements(None)
     assert "Fitness" in rendered
     assert f"max(Turnover, {FITNESS_TURNOVER_FLOOR:g})" in rendered
-    assert "12.5%" not in ABSTRACT_MATH_PRIMITIVES
 
 
 def test_optimizer_generates_reuniformization_and_decay_variants() -> None:

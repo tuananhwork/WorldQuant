@@ -13,13 +13,8 @@ import pytest
 from pydantic import SecretStr
 
 from brain_research.adapters.direct_api import BrainDirectApiAdapter
-from brain_research.agents.alpha_agent import (
-    FUNDAMENTAL_TAXONOMY,
-    generate_taxonomy_expressions,
-)
 from brain_research.application.evaluator import CorrelationFeedbackParser
 from brain_research.config import Settings
-from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models_core import SubmissionStatus
 from brain_research.domain.models_execution import SubmissionRecord, SubmissionRequest
 from brain_research.persistence.runtime_support import (
@@ -157,20 +152,6 @@ def test_correlation_feedback_parser_and_adaptive_sweeps() -> None:
     assert "OS_ALPHA_002" in feedback.correlated_alpha_ids
     assert "cap" in feedback.detected_toxic_denominators
     assert feedback.raw_json == resp_403
-
-
-def test_fundamental_factor_taxonomy_diversity() -> None:
-    """Acceptance Criteria 3: Test Fundamental Factor Taxonomy rules and candidate diversification."""
-    assert "leverage_assets" in FUNDAMENTAL_TAXONOMY
-    assert "cashflow_profit" in FUNDAMENTAL_TAXONOMY
-    assert "efficiency_turnover" in FUNDAMENTAL_TAXONOMY
-
-    assert len(FUNDAMENTAL_TAXONOMY["leverage_assets"]) >= 3
-    assert len(FUNDAMENTAL_TAXONOMY["cashflow_profit"]) >= 4
-    assert len(FUNDAMENTAL_TAXONOMY["efficiency_turnover"]) >= 3
-
-    # Runtime taxonomy generation is explicit-input only; no fixed formulas by default.
-    assert generate_taxonomy_expressions(default_catalog()) == []
 
 
 def test_direct_api_check_candidate_decorrelation(tmp_path: Path) -> None:

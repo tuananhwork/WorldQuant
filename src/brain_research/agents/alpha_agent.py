@@ -15,10 +15,7 @@ from brain_research.agents.alpha import (
 )
 from brain_research.agents.alpha.utils import EXTENDED_DATASET_FIELDS
 from brain_research.application.generation import (
-    FUNDAMENTAL_TAXONOMY,
-    CrossDatasetPairingEngine,
     GenerationResult,
-    generate_technical_drivers,
     synthesize_remediation_directives,
 )
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
@@ -76,44 +73,6 @@ class AlphaGenerationPort(Protocol):
         diagnostic_culprits: list[str] | None = None,
         **kwargs: Any,
     ) -> GenerationResult: ...
-
-
-def generate_taxonomy_expressions(
-    catalog: BrainCatalog | None = None,
-    expressions: list[str] | None = None,
-    paired_expressions: list[str] | None = None,
-    *,
-    paired: list[str] | None = None,
-    call_pairing_engine: bool = False,
-    include_paired: bool = False,
-) -> list[str]:
-    """Return explicit taxonomy candidates; fail closed by default.
-
-    Does not call CrossDatasetPairingEngine by default.
-    Applies explicit catalog validation when a catalog is provided.
-    """
-    if isinstance(catalog, (list, tuple, set)):
-        if expressions is None:
-            expressions = list(catalog)
-        catalog = None
-
-    effective_paired = paired_expressions or paired or []
-    candidates = list(dict.fromkeys((expressions or []) + effective_paired))
-
-    if (call_pairing_engine or include_paired) and catalog is not None:
-        engine_paired = CrossDatasetPairingEngine.generate_paired_expressions(
-            catalog=catalog
-        )
-        for p in engine_paired:
-            if p not in candidates:
-                candidates.append(p)
-
-    if not candidates:
-        return []
-    if catalog is None:
-        return candidates
-    compiler = ExpressionCompiler(catalog)
-    return [expr for expr in candidates if compiler.validate(expr).valid]
 
 
 class AlphaAgent:
@@ -446,10 +405,7 @@ __all__ = [
     "AlphaAgent",
     "AlphaGenerationPort",
     "EXTENDED_DATASET_FIELDS",
-    "FUNDAMENTAL_TAXONOMY",
     "_curate_grouping_fields",
     "_resolve_thematic_fields",
     "_safe_candidate_id",
-    "generate_taxonomy_expressions",
-    "generate_technical_drivers",
 ]

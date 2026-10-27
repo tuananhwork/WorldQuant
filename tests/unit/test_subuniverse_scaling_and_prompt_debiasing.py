@@ -3,7 +3,6 @@ from brain_research.application.context_compiler import (
     build_abstract_operator_grammar_and_intuition,
 )
 from brain_research.application.dynamic_diagnostic import build_simulation_diagnostics
-from brain_research.application.generation import ABSTRACT_MATH_PRIMITIVES
 from brain_research.domain.correlation_proxy import LocalCorrelationProxy
 from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import (
@@ -13,13 +12,6 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.models_execution import DiagnosticCategory
 from brain_research.domain.models_research import ResearchHypothesis
-
-
-def test_abstract_math_primitives_contains_subuniverse_scaling():
-    """Verify ABSTRACT_MATH_PRIMITIVES contains qualitative sub-universe robustness without formula priming."""
-    assert "Size bias" in ABSTRACT_MATH_PRIMITIVES
-    assert "illiquid micro-caps" in ABSTRACT_MATH_PRIMITIVES
-    assert "0.75 * sqrt" not in ABSTRACT_MATH_PRIMITIVES
 
 
 def test_abstract_operator_grammar_contains_no_magic_numbers():

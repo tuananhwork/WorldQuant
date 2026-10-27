@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 from brain_research.adapters.catalog_sync import _map_recommended_operators
 from brain_research.application.generation import (
     AlphaGenerator,
-    generate_taxonomy_expressions,
-    generate_technical_drivers,
 )
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.config import Settings
@@ -205,28 +203,6 @@ def test_expression_priority_debiasing_and_operator_family_coverage() -> None:
     )
 
 
-def test_taxonomy_expressions_diversity_and_validity() -> None:
-    """Verify generate_taxonomy_expressions fails closed by default and validates explicit candidates."""
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-    assert generate_taxonomy_expressions(catalog) == []
-
-    explicit_candidates = [
-        "divide(liabilities, assets)",
-        "ts_decay_linear(close, 10)",
-        "group_zscore(returns, sector)",
-        "invalid_op(close, 10)",
-    ]
-    exprs = generate_taxonomy_expressions(catalog, expressions=explicit_candidates)
-    assert len(exprs) == 3
-    for expr in exprs:
-        val = compiler.validate(expr)
-        assert val.valid, (
-            f"Taxonomy expression '{expr}' failed validation: {val.errors}"
-        )
-    assert "invalid_op(close, 10)" not in exprs
-
-
 def test_catalog_sync_recommended_operators_diversity() -> None:
     """Coarse metadata produces no unverified operator preference."""
     for data_type, category in (
@@ -237,86 +213,6 @@ def test_catalog_sync_recommended_operators_diversity() -> None:
         ("vector", "market"),
     ):
         assert _map_recommended_operators(data_type, category) == []
-
-
-def test_cross_dataset_pairing_engine_dynamic_and_diversified() -> None:
-    """Verify CrossDatasetPairingEngine fails closed by default and validates explicit expressions."""
-    from brain_research.application.generation import CrossDatasetPairingEngine
-
-    catalog = default_catalog()
-    compiler = ExpressionCompiler(catalog)
-
-    # Fail closed by default without explicit expressions
-    assert CrossDatasetPairingEngine.generate_paired_expressions() == []
-    assert CrossDatasetPairingEngine.generate_paired_expressions(catalog) == []
-    assert CrossDatasetPairingEngine.generate_paired_expressions(None) == []
-
-    explicit_exprs = [
-        # Archetype 1: Smoothing / Decay
-        "ts_decay_linear(group_rank(est_eps, subindustry), 10)",
-        # Archetype 2: Additive / Dispersion
-        "add(group_zscore(est_eps, subindustry), group_scale(returns, subindustry))",
-        # Archetype 3: Robust bounding
-        "clip(winsorize(multiply(est_sales, volume)), -2.5, 2.5)",
-        # Archetype 4: Conditional trigger
-        "if_else(greater(returns, 0), group_rank(est_eps, subindustry), subtract(0, group_rank(est_eps, subindustry)))",
-        # Archetype 5: Volatility / Ratio
-        "divide(fnd_roa, ts_std_dev(returns, 20))",
-    ]
-
-    # 1. With catalog provided (validates AST and filters out invalid candidates)
-    invalid_expr = "unknown_op(close, 10)"
-    paired_with_cat = CrossDatasetPairingEngine.generate_paired_expressions(
-        catalog, expressions=explicit_exprs + [invalid_expr]
-    )
-    assert paired_with_cat == explicit_exprs
-    for expr in paired_with_cat:
-        val = compiler.validate(expr)
-        assert val.valid, f"Expression '{expr}' failed validation: {val.errors}"
-        # Must not divide by market cap
-        assert "/ cap" not in expr.lower()
-        assert ", cap)" not in expr.lower()
-
-    # Verify presence of multiple mathematical archetypes in catalog expressions
-    joined_cat = " ".join(paired_with_cat)
-    # Archetype 1: Smoothing / Decay
-    assert (
-        "ts_decay_linear" in joined_cat
-        or "ts_mean" in joined_cat
-        or "ts_decay_exp_window" in joined_cat
-    )
-    # Archetype 2: Additive / Dispersion
-    assert (
-        "add(" in joined_cat
-        and "group_zscore(" in joined_cat
-        and "group_scale(" in joined_cat
-    )
-    # Archetype 3: Robust bounding
-    assert "clip(" in joined_cat and "winsorize(" in joined_cat
-    # Archetype 4: Conditional trigger
-    assert "if_else(" in joined_cat and "greater(" in joined_cat
-    # Archetype 5: Volatility / Ratio
-    assert "divide(" in joined_cat and "ts_std_dev(" in joined_cat
-
-    # 2. With catalog is None (deduplicates and passes through explicit candidates)
-    paired_none = CrossDatasetPairingEngine.generate_paired_expressions(
-        None, expressions=explicit_exprs + [explicit_exprs[0]]
-    )
-    assert paired_none == explicit_exprs
-    for expr in paired_none:
-        val = compiler.validate(expr)
-        assert val.valid, (
-            f"None-catalog expression '{expr}' failed validation: {val.errors}"
-        )
-        assert "/ cap" not in expr.lower()
-        assert ", cap)" not in expr.lower()
-
-    joined_none = " ".join(paired_none)
-    assert "ts_decay_linear" in joined_none or "ts_mean" in joined_none
-    assert "add(" in joined_none and "group_zscore(" in joined_none
-    assert "clip(" in joined_none and "winsorize(" in joined_none
-    assert "if_else(" in joined_none and "greater(" in joined_none
-    assert "divide(" in joined_none and "ts_std_dev(" in joined_none
 
 
 def test_prior_feedback_guidance_and_failure_lessons() -> None:
@@ -530,120 +426,6 @@ def test_default_fields_do_not_inject_named_operator_recommendations(
         _default_catalog_base.cache_clear()
 
 
-def test_taxonomy_expressions_respects_custom_catalog() -> None:
-    """Verify generate_taxonomy_expressions validates explicit expressions against custom catalog."""
-    from brain_research.application.generation import generate_taxonomy_expressions
-    from brain_research.domain.alpha import ExpressionCompiler
-    from brain_research.domain.alpha_default_catalog import (
-        BrainCatalog,
-        CatalogField,
-        CatalogOperator,
-    )
-
-    # Catalog with sector only (no subindustry) and group_scale, ts_mean
-    custom_ops = [
-        CatalogOperator(name="ts_mean", min_args=2, max_args=2, category="Time Series"),
-        CatalogOperator(
-            name="group_scale",
-            min_args=2,
-            max_args=2,
-            category="Group",
-            output_unit="dimensionless",
-        ),
-        CatalogOperator(name="divide", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(name="subtract", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(name="add", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(name="multiply", min_args=2, max_args=2, category="Arithmetic"),
-        CatalogOperator(name="clip", min_args=3, max_args=3, category="Robust"),
-        CatalogOperator(
-            name="ts_std_dev", min_args=2, max_args=2, category="Time Series"
-        ),
-    ]
-    custom_fields = [
-        CatalogField(name="liabilities", category="fundamental"),
-        CatalogField(name="assets", category="fundamental"),
-        CatalogField(name="sales", category="fundamental"),
-        CatalogField(name="equity", category="fundamental"),
-        CatalogField(name="ebitda", category="fundamental"),
-        CatalogField(name="close", category="price"),
-        CatalogField(name="returns", category="price"),
-        CatalogField(name="sector", category="group"),
-    ]
-    catalog = BrainCatalog(
-        catalog_version="tax-custom-v1", operators=custom_ops, fields=custom_fields
-    )
-    compiler = ExpressionCompiler(catalog)
-
-    assert generate_taxonomy_expressions(catalog) == []
-
-    candidates = [
-        "group_scale(divide(liabilities, assets), sector)",
-        "group_neutralize(divide(liabilities, assets), subindustry)",  # invalid op & field
-    ]
-    exprs = generate_taxonomy_expressions(catalog, expressions=candidates)
-    assert len(exprs) == 1
-    assert exprs[0] == "group_scale(divide(liabilities, assets), sector)"
-    for e in exprs:
-        val = compiler.validate(e)
-        assert val.valid, f"Taxonomy expression '{e}' invalid: {val.errors}"
-        assert "subindustry" not in e, (
-            f"Custom catalog with sector must not use subindustry: {e}"
-        )
-
-
-def test_generation_technical_drivers_explicit_api() -> None:
-    """Verify generate_technical_drivers explicit-only API in generation.py."""
-    catalog = default_catalog()
-    assert generate_technical_drivers() == []
-    assert generate_technical_drivers(10) == []
-    assert generate_technical_drivers(catalog=catalog) == []
-    assert generate_technical_drivers(10, catalog=catalog) == []
-
-    explicit = ["ts_corr(close, volume, 10)", "divide(close, open)"]
-    assert generate_technical_drivers(signals=explicit) == explicit
-    assert generate_technical_drivers(signals=["close", "close", "returns"]) == [
-        "close",
-        "returns",
-    ]
-
-    mixed = [
-        "ts_corr(close, volume, 10)",
-        "invalid_op_xyz(close)",
-        "divide(close, open)",
-    ]
-    assert generate_technical_drivers(signals=mixed, catalog=catalog) == [
-        "ts_corr(close, volume, 10)",
-        "divide(close, open)",
-    ]
-
-
-def test_generation_taxonomy_expressions_explicit_api() -> None:
-    """Verify generate_taxonomy_expressions with expressions, taxonomy_ratios, technical_signals."""
-    catalog = default_catalog()
-    assert generate_taxonomy_expressions() == []
-    assert generate_taxonomy_expressions(catalog) == []
-
-    # Using expressions
-    exprs = ["divide(liabilities, assets)", "divide(cashflow_op, assets)"]
-    assert generate_taxonomy_expressions(expressions=exprs) == exprs
-    assert generate_taxonomy_expressions(catalog, expressions=exprs) == exprs
-
-    # Using taxonomy_ratios and technical_signals
-    res = generate_taxonomy_expressions(
-        catalog,
-        taxonomy_ratios=["divide(liabilities, assets)"],
-        technical_signals=["close", "invalid_field_123"],
-    )
-    assert res == ["divide(liabilities, assets)", "close"]
-
-    # Deduplication
-    res_dedup = generate_taxonomy_expressions(
-        expressions=["divide(liabilities, assets)"],
-        taxonomy_ratios={"group1": ["divide(liabilities, assets)"]},
-    )
-    assert res_dedup == ["divide(liabilities, assets)"]
-
-
 def test_prompt_includes_recommended_operator_metadata() -> None:
     from brain_research.application.generation import _format_prompt_fields
     from brain_research.domain.alpha_default_catalog import CatalogField
@@ -732,52 +514,6 @@ def test_prior_feedback_masks_passed_expression() -> None:
     assert "[PASSED (Sharpe: 1.75, Fitness: 1.35)]" in feedback
     assert "[Masked Formula]" in feedback
     assert "Candidate met the active policy requirements" in feedback
-
-
-def test_estimate_turnover_risk_fundamental_and_lookback_debiasing() -> None:
-    """Verify estimate_turnover_risk correctly identifies low turnover for fundamentals & lookback >= 20."""
-    from brain_research.application.generation import estimate_turnover_risk
-
-    # 1. Fundamental indicators have naturally very low turnover -> LOW
-    fundamentals = [
-        "sales",
-        "assets",
-        "liabilities",
-        "net_income",
-        "ebitda",
-        "equity",
-        "eps",
-        "operating_income",
-        "cash",
-        "divide(sales, assets)",
-        "rank(ebitda)",
-        "group_rank(net_income, subindustry)",
-    ]
-    for expr in fundamentals:
-        assert estimate_turnover_risk(expr) == "LOW", (
-            f"Expected LOW for fundamental '{expr}', got {estimate_turnover_risk(expr)}"
-        )
-
-    # 2. Time-series operators with lookback window >= 20 -> LOW
-    ts_long = [
-        "ts_rank(volume, 20)",
-        "ts_zscore(close, 25)",
-        "ts_std_dev(returns, 30)",
-        "ts_delta(close, 20)",
-    ]
-    for expr in ts_long:
-        assert estimate_turnover_risk(expr) == "LOW", (
-            f"Expected LOW for long lookback '{expr}', got {estimate_turnover_risk(expr)}"
-        )
-
-    # 3. Only raw daily price differences without smoothing -> HIGH
-    assert estimate_turnover_risk("subtract(close, open)") == "HIGH"
-    assert estimate_turnover_risk("close - open") == "HIGH"
-    assert estimate_turnover_risk("ts_delay(close, 1)") == "HIGH"
-
-    # 4. Default unsmoothed non-price signals -> MEDIUM (not HIGH!)
-    assert estimate_turnover_risk("rank(volume)") == "MEDIUM"
-    assert estimate_turnover_risk("ts_rank(volume, 5)") == "MEDIUM"
 
 
 def test_query_relevant_feedback_debiased_advice() -> None:
