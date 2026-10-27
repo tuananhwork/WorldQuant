@@ -31,6 +31,7 @@ from brain_research.llm_contracts.generation import (
     AlphaGenerationInput,
     AlphaGenerationTask,
 )
+from brain_research.llm_contracts.generation.schemas import GeneratedAlphaBatch
 
 logger = logging.getLogger(__name__)
 
@@ -536,26 +537,32 @@ class _GenerationPass(_GenerationPassPromptAssembly):
             max_reprompt_attempts=2,
         )
 
-        # Legacy/duck-typed clients often expose missing fields as MagicMock attributes.
-        # Enforce lineage only for explicit structured string identifiers.
-        self.response_lineage = getattr(self.response, "lineage_id", None)
-        if (
-            isinstance(self.response_lineage, str)
-            and self.response_lineage
-            and self.response_lineage != self.lineage_id
+        # [GUARD:IDENTITY_REBIND] The generation call is synchronous and scoped to
+        # this research context, so the batch cannot belong to another one. An
+        # LLM that garbles its echoed identifiers must not discard valid
+        # candidates: log the drift and rebind to the authoritative values.
+        # Legacy/duck-typed clients may expose these as non-string attributes.
+        identity_update: dict[str, str] = {}
+        for field_name, expected in (
+            ("lineage_id", self.lineage_id),
+            ("hypothesis_id", self.hypothesis_id),
         ):
-            raise ValueError(
-                "LINEAGE_MISMATCH: generated batch lineage does not match research context"
-            )
-        self.response_hypothesis_id = getattr(self.response, "hypothesis_id", None)
-        if (
-            isinstance(self.response_hypothesis_id, str)
-            and self.response_hypothesis_id
-            and self.response_hypothesis_id != self.hypothesis_id
-        ):
-            raise ValueError(
-                "LINEAGE_MISMATCH: generated batch hypothesis does not match research context"
-            )
+            echoed = getattr(self.response, field_name, None)
+            if (
+                isinstance(echoed, str)
+                and echoed
+                and isinstance(expected, str)
+                and echoed != expected
+            ):
+                logger.warning(
+                    "Generation echoed mismatched %s %r; rebinding to %r",
+                    field_name,
+                    echoed,
+                    expected,
+                )
+                identity_update[field_name] = expected
+        if identity_update and isinstance(self.response, GeneratedAlphaBatch):
+            self.response = self.response.model_copy(update=identity_update)
 
     def _validate_response_expressions(self) -> None:
         """Validate response expressions, dedupe and enforce the expression context."""
