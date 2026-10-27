@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -10,7 +11,6 @@ from brain_research.application.pipeline_feasibility_check import (
     ExpressionGateResult,
     _FeasibilityCheck,
 )
-from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.pipeline_intent_phases import _norm, _tokens
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
@@ -24,24 +24,6 @@ from brain_research.domain.models_research import (
 from brain_research.domain.pipeline_mode import normalize_pipeline_mode
 
 logger = logging.getLogger(__name__)
-
-
-_STANDARD_PRICE_VOLUME_FIELDS = frozenset(
-    {
-        "open",
-        "close",
-        "high",
-        "low",
-        "volume",
-        "vwap",
-        "returns",
-        "adv20",
-        "adv60",
-        "turnover",
-        "cap",
-        "market_cap",
-    }
-)
 
 
 _PRICE_VOLUME_INTENTS = frozenset(
@@ -142,6 +124,11 @@ _INTENT_CATEGORY_GROUPS: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
 )
 
 
+def _category_key(category: str | None) -> str:
+    """Canonical catalog-category key (case/space/hyphen insensitive)."""
+    return re.sub(r"[\s-]+", "_", str(category or "").strip().upper())
+
+
 class ExpressionFeasibilityGate:
     """Run the ordered card, intent, metadata, AST, and novelty gates."""
 
@@ -159,16 +146,6 @@ class ExpressionFeasibilityGate:
         field_norm = _norm(field_name)
         if field_norm == intent_norm:
             return True
-        if (
-            intent_norm in _PRICE_VOLUME_INTENTS
-            and field_norm in _STANDARD_PRICE_VOLUME_FIELDS
-        ):
-            return True
-        if field_norm in FieldIntentMapper._approved_proxy_names.get(
-            intent_norm, set()
-        ):
-            return True
-
         f_obj = self.catalog.field_map.get(field_name)
         if not f_obj:
             return False
@@ -188,10 +165,10 @@ class ExpressionFeasibilityGate:
         if intent_tokens & field_tokens:
             return True
 
-        category_upper = str(f_obj.category or "").upper()
+        category_key = _category_key(f_obj.category)
         for intents, categories in _INTENT_CATEGORY_GROUPS:
             if intent_norm in intents:
-                return category_upper in categories
+                return category_key in {_category_key(c) for c in categories}
         return False
 
     def check(
