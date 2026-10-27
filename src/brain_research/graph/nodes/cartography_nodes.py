@@ -107,6 +107,8 @@ def _explore(
         hyp_dict["target_atomic_concepts"] = list(
             current.hypothesis_card.required_intents
         )
+    if current.hypothesis_card is not None:
+        hyp_dict["required_intents"] = list(current.hypothesis_card.required_intents)
     try:
         contract = active_agent.explore_and_map(
             hypothesis=hyp_dict,

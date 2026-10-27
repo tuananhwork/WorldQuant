@@ -26,6 +26,14 @@ class DataCartographyConceptMapping(StrictContractModel):
         default="",
         description="Economic and quantitative justification for selecting these datafields",
     )
+    satisfies_intents: list[str] = Field(
+        default_factory=list,
+        max_length=16,
+        description=(
+            "Exact names from required_intents that the selected fields measure. "
+            "Leave empty when the concept does not measure a required intent."
+        ),
+    )
 
 
 class FieldSpecification(StrictContractModel):
@@ -93,6 +101,7 @@ class CartographyInput(StrictContractModel):
     hypothesis_statement: str
     anomaly_name: str = ""
     target_concepts: list[str] = Field(default_factory=list)
+    required_intents: list[str] = Field(default_factory=list)
     target_categories: list[str] = Field(default_factory=list)
     target_proxies: list[str] = Field(default_factory=list)
     allocation_contract: dict[str, Any] = Field(default_factory=dict)

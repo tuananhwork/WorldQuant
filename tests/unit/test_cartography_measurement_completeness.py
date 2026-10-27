@@ -126,6 +126,7 @@ def test_cartography_intent_map_covers_atomic_concept_measurements_for_required_
                 concept_name="Cash flow from operating activities reported on the statement of cash flows",
                 selected_fields=["cashflow_op"],
                 rationale="cashflow_op provides standard statement of cash flows operating cash flow",
+                satisfies_intents=["operating_cash_flow", "cash_flow"],
             ),
             DataCartographyConceptMapping(
                 concept_name="Stock-based compensation expense added back to net income within operating activities",
@@ -146,11 +147,13 @@ def test_cartography_intent_map_covers_atomic_concept_measurements_for_required_
                 concept_name="Sell-side consensus mean estimate of annual earnings per share",
                 selected_fields=["anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean"],
                 rationale="anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean provides consensus mean EPS forecast",
+                satisfies_intents=["analyst_estimates"],
             ),
             DataCartographyConceptMapping(
                 concept_name="Standard deviation of sell-side consensus earnings per share forecasts across covering analysts",
                 selected_fields=["earnings_per_share_standard_deviation"],
                 rationale="earnings_per_share_standard_deviation provides the cross-analyst dispersion / standard deviation",
+                satisfies_intents=["dispersion"],
             ),
         ],
         final_selected_fields=[
@@ -236,6 +239,7 @@ def test_cartography_intent_map_fails_closed_when_required_intent_unmapped() -> 
                 concept_name="Cash flow from operating activities reported on the statement of cash flows",
                 selected_fields=["cashflow_op"],
                 rationale="cashflow_op provides operating cash flow",
+                satisfies_intents=["operating_cash_flow"],
             ),
         ],
         final_selected_fields=["cashflow_op"],
@@ -291,6 +295,7 @@ def test_cartography_node_unblocks_when_all_intents_covered() -> None:
                 concept_name="Cash flow from operating activities reported on the statement of cash flows",
                 selected_fields=["cashflow_op"],
                 rationale="cashflow_op provides operating cash flow",
+                satisfies_intents=["operating_cash_flow"],
             ),
         ],
         final_selected_fields=["cashflow_op"],
@@ -388,11 +393,13 @@ def test_cartography_node_permits_partial_intent_coverage_without_blocking() -> 
                 concept_name="30-day out-of-the-money put option implied volatility",
                 selected_fields=["implied_volatility_put_30"],
                 rationale="Captures 30-day put IV for volatility measurement",
+                satisfies_intents=["volatility"],
             ),
             DataCartographyConceptMapping(
                 concept_name="Average daily equity trading volume",
                 selected_fields=["volume"],
                 rationale="Measures baseline trading liquidity",
+                satisfies_intents=["liquidity"],
             ),
         ],
         final_selected_fields=["implied_volatility_put_30", "volume"],
@@ -485,3 +492,35 @@ def test_cartography_node_blocks_when_zero_intents_covered() -> None:
     output = _data_cartographer_agent(agent=agent)(state)
     # When zero required intents are covered, cartography MUST fail closed
     assert output.get("status") == RunStatus.BLOCKED.value
+
+
+def test_intent_is_covered_only_when_the_llm_declares_it() -> None:
+    from brain_research.application.cartography_context import cartography_intent_map
+    from brain_research.domain.models_research import CanonicalHypothesisCard
+
+    card = CanonicalHypothesisCard(
+        hypothesis_id="hyp-declared",
+        lineage_id="hyp-declared",
+        statement="Declared intent coverage",
+        economic_mechanism="Coverage is declared by the cartographer",
+        required_intents=["operating_profitability", "liquidity"],
+    )
+    contract = DataCartographyContract(
+        mapped_concepts=[
+            DataCartographyConceptMapping(
+                concept_name="Operating income relative to sales",
+                selected_fields=["operating_income"],
+                satisfies_intents=["operating_profitability"],
+            ),
+            DataCartographyConceptMapping(
+                concept_name="Average daily equity trading volume",
+                selected_fields=["volume"],
+            ),
+        ],
+        final_selected_fields=["operating_income", "volume"],
+    )
+
+    result = cartography_intent_map(contract, card)
+
+    assert result.covered_intents == ["operating_profitability"]
+    assert result.missing_intents == ["liquidity"]

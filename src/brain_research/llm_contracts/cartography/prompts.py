@@ -17,7 +17,8 @@ RULES:
 5. Parsimony: select a cohesive set of fields proportionate to the number of concepts, without duplicate measures of the same quantity from the same dataset.
 6. Measurement dependencies: map every constituent required to measure a concept (numerator, denominator, matching consensus statistics), match reporting periods, and disclose proxy limitations.
 7. Economic semantics: daily matrix availability does not imply daily economic reporting cadence; distinguish stocks from flows; conditions on sign or aggregation window require explicit eligibility or window fidelity.
-8. Completion: 'final_selected_fields' must be the deduplicated list of all fields mapped in 'mapped_concepts' and must not be empty.
+8. Intent coverage: when 'required_intents' is provided, set 'satisfies_intents' on each mapped concept to the exact required intent names its fields measure. An intent that appears in no concept's list is treated as unmapped, so never claim an intent the fields do not measure.
+9. Completion: 'final_selected_fields' must be the deduplicated list of all fields mapped in 'mapped_concepts' and must not be empty.
 When exploration is complete, return only a valid JSON response matching DataCartographyContract."""
 
 
@@ -26,6 +27,7 @@ def build_cartography_user_prompt(payload: CartographyInput) -> str:
         "hypothesis_statement": payload.hypothesis_statement,
         "anomaly_name": payload.anomaly_name,
         "target_concepts": payload.target_concepts,
+        "required_intents": payload.required_intents,
         "target_categories": payload.target_categories,
         "target_proxies": payload.target_proxies,
         "allocation_contract": payload.allocation_contract,

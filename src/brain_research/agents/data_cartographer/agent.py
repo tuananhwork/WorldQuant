@@ -284,6 +284,9 @@ class _CartographyExploration:
                 self.hypothesis.get("target_atomic_concepts", [])
                 or self.hypothesis.get("target_data_descriptions", [])
             ),
+            required_intents=[
+                str(intent) for intent in self.hypothesis.get("required_intents") or []
+            ],
             target_categories=list(self.hypothesis.get("target_categories", [])),
             target_proxies=list(self.hypothesis.get("target_proxies", [])),
             allocation_contract=dict(self.allocation_contract or {}),

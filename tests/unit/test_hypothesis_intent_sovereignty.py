@@ -171,21 +171,25 @@ def test_debt_refinancing_hypothesis_unblocks_under_cartography() -> None:
                 concept_name="Short-term borrowings and current maturities of long-term debt due within one operating cycle",
                 selected_fields=["debt"],
                 rationale="debt directly measures balance-sheet obligations",
+                satisfies_intents=list(card.required_intents),
             ),
             DataCartographyConceptMapping(
                 concept_name="Total long-term debt, total cash and cash equivalents, and total enterprise liabilities",
                 selected_fields=["liabilities", "cash"],
                 rationale="cash and liabilities measure liquidity overhang",
+                satisfies_intents=list(card.required_intents),
             ),
             DataCartographyConceptMapping(
                 concept_name="Operating income before depreciation and net interest expense from the income statement",
                 selected_fields=["operating_income", "interest_expense"],
                 rationale="operating_income and interest_expense capture debt service capacity",
+                satisfies_intents=list(card.required_intents),
             ),
             DataCartographyConceptMapping(
                 concept_name="Sell-side consensus forecast revisions for net interest expense and earnings per share",
                 selected_fields=["anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean"],
                 rationale="captures sell-side earnings revision dynamics",
+                satisfies_intents=list(card.required_intents),
             ),
         ],
         final_selected_fields=[

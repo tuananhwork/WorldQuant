@@ -3,8 +3,7 @@
 import hashlib
 import json
 
-from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
-from brain_research.application.pipeline_intent_phases import _norm, _tokens
+from brain_research.application.pipeline_intent_phases import _norm
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models_research import (
@@ -20,175 +19,16 @@ from brain_research.llm_contracts.cartography.schemas import (
     DataCartographyContract,
 )
 
-_INTENT_SEMANTIC_TOKENS: dict[str, set[str]] = {
-    "analyst_estimates": {
-        "analyst",
-        "analysts",
-        "estimate",
-        "estimates",
-        "consensus",
-        "forecast",
-        "forecasts",
-        "revision",
-        "revisions",
-        "recommendation",
-        "recommendations",
-        "sell_side",
-        "target_price",
-    },
-    "earnings": {
-        "earnings",
-        "net_income",
-        "ebit",
-        "ebitda",
-        "operating_income",
-        "eps",
-        "income",
-        "revenue",
-        "profit",
-    },
-    "profitability": {
-        "profitability",
-        "profit",
-        "margin",
-        "margins",
-        "roe",
-        "roa",
-        "operating_margin",
-        "gross_margin",
-        "ebitda",
-    },
-    "liquidity": {
-        "liquidity",
-        "cash",
-        "debt",
-        "current_ratio",
-        "quick_ratio",
-        "working_capital",
-        "borrowings",
-        "liabilities",
-    },
-    "sentiment_score": {
-        "sentiment",
-        "social",
-        "news",
-        "tone",
-        "buzz",
-        "media",
-    },
-    "volume": {
-        "volume",
-        "turnover",
-        "shares",
-        "traded",
-        "adv",
-    },
-    "returns": {
-        "returns",
-        "return",
-        "momentum",
-        "price",
-        "reversion",
-    },
-    "volatility": {
-        "volatility",
-        "variance",
-        "stddev",
-        "skew",
-        "kurtosis",
-    },
-    "systematic_risk": {
-        "systematic",
-        "beta",
-        "spy",
-        "market",
-        "tail",
-        "exposure",
-        "correlation",
-    },
-    "market_risk": {
-        "systematic",
-        "beta",
-        "spy",
-        "market",
-        "tail",
-        "exposure",
-        "correlation",
-    },
-}
-
 
 def _concept_matches_intent(
     mapping: DataCartographyConceptMapping,
     intent: str,
     catalog: BrainCatalog | None = None,
 ) -> bool:
-    """Determine whether a cartography concept mapping satisfies a required intent."""
+    """A concept satisfies an intent only when the LLM declared it (or names it exactly)."""
     it_norm = _norm(intent)
-    c_norm = _norm(mapping.concept_name)
-    if it_norm == c_norm:
-        return True
-    if it_norm in c_norm or c_norm in it_norm:
-        return True
-
-    it_tokens = _tokens(intent)
-    c_tokens = _tokens(mapping.concept_name)
-    if it_tokens and (it_tokens <= c_tokens or c_tokens <= it_tokens):
-        return True
-    if len(it_tokens) >= 2 and len(it_tokens & c_tokens) >= 2:
-        return True
-
-    r_tokens = _tokens(mapping.rationale)
-    if it_tokens and (it_tokens <= (c_tokens | r_tokens)):
-        return True
-
-    semantic_tokens = _INTENT_SEMANTIC_TOKENS.get(it_norm, set())
-    if semantic_tokens:
-        primary_markers = {
-            "analyst_estimates": {
-                "consensus",
-                "forecast",
-                "revision",
-                "revisions",
-                "analyst",
-                "estimate",
-                "estimates",
-            },
-            "sentiment_score": {"sentiment", "buzz", "tone", "news"},
-            "liquidity": {"liquidity", "borrowings", "working_capital"},
-            "volatility": {"volatility", "variance", "skew"},
-        }
-        markers = primary_markers.get(it_norm, set())
-        if markers and ((c_tokens | r_tokens) & markers):
-            return True
-        if len((c_tokens | r_tokens) & semantic_tokens) >= 2:
-            return True
-
-    approved_proxies = FieldIntentMapper._approved_proxy_names.get(it_norm, set())
-    for f in mapping.selected_fields:
-        f_norm = _norm(f)
-        if f_norm == it_norm or f_norm in approved_proxies:
-            return True
-        if it_norm == "analyst_estimates" and (
-            f_norm.startswith(("anl", "anl1", "anl2", "anl3", "anl4"))
-            or "estimate" in f_norm
-        ):
-            return True
-        if catalog and (f_obj := catalog.field_map.get(f)):
-            f_tokens = _tokens(
-                " ".join(
-                    [
-                        f_obj.name,
-                        f_obj.field_name or "",
-                        f_obj.description or "",
-                        f_obj.category or "",
-                        getattr(f_obj, "subcategory", "") or "",
-                    ]
-                )
-            )
-            if it_tokens and (it_tokens & f_tokens):
-                return True
-    return False
+    declared = {_norm(name) for name in mapping.satisfies_intents}
+    return it_norm in declared or it_norm == _norm(mapping.concept_name)
 
 
 def cartography_context_identity(
