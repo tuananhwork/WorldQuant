@@ -230,6 +230,11 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
                     url, headers=self._headers(client_ctx), timeout=10.0
                 )
                 if resp.status_code != 200:
+                    logger.warning(
+                        "GET /check for alpha %s returned HTTP %s",
+                        alpha_id,
+                        resp.status_code,
+                    )
                     return {}
                 # [INVARIANT:ASYNC_CHECK] The platform computes checks lazily: an empty
                 # body (with Retry-After) or a PENDING self-correlation means "ask again".
@@ -247,6 +252,11 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
                         return checks
                 if poll < _CHECK_MAX_POLLS - 1:
                     time.sleep(_retry_after_seconds(resp))
+            logger.warning(
+                "Platform checks for alpha %s still pending after %d polls",
+                alpha_id,
+                _CHECK_MAX_POLLS,
+            )
             return checks
         except Exception as exc:
             logger.warning("Failed fetching /check for alpha %s: %s", alpha_id, exc)
