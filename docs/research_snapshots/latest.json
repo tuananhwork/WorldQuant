@@ -3508,9 +3508,65 @@
     "universe": "TOP3000"
    },
    "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-c48db8f7b494-1-50e2f0",
+   "expression": "add(group_zscore(ts_delta(ts_mean(scl12_sentiment,5),10),industry),group_zscore(subtract(ts_zscore(divide(volume,max(sharesout,0.001)),20),abs(ts_delta(vec_avg(anl4_mark),20))),industry))",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.9512,
+    "fitness": -0.12,
+    "longCount": 0.0,
+    "margin": -0.000186,
+    "pnl": -4362816.0,
+    "returns": -0.0887,
+    "sharpe": -0.4,
+    "shortCount": 0.0,
+    "turnover": 0.956
+   },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "THRESHOLD_FAILED:turnover",
+    "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+    "WQ_CHECK_FAILED:HIGH_TURNOVER",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "CONCENTRATED_WEIGHT"
+   ],
+   "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP1000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-c48db8f7b494-1-331be8",
+   "expression": "group_neutralize(subtract(add(ts_decay_linear(ts_zscore(scl12_sentiment_fast_d1,20),10),ts_decay_linear(ts_zscore(volume,20),10)),ts_decay_linear(abs(ts_delta(vec_avg(anl4_buy),20)),10)),industry)",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP1000"
+   },
+   "simulation_status": "PENDING"
   }
  ],
- "generated_at": "2026-10-27T15:12:56.869898+00:00",
+ "generated_at": "2026-10-27T15:50:16.497873+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -3677,10 +3733,10 @@
   }
  ],
  "totals": {
-  "candidates": 102,
-  "evaluated": 66,
+  "candidates": 104,
+  "evaluated": 67,
   "harvested": 2,
   "passed": 3,
-  "simulated": 108
+  "simulated": 110
  }
 }
