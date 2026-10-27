@@ -30,7 +30,7 @@ from brain_research.graph.nodes.simulation_nodes import (
 )
 from brain_research.graph.nodes.simulation_nodes import _screening_simulate
 from brain_research.graph.state import GraphStateModel
-from brain_research.graph.workflow import _browser_simulate
+from brain_research.graph.submission_workflow import _browser_simulate
 
 
 def _catalog() -> BrainCatalog:

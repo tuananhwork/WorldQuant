@@ -39,16 +39,16 @@ from brain_research.graph.nodes.simulation_nodes_assembly import (
 from brain_research.graph.nodes.simulation_nodes_support import (
     _simulation_semantic_errors,
 )
+from brain_research.graph.operation_keys import (
+    _run_budget_expired,
+    _simulation_operation_key,
+    _simulation_request_hash,
+)
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
     bound_errors,
     make_failure_context,
-)
-from brain_research.graph.workflow_legacy_nodes import (
-    _run_budget_expired,
-    _simulation_operation_key,
-    _simulation_request_hash,
 )
 from brain_research.persistence.runtime import (
     EmergencyStopError,

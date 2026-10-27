@@ -16,72 +16,30 @@ from brain_research.application.contracts import (
 from brain_research.application.tracing import traced_graph_node
 from brain_research.domain.models_core import (
     ExternalOperationStatus,
-    RunStatus,
 )
+from brain_research.graph.iteration import (
+    next_iteration_id,
+)
+from brain_research.graph.nodes.policy_nodes import (
+    _load_policy,
+)
+from brain_research.graph.nodes.reconcile_node import _reconcile
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
 )
-from brain_research.graph.workflow_events import _with_event
-from brain_research.graph.workflow_legacy_nodes import (
+from brain_research.graph.submission_workflow_nodes import (
     _browser_submit,
-    _LegacyBrowserSimulateStage,
-    _reconcile,
+    _SubmissionSimulateStage,
     _submit_preflight,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def next_iteration_id(current_iteration_id: str | None) -> str:
-    """Increment iteration ID safely (e.g. 'iteration-1' -> 'iteration-2')."""
-    if not current_iteration_id:
-        return "iteration-1"
-    if (
-        "-" in current_iteration_id
-        and current_iteration_id.rsplit("-", 1)[-1].isdigit()
-    ):
-        prefix, num_str = current_iteration_id.rsplit("-", 1)
-        return f"{prefix}-{int(num_str) + 1}"
-    if current_iteration_id.isdigit():
-        return f"iteration-{int(current_iteration_id) + 1}"
-    return f"{current_iteration_id}-iter"
-
-
-def _load_policy(state: GraphState) -> GraphState:
-    current = GraphStateModel.from_state(state)
-    policy = current.policy
-    result = _with_event(
-        current, "load_policy", "POLICY_LOADED", policy_version=policy.version
-    )
-    terminal_statuses = {
-        RunStatus.PAUSED.value,
-        RunStatus.BLOCKED.value,
-        RunStatus.NEEDS_REVIEW.value,
-        RunStatus.FAILED.value,
-        RunStatus.RATE_LIMITED.value,
-        RunStatus.AUTH_REQUIRED.value,
-        RunStatus.UNKNOWN_EXTERNAL_RESULT.value,
-        RunStatus.COMPLETED.value,
-    }
-    status = (
-        current.status.value
-        if current.status.value in terminal_statuses
-        else RunStatus.RUNNING.value
-    )
-    result.update(
-        {
-            "policy": policy.model_dump(mode="json"),
-            "policy_version": policy.version,
-            "status": status,
-        }
-    )
-    return result
-
-
 def _browser_simulate(browser: BrowserAdapter) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
-        return _LegacyBrowserSimulateStage(browser).run(state)
+        return _SubmissionSimulateStage(browser).run(state)
 
     return node
 
@@ -103,10 +61,10 @@ def _route_after_preflight(state: GraphState) -> Literal["browser_submit", "end"
     return "browser_submit" if state.get("submission_request") is not None else "end"
 
 
-__all__ = ["build_workflow", "next_iteration_id"]
+__all__ = ["build_submission_workflow", "next_iteration_id"]
 
 
-def build_workflow(
+def build_submission_workflow(
     *,
     browser: BrowserAdapter,
     checkpointer: BaseCheckpointSaver[Any],

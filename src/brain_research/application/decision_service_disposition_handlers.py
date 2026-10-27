@@ -38,16 +38,16 @@ from brain_research.domain.models import (
     StrategicDecisionType,
 )
 from brain_research.domain.models_core import RunStatus
+from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _with_event,
 )
+from brain_research.graph.operation_keys import _run_budget_expired
 from brain_research.graph.state import (
     GraphState,
     bound_errors,
     make_terminal_summary,
 )
-from brain_research.graph.workflow import next_iteration_id
-from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 

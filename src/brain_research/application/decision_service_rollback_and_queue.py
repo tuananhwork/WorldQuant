@@ -30,14 +30,12 @@ from brain_research.domain.models import (
     SynthesisReflectionDecision,
 )
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _with_event,
 )
 from brain_research.graph.state import (
     GraphState,
-)
-from brain_research.graph.workflow import (
-    next_iteration_id,
 )
 
 logger = logging.getLogger(__name__)

@@ -40,8 +40,8 @@ from brain_research.domain.models import DataCartographyContract
 from brain_research.domain.models_core import RunStatus
 from brain_research.domain.models_research import ResearchHypothesis
 from brain_research.graph.nodes.common import _with_event, typed_node
+from brain_research.graph.operation_keys import _run_budget_expired
 from brain_research.graph.state import GraphState, GraphStateModel, bound_errors
-from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 

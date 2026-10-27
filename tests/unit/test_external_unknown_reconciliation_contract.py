@@ -5,8 +5,8 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import SimulationResult
+from brain_research.graph.nodes.reconcile_node import _reconcile
 from brain_research.graph.state import GraphStateModel, initial_state
-from brain_research.graph.workflow_legacy_nodes import _reconcile
 
 
 def _unknown_simulation_state() -> dict:

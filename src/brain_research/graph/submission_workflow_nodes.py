@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
-from datetime import timedelta
 from typing import Any, Callable
 
 from brain_research.application.contracts import (
@@ -29,7 +26,6 @@ from brain_research.domain.models_core import (
     ExternalOperationStatus,
     RunStatus,
     SubmissionStatus,
-    utc_now,
 )
 from brain_research.domain.models_execution import (
     ExternalOperation,
@@ -42,57 +38,28 @@ from brain_research.domain.models_research import (
     FieldIntentMap,
 )
 from brain_research.domain.unit_validation import candidate_validation_errors
+from brain_research.graph.events import (
+    _with_event,
+)
+from brain_research.graph.operation_keys import (
+    _run_budget_expired,
+    _simulation_operation_key,
+    _simulation_request_hash,
+    _submission_operation_key,
+)
 from brain_research.graph.state import (
     MAX_STATE_ERRORS,
     GraphState,
     GraphStateModel,
     bound_list,
     make_failure_context,
-    make_terminal_summary,
     pipeline_mode_for_run,
-)
-from brain_research.graph.workflow_events import (
-    _with_event,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def _simulation_operation_key(run_id: str, iteration_id: str, candidate_id: str) -> str:
-    """Build a bounded, candidate-specific idempotency key."""
-
-    raw = f"{run_id}:{iteration_id}:simulation:{candidate_id}"
-    if len(raw) <= 256:
-        return raw
-    return f"simulation:{hashlib.sha256(raw.encode()).hexdigest()}"
-
-
-def _submission_operation_key(run_id: str, iteration_id: str, candidate_id: str) -> str:
-    """Build a bounded idempotency key for the external submit operation."""
-
-    raw = f"{run_id}:{iteration_id}:submit:{candidate_id}"
-    if len(raw) <= 256:
-        return raw
-    return f"submit:{hashlib.sha256(raw.encode()).hexdigest()}"
-
-
-def _simulation_request_hash(request: SimulationRequest) -> str:
-    """Hash the exact expression/settings intent without storing secrets."""
-
-    payload = json.dumps(
-        request.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
-    ).encode()
-    return hashlib.sha256(payload).hexdigest()
-
-
-def _run_budget_expired(state: GraphStateModel) -> bool:
-    """Return whether the immutable run duration budget has elapsed."""
-
-    limit = state.policy.limits.max_duration_seconds
-    return utc_now() > state.started_at + timedelta(seconds=limit)
-
-
-class _LegacyBrowserSimulateStage:
+class _SubmissionSimulateStage:
     """Phase state for one `node` pass of `_browser_simulate` (method-object form)."""
 
     def __init__(self, browser: Any) -> None:
@@ -365,74 +332,6 @@ class _LegacyBrowserSimulateStage:
                 )
             ).model_dump(mode="json")
         return self.output
-
-
-def _reconcile(state: GraphState) -> GraphState:
-    current = GraphStateModel.from_state(state)
-    unknown_simulation = bool(
-        current.simulation
-        and current.simulation.status == ExternalOperationStatus.UNKNOWN_EXTERNAL_RESULT
-    )
-    unknown_submission = bool(
-        current.submission
-        and current.submission.status == SubmissionStatus.UNKNOWN_EXTERNAL_RESULT
-    )
-    if unknown_simulation:
-        status = RunStatus.NEEDS_REVIEW
-        terminal_reason = "SIMULATION_EXTERNAL_RESULT_UNKNOWN"
-    elif unknown_submission:
-        status = RunStatus.NEEDS_REVIEW
-        terminal_reason = "SUBMISSION_EXTERNAL_RESULT_UNKNOWN"
-    elif current.submission and current.submission.status == SubmissionStatus.SUCCEEDED:
-        status = RunStatus.COMPLETED
-        terminal_reason = "SUBMISSION_RECONCILED"
-    else:
-        status = current.status
-        terminal_reason = None
-    queue_remaining = len(current.candidate_queue)
-    resumable = queue_remaining > 0
-    result = _with_event(
-        current,
-        "reconcile",
-        "STATE_RECONCILED",
-        status=status.value,
-        reason=terminal_reason,
-        queue_remaining=queue_remaining,
-        resumable=resumable,
-    )
-    result.update(
-        {
-            "status": status.value,
-            "candidate_queue": [
-                candidate.model_dump(mode="json")
-                for candidate in current.candidate_queue
-            ],
-            "next_candidate_queued": current.next_candidate_queued,
-        }
-    )
-    if status == RunStatus.NEEDS_REVIEW:
-        result["graph_status"] = status.value
-        result["terminal_summary"] = make_terminal_summary(
-            current,
-            terminal_gate="reconcile",
-            terminal_reason=terminal_reason or "EXTERNAL_RESULT_UNKNOWN",
-            simulation_attempted=current.simulation is not None,
-            simulation_status=(
-                current.simulation.status.value
-                if current.simulation is not None
-                else None
-            ),
-            evaluation_status=current.evaluation_status or "SKIPPED",
-            submission_attempted=current.submission is not None,
-            submission_status=(
-                current.submission.status.value
-                if current.submission is not None
-                else "NOT_SUBMITTED"
-            ),
-            queue_remaining=queue_remaining,
-            resumable=resumable,
-        ).model_dump(mode="json")
-    return result
 
 
 def _preflight_blocked(

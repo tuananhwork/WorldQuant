@@ -11,7 +11,7 @@ from brain_research.graph.nodes.decision_promotion import _optimize_agent
 from brain_research.graph.nodes.persistence_nodes import (
     _route_after_preflight as _route_after_preflight_persistence,
 )
-from brain_research.graph.workflow import (
+from brain_research.graph.submission_workflow import (
     _route_after_preflight as _route_after_preflight_workflow,
 )
 

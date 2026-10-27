@@ -83,6 +83,8 @@ from brain_research.graph.nodes.persistence_nodes import (
     _route_after_dedupe,
 )
 from brain_research.graph.nodes.planning_nodes import _planner_agent
+from brain_research.graph.nodes.policy_nodes import _load_policy
+from brain_research.graph.nodes.reconcile_node import _reconcile
 from brain_research.graph.nodes.research_nodes import (
     _load_catalog,
     _research_agent,
@@ -94,12 +96,6 @@ from brain_research.graph.nodes.simulation_nodes import (
 )
 from brain_research.graph.state import (
     GraphState,
-)
-from brain_research.graph.workflow import (
-    _load_policy,
-)
-from brain_research.graph.workflow_legacy_nodes import (
-    _reconcile,
 )
 
 

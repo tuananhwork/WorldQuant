@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from brain_research.domain.models_core import PolicySnapshot, RunLimits
 from brain_research.domain.models_execution import SimulationRequest, SubmissionRequest
-from brain_research.graph.workflow_legacy_nodes import (
+from brain_research.graph.operation_keys import (
     _simulation_request_hash,
     _submission_operation_key,
 )

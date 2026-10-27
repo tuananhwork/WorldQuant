@@ -26,8 +26,8 @@ from brain_research.graph.nodes.common import (
     _with_event,
 )
 from brain_research.graph.nodes.hypothesis_nodes import _materialize_allocation_contract
+from brain_research.graph.nodes.policy_nodes import _load_policy
 from brain_research.graph.state import GraphState, GraphStateModel
-from brain_research.graph.workflow import _load_policy
 
 __all__ = ["_load_catalog", "_load_policy", "_research_agent", "_research_manager"]
 

@@ -35,17 +35,17 @@ from brain_research.domain.models import (
     ExperimentType,
     SynthesisReflectionDecision,
 )
+from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import (
     _candidate_is_noop_for_current_request,
     _with_event,
     safe_candidate_id,
 )
+from brain_research.graph.operation_keys import _run_budget_expired
 from brain_research.graph.state import (
     GraphState,
     pipeline_mode_for_run,
 )
-from brain_research.graph.workflow import next_iteration_id
-from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 logger = logging.getLogger(__name__)
 

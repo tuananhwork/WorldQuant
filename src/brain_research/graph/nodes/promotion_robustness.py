@@ -28,11 +28,11 @@ from brain_research.graph.nodes.common import (
     _with_event,
     logger,
 )
+from brain_research.graph.operation_keys import _simulation_operation_key
 from brain_research.graph.state import (
     GraphState,
     GraphStateModel,
 )
-from brain_research.graph.workflow_legacy_nodes import _simulation_operation_key
 
 
 def _all_wq_checks_passed(exp: CandidateExperiment) -> bool:

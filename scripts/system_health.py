@@ -24,7 +24,12 @@ from brain_research.persistence.models import (  # noqa: E402
     RunLeaseRecord,
     RunRecord,
 )
-from brain_research.persistence.runtime import EmergencyStop, PauseControl, PolicyApproval, utc_now
+from brain_research.persistence.runtime import (
+    EmergencyStop,
+    PauseControl,
+    PolicyApproval,
+    utc_now,
+)
 from brain_research.persistence.runtime_support import create_runtime_engine
 
 

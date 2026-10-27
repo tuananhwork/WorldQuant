@@ -16,6 +16,7 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import CandidateStatus, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.graph.events import _with_event
 from brain_research.graph.nodes.common_contract_binding import (
     _bind_candidate_to_current_contract,
 )
@@ -30,7 +31,6 @@ from brain_research.graph.nodes.hypothesis_contract_mismatches import (
 from brain_research.graph.nodes.persistence_nodes import _persist_memory
 from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphStateModel, initial_state
-from brain_research.graph.workflow_events import _with_event
 
 
 def test_fixture_initial_state_preserves_shadow_pipeline_mode() -> None:

@@ -29,12 +29,12 @@ from brain_research.graph.nodes.expression_stage_generation_dispatch import (
 from brain_research.graph.nodes.hypothesis_nodes import (
     _handle_hypothesis_queue_fallback,
 )
+from brain_research.graph.operation_keys import _run_budget_expired
 from brain_research.graph.state import (
     GraphState,
     bound_errors,
     pipeline_mode_for_run,
 )
-from brain_research.graph.workflow_legacy_nodes import _run_budget_expired
 
 
 class _ExpressionGenerationStageContextRecovery(

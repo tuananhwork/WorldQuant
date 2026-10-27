@@ -5,7 +5,7 @@ from __future__ import annotations
 from brain_research.adapters.browser import FixtureBrowserAdapter
 from brain_research.domain.models_core import PolicySnapshot
 from brain_research.graph.state import initial_state
-from brain_research.graph.workflow import build_workflow
+from brain_research.graph.submission_workflow import build_submission_workflow
 
 
 def test_gated_graph_submits_once_and_reconciles(
@@ -21,7 +21,7 @@ def test_gated_graph_submits_once_and_reconciles(
         submit_contract_verified=True,
         browser_automation_enabled=True,
     )
-    graph = build_workflow(browser=browser, checkpointer=sqlite_saver)
+    graph = build_submission_workflow(browser=browser, checkpointer=sqlite_saver)
     config = {"configurable": {"thread_id": "gated-submit-thread"}}
 
     result = graph.invoke(initial_state(policy=policy), config)
@@ -45,7 +45,7 @@ def test_graph_blocks_submit_when_write_contract_is_unverified(
         autonomous_submit_enabled=True,
         browser_automation_enabled=True,
     )
-    graph = build_workflow(browser=browser, checkpointer=sqlite_saver)
+    graph = build_submission_workflow(browser=browser, checkpointer=sqlite_saver)
 
     result = graph.invoke(
         initial_state(policy=policy),
