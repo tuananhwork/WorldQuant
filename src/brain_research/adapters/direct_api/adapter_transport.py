@@ -371,7 +371,7 @@ class _BrainDirectApiAdapterTransport(_BrainDirectApiAdapterBase):
         retry_after = self._retry_after_seconds(resp)
         self._rate_pacer.trigger_pause(retry_after)
         if not retry_on_rate_limit:
-            logger.warning(
+            logger.debug(
                 "Rate limited GET %s (retry_after=%.1fs); failing open without retry.",
                 path,
                 retry_after or 0.0,

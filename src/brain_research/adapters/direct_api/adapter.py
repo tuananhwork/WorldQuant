@@ -109,12 +109,11 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
                         f"/users/self/alphas?stage=OS&limit={limit}&offset={offset}",
                         retry_on_rate_limit=not fail_open_on_rate_limit,
                     )
-                except QuotaExceededError as qe:
+                except QuotaExceededError:
                     logger.warning(
-                        "Rate limited fetching submitted alphas from API (page %d); failing open with %d records: %s",
+                        "OS alpha list rate limited (page %d); continuing with %d records",
                         page,
                         len(submitted),
-                        qe,
                     )
                     break
 
