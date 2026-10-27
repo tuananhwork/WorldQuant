@@ -75,10 +75,9 @@ def test_classify_component_role() -> None:
     )
 
     # Noise / Toxic Denominator
-    assert classify_component_role("cap") == "Noise / Toxic Denominator"
-    assert classify_component_role("market_cap") == "Noise / Toxic Denominator"
-    assert classify_component_role("divide(open, cap)") == "Noise / Toxic Denominator"
-    assert classify_component_role("open / cap") == "Noise / Toxic Denominator"
+    # Role comes from AST position, never from a field name.
+    assert classify_component_role("cap") == "Core Alpha Driver"
+    assert classify_component_role("divide(open, cap)") == "Core Alpha Driver"
     assert (
         classify_component_role("x", is_denominator=True) == "Noise / Toxic Denominator"
     )

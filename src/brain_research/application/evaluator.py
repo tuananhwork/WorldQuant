@@ -11,6 +11,7 @@ from brain_research.application.analysis import detect_sub_universe_risk
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
+from brain_research.domain.ast.stabilizers import extract_denominator_components
 from brain_research.domain.evaluation_submission import (
     EvaluationPolicy,
     evaluate_simulation,
@@ -147,46 +148,17 @@ def _collect_correlation_records(
     return correlated_records
 
 
-def _detect_toxic_components(expression: str) -> tuple[list[str], list[str]]:
-    """Denominators and operators in the expression that correlate with self-correlation failures."""
-    toxic_denominators: list[str] = []
-    toxic_operators: list[str] = []
+_IDENTIFIER_TOKEN = re.compile(r"\b[a-z_][a-z0-9_]*\b(?!\s*\()")
 
-    if expression:
-        expr_lower = expression.lower()
-        # Match the standalone field token only; capex and working_capital are distinct fields.
-        if re.search(r"(?:/|divide\s*\()[^\n]*\bcap\b", expr_lower) and (
-            re.search(r"/\s*cap\b", expr_lower)
-            or re.search(r"divide\s*\([^,]+,\s*cap\s*\)", expr_lower)
-        ):
-            toxic_denominators.append("cap")
 
-        if "divide(" in expr_lower:
-            for marker in re.finditer(r"\bdivide\s*\(", expr_lower):
-                depth = 1
-                comma = None
-                i = marker.end()
-                while i < len(expr_lower) and depth:
-                    if expr_lower[i] == "(":
-                        depth += 1
-                    elif expr_lower[i] == ")":
-                        depth -= 1
-                    elif expr_lower[i] == "," and depth == 1 and comma is None:
-                        comma = i
-                    i += 1
-                if comma is not None:
-                    denominator = expr_lower[comma + 1 : i - 1].strip()
-                    if re.search(r"\bcap\b", denominator):
-                        toxic_denominators.append("cap")
-                        break
-            if not toxic_denominators and re.search(r"/\s*cap\b", expr_lower):
-                toxic_denominators.append("cap")
-
-        # Multiplication is not intrinsically toxic; retain it as evidence only when
-        # the server supplied a correlation failure, without labelling the operator toxic.
-        if "multiply(" in expr_lower or "*" in expr_lower:
-            toxic_operators.append("multiply")
-    return toxic_denominators, toxic_operators
+def _denominator_tokens(expression: str) -> list[str]:
+    """Identifier tokens that appear inside the expression's denominators, in order."""
+    tokens: list[str] = []
+    for denominator in extract_denominator_components(expression or ""):
+        for token in _IDENTIFIER_TOKEN.findall(denominator.lower()):
+            if token not in tokens:
+                tokens.append(token)
+    return tokens
 
 
 class CorrelationFeedbackParser:
@@ -200,7 +172,7 @@ class CorrelationFeedbackParser:
     ) -> CorrelationFeedback | None:
         """Parse JSON response from API /alphas/{id}/submit when encountering HTTP 403 Forbidden
         or SELF_CORRELATION check failures. Extract selfCorrelated.records and analyze
-        expression syntax to detect toxic denominators (e.g., 'cap') and operators (e.g., 'multiply').
+        the denominator tokens observed in the expression (evidence, not a verdict).
         Supports dict records as well as array-of-arrays response formats:
         e.g., [["P07K2WdL", null, "EQUITY", "USA", "TOP3000", 0.743, 1.92, ...]]
         """
@@ -219,7 +191,7 @@ class CorrelationFeedbackParser:
         ):
             max_corr = max(max_corr, float(response_json["max_correlation"]))
 
-        toxic_denominators, toxic_operators = _detect_toxic_components(expression)
+        denominator_tokens = _denominator_tokens(expression)
 
         corr_ids = [r.target_alpha_id for r in correlated_records if r.target_alpha_id]
         return CorrelationFeedback(
@@ -227,8 +199,8 @@ class CorrelationFeedbackParser:
             failed_check="SELF_CORRELATION",
             max_correlation=max_corr,
             correlated_records=correlated_records,
-            detected_toxic_denominators=toxic_denominators,
-            detected_toxic_operators=toxic_operators,
+            detected_toxic_denominators=denominator_tokens,
+            detected_toxic_operators=[],
             correlated_alpha_ids=corr_ids,
             raw_json=response_json,
         )

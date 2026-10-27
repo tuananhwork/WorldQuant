@@ -602,16 +602,11 @@ class _CorrelationFeedbackCompressor:
 
         if self.combined_denoms:
             self.lines.append(
-                f"- Saturated denominator tokens to avoid: {', '.join(self.combined_denoms)}"
+                f"- Denominator tokens observed in self-correlated alphas: {', '.join(self.combined_denoms)}"
             )
 
         # Prompt Integrity: ONLY render decorrelation directives header if there is actual content
         self.neg_rules: list[str] = []
-        if self.combined_denoms:
-            self.neg_rules.append(
-                "Avoid reusing the explicitly detected saturated denominator tokens above; "
-                "choose any other catalog-valid scaling approach independently."
-            )
         # Filter out primitive 1-level and 2-level operators (AST depth < 3)
         self.compound_skeletons = extract_negative_patterns(self.seen_skeletons)
         if self.compound_skeletons:

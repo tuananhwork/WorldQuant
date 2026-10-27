@@ -81,7 +81,7 @@ class _FindingSynthesis:
             ),
             branch_directives=self.directive.branches,
             stop_rule=(
-                "close_failure_basin_after_two_non_improving_rounds"
+                "close_failure_basin_after_non_improving_rounds"
                 if self.directive.stop
                 else None
             ),

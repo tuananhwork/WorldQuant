@@ -150,9 +150,6 @@ class _FaultAttribution:
                 and (
                     self.norm in self.denominators
                     or any(self.norm == d or self.norm in d for d in self.denominators)
-                    or self.norm in {"cap", "market_cap", "sharesout"}
-                    or self.norm.endswith("/ cap")
-                    or self.norm.endswith(", cap)")
                     or (
                         "divide(" in self.expression
                         and self.expression.endswith(f", {self.norm})")

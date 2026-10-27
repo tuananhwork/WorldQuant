@@ -208,10 +208,12 @@ def _inject_memory_lessons_into_packet(
 
     new_formula_patterns = list(packet.formula_patterns)
     if toxic_ops:
-        new_formula_patterns.append("TOXIC_OPERATORS: " + ", ".join(sorted(toxic_ops)))
+        new_formula_patterns.append(
+            "OPERATORS_IN_SELF_CORRELATED_ALPHAS: " + ", ".join(sorted(toxic_ops))
+        )
     if toxic_denoms:
         new_formula_patterns.append(
-            "TOXIC_DENOMINATORS: " + ", ".join(sorted(toxic_denoms))
+            "DENOMINATORS_IN_SELF_CORRELATED_ALPHAS: " + ", ".join(sorted(toxic_denoms))
         )
 
     new_assumptions = list(packet.assumptions)

@@ -168,7 +168,6 @@ class MockAgenticTask(BaseAgenticTask[MockInput, MockOutput]):
         return f"Explore tools for: {payload.query}"
 
 
-
 def test_base_agentic_task_execution():
     """Verify BaseAgenticTask executes ReAct flow and parses output schema."""
     tool = DummySearchTool()

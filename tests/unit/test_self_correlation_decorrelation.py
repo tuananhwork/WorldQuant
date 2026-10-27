@@ -83,7 +83,7 @@ def test_parse_submit_403_correlation_response() -> None:
     assert feedback.correlated_records[0].target_alpha_id == "P07K2WdL"
     assert feedback.correlated_records[0].correlation == pytest.approx(0.743)
     assert "cap" in feedback.detected_toxic_denominators
-    assert "multiply" in feedback.detected_toxic_operators
+    assert feedback.detected_toxic_operators == []
 
 
 def test_parse_submit_non_403_returns_none() -> None:
@@ -143,10 +143,8 @@ def test_build_correlation_feedback_negative_constraints() -> None:
         detected_toxic_denominators=["cap"],
     )
     prompt_text = _build_correlation_feedback(feedback)
-    assert "Saturated denominator tokens to avoid:" in prompt_text
-    assert (
-        "choose any other catalog-valid scaling approach independently" in prompt_text
-    )
+    assert "Denominator tokens observed in self-correlated alphas:" in prompt_text
+    assert "choose any other" not in prompt_text
     assert (
         "CRITICAL CONSTRAINT: Do NOT divide fundamental features by market cap ('cap')"
         not in prompt_text

@@ -309,13 +309,17 @@ def test_intent_coverage_and_event_contract_block_before_simulation() -> None:
     assert "EXPRESSION_MISSING_ALL_INTENTS" in missing.reasons
 
 
-def test_controller_denominator_branches_and_low_metric_pivot() -> None:
+def test_controller_denominator_revision_and_low_metric_pivot() -> None:
     controller = ExperimentController()
     denominator = controller.decide(
         root_cause_code="DENOMINATOR_INSTABILITY",
         current_expression="divide(rank(sentiment_score),volatility)",
     )
-    assert len(denominator.branches) == 3
+    assert len(denominator.branches) == 1
+    assert denominator.branches[0].proposed_expression == (
+        "divide(rank(sentiment_score),volatility)"
+    )
+    assert not denominator.branches[0].parameters
     low = controller.decide(
         root_cause_code="LOW_SHARPE",
         history=[
@@ -470,3 +474,21 @@ def test_rollout_mode_is_explicit_and_canary_is_deterministic() -> None:
     first = pipeline_mode_for_run("run-canary", "canary")
     second = pipeline_mode_for_run("run-canary", "canary")
     assert first is second
+
+
+def test_controller_retry_and_saturation_caps_are_configurable() -> None:
+    history = [{"failure_context": {"failure_code": "OPERATOR_CONTRACT"}}]
+    default = ExperimentController().decide(
+        root_cause_code="OPERATOR_CONTRACT", history=history
+    )
+    relaxed = ExperimentController(max_contract_fix_retries=2).decide(
+        root_cause_code="OPERATOR_CONTRACT", history=history
+    )
+    assert default.decision == "BLOCK_CANDIDATE"
+    assert relaxed.decision == "RETRY_CONTRACT_FIX"
+
+    patient = ExperimentController(max_saturation_rounds=3).decide(
+        root_cause_code="SEMANTIC_DUPLICATE", history=history * 0
+    )
+    assert patient.decision == "EXPLORATION_JUMP"
+    assert patient.stop is False

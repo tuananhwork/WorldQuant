@@ -93,28 +93,16 @@ def extract_denominator_components(expression: str) -> list[str]:
 
 
 def classify_component_role(component: str, *, is_denominator: bool = False) -> str:
-    """Classify the quantitative role of a signal component into one of three domain categories:
+    """Classify the structural role of a signal component into one of three categories:
 
     - Core Alpha Driver: Carries primary cross-sectional / time-series predictive information.
     - Normalizer / Filter: Smooths noise or neutralizes sector/industry exposure.
-    - Noise / Toxic Denominator: Generates volatility or division instabilities (e.g. cap, near-zero).
+    - Noise / Toxic Denominator: A term that sits in a denominator (determined by the AST,
+      never by field name).
     """
     norm = component.strip()
 
-    # 1. Noise / Toxic Denominator
     if is_denominator:
-        return "Noise / Toxic Denominator"
-    if (
-        norm in {"cap", "market_cap", "sharesout"}
-        or norm.endswith("/ cap")
-        or norm.endswith(", cap)")
-    ):
-        return "Noise / Toxic Denominator"
-    if norm.startswith("divide(") and any(
-        x in norm for x in (", cap)", ", 0)", ", volume)")
-    ):
-        return "Noise / Toxic Denominator"
-    if any(x in norm for x in ("/ cap", "/ 0", "/ volume")):
         return "Noise / Toxic Denominator"
 
     # 2. Normalizer / Filter

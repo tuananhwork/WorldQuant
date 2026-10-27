@@ -175,7 +175,7 @@ def test_correlation_compression_structural_fingerprints_and_no_dangling() -> No
         detected_toxic_denominators=["cap"],
     )
     fb_obj = compress_correlation_feedback(feedback)
-    assert "Saturated denominator tokens to avoid: cap" in fb_obj
+    assert "Denominator tokens observed in self-correlated alphas: cap" in fb_obj
 
     # Depth < 3 primitive wrapper is protected from negative skeleton bans
     primitive_records = [

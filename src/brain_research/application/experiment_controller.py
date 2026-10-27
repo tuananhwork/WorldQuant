@@ -14,6 +14,10 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import StrictModel
 from brain_research.domain.models_research import ResearchFinding
 
+DEFAULT_MAX_SAME_FAILURE_MUTATIONS = 2
+DEFAULT_MAX_CONTRACT_FIX_RETRIES = 1
+DEFAULT_MAX_SATURATION_ROUNDS = 2
+
 
 class ControllerInput(StrictModel):
     """Serializable controller input useful for replay and acceptance tests."""
@@ -174,14 +178,16 @@ class _DirectiveDecision:
             "LOOKBACK_INVALID",
             "UNIT_MISMATCH",
         }:
-            self.retry = self.history_count < 1
+            self.retry = self.history_count < self.owner.max_contract_fix_retries
             return ExperimentDirective(
                 decision="RETRY_CONTRACT_FIX" if self.retry else "BLOCK_CANDIDATE",
                 root_cause_code=self.code,
-                reason="repair the field/operator contract once before closing the failure basin",
+                reason="repair the field/operator contract before closing the failure basin",
                 simulate=self.retry,
                 stop=not self.retry,
-                retry_count=min(self.history_count, 1),
+                retry_count=min(
+                    self.history_count, self.owner.max_contract_fix_retries
+                ),
                 history_count=self.history_count,
                 recommended_next_actions=self.actions
                 or [f"Field/operator contract violation observed ({self.code})."],
@@ -195,41 +201,21 @@ class _DirectiveDecision:
             "UNPROTECTED_DIVISION",
             "SEMANTIC_DENOMINATOR_UNSAFE",
         }:
-            self.base = self.current_expression or "signal"
-            self.branches = [
-                ExperimentBranch(
-                    branch_id="denominator-floor",
-                    strategy="floor_or_regularize_denominator",
-                    rationale="Independent branch on the denominator term.",
-                    proposed_expression=self.base,
-                    parameters={
-                        "independent_branch": True,
-                        "regularization": "catalog_approved",
-                    },
-                ),
-                ExperimentBranch(
-                    branch_id="volatility-proxy",
-                    strategy="replace_volatility_proxy",
-                    rationale="Independent branch on the volatility/liquidity input.",
-                    proposed_expression=self.base,
-                    parameters={
-                        "independent_branch": True,
-                        "field_family_change": True,
-                    },
-                ),
-                ExperimentBranch(
-                    branch_id="no-denominator",
-                    strategy="remove_or_restructure_denominator",
-                    rationale="Independent branch on the overall signal topology.",
-                    proposed_expression=self.base,
-                    parameters={"independent_branch": True, "topology_change": True},
-                ),
-            ]
             return ExperimentDirective(
                 decision=ExperimentDecision.MUTATE_CANDIDATE.value,
                 root_cause_code=self.code,
-                reason="denominator instability requires three independent branches",
-                branches=self.branches,
+                reason="denominator instability observed; revise the signal independently of the failing denominator",
+                branches=[
+                    ExperimentBranch(
+                        branch_id="denominator-revision",
+                        strategy="independent_revision",
+                        rationale=(
+                            "The failure was attributed to a denominator term; "
+                            "choose the revision from the economic mechanism and catalog."
+                        ),
+                        proposed_expression=self.current_expression,
+                    )
+                ],
                 simulate=False,
                 history_count=self.history_count,
                 recommended_next_actions=self.actions,
@@ -246,13 +232,13 @@ class _DirectiveDecision:
             "FACTOR_THEME_SATURATED",
         }:
             self.saturation_count = self.history_count + 1
-            self.should_stop = self.saturation_count >= 2
+            self.should_stop = self.saturation_count >= self.owner.max_saturation_rounds
             return ExperimentDirective(
                 decision=ExperimentDecision.EXPLORATION_JUMP.value
                 if not self.should_stop
                 else ExperimentDecision.ABANDON.value,
                 root_cause_code=self.code,
-                reason="exclude exact/semantic duplicate before simulation and move to a novel field/mechanism basin",
+                reason="duplicate or saturated region observed; skip simulation and move to a novel mechanism",
                 simulate=False,
                 stop=self.should_stop,
                 pivot=not self.should_stop,
@@ -278,7 +264,7 @@ class _DirectiveDecision:
                 return ExperimentDirective(
                     decision=ExperimentDecision.EXPLORATION_JUMP.value,
                     root_cause_code=self.code,
-                    reason="two mutations in the same failure basin did not improve metrics; pivot topology/field family",
+                    reason="repeated mutations in the same failure basin did not improve metrics; pivot",
                     simulate=False,
                     pivot=True,
                     stop=False,
@@ -292,7 +278,7 @@ class _DirectiveDecision:
             return ExperimentDirective(
                 decision=ExperimentDecision.MUTATE_CANDIDATE.value,
                 root_cause_code=self.code,
-                reason="change field family or topology before another simulation",
+                reason="revise the candidate before another simulation",
                 simulate=False,
                 history_count=self.history_count,
                 recommended_next_actions=self.actions
@@ -307,13 +293,21 @@ class _DirectiveDecision:
 class ExperimentController:
     """Turn findings into bounded, non-repeating experiment directives.
 
-    The controller is intentionally deterministic.  LLM reflection may add
-    prose, but it cannot override the branch count, retry cap, or review/stop
-    rules below.
+    The controller is deterministic about bookkeeping only (retry caps, saturation
+    counts, review/stop gates).  It never prescribes a remediation technique:
+    what to change is left to the LLM strategist.
     """
 
-    def __init__(self, *, max_same_failure_mutations: int = 2) -> None:
+    def __init__(
+        self,
+        *,
+        max_same_failure_mutations: int = DEFAULT_MAX_SAME_FAILURE_MUTATIONS,
+        max_contract_fix_retries: int = DEFAULT_MAX_CONTRACT_FIX_RETRIES,
+        max_saturation_rounds: int = DEFAULT_MAX_SATURATION_ROUNDS,
+    ) -> None:
         self.max_same_failure_mutations = max(1, max_same_failure_mutations)
+        self.max_contract_fix_retries = max(0, max_contract_fix_retries)
+        self.max_saturation_rounds = max(1, max_saturation_rounds)
 
     @staticmethod
     def _count(
