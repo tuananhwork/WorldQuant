@@ -11,9 +11,10 @@ import pytest
 from brain_research.application.submission import (
     SubmissionPreflightChecker,
 )
+from brain_research.cli.control_commands import _approve_submit
+from brain_research.cli.parser import build_parser
 from brain_research.domain.models_core import SubmissionStatus
 from brain_research.domain.models_execution import SubmissionRecord
-from main import _approve_submit, build_parser
 
 
 def test_preflight_check1_sharpe_is_fails() -> None:
@@ -56,7 +57,9 @@ def test_cli_approve_submit_command(capsys: pytest.CaptureFixture[str]) -> None:
         alpha_id="ALPHA-202",
     )
 
-    with patch("main.AutonomousRunService") as mock_service_cls:
+    with patch(
+        "brain_research.cli.control_commands.AutonomousRunService"
+    ) as mock_service_cls:
         mock_service = MagicMock()
         mock_service_cls.return_value = mock_service
         with patch(

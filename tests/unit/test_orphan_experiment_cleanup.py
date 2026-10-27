@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from brain_research.cli.parser import build_parser
 from brain_research.domain.models_core import utc_now
 from brain_research.persistence.models import (
     Base,
@@ -22,7 +23,6 @@ from brain_research.persistence.runtime import (
     DomainStateRepository,
     SqlAlchemyRunRepository,
 )
-from main import build_parser
 
 
 @pytest.fixture
@@ -295,9 +295,14 @@ def test_prune_orphaned_experiments_cli_dry_run_and_confirm(
     monkeypatch.setattr(
         "brain_research.application.service.AutonomousRunService", DummyService
     )
-    monkeypatch.setattr("main.AutonomousRunService", DummyService, raising=False)
     monkeypatch.setattr(
-        "main.load_settings", lambda: Settings(database_url="sqlite:///:memory:")
+        "brain_research.cli.maintenance_commands.AutonomousRunService",
+        DummyService,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "brain_research.cli.maintenance_commands.load_settings",
+        lambda: Settings(database_url="sqlite:///:memory:"),
     )
 
     parser = build_parser()

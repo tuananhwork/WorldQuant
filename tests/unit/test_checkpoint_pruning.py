@@ -272,7 +272,7 @@ def test_prune_nonexistent_file(tmp_path: Path):
 
 
 def test_cli_prune_checkpoints(sample_checkpoint_db: Path):
-    from main import build_parser
+    from brain_research.cli.parser import build_parser
 
     parser = build_parser()
     args = parser.parse_args(

@@ -487,7 +487,7 @@ def test_main_cli_catalog_sync_operators_only(
 ):
     import argparse
 
-    import main
+    from brain_research.cli import catalog_commands as main
 
     settings = _mock_settings(tmp_path)
     monkeypatch.setattr(main, "load_settings", lambda: settings)
@@ -520,7 +520,7 @@ def test_main_cli_catalog_check_with_operators(
 ):
     import argparse
 
-    import main
+    from brain_research.cli import catalog_commands as main
 
     settings = _mock_settings(tmp_path)
     monkeypatch.setattr(main, "load_settings", lambda: settings)
