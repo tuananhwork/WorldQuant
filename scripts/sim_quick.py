@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +18,6 @@ if str(repo_root / "src") not in sys.path:
 
 from brain_research.adapters.direct_api import BrainDirectApiAdapter  # noqa: E402
 from brain_research.config import load_settings  # noqa: E402
-from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_execution import SimulationRequest
 
 
@@ -55,11 +56,8 @@ def run_quick_simulation(
     settings = load_settings()
     adapter = BrainDirectApiAdapter(settings=settings)
 
-    cand = AlphaCandidate(
-        expression=expression,
-        hypothesis_id="quick-sim",
-        source="cli-quick-sim",
-    )
+    expression_hash = hashlib.sha256(expression.encode("utf-8")).hexdigest()
+    candidate_id = f"quick-sim-{expression_hash[:12]}"
 
     sim_settings = {
         "instrumentType": "EQUITY",
@@ -75,9 +73,10 @@ def run_quick_simulation(
     }
 
     sim_request = SimulationRequest(
-        candidate=cand,
+        operation_key=f"{candidate_id}:{int(time.time())}",
+        candidate_id=candidate_id,
+        expression=expression,
         settings=sim_settings,
-        execution_mode="REAL",
     )
 
     sim_result = adapter.simulate(sim_request)
