@@ -495,9 +495,16 @@ class _OsPnlSync:
 
         self.client_ctx = self.owner._client()
         try:
-            for self.alpha_item in self.known_alphas[: self.max_alphas]:
+            self.attempted_alphas = self.known_alphas[: self.max_alphas]
+            for self.alpha_item in self.attempted_alphas:
                 if self._sync_alpha():
                     break
+            if self.synced_count < len(self.attempted_alphas):
+                logger.warning(
+                    "OS daily PnL sync stored %d of %d alphas; the rest returned no readable series (details at DEBUG)",
+                    self.synced_count,
+                    len(self.attempted_alphas),
+                )
             return self.synced_count
         finally:
             if self.owner._http_client is None:

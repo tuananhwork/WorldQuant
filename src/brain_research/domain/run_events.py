@@ -7,6 +7,7 @@ import json
 import logging
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 from brain_research.domain.models_core import (
@@ -25,6 +26,54 @@ from brain_research.domain.run_state import (
 )
 
 logger = logging.getLogger(__name__)
+
+PROGRESS_LOGGER_NAME = "brain_research.progress"
+progress_logger = logging.getLogger(PROGRESS_LOGGER_NAME)
+# Payload keys that explain an outcome; everything else (hashes, field lists) stays in the audit DB.
+_PROGRESS_KEYS = (
+    "reason",
+    "error_code",
+    "status",
+    "hypothesis_status",
+    "action",
+    "decision",
+    "field_gate_status",
+    "rejected_count",
+    "rejection_reasons",
+)
+_PROGRESS_VALUE_LIMIT = 120
+_PROGRESS_LINE_LIMIT = 400
+
+
+def format_progress_line(
+    run_id: str,
+    node: str,
+    event_type: str,
+    payload: dict[str, Any],
+    elapsed_seconds: float | None = None,
+) -> str:
+    """One bounded, human-readable line describing a node event (no hashes or field lists)."""
+    parts = [f"[{run_id[:12]}]", node, event_type]
+    if elapsed_seconds is not None:
+        parts.append(f"+{elapsed_seconds:.0f}s")
+    for key in _PROGRESS_KEYS:
+        value = payload.get(key)
+        if value in (None, "", [], {}):
+            continue
+        text = json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+        parts.append(f"{key}={text[:_PROGRESS_VALUE_LIMIT]}")
+    return " ".join(parts).replace("\n", " ")[:_PROGRESS_LINE_LIMIT]
+
+
+def _seconds_since(previous_iso: Any, current_iso: str) -> float | None:
+    """Elapsed seconds between two ISO timestamps, or None when unparsable."""
+    try:
+        return (
+            datetime.fromisoformat(current_iso)
+            - datetime.fromisoformat(str(previous_iso))
+        ).total_seconds()
+    except ValueError:
+        return None
 
 
 def _event(
@@ -263,6 +312,20 @@ def _with_event(
             previous_hash = str(previous_payload.get("event_hash", "GENESIS"))
     bounded_pl = _lineage_payload(state, payload)
     event = _event(state, node, event_type, **bounded_pl)
+    if progress_logger.isEnabledFor(logging.INFO):
+        progress_logger.info(
+            format_progress_line(
+                state.run_id,
+                node,
+                event_type,
+                bounded_pl,
+                _seconds_since(
+                    existing_events[-1].get("occurred_at"), event["occurred_at"]
+                )
+                if existing_events
+                else None,
+            )
+        )
     event["payload"] = {**bounded_pl, "previous_hash": previous_hash}
     event["payload"]["event_hash"] = _hash_event(
         {**event, "payload": bounded_pl}, previous_hash
