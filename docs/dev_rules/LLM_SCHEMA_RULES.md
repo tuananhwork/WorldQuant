@@ -29,7 +29,7 @@ Mọi tương tác với LLM trong hệ thống (dù là single-turn hay multi-t
 Để bảo vệ tính toàn vẹn của mô hình miền (Domain-Driven Design):
 1. **Thư mục `src/brain_research/domain/models.py`:**
    - Chỉ được chứa các thực thể nghiệp vụ cốt lõi của hệ thống: `AlphaCandidate`, `CandidateSimulation`, `CandidateEvaluation`, `EvaluationPolicy`, `GraphState`, `RunStatus`.
-   - **Tuyệt đối KHÔNG** chứa các response envelopes, transport DTOs hay reflection payloads của LLM (như `GeneratedAlphaBatch`, `AlphaRefinementResponse`, `SyntaxRepairResponse`, `SynthesisReflectionDecision`, `DataCartographyContract`).
+   - **Tuyệt đối KHÔNG** chứa các response envelopes, transport DTOs hay reflection payloads của LLM (như `GeneratedAlphaBatch`, `AlphaRefinementResponse`, `SyntaxRepairResponse`, `SynthesisReflectionDecision`, `DataCartographyContract`). Các module domain **không được re-export** các envelope này; nơi dùng phải import trực tiếp từ `llm_contracts.<task>`. Ngoại lệ có chủ đích: domain có thể import một contract type khi nó là một phần của state/value object (ví dụ `run_state.py` giữ `DataCartographyContract`).
 2. **Thư mục `src/brain_research/llm_contracts/`:**
    - Là nơi quản lý tập trung toàn bộ các LLM Tasks trong hệ thống.
    - Được phân chia theo từng domain con:
@@ -64,7 +64,7 @@ Mọi node LLM có vòng lặp Tool Calling phải được đóng gói thành `
 2. **Bound Token & Sanitized Observations:** Dữ liệu trả về từ tools khi đưa ngược lại vào conversation context phải được nén gọn, cắt tỉa boundary an toàn (dưới 2.000 ký tự cho mỗi kết quả quan sát).
 3. **Chuyển hóa về Output Schema cuối cùng:**
    - Khi kết thúc quá trình gọi tool, agentic task bắt buộc phải chuyển hóa toàn bộ các phát hiện thành đúng `OutputT` thông qua structured completion.
-   - Phải có cơ chế `fallback_synthesis()` tất định (deterministic fallback) nếu LLM tool loop bị timeout hoặc provider gặp sự cố mạng, bảo đảm luồng nghiên cứu không bao giờ bị nghẽn (Fail-Closed or Graceful Fallback).
+   - **Fail-Closed (ADR-76/212):** Nếu structured synthesis thất bại sau số lần thử tối đa, `BaseAgenticTask._finalize` ném `RuntimeError`; tuyệt đối không có `fallback_synthesis()` rule-based. Lỗi hạ tầng tạm thời được xử lý ở run loop (bounded backoff), không phải trong task.
 
 ---
 
@@ -89,5 +89,5 @@ Trước khi nghiệm thu bất kỳ LLM node hoặc task mới nào:
 - [ ] System prompt và User prompt được tách thành `prompts.py` và tuân thủ 100% `LLM_PROMPT_RULES.md`.
 - [ ] Không có bất kỳ response envelope nào của LLM nằm trong `src/brain_research/domain/models.py`.
 - [ ] Nếu có Tool Calling: các tool kế thừa `BaseTool`, có `args_schema` Pydantic, không viết tay JSON dictionary.
-- [ ] ReAct loop được bọc trần `max_turns` và có cơ chế `fallback_synthesis()` tất định.
+- [ ] ReAct loop được bọc trần `max_turns` và fail-closed khi synthesis thất bại (không có fallback rule-based).
 - [ ] Không có mã kiểm tra `is_mock_obj` hay `try...except TypeError` để chiều theo mock trong code production.
