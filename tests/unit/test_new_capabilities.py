@@ -11,7 +11,7 @@ from brain_research.domain.models_core import (
     RunStatus,
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
-from brain_research.graph.autonomous import _submit_preflight_full
+from brain_research.graph.nodes.decision_promotion import _submit_preflight_full
 from brain_research.graph.state import GraphStateModel, initial_state
 
 

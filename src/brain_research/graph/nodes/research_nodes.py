@@ -19,6 +19,7 @@ from brain_research.domain.models_research import (
 )
 from brain_research.graph.nodes.common import (
     ResearchProvider,
+    _ensure_research_memory_loaded,
     _inject_memory_lessons_into_packet,
     _is_processed_candidate,
     _research_memory_from_payload,
@@ -37,9 +38,7 @@ def _load_catalog(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        import brain_research.graph.autonomous as auto
-
-        mem_dict = auto._ensure_research_memory_loaded(current)
+        mem_dict = _ensure_research_memory_loaded(current)
         output = _with_event(
             current,
             "load_catalog",
@@ -173,9 +172,7 @@ def _research_agent(
 ) -> Callable[[GraphState], GraphState]:
     def node(state: GraphState) -> GraphState:
         current = GraphStateModel.from_state(state)
-        import brain_research.graph.autonomous as auto
-
-        mem_dict = auto._ensure_research_memory_loaded(current)
+        mem_dict = _ensure_research_memory_loaded(current)
         target_univ, target_reg = _target_scope(current)
         goal = _research_goal(current, target_univ, target_reg)
         packet = _resolve_research_packet(

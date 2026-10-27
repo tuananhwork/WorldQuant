@@ -17,7 +17,7 @@ from brain_research.domain.transformations import (
     classify_component_role,
     decompose_signal_components,
 )
-from brain_research.graph.autonomous import _analyze
+from brain_research.graph.nodes.evaluation_nodes import _analyze
 from brain_research.graph.state import initial_state
 
 

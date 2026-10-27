@@ -1491,7 +1491,7 @@ def test_trace5_finding_hypothesis_agent_enqueues_batch_formulation_with_empty_h
         ResearchHypothesisBatch,
     )
     from brain_research.domain.models_research import Horizon, HorizonUnit
-    from brain_research.graph.autonomous import _hypothesis_agent
+    from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
     from brain_research.graph.state import initial_state
 
     class MockBatchClient:
@@ -1612,7 +1612,7 @@ def test_trace6_finding_hypothesis_nodes_passes_evaluation_policy_to_builder():
         Horizon,
         HorizonUnit,
     )
-    from brain_research.graph.autonomous import _hypothesis_agent
+    from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
     from brain_research.graph.state import initial_state
     from tests.unit.test_hypothesis_queue import _make_dummy_packet
 

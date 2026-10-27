@@ -20,9 +20,9 @@ from brain_research.domain.transformations import (
     find_unconstrained_denominators,
     stabilize_unstable_denominators,
 )
-from brain_research.graph.autonomous import (
+from brain_research.graph.nodes.decision_nodes import _research_decision
+from brain_research.graph.nodes.hypothesis_contract_mismatches import (
     _allocation_contract_mismatches,
-    _research_decision,
 )
 from brain_research.graph.state import GraphStateModel
 

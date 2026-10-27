@@ -26,13 +26,15 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
-from brain_research.graph.autonomous import (
-    _analyze,
+from brain_research.graph.nodes.decision_nodes import _research_decision
+from brain_research.graph.nodes.evaluation_nodes import _analyze
+from brain_research.graph.nodes.expression_nodes import (
     _dedupe,
     _expression_agent,
-    _research_decision,
-    _simulation_semantic_errors,
     _static_validate,
+)
+from brain_research.graph.nodes.simulation_nodes_support import (
+    _simulation_semantic_errors,
 )
 from brain_research.graph.state import GraphStateModel, initial_state
 

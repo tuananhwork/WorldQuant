@@ -2,7 +2,9 @@
 
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
-from brain_research.graph.autonomous import build_evaluation_reflection_feedback
+from brain_research.graph.nodes.evaluation_nodes_support import (
+    build_evaluation_reflection_feedback,
+)
 
 
 class DummyGenerator:

@@ -15,7 +15,9 @@ from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-from brain_research.graph.autonomous import _supply_reflection_next_actions
+from brain_research.graph.nodes.hypothesis_contract import (
+    _supply_reflection_next_actions,
+)
 
 # ============================================================================
 # 1. Tests for truncate_at_sentence_boundary
@@ -224,7 +226,7 @@ def test_synthesis_reflection_fallback_next_actions_on_empty() -> None:
 
 def test_hypothesis_propagation_when_generator_adapts_hypothesis() -> None:
     from brain_research.domain.models_research import ResearchHypothesis
-    from brain_research.graph.autonomous import _expression_agent
+    from brain_research.graph.nodes.expression_nodes import _expression_agent
     from brain_research.graph.state import initial_state
 
     # Mock generator returning adapted hypothesis

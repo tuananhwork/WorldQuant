@@ -1,6 +1,6 @@
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.models_core import PolicySnapshot, RunStatus
-from brain_research.graph.autonomous import _submit_preflight_full
+from brain_research.graph.nodes.decision_promotion import _submit_preflight_full
 from brain_research.graph.state import initial_state
 
 

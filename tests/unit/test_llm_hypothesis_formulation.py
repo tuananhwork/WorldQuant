@@ -13,7 +13,7 @@ from brain_research.domain.models import (
 )
 from brain_research.domain.models_research import EvidenceQuality
 from brain_research.domain.research import SourceArtifact
-from brain_research.graph.autonomous import _hypothesis_agent
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.state import initial_state
 
 
@@ -231,7 +231,9 @@ def test_system_prompt_debiasing_no_field_examples():
 def test_hypothesis_fallback_dynamic_policy_thresholds():
     """Verify AC-4: Dynamic fallback criteria use current.policy min_sharpe and max_turnover."""
     from brain_research.domain.evaluation_submission import EvaluationPolicy
-    from brain_research.graph.autonomous import _build_hypothesis_from_formulation
+    from brain_research.graph.nodes.hypothesis_formulation import (
+        _build_hypothesis_from_formulation,
+    )
 
     custom_policy = EvaluationPolicy(
         version="custom-test-policy",

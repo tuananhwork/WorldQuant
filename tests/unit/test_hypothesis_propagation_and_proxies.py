@@ -38,7 +38,8 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
-from brain_research.graph.autonomous import _expression_agent, _hypothesis_agent
+from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.state import initial_state
 
 
@@ -485,7 +486,7 @@ def test_hypothesis_agent_syncs_target_categories_and_keywords_to_packet_and_sta
     None
 ):
     """Requirement 3: Verify _hypothesis_agent syncs target_categories and target_field_keywords into updated_packet and state."""
-    from brain_research.graph.autonomous import _hypothesis_agent
+    from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
     from brain_research.graph.state import GraphStateModel
 
     formulation = HypothesisFormulation(

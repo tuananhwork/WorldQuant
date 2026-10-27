@@ -5,7 +5,9 @@ from brain_research.application.sources import build_research_sources
 from brain_research.config import Settings
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import CandidateStatus
-from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
+from brain_research.graph.nodes.hypothesis_formulation import (
+    _sanitize_fallback_hypothesis_statement,
+)
 from brain_research.persistence.models import ResearchHypothesisRecord
 from brain_research.persistence.runtime import DomainStateRepository
 from brain_research.persistence.runtime_support import initialize_database

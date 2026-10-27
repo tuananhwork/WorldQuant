@@ -179,7 +179,10 @@ def test_autonomous_simulation_preserves_validated_root_wrappers() -> None:
     from brain_research.domain.alpha import ExpressionCompiler, default_catalog
     from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
     from brain_research.domain.models_execution import SimulationResult
-    from brain_research.graph.autonomous import _browser_simulate, _screening_simulate
+    from brain_research.graph.nodes.simulation_nodes import (
+        _browser_simulate,
+        _screening_simulate,
+    )
     from brain_research.graph.state import GraphStateModel
 
     catalog = default_catalog()

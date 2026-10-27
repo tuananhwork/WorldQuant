@@ -14,11 +14,9 @@ from brain_research.domain.models_research import (
     ResearchHypothesis,
     ResearchPacket,
 )
-from brain_research.graph.autonomous import (
-    _analyze,
-    _expression_agent,
-    _hypothesis_agent,
-)
+from brain_research.graph.nodes.evaluation_nodes import _analyze
+from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.state import (
     GraphStateModel,
     initial_state,

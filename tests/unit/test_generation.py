@@ -44,7 +44,9 @@ from brain_research.domain.models_research import (
     ResearchPacket,
     TransferabilityStatus,
 )
-from brain_research.graph.autonomous import build_evaluation_reflection_feedback
+from brain_research.graph.nodes.evaluation_nodes_support import (
+    build_evaluation_reflection_feedback,
+)
 from brain_research.graph.nodes.hypothesis_nodes import _HypothesisStage
 
 

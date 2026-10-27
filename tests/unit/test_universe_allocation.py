@@ -13,7 +13,8 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchPacket,
 )
-from brain_research.graph.autonomous import _expression_agent, _research_agent
+from brain_research.graph.nodes.expression_nodes import _expression_agent
+from brain_research.graph.nodes.research_nodes import _research_agent
 from brain_research.graph.state import initial_state
 
 

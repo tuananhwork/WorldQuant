@@ -16,15 +16,19 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import CandidateStatus, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.autonomous import (
-    _align_hypothesis_to_allocation,
-    _allocation_contract_mismatches,
+from brain_research.graph.nodes.common_contract_binding import (
     _bind_candidate_to_current_contract,
-    _persist_memory,
-    _research_decision,
-    _route_after_research_decision,
+)
+from brain_research.graph.nodes.decision_nodes import _research_decision
+from brain_research.graph.nodes.hypothesis_contract import (
+    _align_hypothesis_to_allocation,
     _scope_hypothesis_to_run,
 )
+from brain_research.graph.nodes.hypothesis_contract_mismatches import (
+    _allocation_contract_mismatches,
+)
+from brain_research.graph.nodes.persistence_nodes import _persist_memory
+from brain_research.graph.nodes.persistence_routes import _route_after_research_decision
 from brain_research.graph.state import GraphStateModel, initial_state
 from brain_research.graph.workflow_events import _with_event
 

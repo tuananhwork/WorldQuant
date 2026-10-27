@@ -26,15 +26,12 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-from brain_research.graph.autonomous import (
-    _dedupe,
-    _evaluate,
-    _expression_agent,
-    _persist_memory,
-    _research_decision,
-    _route_after_persist,
-    safe_candidate_id,
-)
+from brain_research.graph.nodes.common import safe_candidate_id
+from brain_research.graph.nodes.decision_nodes import _research_decision
+from brain_research.graph.nodes.evaluation_nodes import _evaluate
+from brain_research.graph.nodes.expression_nodes import _dedupe, _expression_agent
+from brain_research.graph.nodes.persistence_nodes import _persist_memory
+from brain_research.graph.nodes.persistence_routes import _route_after_persist
 from brain_research.graph.state import GraphState, GraphStateModel, initial_state
 
 # ============================================================================

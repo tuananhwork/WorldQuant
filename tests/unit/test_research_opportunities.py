@@ -21,7 +21,7 @@ from brain_research.domain.models_research import (
     ResearchGoal,
     ResearchHypothesis,
 )
-from brain_research.graph.autonomous import _allocation_contract_targets
+from brain_research.graph.nodes.hypothesis_contract import _allocation_contract_targets
 
 
 def test_factor_cartography_recording() -> None:

@@ -10,7 +10,7 @@ from brain_research.domain.models_core import (
     PolicySnapshot,
 )
 from brain_research.domain.models_execution import SimulationResult
-from brain_research.graph.autonomous import _evaluate
+from brain_research.graph.nodes.evaluation_nodes import _evaluate
 from brain_research.graph.state import GraphStateModel
 from brain_research.graph.workflow_events import _with_event
 from brain_research.graph.workflow_legacy_nodes import _simulation_operation_key

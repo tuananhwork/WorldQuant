@@ -23,7 +23,7 @@ from brain_research.domain.models_research import (
     ResearchPacket,
 )
 from brain_research.domain.research import SourceArtifact
-from brain_research.graph.autonomous import _hypothesis_agent
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.state import GraphStateModel, initial_state
 
 
@@ -254,7 +254,7 @@ def test_candidate_queue_resumes_on_simulation_failure() -> None:
         CandidateStatus,
         ExternalOperationStatus,
     )
-    from brain_research.graph.autonomous import _persist_memory
+    from brain_research.graph.nodes.persistence_nodes import _persist_memory
     from brain_research.graph.state import GraphStateModel, initial_state
 
     cand1 = AlphaCandidate(
@@ -325,11 +325,9 @@ def test_hypothesis_queue_pop_populates_supporting_claim_ids():
 def test_expression_agent_queue_recovery_on_generation_blocked():
     """Verify _expression_agent pops next queued hypothesis on candidate generation failure."""
     from brain_research.domain.models_core import RunStatus
-    from brain_research.graph.autonomous import (
-        _expression_agent,
-        _route_after_expression,
-        _route_after_persist,
-    )
+    from brain_research.graph.nodes.expression_nodes import _expression_agent
+    from brain_research.graph.nodes.persistence_nodes import _route_after_expression
+    from brain_research.graph.nodes.persistence_routes import _route_after_persist
 
     packet = _make_dummy_packet()
     hyp1 = ResearchHypothesis(

@@ -21,11 +21,11 @@ from brain_research.domain.models_research import (
     ResearchClaim,
     ResearchPacket,
 )
-from brain_research.graph.autonomous import (
+from brain_research.graph.nodes.hypothesis_contract import (
     _clean_boundary_truncate,
-    _hypothesis_agent,
     _hypothesis_statement_consistent,
 )
+from brain_research.graph.nodes.hypothesis_nodes import _hypothesis_agent
 from brain_research.graph.state import GraphStateModel
 
 SAMPLE_ARXIV_XML_WITH_MACRO_PORTFOLIO = """<?xml version="1.0" encoding="UTF-8"?>
@@ -97,7 +97,9 @@ def test_clean_boundary_truncate() -> None:
 
 def test_hypothesis_feasibility_filters_unsupported_markers() -> None:
     """_build_hypothesis_from_formulation must filter out 13f, insider, borrow_fee, and macro curve markers."""
-    from brain_research.graph.autonomous import _build_hypothesis_from_formulation
+    from brain_research.graph.nodes.hypothesis_formulation import (
+        _build_hypothesis_from_formulation,
+    )
 
     now = datetime.now(timezone.utc)
     packet = ResearchPacket(
@@ -158,7 +160,9 @@ def test_hypothesis_builder_rejects_unknown_claim_alias() -> None:
     """Builder must not manufacture support for an unresolvable claim ID."""
     import pytest
 
-    from brain_research.graph.autonomous import _build_hypothesis_from_formulation
+    from brain_research.graph.nodes.hypothesis_formulation import (
+        _build_hypothesis_from_formulation,
+    )
 
     now = datetime.now(timezone.utc)
     packet = ResearchPacket(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from brain_research.graph.autonomous import build_evaluation_reflection_feedback
+from brain_research.graph.nodes.evaluation_nodes_support import (
+    build_evaluation_reflection_feedback,
+)
 
 
 def test_reflection_feedback_is_expression_neutral() -> None:

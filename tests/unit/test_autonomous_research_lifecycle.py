@@ -31,9 +31,7 @@ from brain_research.domain.robustness import (
     LocalPortfolioNoveltyHook,
     RobustnessSuite,
 )
-from brain_research.graph.autonomous import (
-    _research_decision,
-)
+from brain_research.graph.nodes.decision_nodes import _research_decision
 from brain_research.graph.state import GraphStateModel
 
 

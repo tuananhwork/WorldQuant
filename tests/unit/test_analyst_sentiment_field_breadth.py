@@ -11,7 +11,9 @@ from brain_research.domain.models_research import (
     ExpectedDirection,
     ResearchHypothesis,
 )
-from brain_research.graph.autonomous import _align_hypothesis_to_allocation
+from brain_research.graph.nodes.hypothesis_contract import (
+    _align_hypothesis_to_allocation,
+)
 
 
 def _field(*, name: str, role: str, category: str) -> CatalogField:

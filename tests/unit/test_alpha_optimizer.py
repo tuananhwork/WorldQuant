@@ -337,9 +337,9 @@ def test_alpha_optimizer_applies_active_candidate_gate_before_simulation():
 
 
 def test_optimize_node_execution():
-    from brain_research.graph.autonomous import (
-        _optimize_agent,
-        _route_after_optimize,
+    from brain_research.graph.nodes.decision_promotion import _optimize_agent
+    from brain_research.graph.nodes.persistence_nodes import _route_after_optimize
+    from brain_research.graph.nodes.persistence_routes import (
         _route_after_research_decision,
     )
     from brain_research.graph.state import GraphState, initial_state
@@ -446,7 +446,7 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
 
 
 def test_optimize_node_terminalizes_external_timeout():
-    from brain_research.graph.autonomous import _optimize_agent
+    from brain_research.graph.nodes.decision_promotion import _optimize_agent
     from brain_research.graph.state import GraphState, initial_state
 
     base_cand = _make_candidate(

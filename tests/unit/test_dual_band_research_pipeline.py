@@ -24,7 +24,7 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-from brain_research.graph.autonomous import _expression_agent
+from brain_research.graph.nodes.expression_nodes import _expression_agent
 from brain_research.graph.state import initial_state
 
 

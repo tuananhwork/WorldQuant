@@ -27,7 +27,8 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import SimulationRequest, SimulationResult
 from brain_research.domain.models_research import ResearchClaim, ResearchPacket
-from brain_research.graph.autonomous import _browser_simulate, _route_after_simulation
+from brain_research.graph.nodes.persistence_nodes import _route_after_simulation
+from brain_research.graph.nodes.simulation_nodes import _browser_simulate
 from brain_research.graph.state import GraphStateModel
 from brain_research.persistence.runtime import DomainStateRepository
 from brain_research.persistence.runtime_support import (

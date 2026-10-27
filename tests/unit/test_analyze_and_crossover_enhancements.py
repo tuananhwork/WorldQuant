@@ -13,11 +13,8 @@ from brain_research.domain.models import (
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.autonomous import (
-    _analyze,
-    _analyze_node,
-    build_autonomous_workflow,
-)
+from brain_research.graph.autonomous import build_autonomous_workflow
+from brain_research.graph.nodes.evaluation_nodes import _analyze, _analyze_node
 from brain_research.graph.state import initial_state
 
 

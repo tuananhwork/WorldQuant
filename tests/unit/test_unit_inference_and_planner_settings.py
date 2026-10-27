@@ -17,7 +17,7 @@ from brain_research.domain.models_core import (
 )
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
 from brain_research.domain.models_research import ResearchHypothesis
-from brain_research.graph.autonomous import (
+from brain_research.graph.nodes.common import (
     _rank_candidate_variant,
     _rank_stabilization_is_warranted,
 )

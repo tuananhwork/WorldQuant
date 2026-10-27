@@ -4,7 +4,9 @@ from unittest.mock import MagicMock
 
 from brain_research.application.generation import AlphaGenerator
 from brain_research.domain.alpha import default_catalog
-from brain_research.graph.autonomous import _sanitize_fallback_hypothesis_statement
+from brain_research.graph.nodes.hypothesis_formulation import (
+    _sanitize_fallback_hypothesis_statement,
+)
 
 
 def test_sanitize_fallback_hypothesis_statement_unique_titles():
