@@ -48,6 +48,19 @@ from brain_research.persistence.runtime import (
 
 logger = logging.getLogger(__name__)
 _BASELINE_FIELDS = {f["name"]: f for f in BRAIN_FIELDS_CATALOG}
+# GET /alphas/{id}/check is asynchronous; poll within a bounded budget (~ polls * wait).
+_CHECK_MAX_POLLS = 10
+_CHECK_MAX_WAIT_SECONDS = 5.0
+
+
+def _retry_after_seconds(response: httpx.Response) -> float:
+    """Server-suggested delay before polling again, clamped to the polling budget."""
+    try:
+        suggested = float(response.headers.get("Retry-After", "1"))
+    except ValueError:
+        suggested = 1.0
+    return min(max(suggested, 0.0), _CHECK_MAX_WAIT_SECONDS)
+
 
 DEFAULT_WQB_SETTINGS: dict[str, Any] = {
     "instrumentType": "EQUITY",
@@ -209,20 +222,32 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
             return {}
         client_ctx = client or self._client()
         owns_client = client is None and self._http_client is None
+        url = f"{self.settings.wqb_api_base_url.rstrip('/')}/alphas/{alpha_id}/check"
         try:
-            url = (
-                f"{self.settings.wqb_api_base_url.rstrip('/')}/alphas/{alpha_id}/check"
-            )
-            resp = client_ctx.get(url, headers=self._headers(client_ctx), timeout=10.0)
-            if resp.status_code == 200:
-                data = resp.json()
-                is_checks = data.get("is", {}).get("checks", [])
-                return {
-                    str(c.get("name", "")): c
-                    for c in is_checks
-                    if isinstance(c, dict) and c.get("name")
-                }
-            return {}
+            checks: dict[str, dict[str, Any]] = {}
+            for poll in range(_CHECK_MAX_POLLS):
+                resp = client_ctx.get(
+                    url, headers=self._headers(client_ctx), timeout=10.0
+                )
+                if resp.status_code != 200:
+                    return {}
+                # [INVARIANT:ASYNC_CHECK] The platform computes checks lazily: an empty
+                # body (with Retry-After) or a PENDING self-correlation means "ask again".
+                if resp.content.strip():
+                    is_checks = resp.json().get("is", {}).get("checks", [])
+                    checks = {
+                        str(c.get("name", "")): c
+                        for c in is_checks
+                        if isinstance(c, dict) and c.get("name")
+                    }
+                    pending = (
+                        checks.get("SELF_CORRELATION", {}).get("result") == "PENDING"
+                    )
+                    if checks and not pending:
+                        return checks
+                if poll < _CHECK_MAX_POLLS - 1:
+                    time.sleep(_retry_after_seconds(resp))
+            return checks
         except Exception as exc:
             logger.warning("Failed fetching /check for alpha %s: %s", alpha_id, exc)
             return {}
