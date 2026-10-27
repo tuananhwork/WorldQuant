@@ -203,7 +203,7 @@ def build_autonomous_workflow(
             "agent",
             _promotion_agent(portfolio_intelligence, promotion_service, store),
         ),
-        ("submit_preflight", "span", _make_submit_preflight_node(store)),
+        ("submit_preflight", "span", _make_submit_preflight_node(store, browser)),
         ("browser_submit", "agent", _browser_submit(browser, store)),
         ("reconcile", "span", _reconcile),
         ("persist_memory", "span", _persist_memory(persist)),

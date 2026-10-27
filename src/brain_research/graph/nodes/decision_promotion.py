@@ -11,6 +11,10 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.application.optimizer import AlphaOptimizerEngine
+from brain_research.application.platform_checks import (
+    PlatformCheckSnapshot,
+    refresh_platform_checks,
+)
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
@@ -234,7 +238,9 @@ def _known_correlation_block(
 
 
 def _harvest_submission_record(
-    current: GraphStateModel, active_candidate: AlphaCandidate
+    current: GraphStateModel,
+    active_candidate: AlphaCandidate,
+    platform: PlatformCheckSnapshot | None = None,
 ) -> SubmissionRecord:
     """Build the PENDING_APPROVAL record for a harvested alpha."""
     alpha_id = (
@@ -281,7 +287,8 @@ def _harvest_submission_record(
         if "returns" in sim_metrics
         else None,
         expression=active_candidate.expression,
-        checks=sim_checks,
+        checks=platform.checks if platform is not None else sim_checks,
+        self_correlation=platform.self_correlation if platform is not None else None,
         settings=dict(
             (current.simulation.settings if current.simulation else None)
             or current.simulation_settings
@@ -295,10 +302,11 @@ def _harvest_alpha(
     current: GraphStateModel,
     active_candidate: AlphaCandidate,
     submission_store: SubmissionStore | None,
+    platform: PlatformCheckSnapshot | None = None,
 ) -> GraphState:
     """ADR-134 & ADR-204: persist a policy-deferred alpha as PENDING_APPROVAL."""
     if submission_store is not None:
-        sub_rec = _harvest_submission_record(current, active_candidate)
+        sub_rec = _harvest_submission_record(current, active_candidate, platform)
         try:
             submission_store.create_pending(sub_rec)
         except Exception as exc:
@@ -338,6 +346,7 @@ def _resolve_submit_readiness(
 def _submit_preflight_full(
     state: GraphState,
     submission_store: SubmissionStore | None = None,
+    browser: BrowserAdapter | None = None,
 ) -> GraphState:
     current = GraphStateModel.from_state(state)
     if not current.policy.submit_contract_verified:
@@ -378,10 +387,23 @@ def _submit_preflight_full(
         return _preflight_blocked(current, "EVALUATION_FAILED")
     if current.simulation is None:
         return _preflight_blocked(current, "NO_SIMULATION")
+    # [GUARD:PLATFORM_SELF_CORRELATION] Optimizer winners never pass the evaluate-node
+    # gate, so ask the platform for its own verdict before harvesting or submitting.
+    platform = refresh_platform_checks(
+        browser,
+        current.simulation.alpha_id or current.simulation.external_id,
+        list(current.simulation.checks or []),
+    )
+    if platform.self_correlation_failed:
+        return _preflight_blocked(
+            current,
+            "PLATFORM_SELF_CORRELATION_FAILED",
+            self_correlation=platform.self_correlation,
+        )
     # [GUARD:HARVEST_AFTER_ELIGIBILITY] harvest only candidates that passed every
     # eligibility check above.
     if not current.policy.autonomous_submit_enabled:
-        return _harvest_alpha(current, active_candidate, submission_store)
+        return _harvest_alpha(current, active_candidate, submission_store, platform)
     request = SubmissionRequest(
         operation_key=_submission_operation_key(
             current.run_id,
@@ -411,11 +433,14 @@ def _submit_preflight_full(
 
 def _make_submit_preflight_node(
     submission_store: SubmissionStore | None = None,
+    browser: BrowserAdapter | None = None,
 ) -> Callable[[GraphState], GraphState]:
     """ADR-204: Create submit_preflight node bound with submission_store to persist harvested alphas."""
 
     def node(state: GraphState) -> GraphState:
-        return _submit_preflight_full(state, submission_store=submission_store)
+        return _submit_preflight_full(
+            state, submission_store=submission_store, browser=browser
+        )
 
     return node
 
