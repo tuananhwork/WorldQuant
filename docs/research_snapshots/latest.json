@@ -3586,27 +3586,20 @@
    "simulation_status": "SUCCEEDED"
   },
   {
-   "candidate_id": "candidate-pkt-c48db8f7b494-2-38c8f4",
-   "expression": "group_neutralize(multiply(subtract(rank(ts_decay_linear(snt_social_value,15)),rank(ts_backfill(vec_avg(anl4_mark),60))),ts_rank(ts_mean(scl12_buzz,5),20)),sector)",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
-   "settings": {
-    "decay": "10",
-    "delay": "1",
-    "instrumentType": "EQUITY",
-    "neutralization": "SUBINDUSTRY",
-    "region": "USA",
-    "truncation": "0.08",
-    "universe": "TOP1000"
-   },
-   "simulation_status": "PENDING"
-  },
-  {
    "candidate_id": "candidate-pkt-c48db8f7b494-4-86480b",
    "expression": "group_neutralize(multiply(subtract(ts_zscore(ts_mean(scl12_sentiment,10),20),ts_zscore(ts_backfill(vec_avg(anl4_mark),60),40)),ts_rank(volume,20)),industry)",
-   "metrics": {},
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1455,
+    "fitness": -0.06,
+    "longCount": 338.0,
+    "margin": -0.0001,
+    "pnl": -644008.0,
+    "returns": -0.013,
+    "sharpe": -0.28,
+    "shortCount": 347.0,
+    "turnover": 0.2603
+   },
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
@@ -3619,10 +3612,39 @@
     "truncation": "0.08",
     "universe": "TOP1000"
    },
-   "simulation_status": "PENDING"
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-c48db8f7b494-2-38c8f4",
+   "expression": "group_neutralize(multiply(subtract(rank(ts_decay_linear(snt_social_value,15)),rank(ts_backfill(vec_avg(anl4_mark),60))),ts_rank(ts_mean(scl12_buzz,5),20)),sector)",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.073,
+    "fitness": 0.09,
+    "longCount": 436.0,
+    "margin": 0.000183,
+    "pnl": 784185.0,
+    "returns": 0.0158,
+    "sharpe": 0.31,
+    "shortCount": 439.0,
+    "turnover": 0.1735
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP1000"
+   },
+   "simulation_status": "SUCCEEDED"
   }
  ],
- "generated_at": "2026-10-27T16:10:29.358781+00:00",
+ "generated_at": "2026-10-27T16:20:35.226340+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
