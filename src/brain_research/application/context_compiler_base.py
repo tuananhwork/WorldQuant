@@ -16,6 +16,9 @@ if TYPE_CHECKING:
         ResearchPacket,
     )
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
 logger = logging.getLogger(__name__)
 
 
@@ -72,7 +75,7 @@ class _SemanticFieldRetrievalBase:
     f_ds_try: str
     f_low: str
     f_low_try: str
-    f_name: str
+    f_name: str | None
     f_region: str | None
     f_sub_try: str
     f_subcat: str
@@ -105,7 +108,8 @@ class _SemanticFieldRetrievalBase:
     is_pure_liq_stage1: bool
     is_pure_pv: bool
     is_quarterly: bool
-    item: Any
+    item: object | None
+    vector_hit: dict[str, Any]
     known_categories: dict[str, list[str]]
     kw_clean: str
     kw_score: float
@@ -119,14 +123,14 @@ class _SemanticFieldRetrievalBase:
     max_fund_target: int
     max_pv_target: int
     max_rounds: int
-    meta: Any
+    meta: dict[str, Any] | None
     meta_f: str | None
     metadata: dict[str, Any]
     min_alt_target: int
     name_low: str
     name_low_s1: str
     name_lower: str
-    names_value: Any | tuple[()]
+    names_value: Sequence[str]
     nature: str
     norm_cat: str
     opt_risk_fields: list[str]
@@ -148,7 +152,7 @@ class _SemanticFieldRetrievalBase:
     ranked_candidates: list[str]
     raw_cat: str
     raw_category: str
-    raw_names: Any | tuple[()]
+    raw_names: Sequence[str]
     raw_requested_categories: list[str]
     req_intent_set: set[str]
     requires_price: bool
@@ -162,7 +166,7 @@ class _SemanticFieldRetrievalBase:
     score: float
     seen_stems: set[str]
     selected: list[str]
-    selected_meta: dict[str, Any | None]
+    selected_meta: dict[str, dict[str, Any] | None]
     semantic_ranked: list[str]
     semantic_ranks: dict[str, int]
     semantic_scores: dict[str, float]

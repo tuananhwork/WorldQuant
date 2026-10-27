@@ -127,7 +127,7 @@ class _GenerationPassBase:
     fc_obs: str | None
     fc_obs_dict: dict[str, Any]
     fc_thresh: str | None
-    feasibility_gate_cls: Any
+    feasibility_gate_cls: type[Any]
     feedback_section: str
     field_intent_map: FieldIntentMap | None
     field_specs_data: dict[str, Any]
@@ -202,7 +202,7 @@ class _GenerationPassBase:
     prompt_meta: dict[str, Any]
     quarantined_fields: str | None
     raw_concept_mappings: str | None
-    raw_custom: Any | None
+    raw_custom: object | None
     raw_d: str | None
     raw_direction: str | None
     raw_expr: str
@@ -251,7 +251,7 @@ class _GenerationPassBase:
     short_horizon: bool
     sim_categories: str | None
     sim_delay: int | None
-    sim_excluded_fields: list[str] | set[str] | Any | None
+    sim_excluded_fields: list[str] | set[str] | None
     sim_keywords: str | None
     sim_min_cov: str
     sim_region: str
@@ -277,7 +277,7 @@ class _GenerationPassBase:
     usage_data: dict[str, Any]
     user_prompt: str
     user_prompt_parts: list[str]
-    val: Any | None
+    val: ExpressionValidation | None
     valid_unique_exprs: list[str]
     validation: ExpressionValidation
     vfr_field_list: list[str]

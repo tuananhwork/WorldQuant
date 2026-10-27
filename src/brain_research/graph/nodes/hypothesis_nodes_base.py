@@ -44,6 +44,12 @@ if TYPE_CHECKING:
     )
 
 
+from typing import TYPE_CHECKING as _TC
+
+if _TC:
+    from brain_research.llm_contracts.base import LLMClientProtocol
+
+
 class _HypothesisStageBase:
     _: ResearchPacket
     active_target_cats: list[str]
@@ -68,7 +74,7 @@ class _HypothesisStageBase:
     claim_text: str
     claims_context: str
     claims_summary: str
-    client: Any | None
+    client: LLMClientProtocol | None
     contract_objective: str | None
     current: GraphStateModel
     current_categories: list[str]
@@ -84,14 +90,15 @@ class _HypothesisStageBase:
     existing_hyps: list[ResearchHypothesis]
     existing_stmts: set[str]
     extra_claim_ids: list[str]
-    extra_f: Any | ResearchFinding
+    extra_f: HypothesisFormulation
+    extra_finding: ResearchFinding | dict[str, Any]
     extra_formulations: list[HypothesisFormulation]
     extra_h: ResearchHypothesis
     extra_hypotheses_to_enqueue: list[dict[str, Any]]
     f_obj: ResearchFinding
     fail_str: str
-    fallback_c: Any
-    fallback_claim: Any
+    fallback_c: ResearchClaim
+    fallback_claim: ResearchClaim
     fallback_claim_ids: list[str]
     fallback_intents: list[str]
     falsified_mechanisms: str
@@ -110,7 +117,7 @@ class _HypothesisStageBase:
     hyp_list_str: str
     hypothesis_context_hash: str | None
     hypothesis_lineage_id: str
-    hypothesis_llm_metadata: dict[str, list[Any] | Any | None | str]
+    hypothesis_llm_metadata: dict[str, Any]
     is_fresh_hyp_allocation: bool
     is_pivot: bool
     llm_formulation_succeeded: bool

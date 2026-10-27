@@ -33,6 +33,12 @@ if TYPE_CHECKING:
     )
 
 
+from typing import TYPE_CHECKING as _TC
+
+if _TC:
+    from brain_research.application.orchestration_guards import FailureObservation
+
+
 class _BrowserSimulateStageBase:
     allocation_mismatches: list[str]
     cand: AlphaCandidate
@@ -47,12 +53,12 @@ class _BrowserSimulateStageBase:
     current: GraphStateModel
     event_payload: dict[str, Any]
     event_type: str
-    fail_fast_observation: Any
+    fail_fast_observation: FailureObservation | None
     intent_map: FieldIntentMap | None
     inversion_limits: PolicyThresholds
     invertible_sims: list[SimulationResult]
     is_transient_infra_error: list[SimulationResult] | bool
-    observation: Any
+    observation: FailureObservation
     operation: ExternalOperation
     output: GraphState
     positive_sims: list[SimulationResult]

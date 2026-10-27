@@ -9,6 +9,9 @@ from brain_research.agents.alpha_agent import AlphaAgent
 
 if TYPE_CHECKING:
     from brain_research.config import Settings
+    from brain_research.llm_contracts.strategist.schemas import (
+        CandidateBatchDisposition,
+    )
 from typing import TYPE_CHECKING
 
 from brain_research.application.planner import (
@@ -62,9 +65,9 @@ class _ResearchDecisionStageBase:
     active_hypothesis: ResearchHypothesis | None
     active_target_cand: AlphaCandidate | None
     adaptive_ceiling: int
-    all_dispositions: list[Any]
+    all_dispositions: list[CandidateBatchDisposition]
     attempts: int
-    batch_cand_ids: set[Any | None]
+    batch_cand_ids: set[str | None]
     cand_expr: str
     cand_metrics: dict[str, float]
     cand_pnl: float
@@ -87,7 +90,7 @@ class _ResearchDecisionStageBase:
     eval_fit: float
     eval_sh: float
     exp_hid: str | None
-    extra_promoted_cands: list[Any]
+    extra_promoted_cands: list[AlphaCandidate]
     fallback_target_id: str | None
     filtered_failed_checks: list[dict[str, Any]] | None
     fp: str
@@ -113,7 +116,7 @@ class _ResearchDecisionStageBase:
     opt_rep: dict[str, Any] | None
     output: GraphState
     peak_cand_id: str
-    peak_exp: Any
+    peak_exp: CandidateExperiment | None
     peak_sharpe: float
     plan: ExperimentPlan
     preserved_batch: list[dict[str, Any]]
@@ -137,7 +140,7 @@ class _ResearchDecisionStageBase:
     sim_m: dict[str, float]
     state: GraphState
     target_cand: AlphaCandidate | None
-    target_exp: Any
+    target_exp: CandidateExperiment | None
     target_experiment: CandidateExperiment | None
     target_hyp_id: str | None
     target_id: str | None

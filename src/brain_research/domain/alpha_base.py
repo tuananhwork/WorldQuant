@@ -27,7 +27,7 @@ class _ExpressionValidatorBase:
     errors: list[str]
     fields: list[str]
     max_observed_depth: int
-    metadata: dict[Any, tuple[Any, ...]]
+    metadata: dict[str, tuple[Any, ...]]
     normalized: str
     operator_map: dict[str, tuple[int, int, tuple[str, ...], str | None]]
     operators: list[str]

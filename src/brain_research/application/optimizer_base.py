@@ -35,6 +35,11 @@ if TYPE_CHECKING:
         ResearchPacket,
     )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from brain_research.application.contracts import BrowserAdapter
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,15 +52,15 @@ class _OptimizeRunBase:
     batch_sim_results: list[SimulationResult | None]
     beats: bool
     bound_candidate: AlphaCandidate | None
-    browser: Any
+    browser: BrowserAdapter
     cand_pnl: float
     cand_sharpe: float
     cand_turnover: float
     candidate: AlphaCandidate
-    candidate_gate: Any
+    candidate_gate: Callable[..., Any] | None
     cfg: Settings
     curr_batch_size: int
-    curr_checks: Any | list[Any]
+    curr_checks: list[dict[str, Any]]
     curr_failing_checks: list[str]
     curr_rejections: list[str]
     curr_sh: float
@@ -100,7 +105,7 @@ class _OptimizeRunBase:
     obs_id: str | None
     packet: ResearchPacket | None
     parallel_workers: int | None
-    parent_decay: Any
+    parent_decay: int | None
     prepared_variants: list[
         tuple[int, str, AlphaCandidate, dict[str, Any], SimulationRequest]
     ]
@@ -108,7 +113,7 @@ class _OptimizeRunBase:
     repair_failed: list[str]
     req: SimulationRequest
     req_settings: dict[str, Any]
-    res: Any
+    res: SimulationResult | Sequence[SimulationResult | None] | None
     run_id: str
     step: int
     step_best_cand: AlphaCandidate

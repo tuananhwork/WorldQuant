@@ -275,14 +275,14 @@ class _HypothesisStage(_HypothesisStageContinuation):
             self.mem_domain = ResearchMemory()
 
         self.existing_f_ids = {f.finding_id for f in self.mem_domain.findings}
-        for self.extra_f in (
+        for self.extra_finding in (
             getattr(self.current_packet, "findings", []) or self.current.findings or []
         ):
             try:
-                if isinstance(self.extra_f, dict):
-                    self.f_obj = ResearchFinding.model_validate(self.extra_f)
-                elif isinstance(self.extra_f, ResearchFinding):
-                    self.f_obj = self.extra_f
+                if isinstance(self.extra_finding, dict):
+                    self.f_obj = ResearchFinding.model_validate(self.extra_finding)
+                elif isinstance(self.extra_finding, ResearchFinding):
+                    self.f_obj = self.extra_finding
                 else:
                     continue
                 if self.f_obj.finding_id not in self.existing_f_ids:

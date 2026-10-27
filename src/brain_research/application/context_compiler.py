@@ -320,8 +320,8 @@ class _SemanticFieldRetrieval(_SemanticFieldRetrievalScoring):
                         self.q_text, top_k=min(100, len(self.available))
                     )
                     self.v_rank_idx = 1
-                    for self.item in self.v_results:
-                        self.f_name = self.item.get("name")
+                    for self.vector_hit in self.v_results:
+                        self.f_name = self.vector_hit.get("name")
                         if (
                             self.f_name
                             and self.f_name in self.available

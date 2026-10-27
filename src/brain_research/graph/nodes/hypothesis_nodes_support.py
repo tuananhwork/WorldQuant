@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypeVar, cast
 
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.domain.models_research import (
@@ -14,11 +14,13 @@ from brain_research.graph.nodes.common import (
     logger,
 )
 
+_FormulationT = TypeVar("_FormulationT")
+
 
 def _ensure_horizon_change_reason(
-    formulation: Any,
+    formulation: _FormulationT,
     packet: ResearchPacket | None,
-) -> Any:
+) -> _FormulationT:
     """Ensure formulation has an explicit horizon_change_reason if holding horizon differs from packet."""
     if packet is None or formulation is None:
         return formulation
@@ -62,10 +64,11 @@ def _ensure_horizon_change_reason(
         if isinstance(formulation, dict):
             updated = dict(formulation)
             updated["horizon_change_reason"] = synth_reason
-            return updated
+            return cast(_FormulationT, updated)
         if hasattr(formulation, "model_copy"):
-            return formulation.model_copy(
-                update={"horizon_change_reason": synth_reason}
+            return cast(
+                _FormulationT,
+                formulation.model_copy(update={"horizon_change_reason": synth_reason}),
             )
     return formulation
 

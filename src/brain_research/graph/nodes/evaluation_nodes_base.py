@@ -55,7 +55,7 @@ class _EvaluateStageBase:
     best_comp_score: float
     best_dec: EvaluationDecision
     best_exp: CandidateExperiment
-    best_fc: FailureContext | Any
+    best_fc: FailureContext | None
     best_item: tuple[
         AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment
     ]
@@ -124,7 +124,7 @@ class _EvaluateStageBase:
     single_feedback: str | None
     single_self_corr_val: float | None
     state: GraphState
-    target_trace_id: Any
+    target_trace_id: str | None
     turnover_val: float | None
     updated_sc: dict[str, float]
     updated_scorecard: dict[str, float]

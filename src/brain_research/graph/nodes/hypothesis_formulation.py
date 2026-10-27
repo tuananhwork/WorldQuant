@@ -22,6 +22,7 @@ from brain_research.domain.models_research import (
     HorizonUnit,
     HypothesisStatus,
     PipelineV2Mode,
+    ResearchClaim,
     ResearchHypothesis,
     ResearchPacket,
 )
@@ -170,7 +171,7 @@ def _fallback_intents_for_packet(
     return []
 
 
-def _fallback_packet_claim(packet: ResearchPacket) -> Any:
+def _fallback_packet_claim(packet: ResearchPacket) -> ResearchClaim:
     """Choose a non-macro evidence claim for deterministic fallback hypotheses."""
 
     ordered_claims = (
