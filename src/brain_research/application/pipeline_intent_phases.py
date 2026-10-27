@@ -94,95 +94,6 @@ def _field_authoritative(field: CatalogField) -> bool:
     )
 
 
-_INTENT_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "macro": (
-        "price_volume",
-        "macro",
-        "technical",
-        "returns",
-        "volume",
-        "adv20",
-        "vwap",
-        "market_cap",
-    ),
-    "yield": ("price_volume", "macro", "returns", "volume", "adv20"),
-    "curve": ("price_volume", "macro", "returns", "volume", "adv20"),
-    "rate": ("price_volume", "macro", "returns", "volume", "adv20"),
-    "volatility": (
-        "volatility",
-        "option",
-        "price_volume",
-        "realized_volatility",
-        "returns",
-        "adv20",
-    ),
-    "skew": (
-        "volatility",
-        "option",
-        "price_volume",
-        "realized_volatility",
-        "returns",
-    ),
-    "turnover": (
-        "liquidity",
-        "microstructure",
-        "price_volume",
-        "turnover",
-        "volume",
-        "adv20",
-    ),
-    "volume": (
-        "liquidity",
-        "microstructure",
-        "price_volume",
-        "volume",
-        "turnover",
-        "adv20",
-    ),
-    "shock": ("price_volume", "liquidity", "volume", "returns", "adv20"),
-    "tangibility": (
-        "fundamental_basic",
-        "financial_ratios",
-        "assets",
-        "equity",
-        "liabilities",
-    ),
-    "asset": (
-        "fundamental_basic",
-        "financial_ratios",
-        "assets",
-        "equity",
-        "net_income",
-    ),
-    "balance": (
-        "fundamental_basic",
-        "financial_ratios",
-        "assets",
-        "equity",
-        "liabilities",
-    ),
-    "fundamental": (
-        "fundamental_basic",
-        "financial_ratios",
-        "assets",
-        "net_income",
-        "sales",
-    ),
-    "analyst": (
-        "analyst_estimates",
-        "news_sentiment",
-        "analyst_revision_rank_derivative",
-        "eps_estimate_value",
-    ),
-    "sentiment": (
-        "news_sentiment",
-        "analyst_estimates",
-        "snt_sentiment_score",
-        "news_sentiment",
-    ),
-}
-
-
 class _CandidateSearch:
     """Method-object form of `FieldIntentMapper._candidates`: locals become attributes, phases become methods."""
 
@@ -343,40 +254,6 @@ class _CandidateSearch:
         for self.field in self.owner.catalog.fields:
             if self._score_field():
                 break
-        if not self.exact and not self.proxies:
-            # Finding 2 Fix: Fallback to proxy catalog fields in the same category
-            self.fallback_matches: list[
-                tuple[CatalogField, MappingKind, float, str]
-            ] = []
-            for self.field in self.owner.catalog.fields:
-                if self.owner._is_excluded(self.field, self.excluded_field_keys):
-                    continue
-                if self.field.name.lower().endswith(
-                    ("_currency", "_code", "_flag", "_id")
-                ):
-                    continue
-                self.f_cat = (self.field.category or "").lower()
-                self.f_name = (self.field.name or "").lower()
-                for self.token in self.intent_tokens:
-                    if self.token in _INTENT_CATEGORY_KEYWORDS:
-                        self.kw_targets = _INTENT_CATEGORY_KEYWORDS[self.token]
-                        if any(
-                            target in self.f_cat or target in self.f_name
-                            for target in self.kw_targets
-                        ):
-                            self.fallback_matches.append(
-                                (
-                                    self.field,
-                                    MappingKind.APPROVED_PROXY,
-                                    0.70,
-                                    f"category proxy fallback for novel intent '{self.intent}'",
-                                )
-                            )
-                            break
-            # [GUARD:FAIL_CLOSED] No evidence-backed match: leave the intent unresolved
-            # instead of binding it to an arbitrary catalog field.
-            self.proxies = self.fallback_matches
-
         # Prefer regular matrix inputs for ordinary cross-sectional intents.
         # Event vectors remain available when explicitly requested, but should
         # not win merely because the live endpoint returns them first.
