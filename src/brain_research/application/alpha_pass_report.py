@@ -62,8 +62,8 @@ def is_pass_payload(
     }
     if value is not None:
         payload["self_correlation"] = round(float(value), 4)
-        payload["self_correlation_source"] = decision.scorecard.get(
-            "self_correlation_source", "PLATFORM"
+        payload["self_correlation_source"] = (
+            decision.self_correlation_source or "PLATFORM"
         )
     if siblings is not None:
         payload["sibling_support"] = siblings

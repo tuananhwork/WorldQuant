@@ -58,7 +58,7 @@ def _json(raw: Any) -> Any:
         return raw
     try:
         return json.loads(raw)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -66,7 +66,9 @@ def _metrics(raw: Any) -> dict[str, float]:
     data = _json(raw)
     if not isinstance(data, dict):
         return {}
-    return {k: float(data[k]) for k in _METRIC_KEYS if isinstance(data.get(k), (int, float))}
+    return {
+        k: float(data[k]) for k in _METRIC_KEYS if isinstance(data.get(k), (int, float))
+    }
 
 
 def base_run_id(run_id: str) -> str:
@@ -97,23 +99,37 @@ def list_runs(conn: sqlite3.Connection, limit: int = 10) -> list[dict[str, Any]]
         base = base_run_id(str(row["run_id"]))
         group = groups.setdefault(
             base,
-            {"run_id": base, "lanes": [], "statuses": [], "created_at": row["created_at"], "updated_at": row["updated_at"]},
+            {
+                "run_id": base,
+                "lanes": [],
+                "statuses": [],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+            },
         )
         group["lanes"].append(str(row["run_id"]))
         group["statuses"].append(str(row["status"]))
         group["created_at"] = min(str(group["created_at"]), str(row["created_at"]))
         group["updated_at"] = max(str(group["updated_at"]), str(row["updated_at"]))
-    ordered = sorted(groups.values(), key=lambda g: str(g["updated_at"]), reverse=True)[:limit]
+    ordered = sorted(groups.values(), key=lambda g: str(g["updated_at"]), reverse=True)[
+        :limit
+    ]
     for group in ordered:
         group.update(_run_counts(conn, group["lanes"]))
-        group["lane_count"] = len(group["lanes"]) if any(_LANE_SUFFIX.search(i) for i in group["lanes"]) else 0
+        group["lane_count"] = (
+            len(group["lanes"])
+            if any(_LANE_SUFFIX.search(i) for i in group["lanes"])
+            else 0
+        )
         group["status"] = ",".join(sorted(set(group.pop("statuses"))))
     return ordered
 
 
 def _run_counts(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, int]:
     marks = ",".join("?" for _ in run_ids)
-    cand = conn.execute(f"SELECT COUNT(*) FROM candidates WHERE run_id IN ({marks})", run_ids).fetchone()[0]
+    cand = conn.execute(
+        f"SELECT COUNT(*) FROM candidates WHERE run_id IN ({marks})", run_ids
+    ).fetchone()[0]
     sims = conn.execute(
         f"SELECT COUNT(*) FROM simulations s JOIN candidates c ON c.candidate_id = s.candidate_id "
         f"WHERE c.run_id IN ({marks}) AND s.status = 'SUCCEEDED'",
@@ -124,10 +140,17 @@ def _run_counts(conn: sqlite3.Connection, run_ids: list[str]) -> dict[str, int]:
         f"ON c.candidate_id = e.candidate_id WHERE c.run_id IN ({marks})",
         run_ids,
     ).fetchone()
-    return {"candidates": int(cand), "simulations_succeeded": int(sims), "evaluations": int(evals[0]), "passed": int(evals[1])}
+    return {
+        "candidates": int(cand),
+        "simulations_succeeded": int(sims),
+        "evaluations": int(evals[0]),
+        "passed": int(evals[1]),
+    }
 
 
-def _candidate_rows(conn: sqlite3.Connection, run_ids: list[str]) -> list[dict[str, Any]]:
+def _candidate_rows(
+    conn: sqlite3.Connection, run_ids: list[str]
+) -> list[dict[str, Any]]:
     marks = ",".join("?" for _ in run_ids)
     rows: list[dict[str, Any]] = []
     for c in conn.execute(
@@ -152,16 +175,24 @@ def _candidate_rows(conn: sqlite3.Connection, run_ids: list[str]) -> list[dict[s
             {
                 "candidate_id": c["candidate_id"],
                 "run_id": c["run_id"],
-                "hypothesis_id": lineage[1] if isinstance(lineage, list) and len(lineage) > 1 else None,
+                "hypothesis_id": lineage[1]
+                if isinstance(lineage, list) and len(lineage) > 1
+                else None,
                 "expression": c["expression"],
                 "created_at": c["created_at"],
                 "simulation_status": sim["status"] if sim is not None else None,
-                "alpha_id": result.get("alpha_id") if isinstance(result, dict) else None,
+                "alpha_id": result.get("alpha_id")
+                if isinstance(result, dict)
+                else None,
                 "settings": _json(sim["settings"]) if sim is not None else None,
                 "metrics": _metrics(sim["metrics"]) if sim is not None else {},
                 "passed": bool(ev["passed"]) if ev is not None else None,
-                "rejection_reasons": (_json(ev["rejection_reasons"]) or []) if ev is not None else [],
-                "self_correlation": scorecard.get("self_correlation") if isinstance(scorecard, dict) else None,
+                "rejection_reasons": (_json(ev["rejection_reasons"]) or [])
+                if ev is not None
+                else [],
+                "self_correlation": scorecard.get("self_correlation")
+                if isinstance(scorecard, dict)
+                else None,
             }
         )
     return rows
@@ -175,7 +206,9 @@ def run_summary(conn: sqlite3.Connection, run_ref: str, top: int = 8) -> dict[st
     rows = _candidate_rows(conn, run_ids)
     simulated = [r for r in rows if r["metrics"]]
     reasons = Counter(reason for r in rows for reason in r["rejection_reasons"])
-    by_hypothesis: dict[str, int] = Counter(r["hypothesis_id"] for r in simulated if r["hypothesis_id"])
+    by_hypothesis: dict[str, int] = Counter(
+        r["hypothesis_id"] for r in simulated if r["hypothesis_id"]
+    )
     marks = ",".join("?" for _ in run_ids)
     decisions: Counter[str] = Counter()
     for ev in conn.execute(
@@ -185,13 +218,17 @@ def run_summary(conn: sqlite3.Connection, run_ref: str, top: int = 8) -> dict[st
         payload = _json(ev["payload"]) or {}
         decisions[f"{payload.get('decision')}:{payload.get('reason')}"] += 1
     sharpes = [r["metrics"]["sharpe"] for r in simulated if "sharpe" in r["metrics"]]
-    ranked = sorted(simulated, key=lambda r: r["metrics"].get("sharpe", float("-inf")), reverse=True)
+    ranked = sorted(
+        simulated, key=lambda r: r["metrics"].get("sharpe", float("-inf")), reverse=True
+    )
     depth = list(by_hypothesis.values())
     return {
         "run_ids": run_ids,
         "candidates": len(rows),
         "simulated": len(simulated),
-        "simulation_status": dict(Counter(r["simulation_status"] for r in rows if r["simulation_status"])),
+        "simulation_status": dict(
+            Counter(r["simulation_status"] for r in rows if r["simulation_status"])
+        ),
         "evaluated": sum(1 for r in rows if r["passed"] is not None),
         "passed": [_brief(r) for r in rows if r["passed"]],
         "sharpe_distribution": _distribution(sharpes),
@@ -271,11 +308,15 @@ def candidate_detail(conn: sqlite3.Connection, candidate_id: str) -> dict[str, A
         "iteration_id": cand["iteration_id"] if cand is not None else None,
         "status": cand["status"] if cand is not None else None,
         "created_at": cand["created_at"] if cand is not None else None,
-        "hypothesis_id": lineage[1] if isinstance(lineage, list) and len(lineage) > 1 else None,
+        "hypothesis_id": lineage[1]
+        if isinstance(lineage, list) and len(lineage) > 1
+        else None,
         "lineage": lineage,
         "expression": cand["expression"]
         if cand is not None
-        else (first_result.get("expression") if isinstance(first_result, dict) else None),
+        else (
+            first_result.get("expression") if isinstance(first_result, dict) else None
+        ),
         "simulations": [
             {
                 "status": s["status"],
@@ -294,7 +335,9 @@ def candidate_detail(conn: sqlite3.Connection, candidate_id: str) -> dict[str, A
             "passed": bool(ev["passed"]),
             "policy_version": ev["policy_version"],
             "rejection_reasons": _json(ev["rejection_reasons"]) or [],
-            "self_correlation": scorecard.get("self_correlation") if isinstance(scorecard, dict) else None,
+            "self_correlation": scorecard.get("self_correlation")
+            if isinstance(scorecard, dict)
+            else None,
         },
         "submissions": [dict(s) for s in subs],
     }
@@ -342,7 +385,9 @@ def hypothesis_chain(conn: sqlite3.Connection, hypothesis_id: str) -> dict[str, 
         "status": hyp["status"] if hyp is not None else None,
         "experiments": steps,
         "best_sharpe": max(sharpes) if sharpes else None,
-        "median_consecutive_delta": round(statistics.median(deltas), 3) if deltas else None,
+        "median_consecutive_delta": round(statistics.median(deltas), 3)
+        if deltas
+        else None,
         "duplicate_ledger_rows": duplicates,
     }
 
@@ -379,12 +424,18 @@ def _fmt_metrics(metrics: dict[str, float]) -> str:
     for key in _METRIC_KEYS:
         if key in metrics:
             value = metrics[key]
-            parts.append(f"{key[:3]}={value:.4f}" if key == "margin" else f"{key[:3]}={value:.2f}")
+            parts.append(
+                f"{key[:3]}={value:.4f}"
+                if key == "margin"
+                else f"{key[:3]}={value:.2f}"
+            )
     return " ".join(parts) or "no metrics"
 
 
 def _print_runs(runs: list[dict[str, Any]]) -> None:
-    print(f"{'run':<44} {'lanes':>5} {'cand':>5} {'sims':>5} {'eval':>5} {'pass':>5}  updated              status")
+    print(
+        f"{'run':<44} {'lanes':>5} {'cand':>5} {'sims':>5} {'eval':>5} {'pass':>5}  updated              status"
+    )
     for r in runs:
         print(
             f"{r['run_id']:<44} {r['lane_count']:>5} {r['candidates']:>5} {r['simulations_succeeded']:>5} "
@@ -394,26 +445,41 @@ def _print_runs(runs: list[dict[str, Any]]) -> None:
 
 def _print_summary(s: dict[str, Any]) -> None:
     print(f"RUN {', '.join(s['run_ids'])}")
-    print(f"candidates={s['candidates']} simulated={s['simulated']} evaluated={s['evaluated']} passed={len(s['passed'])}")
+    print(
+        f"candidates={s['candidates']} simulated={s['simulated']} evaluated={s['evaluated']} passed={len(s['passed'])}"
+    )
     print(f"simulation status: {s['simulation_status']}")
     print(f"sharpe distribution: {s['sharpe_distribution']}")
     h = s["hypotheses"]
-    print(f"hypotheses={h['count']} experiments/hypothesis median={h['experiments_median']} max={h['experiments_max']}")
-    print("rejection reasons:", ", ".join(f"{k}={v}" for k, v in s["rejection_reasons"].items()) or "none")
-    print("decisions:", ", ".join(f"{k}={v}" for k, v in s["decisions"].items()) or "none")
+    print(
+        f"hypotheses={h['count']} experiments/hypothesis median={h['experiments_median']} max={h['experiments_max']}"
+    )
+    print(
+        "rejection reasons:",
+        ", ".join(f"{k}={v}" for k, v in s["rejection_reasons"].items()) or "none",
+    )
+    print(
+        "decisions:", ", ".join(f"{k}={v}" for k, v in s["decisions"].items()) or "none"
+    )
     if s["passed"]:
         print("IS PASSES:")
         for p in s["passed"]:
-            print(f"  {p['candidate_id']} alpha={p['alpha_id']} {_fmt_metrics(p['metrics'])} self_corr={p['self_correlation']}")
+            print(
+                f"  {p['candidate_id']} alpha={p['alpha_id']} {_fmt_metrics(p['metrics'])} self_corr={p['self_correlation']}"
+            )
     print("TOP CANDIDATES:")
     for t in s["top_candidates"]:
         verdict = "PASS" if t["passed"] else "FAIL" if t["passed"] is False else "----"
-        print(f"  [{verdict}] {t['candidate_id']} alpha={t['alpha_id']} {_fmt_metrics(t['metrics'])}")
+        print(
+            f"  [{verdict}] {t['candidate_id']} alpha={t['alpha_id']} {_fmt_metrics(t['metrics'])}"
+        )
         print(f"         reasons={t['rejection_reasons']} expr={t['expression']}")
 
 
 def _print_candidate(d: dict[str, Any]) -> None:
-    print(f"CANDIDATE {d['candidate_id']} run={d['run_id']} hypothesis={d['hypothesis_id']} status={d['status']}")
+    print(
+        f"CANDIDATE {d['candidate_id']} run={d['run_id']} hypothesis={d['hypothesis_id']} status={d['status']}"
+    )
     print(f"expression: {d['expression']}")
     for s in d["simulations"]:
         settings = s["settings"] or {}
@@ -424,7 +490,9 @@ def _print_candidate(d: dict[str, Any]) -> None:
         )
     ev = d["evaluation"]
     if ev is not None:
-        print(f"  evaluation passed={ev['passed']} self_corr={ev['self_correlation']} reasons={ev['rejection_reasons']}")
+        print(
+            f"  evaluation passed={ev['passed']} self_corr={ev['self_correlation']} reasons={ev['rejection_reasons']}"
+        )
     for sub in d["submissions"]:
         print(f"  submission {sub}")
 
@@ -437,7 +505,9 @@ def _print_hypothesis(h: dict[str, Any]) -> None:
         f"experiments={len(h['experiments'])} duplicate_ledger_rows={h['duplicate_ledger_rows']}"
     )
     for e in h["experiments"]:
-        print(f"  {str(e['timestamp'])[:19]} {e['candidate_id']} {_fmt_metrics(e['metrics'])} {e['rejection_reasons'][:2]}")
+        print(
+            f"  {str(e['timestamp'])[:19]} {e['candidate_id']} {_fmt_metrics(e['metrics'])} {e['rejection_reasons'][:2]}"
+        )
 
 
 def _print_log(scan: dict[str, Any]) -> None:
@@ -448,20 +518,35 @@ def _print_log(scan: dict[str, Any]) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"SQLite research database (default {DEFAULT_DB})")
-    parser.add_argument("--json", action="store_true", help="structured JSON output (same bounds as text)")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB,
+        help=f"SQLite research database (default {DEFAULT_DB})",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="structured JSON output (same bounds as text)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     runs = sub.add_parser("runs", help="recent runs with lanes grouped")
     runs.add_argument("--limit", type=int, default=10)
-    summary = sub.add_parser("summary", help="KPIs and top candidates of a run (full id, base id or prefix)")
+    summary = sub.add_parser(
+        "summary", help="KPIs and top candidates of a run (full id, base id or prefix)"
+    )
     summary.add_argument("run")
     summary.add_argument("--top", type=int, default=8)
     candidate = sub.add_parser("candidate", help="lifecycle of one candidate")
     candidate.add_argument("candidate_id")
     hypothesis = sub.add_parser("hypothesis", help="experiment chain of one hypothesis")
     hypothesis.add_argument("hypothesis_id")
-    log = sub.add_parser("log", help="signal counts and last progress lines of a run log")
+    log = sub.add_parser(
+        "log", help="signal counts and last progress lines of a run log"
+    )
     log.add_argument("path", type=Path)
     log.add_argument("--tail", type=int, default=15)
     return parser
@@ -478,11 +563,20 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "runs":
                 result, printer = list_runs(conn, limit=args.limit), _print_runs
             elif args.command == "summary":
-                result, printer = run_summary(conn, args.run, top=args.top), _print_summary
+                result, printer = (
+                    run_summary(conn, args.run, top=args.top),
+                    _print_summary,
+                )
             elif args.command == "candidate":
-                result, printer = candidate_detail(conn, args.candidate_id), _print_candidate
+                result, printer = (
+                    candidate_detail(conn, args.candidate_id),
+                    _print_candidate,
+                )
             else:
-                result, printer = hypothesis_chain(conn, args.hypothesis_id), _print_hypothesis
+                result, printer = (
+                    hypothesis_chain(conn, args.hypothesis_id),
+                    _print_hypothesis,
+                )
     except (LookupError, ValueError, FileNotFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

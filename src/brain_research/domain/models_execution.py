@@ -359,6 +359,8 @@ class EvaluationDecision(StrictModel):
     passed: bool
     status: CandidateStatus = CandidateStatus.EVALUATED
     scorecard: dict[str, float] = Field(default_factory=dict)
+    # Where scorecard["self_correlation"] came from: "PLATFORM" (/check) or "LOCAL" (estimate).
+    self_correlation_source: str | None = None
     provenance: EvidenceProvenance = EvidenceProvenance.UNKNOWN
     metrics_source: str = "unknown"
     fitness_mode: FitnessMode = FitnessMode.UNKNOWN

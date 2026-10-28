@@ -78,7 +78,13 @@ def _seed(tmp_path: Path) -> Path:
         rows = (
             ("cand-a", 0, 1.6, True, []),
             ("cand-b", 1, 0.4, False, ["THRESHOLD_FAILED:sharpe"]),
-            ("cand-c", 1, -0.3, False, ["THRESHOLD_FAILED:sharpe", "WQ_CHECK_FAILED:LOW_FITNESS"]),
+            (
+                "cand-c",
+                1,
+                -0.3,
+                False,
+                ["THRESHOLD_FAILED:sharpe", "WQ_CHECK_FAILED:LOW_FITNESS"],
+            ),
         )
         for i, (cid, lane, sharpe, passed, reasons) in enumerate(rows):
             at = NOW + timedelta(minutes=i)
@@ -114,7 +120,10 @@ def _seed(tmp_path: Path) -> Path:
                     candidate_id=cid,
                     policy_version="p",
                     passed=passed,
-                    scorecard={"sharpe": sharpe, **({"self_correlation": 0.42} if passed else {})},
+                    scorecard={
+                        "sharpe": sharpe,
+                        **({"self_correlation": 0.42} if passed else {}),
+                    },
                     rejection_reasons=reasons,
                     created_at=at,
                 )
@@ -140,7 +149,10 @@ def _seed(tmp_path: Path) -> Path:
                 run_id=f"{BASE}-lane1",
                 node="research_decision",
                 event_type="DECISION_MADE",
-                payload={"decision": "NEW_HYPOTHESIS", "reason": "HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED"},
+                payload={
+                    "decision": "NEW_HYPOTHESIS",
+                    "reason": "HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED",
+                },
                 occurred_at=NOW,
             )
         )
@@ -166,8 +178,14 @@ def test_summary_by_base_id_covers_every_lane(tmp_path: Path) -> None:
     assert [p["candidate_id"] for p in summary["passed"]] == ["cand-a"]
     assert summary["passed"][0]["self_correlation"] == 0.42
     assert summary["rejection_reasons"]["THRESHOLD_FAILED:sharpe"] == 2
-    assert summary["decisions"] == {"NEW_HYPOTHESIS:HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED": 1}
-    assert [t["candidate_id"] for t in summary["top_candidates"]] == ["cand-a", "cand-b", "cand-c"]
+    assert summary["decisions"] == {
+        "NEW_HYPOTHESIS:HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED": 1
+    }
+    assert [t["candidate_id"] for t in summary["top_candidates"]] == [
+        "cand-a",
+        "cand-b",
+        "cand-c",
+    ]
     assert summary["sharpe_distribution"]["max"] == 1.6
 
 
@@ -194,7 +212,11 @@ def test_candidate_detail_reports_simulation_and_verdict_without_raw_payloads(
 def test_hypothesis_chain_counts_each_candidate_once(tmp_path: Path) -> None:
     chain = hypothesis_chain(connect(_seed(tmp_path)), HYP)
 
-    assert [e["candidate_id"] for e in chain["experiments"]] == ["cand-a", "cand-b", "cand-c"]
+    assert [e["candidate_id"] for e in chain["experiments"]] == [
+        "cand-a",
+        "cand-b",
+        "cand-c",
+    ]
     assert chain["duplicate_ledger_rows"] == 1
     assert chain["best_sharpe"] == 1.6
     assert chain["median_consecutive_delta"] == pytest.approx(-0.95)

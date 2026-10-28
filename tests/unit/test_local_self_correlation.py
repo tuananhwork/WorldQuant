@@ -118,7 +118,7 @@ def test_pending_platform_check_falls_back_to_local_and_rejects_over_the_limit()
     assert reading.source == "LOCAL"
     assert decision.passed is False
     assert decision.scorecard["self_correlation"] == 0.715
-    assert decision.scorecard["self_correlation_source"] == "LOCAL"
+    assert decision.self_correlation_source == "LOCAL"
     assert decision.rejection_reasons[-1].startswith("WQ_CHECK_FAILED:SELF_CORRELATION")
 
 
@@ -131,6 +131,28 @@ def test_local_value_under_the_limit_keeps_the_pass_and_records_the_value() -> N
 
     assert decision.passed is True
     assert decision.scorecard["self_correlation"] == 0.45
+
+
+def test_malformed_local_result_counts_as_unavailable() -> None:
+    browser = _Browser(None, local=None)
+    browser.local = "not-a-reading"  # type: ignore[assignment]
+
+    assert read_self_correlation(browser, "a", limit=0.7).source == "UNAVAILABLE"
+
+
+def test_gated_decision_survives_graph_state_validation() -> None:
+    from brain_research.domain.run_state import GraphStateModel
+
+    reading = read_self_correlation(
+        _Browser(None, local=(0.45, "os-2")), "a", limit=0.7
+    )
+    decision = apply_self_correlation(_decision(), reading)
+
+    state = GraphStateModel(run_id="run-1", evaluation=decision)
+    restored = GraphStateModel.from_state(state.to_state())
+
+    assert restored.evaluation is not None
+    assert restored.evaluation.self_correlation_source == "LOCAL"
 
 
 def test_no_platform_or_local_data_leaves_the_decision_unchanged() -> None:
@@ -178,7 +200,9 @@ def test_is_pass_report_names_the_self_correlation_source() -> None:
     from brain_research.application.alpha_pass_report import is_pass_payload
     from brain_research.domain.run_events import format_progress_line
 
-    reading = read_self_correlation(_Browser(None, local=(0.45, "os-2")), "a", limit=0.7)
+    reading = read_self_correlation(
+        _Browser(None, local=(0.45, "os-2")), "a", limit=0.7
+    )
     payload = is_pass_payload(apply_self_correlation(_decision(), reading), "a", 0.7)
 
     assert payload["self_correlation_status"] == "PASS"
