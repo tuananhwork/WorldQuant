@@ -19,6 +19,7 @@ from brain_research.agents.data_cartographer.prompts import (
     build_data_cartographer_user_prompt,
 )
 from brain_research.agents.data_cartographer.tools import DataCartographerTools
+from brain_research.agents.data_cartographer.traced_tool import TracedTool
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.llm_contracts.cartography import (
@@ -696,10 +697,13 @@ class DataCartographerAgent:
         self.tools = DataCartographerTools(self.catalog)
         self.max_turns = max_turns
         self.tool_instances: dict[str, BaseTool[Any, Any]] = {
-            "find_fields_by_semantic_concept": ConceptSearchTool(self.tools),
-            "search_fields_by_exact_terms": ExactSearchTool(self.tools),
-            "explore_dataset_catalog": DatasetBrowseTool(self.tools),
-            "inspect_field_specs": InspectSpecsTool(self.tools),
+            name: TracedTool(tool)
+            for name, tool in (
+                ("find_fields_by_semantic_concept", ConceptSearchTool(self.tools)),
+                ("search_fields_by_exact_terms", ExactSearchTool(self.tools)),
+                ("explore_dataset_catalog", DatasetBrowseTool(self.tools)),
+                ("inspect_field_specs", InspectSpecsTool(self.tools)),
+            )
         }
 
     def _execute_tool(self, name: str, args: dict[str, Any]) -> Any:

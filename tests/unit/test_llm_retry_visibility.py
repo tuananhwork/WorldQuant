@@ -113,3 +113,65 @@ def test_transport_retry_warnings_report_how_long_the_attempt_took(
         )
 
     assert re.search(r"after \d+(\.\d+)?s", _retry_records(caplog)[0].getMessage())
+
+
+def _traced_generation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+
+    from brain_research.application.tracing_core import LangfuseTracer
+
+    observation = MagicMock()
+
+    @contextmanager
+    def trace(**_kwargs: Any) -> Any:
+        yield observation
+
+    monkeypatch.setattr(LangfuseTracer, "trace_generation", trace)
+    return observation
+
+
+def test_retried_generation_is_a_warning_listing_each_failed_attempt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observation = _traced_generation(monkeypatch)
+    client, _ = _client(
+        [
+            _response(503, text="busy"),
+            _response(200, "{}"),
+            _response(200, '{"alpha_name": "a"}'),
+        ]
+    )
+    client._sleep_backoff = lambda _attempt: None  # type: ignore[method-assign]
+
+    client.complete_json(
+        system="s", user="u", response_model=Output, strict_schema=False
+    )
+
+    update = observation.update.call_args.kwargs
+    failures = update["metadata"]["attempt_failures"]
+    assert len(failures) == 2
+    assert failures[0].startswith("attempt 1:") and "503" in failures[0]
+    assert failures[1].startswith("attempt 2:") and "alpha_name" in failures[1]
+    assert update["metadata"]["total_attempts"] == 3
+    assert update["level"] == "WARNING"
+    assert update["status_message"].startswith("succeeded after 2 retries")
+    assert "totalCost" not in update["metadata"]
+    assert "usageDetails" not in update["metadata"]
+
+
+def test_first_attempt_generation_keeps_default_level(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observation = _traced_generation(monkeypatch)
+    client, _ = _client([_response(200, '{"alpha_name": "a"}')])
+
+    client.complete_json(
+        system="s", user="u", response_model=Output, strict_schema=False
+    )
+
+    update = observation.update.call_args.kwargs
+    assert update["metadata"]["attempt_failures"] == []
+    assert "level" not in update

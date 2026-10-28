@@ -179,3 +179,25 @@ def simulation_status(
     elif cached:
         out["level"] = "DEBUG"
     return out
+
+
+_TOOL_RESULT_PREVIEW = 10
+
+
+def tool_result_status(result: Any) -> dict[str, Any]:
+    """Bounded ``output`` plus ``level``/``status_message`` for an agent tool observation."""
+    if isinstance(result, dict) and "error" in result:
+        return {
+            "output": result,
+            "level": "WARNING",
+            "status_message": str(result["error"])[:240],
+        }
+    if isinstance(result, list):
+        return {
+            "output": {
+                "result_count": len(result),
+                "results": result[:_TOOL_RESULT_PREVIEW],
+            },
+            "status_message": f"{len(result)} results",
+        }
+    return {"output": result}
