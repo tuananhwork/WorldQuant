@@ -47,6 +47,13 @@ def _simulation_request_hash(request: SimulationRequest) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _cap_to_cycle(state: GraphStateModel, ceiling: int) -> int:
+    """Lower ``ceiling`` to the per-cycle experiment cap when one is configured."""
+
+    cycle_cap = state.policy.limits.max_cycle_experiments
+    return min(ceiling, cycle_cap) if cycle_cap else ceiling
+
+
 def _run_budget_expired(state: GraphStateModel) -> bool:
     """Return whether the immutable run duration budget has elapsed."""
 

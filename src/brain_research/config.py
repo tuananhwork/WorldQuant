@@ -143,6 +143,10 @@ class Settings(BaseSettings):
     )
     research_loop_enabled: bool = True
     research_max_iterations: int = Field(default=100, ge=1, le=10_000)
+    # Experiments per graph cycle before the loop re-routes the simulation profile; 0 = no cap.
+    research_cycle_max_experiments: int = Field(default=40, ge=0, le=100_000)
+    # Checkpoints kept per earlier run thread when the research loop starts; 0 = keep all.
+    research_checkpoint_keep_last_n: int = Field(default=5, ge=0, le=10_000)
     research_max_candidates: int = Field(default=4, ge=1, le=10)
     research_max_cost: float = Field(default=500.0, ge=0, le=100_000)
     research_max_tokens: int = Field(default=10_000_000, ge=0, le=50_000_000)

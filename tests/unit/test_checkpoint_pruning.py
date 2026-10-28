@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from brain_research.persistence.checkpoint import (
+    prune_previous_run_checkpoints,
     prune_sqlite_checkpoints,
     sqlite_checkpointer,
 )
@@ -285,3 +286,33 @@ def test_cli_prune_checkpoints(sample_checkpoint_db: Path):
         ]
     )
     assert args.handler(args) == 0
+
+
+def test_startup_prune_trims_previous_run_threads_only(sample_checkpoint_db: Path):
+    result = prune_previous_run_checkpoints(sample_checkpoint_db, keep_last_n=2)
+
+    assert result is not None
+    conn = sqlite3.connect(sample_checkpoint_db)
+    counts = dict(
+        conn.execute(
+            "SELECT thread_id, COUNT(*) FROM checkpoints GROUP BY thread_id"
+        ).fetchall()
+    )
+    conn.close()
+    assert counts["run-old:iteration-1"] == 2
+    assert counts["run-active:iteration-1"] == 2
+    assert counts["worker-123:iteration-1"] == 5
+
+
+def test_startup_prune_is_skipped_when_disabled_or_database_missing(
+    sample_checkpoint_db: Path, tmp_path: Path
+):
+    assert prune_previous_run_checkpoints(sample_checkpoint_db, keep_last_n=0) is None
+    assert (
+        prune_previous_run_checkpoints(tmp_path / "absent.sqlite", keep_last_n=5)
+        is None
+    )
+    conn = sqlite3.connect(sample_checkpoint_db)
+    total = conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0]
+    conn.close()
+    assert total == 12

@@ -448,6 +448,22 @@ class _CheckpointPrune:
             self.vacuumed = True
 
 
+def prune_previous_run_checkpoints(
+    db_path: str | Path, *, keep_last_n: int
+) -> PruneResult | None:
+    """Trim earlier runs' checkpoint history at startup; ``None`` when nothing applies.
+
+    Each graph step stores the full catalog and research memory, so history grows by
+    gigabytes within hours. Worker threads are left alone; ``keep_last_n <= 0``
+    disables trimming.
+    """
+    if keep_last_n <= 0 or not Path(db_path).exists():
+        return None
+    return prune_sqlite_checkpoints(
+        db_path, keep_last_n=keep_last_n, thread_prefixes=("run-",)
+    )
+
+
 def prune_sqlite_checkpoints(
     db_path: str | Path = "data/checkpoints.sqlite",
     *,

@@ -16,6 +16,7 @@ from brain_research.application.universe_outcomes import profile_outcomes
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import INFRASTRUCTURE_FAILURE_REASON, RunStatus
 from brain_research.domain.run_state import GraphStateModel
+from brain_research.persistence.checkpoint import prune_previous_run_checkpoints
 from brain_research.persistence.runtime import (
     PauseControl,
     QuotaGuard,
@@ -160,6 +161,23 @@ class _RunLoopExecution:
             _trace_run=False,
         )
 
+    def _prune_checkpoints(self) -> None:
+        """Trim earlier runs' checkpoint history so the local database stays small."""
+        try:
+            result = prune_previous_run_checkpoints(
+                self.owner.settings.checkpoints_path,
+                keep_last_n=self.owner.settings.research_checkpoint_keep_last_n,
+            )
+        except Exception as exc:
+            logger.warning("Startup checkpoint pruning failed: %s", exc)
+            return
+        if result is not None and result.checkpoints_deleted:
+            logger.info(
+                "Pruned %d old checkpoints (%.0f MB reclaimed).",
+                result.checkpoints_deleted,
+                result.bytes_reclaimed / 1e6,
+            )
+
     def _record_cycle_result(self) -> None:
         """Log the cycle and accumulate its new experiments."""
         self.results.append(self.result)
@@ -290,6 +308,7 @@ class _RunLoopExecution:
         self.topic = topic
         if not self.owner.settings.research_loop_enabled:
             raise RuntimeError("research loop is disabled by policy")
+        self._prune_checkpoints()
         self.requested = (
             self.max_iterations or self.owner.settings.research_max_iterations
         )

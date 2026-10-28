@@ -24,7 +24,7 @@ from brain_research.domain.run_state import (
 from brain_research.graph.nodes.common import (
     _with_event,
 )
-from brain_research.graph.operation_keys import _run_budget_expired
+from brain_research.graph.operation_keys import _cap_to_cycle, _run_budget_expired
 
 logger = logging.getLogger(__name__)
 
@@ -211,11 +211,12 @@ class _PersistMemoryStage:
         """Complete the run once the experiment cap is reached."""
         self.restored = self.restored_exp is not None
         self.exps_count = len(self.current.experiments)
-        self.max_exps = (
+        self.max_exps = _cap_to_cycle(
+            self.current,
             self.current.research_budget.max_total_experiments
             if self.current.research_budget
             and self.current.research_budget.max_total_experiments > 0
-            else max(self.current.policy.limits.max_iterations * 4, 4)
+            else max(self.current.policy.limits.max_iterations * 4, 4),
         )
         if (
             (self.status == RunStatus.RUNNING)

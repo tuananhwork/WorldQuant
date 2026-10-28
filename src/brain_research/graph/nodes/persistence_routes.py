@@ -33,7 +33,7 @@ from brain_research.graph.nodes.persistence_memory_stage import (
     _RESTORED_BACKLOG_REASON,
     _passed_backlog_experiment,
 )
-from brain_research.graph.operation_keys import _run_budget_expired
+from brain_research.graph.operation_keys import _cap_to_cycle, _run_budget_expired
 
 logger = logging.getLogger(__name__)
 
@@ -286,10 +286,10 @@ def _next_hypothesis_stage(current: GraphStateModel) -> str:
 def _max_experiments(current: GraphStateModel) -> int:
     """Experiment ceiling from the research budget, falling back to the policy limits."""
     if current.research_budget and current.research_budget.max_total_experiments > 0:
-        return current.research_budget.max_total_experiments
+        return _cap_to_cycle(current, current.research_budget.max_total_experiments)
     if current.policy.limits.max_iterations > 1:
-        return current.policy.limits.max_iterations
-    return max(current.policy.limits.max_iterations * 4, 4)
+        return _cap_to_cycle(current, current.policy.limits.max_iterations)
+    return _cap_to_cycle(current, max(current.policy.limits.max_iterations * 4, 4))
 
 
 def _reconciled_simulation_count(current: GraphStateModel) -> int:
