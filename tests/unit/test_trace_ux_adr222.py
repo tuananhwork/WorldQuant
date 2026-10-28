@@ -339,3 +339,37 @@ def test_run_loop_publishes_cycle_kpis_and_a_run_summary(tmp_path: Any) -> None:
     assert summary["output"]["kpis"]["is_passes"] == 1
     assert summary["output"]["kpis"]["best_candidate_id"] == "b"
     assert summary["status_message"] == summary["output"]["summary"]
+
+
+def test_child_spans_are_not_promoted_to_trace_root() -> None:
+    """The SDK marks spans started from an explicit trace_context as trace roots;
+    children with a real parent are demoted so they never overwrite the trace I/O."""
+    from brain_research.application.tracing_generation import keep_under_parent
+
+    child = MagicMock()
+    keep_under_parent(child, {"trace_id": "t", "parent_span_id": "p"})
+    child._otel_span.set_attribute.assert_called_once_with(
+        "langfuse.internal.as_root", False
+    )
+
+    root = MagicMock()
+    keep_under_parent(root, {"trace_id": "t"})
+    root._otel_span.set_attribute.assert_not_called()
+
+
+def test_node_spans_under_a_parent_are_demoted_and_no_sdk_context_probe() -> None:
+    client = MagicMock()
+    obs = MagicMock()
+    client.start_as_current_observation.return_value.__enter__.return_value = obs
+    with patch.object(LangfuseTracer, "get_client", return_value=client):
+        with LangfuseTracer.trace_span(
+            "wq.simulate", trace_context={"trace_id": "t", "parent_span_id": "p"}
+        ):
+            pass
+        with LangfuseTracer.trace_node("orphan"):
+            pass
+    obs._otel_span.set_attribute.assert_called_once_with(
+        "langfuse.internal.as_root", False
+    )
+    # get_current_trace_id() logs "No active span" outside a span; never probe it.
+    client.get_current_trace_id.assert_not_called()

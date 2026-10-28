@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 from brain_research.application.tracing_generation import (
     GenerationSpanManager,
     _observation_trace_context,
+    keep_under_parent,
 )
 from brain_research.application.tracing_names import (
     OBS_ITERATION,
@@ -47,10 +48,18 @@ def _has_active_trace(client: Any, trace_context: Any | None = None) -> bool:
     """Return whether an SDK or explicitly propagated trace is available."""
     if trace_context is not None or _ACTIVE_TRACE_CONTEXT.get() is not None:
         return True
-    try:
-        return client.get_current_trace_id() is not None
-    except Exception:
+    if client is None:
         return False
+    try:
+        # Read the OTel context directly: the SDK's get_current_trace_id() logs a
+        # "No active span" error every time it is asked outside a span.
+        from opentelemetry import trace as otel_trace
+
+        if otel_trace.get_current_span().get_span_context().is_valid:
+            return True
+    except Exception:
+        logger.debug("Suppressed exception in _has_active_trace()", exc_info=True)
+    return False
 
 
 def _mark_observation_error(
@@ -182,29 +191,6 @@ def _open_iteration_observation(
     obs_cm = None
     obs = None
     try:
-        if client is not None and not is_nested:
-            from langfuse import propagate_attributes
-
-            identity: dict[str, Any] = {}
-            if scope is not None:
-                identity = {
-                    "user_id": scope.user_id,
-                    "version": scope.version,
-                    "environment": scope.environment,
-                }
-            prop_cm = propagate_attributes(
-                trace_name=TRACE_ITERATION,
-                session_id=scope.session_id if scope is not None else run_id,
-                metadata=propagated_metadata(
-                    {**(scope.metadata if scope is not None else {}), **full_meta}
-                ),
-                tags=list(scope.tags)
-                if scope is not None
-                else list(DEFAULT_TRACE_TAGS),
-                **identity,
-            )
-            prop_cm.__enter__()
-
         if client is not None:
             obs_cm = client.start_as_current_observation(
                 trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
@@ -218,6 +204,33 @@ def _open_iteration_observation(
                 metadata=full_meta,
             )
             obs = obs_cm.__enter__()
+            if is_nested:
+                keep_under_parent(obs, _ACTIVE_TRACE_CONTEXT.get())
+
+        if obs is not None and not is_nested:
+            from langfuse import propagate_attributes
+
+            identity: dict[str, Any] = {}
+            if scope is not None:
+                identity = {
+                    "user_id": scope.user_id,
+                    "version": scope.version,
+                    "environment": scope.environment,
+                }
+            # Entered inside the root span so the SDK applies the attributes to
+            # it (and to every child) instead of warning about no active span.
+            prop_cm = propagate_attributes(
+                trace_name=TRACE_ITERATION,
+                session_id=scope.session_id if scope is not None else run_id,
+                metadata=propagated_metadata(
+                    {**(scope.metadata if scope is not None else {}), **full_meta}
+                ),
+                tags=list(scope.tags)
+                if scope is not None
+                else list(DEFAULT_TRACE_TAGS),
+                **identity,
+            )
+            prop_cm.__enter__()
     except Exception:
         obs = None
     return prop_cm, obs_cm, obs
@@ -227,21 +240,21 @@ def _emit_run_summary(client: Any, scope: RunTraceScope) -> None:
     """Publish the run outcome as a short ``worldquant.run_summary`` trace."""
     from langfuse import propagate_attributes
 
-    with propagate_attributes(
-        trace_name=TRACE_RUN_SUMMARY,
-        session_id=scope.session_id,
-        user_id=scope.user_id,
-        version=scope.version,
-        environment=scope.environment,
-        metadata=propagated_metadata(scope.metadata),
-        tags=list(scope.tags),
-    ):
-        with client.start_as_current_observation(
-            name=OBS_RUN_SUMMARY,
-            as_type="chain",
-            input={"run_id": scope.run_id, **scope.metadata},
-            metadata=scope.metadata,
-        ) as obs:
+    with client.start_as_current_observation(
+        name=OBS_RUN_SUMMARY,
+        as_type="chain",
+        input={"run_id": scope.run_id, **scope.metadata},
+        metadata=scope.metadata,
+    ) as obs:
+        with propagate_attributes(
+            trace_name=TRACE_RUN_SUMMARY,
+            session_id=scope.session_id,
+            user_id=scope.user_id,
+            version=scope.version,
+            environment=scope.environment,
+            metadata=propagated_metadata(scope.metadata),
+            tags=list(scope.tags),
+        ):
             update: dict[str, Any] = {
                 "output": {"run_id": scope.run_id, **scope.output}
             }
@@ -479,10 +492,10 @@ class LangfuseTracer:
                 status="ERROR" if exit_info[1] is not None else "COMPLETED",
             )
             reset_run_log(run_log_token)
-            if obs_cm is not None:
-                _best_effort("trace_iteration", lambda: obs_cm.__exit__(*exit_info))
             if prop_cm is not None:
                 _best_effort("trace_iteration", lambda: prop_cm.__exit__(*exit_info))
+            if obs_cm is not None:
+                _best_effort("trace_iteration", lambda: obs_cm.__exit__(*exit_info))
             if client is not None and not is_nested:
                 _best_effort("trace_iteration", lambda: client.flush())
 
@@ -514,15 +527,17 @@ class LangfuseTracer:
         obs_cm = None
         obs = None
         exit_info: tuple[Any, Any, Any] = (None, None, None)
+        effective_context = trace_context or _ACTIVE_TRACE_CONTEXT.get()
         try:
             obs_cm = client.start_as_current_observation(
-                trace_context=trace_context or _ACTIVE_TRACE_CONTEXT.get(),
+                trace_context=effective_context,
                 name=name,
                 as_type=as_type,
                 input=input_data,
                 metadata=metadata or {},
             )
             obs = obs_cm.__enter__()
+            keep_under_parent(obs, effective_context)
         except Exception:
             obs = None
 
@@ -566,9 +581,10 @@ class LangfuseTracer:
             yield None
             return
 
+        effective_context = _ACTIVE_TRACE_CONTEXT.get()
         try:
             obs_cm = client.start_as_current_observation(
-                trace_context=_ACTIVE_TRACE_CONTEXT.get(),
+                trace_context=effective_context,
                 name=name,
                 as_type="generation",
                 model=model,
@@ -576,6 +592,7 @@ class LangfuseTracer:
                 metadata=metadata or {},
             )
             obs = obs_cm.__enter__()
+            keep_under_parent(obs, effective_context)
         except Exception:
             obs = None
 
@@ -619,15 +636,17 @@ class LangfuseTracer:
             yield None
             return
 
+        effective_context = trace_context or _ACTIVE_TRACE_CONTEXT.get()
         try:
             obs_cm = client.start_as_current_observation(
-                trace_context=trace_context or _ACTIVE_TRACE_CONTEXT.get(),
+                trace_context=effective_context,
                 name=name,
                 as_type="span",
                 input=input_data,
                 metadata=metadata or {},
             )
             obs = obs_cm.__enter__()
+            keep_under_parent(obs, effective_context)
         except Exception:
             obs = None
 

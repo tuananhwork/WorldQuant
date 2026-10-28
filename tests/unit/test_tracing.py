@@ -10,6 +10,7 @@ from brain_research.application.tracing import traced_graph_node
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.run_state import GraphState, initial_state
+from tests.unit.otel_doubles import active_otel_span
 
 
 def test_tracer_disabled_by_default() -> None:
@@ -52,7 +53,10 @@ def test_traced_graph_node_records_error_on_exception() -> None:
     def failing_node(state: GraphState) -> GraphState:
         raise ValueError("simulated node failure")
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         with pytest.raises(ValueError, match="simulated node failure"):
             failing_node({"status": "RUNNING", "iteration_id": "iter-1"})
 
@@ -104,7 +108,10 @@ def test_trace_node_executes_when_trace_is_active() -> None:
     obs_enter = mock_client.start_as_current_observation.return_value.__enter__
     obs_enter.return_value = mock_obs
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         with LangfuseTracer.trace_node("active_node", as_type="span") as obs:
             assert obs is mock_obs
         mock_client.start_as_current_observation.assert_called_once()
@@ -128,7 +135,10 @@ def test_traced_graph_node_summarizes_merged_delta_state() -> None:
             }
         }
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         browser_simulate(initial_state())
 
     output_calls = [

@@ -15,6 +15,7 @@ from brain_research.application.tracing_core import (
     LangfuseTracer,
 )
 from brain_research.domain.run_state import GraphState
+from tests.unit.otel_doubles import active_otel_span
 
 
 def test_record_score_multi_tier_fallback() -> None:
@@ -219,7 +220,10 @@ def test_evaluate_node_rejected_verdict() -> None:
         "simulation": {"status": "SUCCESS", "metrics": {"sharpe": 0.85}},
     }
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         evaluate_rejected(input_state)
 
     output = mock_obs.update.call_args.kwargs["output"]
