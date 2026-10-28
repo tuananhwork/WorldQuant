@@ -14259,7 +14259,18 @@
    "created_at": "2026-10-28T10:06:02.621509",
    "expression": "group_neutralize(subtract(rank(divide(ts_backfill(cashflow_op,60),add(abs(ts_backfill(debt_st,60)),50))),add(rank(ts_mean(implied_volatility_mean_skew_20,20)),rank(divide(ts_backfill(interest_expense,60),add(abs(ebit_median),50))))),subindustry)",
    "hypothesis_id": "hyp-489af3e37ab4d83c07b27c19",
-   "metrics": {},
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.2119,
+    "fitness": -0.38,
+    "longCount": 1015.0,
+    "margin": -0.001347,
+    "pnl": -1805086.0,
+    "returns": -0.0365,
+    "sharpe": -0.7,
+    "shortCount": 980.0,
+    "turnover": 0.0542
+   },
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-7102b27a-cc79-4790-818c-9bd7666066a2",
@@ -14273,14 +14284,25 @@
     "truncation": "0.08",
     "universe": "TOP3000"
    },
-   "simulation_status": "PENDING"
+   "simulation_status": "SUCCEEDED"
   },
   {
    "candidate_id": "candidate-pkt-c4daaf08dee5-2-5e6315",
    "created_at": "2026-10-28T10:06:02.630079",
    "expression": "group_neutralize(subtract(rank(divide(ts_backfill(ebit_median,60),add(abs(ts_backfill(interest_expense,60)),20))),add(rank(divide(ts_backfill(fnd6_dd1q,60),add(abs(ts_backfill(est_cashflow_op,60)),20))),rank(ts_delta(implied_volatility_mean_skew_20,20)))),industry)",
    "hypothesis_id": "hyp-489af3e37ab4d83c07b27c19",
-   "metrics": {},
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.3403,
+    "fitness": 0.0,
+    "longCount": 790.0,
+    "margin": 1.8e-05,
+    "pnl": 119908.0,
+    "returns": 0.0024,
+    "sharpe": 0.03,
+    "shortCount": 805.0,
+    "turnover": 0.2647
+   },
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-7102b27a-cc79-4790-818c-9bd7666066a2",
@@ -14294,7 +14316,39 @@
     "truncation": "0.08",
     "universe": "TOP3000"
    },
-   "simulation_status": "PENDING"
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-c4daaf08dee5-3-be5f81",
+   "created_at": "2026-10-28T10:06:02.636011",
+   "expression": "subtract(group_zscore(divide(ebit_median,add(abs(interest_expense),10)),sector),add(group_zscore(divide(ts_backfill(debt_st,60),add(abs(ts_backfill(cashflow_op,60)),25)),sector),ts_zscore(implied_volatility_mean_skew_20,60)))",
+   "hypothesis_id": "hyp-489af3e37ab4d83c07b27c19",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.2618,
+    "fitness": 0.08,
+    "longCount": 912.0,
+    "margin": 0.000164,
+    "pnl": 1048741.0,
+    "returns": 0.0212,
+    "sharpe": 0.29,
+    "shortCount": 883.0,
+    "turnover": 0.259
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-7102b27a-cc79-4790-818c-9bd7666066a2",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
   },
   {
    "candidate_id": "candidate-pkt-ab18f37c85d6-3-d6648d",
@@ -14360,22 +14414,9 @@
    "self_correlation": null,
    "settings": {},
    "simulation_status": null
-  },
-  {
-   "candidate_id": "candidate-pkt-c4daaf08dee5-3-be5f81",
-   "created_at": "2026-10-28T10:06:02.636011",
-   "expression": "subtract(group_zscore(divide(ebit_median,add(abs(interest_expense),10)),sector),add(group_zscore(divide(ts_backfill(debt_st,60),add(abs(ts_backfill(cashflow_op,60)),25)),sector),ts_zscore(implied_volatility_mean_skew_20,60)))",
-   "hypothesis_id": "hyp-489af3e37ab4d83c07b27c19",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-7102b27a-cc79-4790-818c-9bd7666066a2",
-   "self_correlation": null,
-   "settings": {},
-   "simulation_status": null
   }
  ],
- "generated_at": "2026-10-28T10:06:19.817307+00:00",
+ "generated_at": "2026-10-28T10:16:24.655296+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -14546,6 +14587,6 @@
   "evaluated": 285,
   "harvested": 2,
   "passed": 3,
-  "simulated": 395
+  "simulated": 396
  }
 }
