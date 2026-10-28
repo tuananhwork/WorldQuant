@@ -97,6 +97,9 @@ def _row(
         "settings": dict(sim.settings) if sim is not None else {},
         "metrics": dict(sim.metrics) if sim is not None else {},
         "passed": evaluation.passed if evaluation is not None else None,
+        "self_correlation": evaluation.scorecard.get("self_correlation")
+        if evaluation is not None
+        else None,
         "rejection_reasons": list(evaluation.rejection_reasons)
         if evaluation is not None
         else [],

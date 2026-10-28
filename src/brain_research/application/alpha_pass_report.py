@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from brain_research.domain.models_execution import EvaluationDecision
 
-__all__ = ["is_pass_payload", "self_correlation_limit"]
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "is_pass_payload",
+    "refresh_missing_self_correlation",
+    "self_correlation_limit",
+]
 
 _SELF_CORRELATION_REASON = "WQ_CHECK_FAILED:SELF_CORRELATION"
 
@@ -53,3 +60,28 @@ def self_correlation_limit(policy: Any) -> float | None:
     """The policy's maximum self-correlation, or None when it sets none."""
     value = getattr(policy, "max_self_correlation", None)
     return float(value) if isinstance(value, (int, float)) else None
+
+
+def refresh_missing_self_correlation(browser: Any, items: list[dict[str, Any]]) -> None:
+    """Read the platform's current self-correlation for listed alphas that lack one.
+
+    Only alphas without a stored value are queried; a platform failure or an empty reply
+    leaves the entry unavailable instead of guessing.
+    """
+    fetch = getattr(browser, "fetch_alpha_check", None)
+    if not callable(fetch):
+        return
+    for item in items:
+        alpha_id = item.get("alpha_id")
+        if item.get("self_correlation") is not None or not alpha_id:
+            continue
+        try:
+            check = (fetch(alpha_id) or {}).get("SELF_CORRELATION") or {}
+        except Exception as exc:
+            logger.warning("Self-correlation lookup failed for %s: %s", alpha_id, exc)
+            continue
+        value = check.get("value")
+        if isinstance(value, (int, float)):
+            item["self_correlation"] = round(float(value), 4)
+            item["self_correlation_status"] = "LIVE"
+            item["self_correlation_verdict"] = check.get("result")

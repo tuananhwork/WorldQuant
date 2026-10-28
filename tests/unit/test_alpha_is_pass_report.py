@@ -74,3 +74,68 @@ def test_progress_line_shows_the_self_correlation_of_a_passing_alpha() -> None:
     assert "self_correlation=0.4564" in line
     assert "self_correlation_status=PASS" in line
     assert "alpha_id=alpha-1" in line
+
+
+def test_refresh_fills_only_alphas_missing_a_self_correlation() -> None:
+    from unittest.mock import MagicMock
+
+    from brain_research.application.alpha_pass_report import (
+        refresh_missing_self_correlation,
+    )
+
+    browser = MagicMock()
+    browser.fetch_alpha_check.return_value = {
+        "SELF_CORRELATION": {
+            "name": "SELF_CORRELATION",
+            "result": "PASS",
+            "value": 0.4564,
+        }
+    }
+    items = [
+        {
+            "alpha_id": "known",
+            "self_correlation": 0.3,
+            "self_correlation_status": "KNOWN",
+        },
+        {
+            "alpha_id": "missing",
+            "self_correlation": None,
+            "self_correlation_status": "UNAVAILABLE",
+        },
+        {
+            "alpha_id": None,
+            "self_correlation": None,
+            "self_correlation_status": "UNAVAILABLE",
+        },
+    ]
+
+    refresh_missing_self_correlation(browser, items)
+
+    browser.fetch_alpha_check.assert_called_once_with("missing")
+    assert items[0]["self_correlation"] == 0.3
+    assert items[1]["self_correlation"] == 0.4564
+    assert items[1]["self_correlation_status"] == "LIVE"
+    assert items[2]["self_correlation"] is None
+
+
+def test_refresh_keeps_an_alpha_unavailable_when_the_platform_has_no_answer() -> None:
+    from unittest.mock import MagicMock
+
+    from brain_research.application.alpha_pass_report import (
+        refresh_missing_self_correlation,
+    )
+
+    browser = MagicMock()
+    browser.fetch_alpha_check.return_value = {}
+    items = [
+        {
+            "alpha_id": "missing",
+            "self_correlation": None,
+            "self_correlation_status": "UNAVAILABLE",
+        }
+    ]
+
+    refresh_missing_self_correlation(browser, items)
+
+    assert items[0]["self_correlation"] is None
+    assert items[0]["self_correlation_status"] == "UNAVAILABLE"

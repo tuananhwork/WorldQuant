@@ -80,7 +80,11 @@ def _seed(engine) -> None:
                     candidate_id=cid,
                     policy_version="p",
                     passed=passed,
-                    scorecard={"sharpe": sharpe, "fitness": sharpe / 2},
+                    scorecard={
+                        "sharpe": sharpe,
+                        "fitness": sharpe / 2,
+                        **({"self_correlation": 0.45} if passed else {}),
+                    },
                     rejection_reasons=[] if passed else ["LOW_SHARPE"],
                     created_at=NOW,
                 )
@@ -128,6 +132,8 @@ def test_snapshot_joins_candidates_with_simulation_and_evaluation(
     assert by_id["cand-a"]["settings"]["decay"] == "10"
     assert by_id["cand-a"]["metrics"]["sharpe"] == 1.75
     assert by_id["cand-a"]["passed"] is True
+    assert by_id["cand-a"]["self_correlation"] == 0.45
+    assert by_id["cand-b"]["self_correlation"] is None
     assert by_id["cand-b"]["passed"] is False
     assert by_id["cand-b"]["rejection_reasons"] == ["LOW_SHARPE"]
     assert snapshot["totals"] == {

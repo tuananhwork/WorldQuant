@@ -88,9 +88,11 @@ def _list_harvested(args: argparse.Namespace) -> int:
         with service.engine.connect() as conn:
             query = text(
                 """
-                SELECT DISTINCT s.candidate_id, s.metrics, s.result_json, s.observed_at
+                SELECT DISTINCT s.candidate_id, s.metrics, s.result_json, s.observed_at,
+                       e.scorecard, o.self_correlation
                 FROM simulations s
                 JOIN evaluations e ON s.candidate_id = e.candidate_id
+                LEFT JOIN submission_operations o ON o.candidate_id = s.candidate_id
                 WHERE e.passed = 1
                 ORDER BY s.observed_at DESC
                 """
@@ -105,6 +107,10 @@ def _list_harvested(args: argparse.Namespace) -> int:
             sh = float(metrics.get("sharpe", 0.0) or 0.0)
             if sh < args.min_sharpe:
                 continue
+            scorecard = json.loads(r[4]) if r[4] else {}
+            self_corr = scorecard.get("self_correlation")
+            if self_corr is None:
+                self_corr = r[5]
             items.append(
                 {
                     "alpha_id": alpha_id,
@@ -115,6 +121,12 @@ def _list_harvested(args: argparse.Namespace) -> int:
                     "returns": round(float(metrics.get("returns", 0.0) or 0.0), 4),
                     "margin": round(float(metrics.get("margin", 0.0) or 0.0), 6),
                     "pnl": round(float(metrics.get("pnl", 0.0) or 0.0), 0),
+                    "self_correlation": (
+                        round(float(self_corr), 4) if self_corr is not None else None
+                    ),
+                    "self_correlation_status": (
+                        "KNOWN" if self_corr is not None else "UNAVAILABLE"
+                    ),
                     "observed_at": str(r[3]),
                     "approve_command": (
                         f"uv run python main.py approve-submit {alpha_id}"
@@ -125,6 +137,14 @@ def _list_harvested(args: argparse.Namespace) -> int:
             )
             if len(items) >= args.limit:
                 break
+        if getattr(args, "refresh_self_correlation", False):
+            from brain_research.application.alpha_pass_report import (
+                refresh_missing_self_correlation,
+            )
+            from brain_research.persistence.runtime import QuotaGuard
+
+            browser = service._create_browser_adapter(QuotaGuard(service.engine))
+            refresh_missing_self_correlation(browser, items)
         print(json.dumps({"harvested_alphas": items, "count": len(items)}, indent=2))
         return 0
     except Exception as exc:
@@ -197,6 +217,11 @@ def register(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) ->
         type=int,
         default=20,
         help="maximum number of alphas to display (default: 20)",
+    )
+    harvested_cmd.add_argument(
+        "--refresh-self-correlation",
+        action="store_true",
+        help="read the platform's current self-correlation for alphas that have none stored",
     )
     harvested_cmd.set_defaults(handler=_list_harvested)
     sync_pnl = subparsers.add_parser(

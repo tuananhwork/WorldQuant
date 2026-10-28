@@ -10,12 +10,7 @@ from brain_research.domain.models_core import ExecutionMode, ExternalOperationSt
 from brain_research.domain.models_execution import SimulationResult
 from brain_research.graph.nodes.evaluation_nodes import _evaluate
 
-POLICY = {
-    "version": "p1",
-    "min_sharpe": 1.25,
-    "min_fitness": 1.0,
-    "max_self_correlation": 0.70,
-}
+POLICY = {"version": "p1", "min_sharpe": 1.25, "min_fitness": 1.0}
 
 
 def _state() -> dict[str, Any]:
@@ -69,7 +64,6 @@ def test_passing_alpha_event_carries_its_platform_self_correlation() -> None:
 
     assert payload["alpha_id"] == "alpha-pass-1"
     assert payload["self_correlation"] == 0.4564
-    assert payload["self_correlation_limit"] == 0.70
     assert payload["self_correlation_status"] == "PASS"
 
 

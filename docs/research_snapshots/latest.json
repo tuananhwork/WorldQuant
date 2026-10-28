@@ -9,6 +9,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-c04b949d-38b7-4592-bd2c-75f8e7560e36",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -29,6 +30,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-c04b949d-38b7-4592-bd2c-75f8e7560e36",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -51,6 +53,7 @@
     "SIMULATION_ERROR: There was an error while running the simulation. Please try again or contact BRAIN support if this problem persists."
    ],
    "run_id": "run-34d8b2ad-86df-4327-bbb1-807d6bcec668",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -89,6 +92,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-34d8b2ad-86df-4327-bbb1-807d6bcec668",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -127,6 +131,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-34d8b2ad-86df-4327-bbb1-807d6bcec668",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -165,6 +170,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -203,6 +209,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -241,6 +248,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -277,6 +285,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -315,6 +324,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -351,6 +361,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -373,6 +384,7 @@
     "SIMULATION_ERROR: There was an error while running the simulation. Please try again or contact BRAIN support if this problem persists."
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -409,6 +421,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -449,6 +462,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -485,6 +499,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -525,6 +540,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -561,6 +577,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -583,6 +600,7 @@
     "SIMULATION_ERROR: There was an error while running the simulation. Please try again or contact BRAIN support if this problem persists."
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -605,6 +623,7 @@
     "SIMULATION_ERROR: There was an error while running the simulation. Please try again or contact BRAIN support if this problem persists."
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -643,6 +662,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -665,6 +685,7 @@
     "SIMULATION_ERROR: There was an error while running the simulation. Please try again or contact BRAIN support if this problem persists."
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -703,6 +724,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -741,6 +763,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -763,6 +786,7 @@
     "SIMULATION_ERROR: There was an error while running the simulation. Please try again or contact BRAIN support if this problem persists."
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -794,6 +818,7 @@
    "passed": true,
    "rejection_reasons": [],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -825,6 +850,7 @@
    "passed": true,
    "rejection_reasons": [],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -848,6 +874,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -882,6 +909,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -905,6 +933,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -939,6 +968,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -973,6 +1003,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1007,6 +1038,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1041,6 +1073,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1075,6 +1108,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1109,6 +1143,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1132,6 +1167,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1177,6 +1213,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "4",
     "delay": "1",
@@ -1219,6 +1256,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "4",
     "delay": "1",
@@ -1259,6 +1297,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-519c3af9-be89-4b79-beb7-4bcea9b91730",
+   "self_correlation": null,
    "settings": {
     "decay": "4",
     "delay": "1",
@@ -1290,6 +1329,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1324,6 +1364,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1358,6 +1399,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1392,6 +1434,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1426,6 +1469,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1449,6 +1493,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1490,6 +1535,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-960ad52b-0db0-4c59-86c7-00f9c20177cb",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1526,6 +1572,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-960ad52b-0db0-4c59-86c7-00f9c20177cb",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1564,6 +1611,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-960ad52b-0db0-4c59-86c7-00f9c20177cb",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1602,6 +1650,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-960ad52b-0db0-4c59-86c7-00f9c20177cb",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1633,6 +1682,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-960ad52b-0db0-4c59-86c7-00f9c20177cb",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1671,6 +1721,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1707,6 +1758,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1743,6 +1795,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1781,6 +1834,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1817,6 +1871,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1853,6 +1908,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1884,6 +1940,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1918,6 +1975,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1952,6 +2010,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -1986,6 +2045,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2020,6 +2080,7 @@
    "passed": true,
    "rejection_reasons": [],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2054,6 +2115,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2088,6 +2150,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2122,6 +2185,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2156,6 +2220,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2190,6 +2255,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2224,6 +2290,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2258,6 +2325,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2292,6 +2360,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2326,6 +2395,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2360,6 +2430,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2394,6 +2465,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "4",
     "delay": "1",
@@ -2425,6 +2497,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-f3191600-e9d6-4d7c-8c4b-3e2331a2245c",
+   "self_correlation": null,
    "settings": {
     "decay": "4",
     "delay": "1",
@@ -2461,6 +2534,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2497,6 +2571,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2533,6 +2608,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2571,6 +2647,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2607,6 +2684,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2645,6 +2723,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2683,6 +2762,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2721,6 +2801,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2757,6 +2838,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2793,6 +2875,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2829,6 +2912,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2867,6 +2951,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2905,6 +2990,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2945,6 +3031,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -2987,6 +3074,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3027,6 +3115,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3067,6 +3156,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3098,6 +3188,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3129,6 +3220,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3160,6 +3252,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-35597761-23e1-471d-b33b-3975adddf048",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3198,6 +3291,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3236,6 +3330,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3274,6 +3369,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3312,6 +3408,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3352,6 +3449,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3392,6 +3490,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3430,6 +3529,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3470,6 +3570,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3510,6 +3611,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3550,6 +3652,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3590,6 +3693,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3621,6 +3725,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3652,6 +3757,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3683,6 +3789,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3714,6 +3821,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-690683f3-2559-403a-9cbd-b7a04d7f38e6",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3754,6 +3862,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3794,6 +3903,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3832,6 +3942,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3868,6 +3979,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3904,6 +4016,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3940,6 +4053,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -3976,6 +4090,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4012,6 +4127,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4048,6 +4164,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4084,6 +4201,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4122,6 +4240,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4162,6 +4281,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4202,6 +4322,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4238,6 +4359,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4276,6 +4398,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4312,6 +4435,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4350,6 +4474,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4388,6 +4513,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4424,6 +4550,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4462,6 +4589,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4498,6 +4626,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4536,6 +4665,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4574,6 +4704,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4610,6 +4741,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4648,6 +4780,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4684,6 +4817,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4720,6 +4854,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4751,6 +4886,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4785,6 +4921,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4819,6 +4956,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4853,6 +4991,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4892,6 +5031,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4930,6 +5070,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -4966,6 +5107,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5004,6 +5146,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5040,6 +5183,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5076,6 +5220,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5112,6 +5257,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5148,6 +5294,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5184,6 +5331,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5220,6 +5368,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5256,6 +5405,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5294,6 +5444,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5330,6 +5481,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5366,6 +5518,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5404,6 +5557,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5440,6 +5594,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5476,6 +5631,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5510,6 +5666,7 @@
     "WQ_CHECK_FAILED:LOW_FITNESS"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5546,6 +5703,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5584,6 +5742,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-a7e0ba86-d0d7-4254-b962-355d883f1eb7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5615,6 +5774,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5649,6 +5809,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5683,6 +5844,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5724,6 +5886,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5764,6 +5927,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5804,6 +5968,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5844,6 +6009,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5884,6 +6050,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5922,6 +6089,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -5962,6 +6130,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6000,6 +6169,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6040,6 +6210,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6080,6 +6251,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6118,6 +6290,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6156,6 +6329,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6196,6 +6370,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6218,6 +6393,7 @@
     "BROWSER_TIMEOUT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6256,6 +6432,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6296,6 +6473,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6334,6 +6512,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6372,6 +6551,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6403,6 +6583,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-efd63a19-a64b-46df-994f-a53bbf7e15ac",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6439,6 +6620,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6481,6 +6663,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6519,6 +6702,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6557,6 +6741,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6593,6 +6778,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6629,6 +6815,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6667,6 +6854,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6705,6 +6893,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6741,6 +6930,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6779,6 +6969,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6815,6 +7006,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6853,6 +7045,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6889,6 +7082,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6927,6 +7121,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -6965,6 +7160,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7003,6 +7199,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7043,6 +7240,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7081,6 +7279,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7119,6 +7318,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7157,6 +7357,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7193,6 +7394,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7229,6 +7431,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7265,6 +7468,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7301,6 +7505,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7337,6 +7542,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7373,6 +7579,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7409,6 +7616,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7445,6 +7653,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7481,6 +7690,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7517,6 +7727,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7553,6 +7764,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7584,6 +7796,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7618,6 +7831,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7659,6 +7873,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7693,6 +7908,7 @@
     "WQ_CHECK_FAILED:LOW_FITNESS"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7729,6 +7945,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7763,6 +7980,7 @@
     "WQ_CHECK_FAILED:LOW_FITNESS"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7797,6 +8015,7 @@
     "WQ_CHECK_FAILED:LOW_FITNESS"
    ],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7828,6 +8047,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7862,6 +8082,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7896,6 +8117,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7930,6 +8152,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7961,6 +8184,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -7992,6 +8216,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-11d4964a-1675-4bb0-86c1-0a7388e299e9",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8012,6 +8237,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8035,6 +8261,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8076,6 +8303,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8114,6 +8342,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8152,6 +8381,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8190,6 +8420,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8226,6 +8457,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8264,6 +8496,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8302,6 +8535,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8340,6 +8574,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8378,6 +8613,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8416,6 +8652,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8447,6 +8684,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8478,6 +8716,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8498,6 +8737,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8518,6 +8758,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-24ab79e2-7096-4d40-9ddb-c189db177879",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8558,6 +8799,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8596,6 +8838,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8634,6 +8877,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8674,6 +8918,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8712,6 +8957,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8750,6 +8996,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8788,6 +9035,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8826,6 +9074,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8864,6 +9113,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8902,6 +9152,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8940,6 +9191,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -8978,6 +9230,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9016,6 +9269,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9054,6 +9308,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9092,6 +9347,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9130,6 +9386,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9164,6 +9421,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9195,6 +9453,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9229,6 +9488,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9263,6 +9523,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9304,6 +9565,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9342,6 +9604,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9373,6 +9636,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9410,6 +9674,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9441,6 +9706,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9475,6 +9741,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9514,6 +9781,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9545,6 +9813,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9581,6 +9850,7 @@
     "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9615,6 +9885,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9649,6 +9920,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9683,6 +9955,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9717,6 +9990,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9758,6 +10032,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9792,6 +10067,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9823,6 +10099,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9857,6 +10134,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9891,6 +10169,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9925,6 +10204,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9964,6 +10244,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -9995,6 +10276,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10029,6 +10311,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10063,6 +10346,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10100,6 +10384,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10131,6 +10416,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10165,6 +10451,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10202,6 +10489,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10233,6 +10521,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": null,
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10272,6 +10561,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10308,6 +10598,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10330,6 +10621,7 @@
     "BROWSER_TIMEOUT"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10366,6 +10658,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10402,6 +10695,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10438,6 +10732,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10474,6 +10769,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10510,6 +10806,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10546,6 +10843,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10582,6 +10880,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10618,6 +10917,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10654,6 +10954,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10690,6 +10991,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10726,6 +11028,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10762,6 +11065,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10798,6 +11102,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10829,6 +11134,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10860,6 +11166,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10891,6 +11198,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10922,6 +11230,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10942,6 +11251,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -10978,6 +11288,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11016,6 +11327,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11054,6 +11366,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11090,6 +11403,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11126,6 +11440,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11162,6 +11477,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11198,6 +11514,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11236,6 +11553,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11272,6 +11590,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11310,6 +11629,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11348,6 +11668,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11386,6 +11707,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11422,6 +11744,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11458,6 +11781,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11494,6 +11818,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11530,6 +11855,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11566,6 +11892,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11602,6 +11929,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11638,6 +11966,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11676,6 +12005,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11712,6 +12042,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11748,6 +12079,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11784,6 +12116,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11822,6 +12155,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11860,6 +12194,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11896,6 +12231,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11932,6 +12268,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -11970,6 +12307,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12006,6 +12344,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12042,6 +12381,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12078,6 +12418,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12114,6 +12455,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12150,6 +12492,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12186,6 +12529,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12222,6 +12566,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12258,6 +12603,7 @@
     "WQ_CHECK_FAILED:LOW_SHARPE"
    ],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12289,6 +12635,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12320,6 +12667,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12351,6 +12699,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12371,6 +12720,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12391,6 +12741,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12422,6 +12773,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-738d45f4-050d-468d-8ebf-54e687966ba7",
+   "self_correlation": null,
    "settings": {
     "decay": "2",
     "delay": "1",
@@ -12453,6 +12805,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-738d45f4-050d-468d-8ebf-54e687966ba7",
+   "self_correlation": null,
    "settings": {
     "decay": "2",
     "delay": "1",
@@ -12484,6 +12837,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-738d45f4-050d-468d-8ebf-54e687966ba7",
+   "self_correlation": null,
    "settings": {
     "decay": "2",
     "delay": "1",
@@ -12504,6 +12858,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12542,6 +12897,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12580,6 +12936,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12618,6 +12975,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12628,26 +12986,6 @@
     "universe": "TOP3000"
    },
    "simulation_status": "SUCCEEDED"
-  },
-  {
-   "candidate_id": "candidatepk-refine-19b7a2e0",
-   "created_at": "2026-10-28T08:08:21.539150",
-   "expression": "rank(group_neutralize(add(rank(ts_decay_linear(winsorize(divide(subtract(cash_flow_from_operations,income),max(assets,1000))),22)),add(rank(subtract(0,ts_decay_linear(implied_volatility_mean_skew_30,10))),rank(divide(ts_mean(forward_price_90,22),max(forward_price_90,1))))),industry))",
-   "hypothesis_id": "hyp-3ff6cb83d91cea356f167542",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
-   "settings": {
-    "decay": "10",
-    "delay": "1",
-    "instrumentType": "EQUITY",
-    "neutralization": "SUBINDUSTRY",
-    "region": "USA",
-    "truncation": "0.08",
-    "universe": "TOP3000"
-   },
-   "simulation_status": "PENDING"
   },
   {
    "candidate_id": "candidatepk-refine-73f6f851",
@@ -12669,6 +13007,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12679,26 +13018,6 @@
     "universe": "TOP3000"
    },
    "simulation_status": "SUCCEEDED"
-  },
-  {
-   "candidate_id": "candidatepk-refine-5524d566",
-   "created_at": "2026-10-28T08:08:21.547925",
-   "expression": "scale(group_neutralize(subtract(0,add(rank(ts_mean(winsorize(divide(subtract(income,cash_flow_from_operations),max(assets,1000))),63)),add(rank(ts_decay_linear(implied_volatility_mean_skew_30,15)),rank(ts_decay_linear(forward_price_360,22))))),industry))",
-   "hypothesis_id": "hyp-3ff6cb83d91cea356f167542",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
-   "settings": {
-    "decay": "10",
-    "delay": "1",
-    "instrumentType": "EQUITY",
-    "neutralization": "SUBINDUSTRY",
-    "region": "USA",
-    "truncation": "0.08",
-    "universe": "TOP3000"
-   },
-   "simulation_status": "PENDING"
   },
   {
    "candidate_id": "candidate-pkt-db8fbd433939-1-47183c",
@@ -12727,6 +13046,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12765,6 +13085,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12803,6 +13124,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12841,6 +13163,7 @@
     "CONCENTRATED_WEIGHT"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12879,6 +13202,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12917,6 +13241,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12955,6 +13280,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -12993,6 +13319,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -13031,6 +13358,7 @@
     "LOW_SUB_UNIVERSE_SHARPE"
    ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -13059,9 +13387,17 @@
     "shortCount": 897.0,
     "turnover": 0.1274
    },
-   "passed": null,
-   "rejection_reasons": [],
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -13090,9 +13426,17 @@
     "shortCount": 907.0,
     "turnover": 0.1148
    },
-   "passed": null,
-   "rejection_reasons": [],
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -13103,26 +13447,6 @@
     "universe": "TOP3000"
    },
    "simulation_status": "SUCCEEDED"
-  },
-  {
-   "candidate_id": "candidatepk-refine-538778a8",
-   "created_at": "2026-10-28T08:42:03.256510",
-   "expression": "group_neutralize(multiply(ts_decay_linear(subtract(winsorize(divide(vec_avg(fnd6_newqeventv110_drcq),max(abs(revenue),10))),ts_mean(winsorize(divide(vec_avg(fnd6_newqeventv110_drcq),max(abs(revenue),10))),252)),20),subtract(1,multiply(0.5,add(rank(abs(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_sales_mean,40))),rank(divide(adv20,max(cap,100))))))),subindustry)",
-   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
-   "settings": {
-    "decay": "10",
-    "delay": "1",
-    "instrumentType": "EQUITY",
-    "neutralization": "SUBINDUSTRY",
-    "region": "USA",
-    "truncation": "0.08",
-    "universe": "TOP3000"
-   },
-   "simulation_status": "PENDING"
   },
   {
    "candidate_id": "candidatepk-refine-40db0173",
@@ -13141,9 +13465,235 @@
     "shortCount": 1098.0,
     "turnover": 0.1155
    },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-538778a8",
+   "created_at": "2026-10-28T08:42:03.256510",
+   "expression": "group_neutralize(multiply(ts_decay_linear(subtract(winsorize(divide(vec_avg(fnd6_newqeventv110_drcq),max(abs(revenue),10))),ts_mean(winsorize(divide(vec_avg(fnd6_newqeventv110_drcq),max(abs(revenue),10))),252)),20),subtract(1,multiply(0.5,add(rank(abs(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_sales_mean,40))),rank(divide(adv20,max(cap,100))))))),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1765,
+    "fitness": 0.31,
+    "longCount": 1136.0,
+    "margin": 0.000815,
+    "pnl": 2352891.0,
+    "returns": 0.0476,
+    "sharpe": 0.5,
+    "shortCount": 929.0,
+    "turnover": 0.1167
+   },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-19b7a2e0",
+   "created_at": "2026-10-28T08:08:21.539150",
+   "expression": "rank(group_neutralize(add(rank(ts_decay_linear(winsorize(divide(subtract(cash_flow_from_operations,income),max(assets,1000))),22)),add(rank(subtract(0,ts_decay_linear(implied_volatility_mean_skew_30,10))),rank(divide(ts_mean(forward_price_90,22),max(forward_price_90,1))))),industry))",
+   "hypothesis_id": "hyp-3ff6cb83d91cea356f167542",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "UNKNOWN_EXTERNAL_RESULT"
+  },
+  {
+   "candidate_id": "candidatepk-refine-5524d566",
+   "created_at": "2026-10-28T08:08:21.547925",
+   "expression": "scale(group_neutralize(subtract(0,add(rank(ts_mean(winsorize(divide(subtract(income,cash_flow_from_operations),max(assets,1000))),63)),add(rank(ts_decay_linear(implied_volatility_mean_skew_30,15)),rank(ts_decay_linear(forward_price_360,22))))),industry))",
+   "hypothesis_id": "hyp-3ff6cb83d91cea356f167542",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "UNKNOWN_EXTERNAL_RESULT"
+  },
+  {
+   "candidate_id": "candidatepk-refine-af1cb8c9",
+   "created_at": "2026-10-28T08:48:31.122958",
+   "expression": "group_neutralize(subtract(signed_power(ts_decay_linear(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),252)),20),0.5),signed_power(divide(anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_std,max(close,1)),0.5)),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1476,
+    "fitness": 0.24,
+    "longCount": 666.0,
+    "margin": 0.000628,
+    "pnl": 1879132.0,
+    "returns": 0.038,
+    "sharpe": 0.43,
+    "shortCount": 556.0,
+    "turnover": 0.1209
+   },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE",
+    "CONCENTRATED_WEIGHT"
+   ],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-11b8597d",
+   "created_at": "2026-10-28T08:52:15.934753",
+   "expression": "group_neutralize(multiply(ts_decay_linear(subtract(group_rank(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),252)),subindustry),0.5),20),subtract(1,multiply(0.5,add(rank(abs(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_sales_mean,40))),rank(divide(adv20,max(cap,100))))))),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.0857,
+    "fitness": 0.1,
+    "longCount": 1082.0,
+    "margin": 0.000226,
+    "pnl": 619748.0,
+    "returns": 0.0125,
+    "sharpe": 0.33,
+    "shortCount": 1013.0,
+    "turnover": 0.1109
+   },
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-78ca2541",
+   "created_at": "2026-10-28T08:52:15.940582",
+   "expression": "group_neutralize(multiply(ts_decay_linear(subtract(rank(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),252))),0.5),20),multiply(subtract(1,rank(abs(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_sales_mean,40)))),subtract(1,rank(divide(adv20,max(cap,100)))))),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1194,
+    "fitness": 0.02,
+    "longCount": 1090.0,
+    "margin": 5.9e-05,
+    "pnl": 179470.0,
+    "returns": 0.0036,
+    "sharpe": 0.09,
+    "shortCount": 1099.0,
+    "turnover": 0.122
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-4f68b2e5",
+   "created_at": "2026-10-28T08:52:15.946012",
+   "expression": "group_neutralize(multiply(ts_decay_linear(subtract(group_rank(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),126)),subindustry),0.5),25),subtract(1,group_rank(add(rank(abs(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_sales_mean,40))),rank(divide(adv20,max(cap,100)))),subindustry))),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.0928,
+    "fitness": 0.17,
+    "longCount": 1091.0,
+    "margin": 0.000273,
+    "pnl": 817011.0,
+    "returns": 0.0165,
+    "sharpe": 0.47,
+    "shortCount": 1004.0,
+    "turnover": 0.1211
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {
     "decay": "10",
     "delay": "1",
@@ -13164,6 +13714,7 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-13e2061e-c48d-4158-9f5e-9cdb402cb116",
+   "self_correlation": null,
    "settings": {},
    "simulation_status": null
   },
@@ -13176,11 +13727,51 @@
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-a0a00b8e-2655-49e6-955d-865b22e83da3",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-b79caaf6",
+   "created_at": "2026-10-28T08:48:31.108393",
+   "expression": "group_neutralize(add(signed_power(ts_decay_linear(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),252)),20),0.5),signed_power(divide(anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_median,max(close,1)),0.5)),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-a5311973",
+   "created_at": "2026-10-28T08:48:31.113027",
+   "expression": "group_neutralize(add(signed_power(ts_decay_linear(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),252)),20),0.5),signed_power(divide(bookvalue_ps,max(close,1)),0.5)),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-72b4d6f5",
+   "created_at": "2026-10-28T08:48:31.117752",
+   "expression": "group_neutralize(add(signed_power(ts_decay_linear(subtract(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),ts_mean(divide(vec_avg(fnd6_newqeventv110_drcq),max(revenue,10)),252)),20),0.5),divide(assets_curr,max(assets,10))),subindustry)",
+   "hypothesis_id": "hyp-ec9a427f7f647320cf3cd1ba",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-7f05befb-cd40-446d-8005-cda463686852",
+   "self_correlation": null,
    "settings": {},
    "simulation_status": null
   }
  ],
- "generated_at": "2026-10-28T08:45:42.526182+00:00",
+ "generated_at": "2026-10-28T08:55:47.654807+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -13347,10 +13938,10 @@
   }
  ],
  "totals": {
-  "candidates": 370,
-  "evaluated": 268,
+  "candidates": 377,
+  "evaluated": 273,
   "harvested": 2,
   "passed": 3,
-  "simulated": 374
+  "simulated": 378
  }
 }
