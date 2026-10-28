@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -23,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 _MODEL_CACHE: dict[str, SentenceTransformer] = {}
 _CLIENT_CACHE: dict[str, QdrantClient] = {}
+# Parallel research lanes ask for the same local storage at once; only one may open it.
+_CLIENT_LOCK = threading.Lock()
 
 
 def _close_all_vector_clients() -> None:
@@ -55,9 +58,14 @@ def get_vector_store_client(
     if path is None:
         path = os.environ.get("VECTOR_STORE_PATH", "data/qdrant_datafield_catalog")
     path_str = str(path)
-    if path_str in _CLIENT_CACHE:
+    with _CLIENT_LOCK:
+        if path_str not in _CLIENT_CACHE:
+            _CLIENT_CACHE[path_str] = _open_vector_store_client(path_str)
         return _CLIENT_CACHE[path_str]
 
+
+def _open_vector_store_client(path_str: str) -> QdrantClient:
+    """Open the local Qdrant storage, falling back to a snapshot when it is locked."""
     if path_str == ":memory:":
         client = QdrantClient(location=":memory:")
     else:
@@ -108,7 +116,6 @@ def get_vector_store_client(
                     logger.debug(
                         "In-memory catalog indexing on fallback skipped: %s", idx_exc
                     )
-    _CLIENT_CACHE[path_str] = client
     return client
 
 
