@@ -10558,6 +10558,104 @@
     "shortCount": 71.0,
     "turnover": 0.0534
    },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE"
+   ],
+   "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-781fb070",
+   "created_at": "2026-10-28T05:06:49.950729",
+   "expression": "group_neutralize(subtract(group_rank(ts_decay_linear(ts_delta(subtract(divide(anl4_afv4_cfps_median,add(abs(bookvalue_ps),0.001)),divide(capex,add(abs(assets),0.001))),20),5),subindustry),rank(multiply(group_rank(divide(assets_curr,add(abs(assets),0.001)),subindustry),group_rank(winsorize(divide(adv20,add(abs(cap),0.001))),subindustry)))),subindustry)",
+   "hypothesis_id": "hyp-bf7c209403dbbb0f90b9ccec",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.4439,
+    "fitness": -0.67,
+    "longCount": 65.0,
+    "margin": -0.00127,
+    "pnl": -3689862.0,
+    "returns": -0.0746,
+    "sharpe": -0.87,
+    "shortCount": 63.0,
+    "turnover": 0.1175
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-f6f3d057",
+   "created_at": "2026-10-28T05:06:49.955648",
+   "expression": "group_neutralize(subtract(group_rank(ts_zscore(subtract(divide(anl4_afv4_cfps_median,add(abs(bookvalue_ps),0.001)),divide(capex,add(abs(assets),0.001))),60),subindustry),rank(multiply(group_rank(divide(assets_curr,add(abs(assets),0.001)),subindustry),signed_power(group_rank(divide(adv20,add(abs(cap),0.001)),subindustry),0.5)))),subindustry)",
+   "hypothesis_id": "hyp-bf7c209403dbbb0f90b9ccec",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.2429,
+    "fitness": -0.1,
+    "longCount": 48.0,
+    "margin": -0.000346,
+    "pnl": -982807.0,
+    "returns": -0.0199,
+    "sharpe": -0.24,
+    "shortCount": 47.0,
+    "turnover": 0.1148
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-400b4cd1",
+   "created_at": "2026-10-28T05:06:49.958833",
+   "expression": "group_neutralize(subtract(group_rank(ts_decay_linear(ts_delta(divide(anl4_afv4_cfps_median,add(abs(bookvalue_ps),0.001)),20),10),subindustry),rank(multiply(group_rank(divide(assets_curr,add(abs(assets),0.001)),subindustry),group_rank(winsorize(divide(adv20,add(abs(cap),0.001))),subindustry)))),subindustry)",
+   "hypothesis_id": "hyp-bf7c209403dbbb0f90b9ccec",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.2682,
+    "fitness": -0.01,
+    "longCount": 66.0,
+    "margin": -6.3e-05,
+    "pnl": -163107.0,
+    "returns": -0.0033,
+    "sharpe": -0.04,
+    "shortCount": 64.0,
+    "turnover": 0.1052
+   },
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-635e2b61-d141-4ba2-89f2-178b6383867e",
@@ -10573,7 +10671,7 @@
    "simulation_status": "SUCCEEDED"
   }
  ],
- "generated_at": "2026-10-28T05:04:00.295833+00:00",
+ "generated_at": "2026-10-28T05:14:05.312366+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -10740,10 +10838,10 @@
   }
  ],
  "totals": {
-  "candidates": 293,
-  "evaluated": 212,
+  "candidates": 296,
+  "evaluated": 213,
   "harvested": 2,
   "passed": 3,
-  "simulated": 299
+  "simulated": 302
  }
 }
