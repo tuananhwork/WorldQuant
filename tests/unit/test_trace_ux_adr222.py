@@ -258,3 +258,84 @@ def test_cartographer_registers_only_traced_tools() -> None:
     assert agent.tool_instances
     assert all(isinstance(t, TracedTool) for t in agent.tool_instances.values())
     assert all(name == t.name for name, t in agent.tool_instances.items())
+
+
+def test_run_loop_publishes_cycle_kpis_and_a_run_summary(tmp_path: Any) -> None:
+    from brain_research.application.service import AutonomousRunService
+    from brain_research.config import Settings
+    from brain_research.domain.models_core import RunStatus
+    from brain_research.domain.run_state import GraphStateModel
+
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'kpi.db'}",
+            emergency_stop_path=tmp_path / "emergency_stop",
+            pause_path=tmp_path / "research_pause",
+            research_loop_enabled=True,
+            research_max_iterations=2,
+        )
+    )
+    cycles = iter(
+        [
+            [_experiment("a", 1.1, False, ["THRESHOLD_FAILED:sharpe"])],
+            [_experiment("b", 1.8, True)],
+        ]
+    )
+
+    def run_once_impl(**kwargs: Any) -> GraphStateModel:
+        return GraphStateModel(
+            run_id=kwargs["run_id"],
+            iteration_id=kwargs["iteration_id"],
+            status=RunStatus.RUNNING,
+            current_node="persist_memory",
+            experiments=next(cycles),
+        )
+
+    iteration_obs: list[MagicMock] = []
+
+    def fake_trace_iteration(*_args: Any, **_kwargs: Any) -> Any:
+        obs = MagicMock()
+        obs.trace_id = f"trace-cycle-{len(iteration_obs) + 1}"
+        iteration_obs.append(obs)
+        cm = MagicMock()
+        cm.__enter__.return_value = obs
+        cm.__exit__.return_value = None
+        return cm
+
+    client = MagicMock()
+    summary_obs = MagicMock()
+    client.start_as_current_observation.return_value.__enter__.return_value = (
+        summary_obs
+    )
+    with (
+        patch.object(service, "_run_once_impl", side_effect=run_once_impl),
+        patch.object(
+            LangfuseTracer, "trace_iteration", side_effect=fake_trace_iteration
+        ),
+        patch.object(LangfuseTracer, "get_client", return_value=client),
+        patch.object(LangfuseTracer, "record_score") as record_score,
+        patch("langfuse.propagate_attributes"),
+    ):
+        service.run_loop(run_id="run-kpi", max_iterations=2)
+
+    first = iteration_obs[0].update.call_args.kwargs
+    assert (
+        first["output"]["summary"] == "RUNNING | 1 exp | 0 IS passes | best sharpe 1.10"
+    )
+    assert first["status_message"] == first["output"]["summary"]
+    assert first["output"]["kpis"]["top_rejection_reasons"] == {
+        "THRESHOLD_FAILED:sharpe": 1
+    }
+    cycle_scores = {
+        (c.kwargs["trace_id"], c.kwargs["name"]): c.kwargs["value"]
+        for c in record_score.call_args_list
+    }
+    assert cycle_scores[("trace-cycle-1", "cycle.is_passes")] == 0.0
+    assert cycle_scores[("trace-cycle-2", "cycle.is_passes")] == 1.0
+    assert cycle_scores[("trace-cycle-2", "cycle.best_sharpe")] == 1.8
+
+    summary = summary_obs.update.call_args.kwargs
+    assert summary["output"]["kpis"]["experiments"] == 2
+    assert summary["output"]["kpis"]["is_passes"] == 1
+    assert summary["output"]["kpis"]["best_candidate_id"] == "b"
+    assert summary["status_message"] == summary["output"]["summary"]

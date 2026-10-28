@@ -137,8 +137,18 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
                 )
                 if run_obs is not None and hasattr(run_obs, "update"):
                     try:
+                        kpis = experiment_kpis(
+                            new_experiments(result.experiments, prior_experiments)
+                        )
+                        headline = kpi_headline(result.status.value, kpis)
                         run_obs.update(
+                            status_message=headline,
                             output={
+                                "summary": headline,
+                                "kpis": {
+                                    **kpis,
+                                    "simulations": result.simulation_count,
+                                },
                                 "run_id": run_identifier,
                                 "iteration_id": iteration_id,
                                 "status": result.status.value,
@@ -148,7 +158,7 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
                                     if result.terminal_summary is not None
                                     else None
                                 ),
-                            }
+                            },
                         )
                     except Exception:
                         logger.debug(
