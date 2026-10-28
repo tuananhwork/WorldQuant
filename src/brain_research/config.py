@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     research_parallel_lanes: int = Field(default=2, ge=1, le=8)
     # Experiments per graph cycle before the loop re-routes the simulation profile; 0 = no cap.
     research_cycle_max_experiments: int = Field(default=40, ge=0, le=100_000)
+    # Experiments one hypothesis may consume before a new one is drawn; 0 = no cap. Refinement
+    # chains show a negative median step gain, so breadth beats depth past this point.
+    research_hypothesis_max_experiments: int = Field(default=8, ge=0, le=100_000)
     # Checkpoints kept per earlier run thread when the research loop starts; 0 = keep all.
     research_checkpoint_keep_last_n: int = Field(default=5, ge=0, le=10_000)
     research_max_candidates: int = Field(default=4, ge=1, le=10)

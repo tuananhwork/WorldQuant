@@ -79,6 +79,7 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
         for phase in (
             self._guard_budget,
             self._route_by_policy,
+            self._hypothesis_budget_breaker,
             self._motif_circuit_breaker,
             self._run_injected_planner,
         ):

@@ -69,6 +69,45 @@ class _ResearchDecisionStageDispositionHandlers(_ResearchDecisionStageRollbackAn
             return self.output
         return None
 
+    def _hypothesis_budget_breaker(self) -> GraphState | None:
+        """Draw a new hypothesis once the current one spent its experiment budget. [POLICY:HYPOTHESIS_BREADTH]"""
+        cap = self.current.policy.limits.max_hypothesis_experiments
+        hypothesis = self.current.current_hypothesis
+        if not cap or hypothesis is None:
+            return None
+        if self.current.evaluation is not None and self.current.evaluation.passed:
+            return None
+        spent = sum(
+            1
+            for experiment in self.current.experiments
+            if experiment.hypothesis_id == hypothesis.hypothesis_id
+        )
+        if spent < cap:
+            return None
+        reason = "HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED"
+        logger.info(
+            "[HypothesisBudget] %s used %d/%d experiments without passing; drawing a new hypothesis.",
+            hypothesis.hypothesis_id,
+            spent,
+            cap,
+        )
+        self.output = _with_event(
+            self.current,
+            "research_decision",
+            "DECISION_MADE",
+            decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+            reason=reason,
+            candidate_id=self.current.candidate_id,
+        )
+        self.output.update(
+            {
+                "research_decision": ExperimentDecision.NEW_HYPOTHESIS.value,
+                "research_decision_reason": reason,
+                "status": _resolve_status_for_running(self.current),
+            }
+        )
+        return self.output
+
     def _motif_circuit_breaker(self) -> GraphState | None:
         """Pivot to a new hypothesis when a motif keeps failing evaluation. [ADR-196: Motif Stagnation Circuit Breaker]"""
         self.cand_expr = (

@@ -54,6 +54,7 @@ from brain_research.graph.nodes.evaluation_nodes_support import (
     _metric_quality_issue,
     build_evaluation_reflection_feedback,
     compute_candidate_composite_score,
+    sibling_support_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -613,6 +614,7 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
                     self.best_dec,
                     self.best_sim.alpha_id,
                     self_correlation_limit(self.current.evaluation_policy),
+                    sibling_support_for(self.current, self.best_cand.candidate_id),
                 ),
             },
         )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from brain_research.application.alpha_pass_report import sibling_support
 from brain_research.domain.models_core import ExternalOperationStatus
 from brain_research.domain.models_execution import SimulationResult
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
@@ -291,4 +292,17 @@ def _build_evaluation_failure_context(
         },
         active_policy_thresholds=pol_thresholds,
         quality_flags=quality_flags,
+    )
+
+
+def sibling_support_for(current: GraphStateModel, candidate_id: str) -> int | None:
+    """Same-hypothesis siblings backing ``candidate_id`` at the policy's Sharpe floor."""
+    hypothesis = current.current_hypothesis
+    if hypothesis is None:
+        return None
+    return sibling_support(
+        current.experiments,
+        hypothesis.hypothesis_id,
+        candidate_id,
+        current.evaluation_policy.min_sharpe,
     )

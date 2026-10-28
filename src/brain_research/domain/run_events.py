@@ -47,6 +47,7 @@ _PROGRESS_KEYS = (
     "self_correlation",
     "self_correlation_limit",
     "self_correlation_status",
+    "sibling_support",
 )
 _PROGRESS_VALUE_LIMIT = 120
 _PROGRESS_LINE_LIMIT = 400

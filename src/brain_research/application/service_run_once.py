@@ -218,6 +218,9 @@ class _RunOnceExecution:
                 max_cycle_experiments=(
                     self.owner.settings.research_cycle_max_experiments or None
                 ),
+                max_hypothesis_experiments=(
+                    self.owner.settings.research_hypothesis_max_experiments or None
+                ),
                 max_duration_seconds=self.owner.settings.research_max_duration_seconds,
                 max_llm_cost=self.owner.settings.research_max_cost,
                 max_llm_tokens=self.owner.settings.research_max_tokens,

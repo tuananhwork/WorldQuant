@@ -88,9 +88,13 @@ def _hard_block_reason(result: GraphStateModel) -> str | None:
 class _RunLoopExecution:
     """Method-object form of `AutonomousRunService.run_loop`: locals become attributes, phases become methods."""
 
-    def __init__(self, owner: "AutonomousRunService", *, lane: int = 0) -> None:
+    def __init__(
+        self, owner: "AutonomousRunService", *, lane: int | None = None
+    ) -> None:
         self.owner = owner
-        self.lane = lane
+        # `lane is None` is the top-level entry; an int marks a worker of a parallel dispatch.
+        self.is_lane_worker = lane is not None
+        self.lane = lane or 0
         self.index = 0
         self.consecutive_soft_blocks = 0
         self.consecutive_infra_failures = 0
@@ -340,9 +344,9 @@ class _RunLoopExecution:
         self.topic = topic
         if not self.owner.settings.research_loop_enabled:
             raise RuntimeError("research loop is disabled by policy")
-        if self.lane == 0 and self.owner.settings.research_parallel_lanes > 1:
+        if not self.is_lane_worker and self.owner.settings.research_parallel_lanes > 1:
             return self._run_parallel_lanes()
-        if self.lane == 0:
+        if not self.is_lane_worker:
             self._prune_checkpoints()
         self.requested = (
             self.max_iterations or self.owner.settings.research_max_iterations

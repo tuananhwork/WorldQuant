@@ -146,6 +146,8 @@ class RunLimits(StrictModel):
     concurrency: int = Field(default=1, ge=1, le=100)
     # Experiments after which one graph cycle ends so the loop can re-route; None = no cap.
     max_cycle_experiments: int | None = Field(default=None, ge=1, le=100_000)
+    # Experiments one hypothesis may consume before research moves on; None = no cap.
+    max_hypothesis_experiments: int | None = Field(default=None, ge=1, le=100_000)
 
 
 class PolicySnapshot(StrictModel):
