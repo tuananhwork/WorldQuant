@@ -30,6 +30,17 @@ def test_profile_with_clean_simulations_beats_profiles_that_never_cleared_checks
         assert chosen["universe"] == "TOP3000"
 
 
+def test_crowding_does_not_override_observed_feasibility() -> None:
+    submitted = [{"settings": {"universe": "TOP3000"}} for _ in range(50)]
+    outcomes = {"TOP3000|10": (100, 20), "TOP1000|10": (100, 0), "TOP200|10": (60, 0)}
+
+    chosen = select_optimal_universe(
+        MATRIX, submitted, "least_crowded", step_index=0, outcomes=outcomes
+    )
+
+    assert chosen["universe"] == "TOP3000"
+
+
 def test_untried_profile_is_explored_before_exploiting() -> None:
     outcomes = {"TOP3000|10": (100, 20), "TOP1000|10": (100, 0)}
 

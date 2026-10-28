@@ -201,13 +201,11 @@ def select_optimal_universe(
             universe_counts.get(str(p.get("universe") or "").strip().upper(), 0)
             for p in matrix_profiles
         ]
-        min_count = min(profile_counts)
-        candidate_indices = [
-            i for i, cnt in enumerate(profile_counts) if cnt == min_count
-        ]
+        candidate_indices = list(range(len(matrix_profiles)))
         if outcomes:
-            # Laplace-smoothed share of simulations that cleared every WQ check:
-            # untried profiles score 0.5 and are explored first.
+            # Feasibility outranks crowding: Laplace-smoothed share of simulations
+            # that cleared every WQ check (untried profiles score 0.5, so they are
+            # explored first). Crowding only breaks ties between equal rates.
             def clean_rate(i: int) -> float:
                 total, clean = outcomes.get(
                     profile_key(
@@ -222,6 +220,10 @@ def select_optimal_universe(
             candidate_indices = [
                 i for i in candidate_indices if clean_rate(i) >= best - 1e-9
             ]
+        min_count = min(profile_counts[i] for i in candidate_indices)
+        candidate_indices = [
+            i for i in candidate_indices if profile_counts[i] == min_count
+        ]
         chosen_idx = candidate_indices[(step_index or 0) % len(candidate_indices)]
         return dict(matrix_profiles[chosen_idx])
 
