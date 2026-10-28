@@ -228,7 +228,10 @@ def test_log_scan_counts_operational_signals(tmp_path: Path) -> None:
         "12:00:00 [run-abc123] browser_simulate EXTERNAL_RESULT_RECONCILED +5s status=SUCCEEDED\n"
         "WorldQuant Brain concurrent simulation slot limit reached (CONCURRENT_SIMULATION_LIMIT_EXCEEDED)\n"
         "Rate limited (429) on POST /simulations; sleeping 15.0s\n"
-        "12:01:00 [run-abc123] evaluate EVALUATION_COMPLETED +0s passed=True sibling_support=0\n",
+        "12:01:00 [run-abc123] evaluate EVALUATION_COMPLETED +0s passed=True sibling_support=0\n"
+        "12:01:01 LLM request for AlphaRefinementResponse completed in 80s (attempt 1, 9 in / 9 out tokens)\n"
+        "12:01:02 LLM request for AlphaRefinementResponse completed in 120s (attempt 1, 9 in / 9 out tokens)\n"
+        "LLM request for AlphaRefinementResponse failed (RemoteProtocolError: x) after 300s; retry 1/5\n",
         encoding="utf-8",
     )
 
@@ -240,6 +243,8 @@ def test_log_scan_counts_operational_signals(tmp_path: Path) -> None:
     assert scan["signals"]["simulation_succeeded"] == 1
     assert scan["last_event"] == "12:01:00"
     assert len(scan["last_lines"]) == 1
+    assert scan["llm_latency"]["AlphaRefinementResponse"]["median"] == 100
+    assert scan["llm_failures"] == {"AlphaRefinementResponse:RemoteProtocolError": 1}
 
 
 def test_cli_returns_error_code_for_missing_candidate(

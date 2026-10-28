@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 from brain_research.application.tracing import compute_model_cost
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
+from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
 from brain_research.llm_contracts.base import StepResult
 
 logger = logging.getLogger(__name__)
@@ -358,6 +359,15 @@ class _JsonCompletion(Generic[ModelT]):
     def _record_success(self, result: ModelT) -> None:
         """Log the parsed output and attach usage and cost to the trace generation."""
         usage = self.client._last_usage
+        # One line per completed call so per-task latency can be measured from the run log.
+        logging.getLogger(PROGRESS_LOGGER_NAME).info(
+            "LLM request for %s completed in %.0fs (attempt %d, %d in / %d out tokens)",
+            self.response_model.__name__,
+            time.monotonic() - self.request_started,
+            self.attempt + 1,
+            int(usage.get("prompt_tokens", 0)),
+            int(usage.get("completion_tokens", 0)),
+        )
         if self.run_log is not None:
             self.run_log.write(
                 "llm_output_parsed",

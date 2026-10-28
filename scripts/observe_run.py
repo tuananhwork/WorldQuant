@@ -42,6 +42,8 @@ LOG_SIGNALS: dict[str, str] = {
     "db_locked": r"database is locked",
 }
 _PROGRESS_LINE = re.compile(r"^\d{2}:\d{2}:\d{2} \[")
+_LLM_DONE = re.compile(r"LLM request for (\w+) completed in (\d+)s")
+_LLM_FAILED = re.compile(r"LLM request for (\w+) failed \((\w+)")
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -399,11 +401,19 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
     last: list[str] = []
     first_ts: str | None = None
     last_ts: str | None = None
+    durations: dict[str, list[int]] = {}
+    failures: Counter[str] = Counter()
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
             for label, rx in patterns.items():
                 if rx.search(line):
                     counts[label] += 1
+            done = _LLM_DONE.search(line)
+            if done:
+                durations.setdefault(done.group(1), []).append(int(done.group(2)))
+            failed = _LLM_FAILED.search(line)
+            if failed:
+                failures[f"{failed.group(1)}:{failed.group(2)}"] += 1
             if _PROGRESS_LINE.match(line):
                 first_ts = first_ts or line[:8]
                 last_ts = line[:8]
@@ -415,7 +425,22 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
         "first_event": first_ts,
         "last_event": last_ts,
         "signals": {label: counts.get(label, 0) for label in LOG_SIGNALS},
+        "llm_latency": {
+            task: _latency(values) for task, values in sorted(durations.items())
+        },
+        "llm_failures": dict(failures.most_common()),
         "last_lines": last,
+    }
+
+
+def _latency(values: list[int]) -> dict[str, float]:
+    ordered = sorted(values)
+    p90 = ordered[min(len(ordered) - 1, int(round(0.9 * (len(ordered) - 1))))]
+    return {
+        "count": len(ordered),
+        "median": statistics.median(ordered),
+        "p90": p90,
+        "max": ordered[-1],
     }
 
 
@@ -513,6 +538,15 @@ def _print_hypothesis(h: dict[str, Any]) -> None:
 def _print_log(scan: dict[str, Any]) -> None:
     print(f"LOG {scan['path']} events {scan['first_event']} -> {scan['last_event']}")
     print("signals:", ", ".join(f"{k}={v}" for k, v in scan["signals"].items()))
+    for task, lat in scan["llm_latency"].items():
+        print(
+            f"  llm {task}: n={lat['count']} median={lat['median']}s p90={lat['p90']}s max={lat['max']}s"
+        )
+    if scan["llm_failures"]:
+        print(
+            "  llm failures:",
+            ", ".join(f"{k}={v}" for k, v in scan["llm_failures"].items()),
+        )
     for line in scan["last_lines"]:
         print(f"  {line}")
 
