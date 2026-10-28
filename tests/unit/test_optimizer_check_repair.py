@@ -169,7 +169,10 @@ def test_ladder_runs_when_bare_check_name_duplicates_the_wq_reason() -> None:
         passed=False,
         policy_version="t",
         scorecard={"sharpe": 1.3, "fitness": 1.1},
-        rejection_reasons=["WQ_CHECK_FAILED:CONCENTRATED_WEIGHT", "CONCENTRATED_WEIGHT"],
+        rejection_reasons=[
+            "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+            "CONCENTRATED_WEIGHT",
+        ],
     )
     browser = _FakeBrowser(passing_truncation="0.03")
 

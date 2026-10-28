@@ -532,6 +532,18 @@ class AlphaOptimizerEngine:
         names = {c.upper() for c in failed_checks}
         patches: list[dict[str, Any]] = []
         if "CONCENTRATED_WEIGHT" in names:
+            from brain_research.config import load_settings
+
+            cfg = load_settings()
+            # Observed on the live platform: narrow universes never pass this check,
+            # so widening to the optimizer universe is tried before truncation tweaks.
+            if str(base.get("universe", "")).upper() != cfg.optimized_universe.upper():
+                patches.append(
+                    {
+                        "universe": cfg.optimized_universe,
+                        "truncation": str(cfg.optimized_truncation),
+                    }
+                )
             patches += [
                 {"truncation": "0.03"},
                 {"truncation": "0.01"},

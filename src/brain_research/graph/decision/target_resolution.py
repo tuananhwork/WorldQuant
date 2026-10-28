@@ -286,11 +286,16 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
 
     def _route_viable_for_optimizer(self) -> GraphState | None:
         """Route a viable candidate to the optimizer with refined candidates preserved."""
+        from brain_research.config import load_settings as _load_routing_settings
+
         self.is_candidate_viable_for_opt = bool(
             self.current.candidate
             and self.current.evaluation
             and not self.has_candidate_optimized
             and not self.has_subuniverse_failure
+            # [GUARD:OPTIMIZER_ROUTE] Same viability policy the optimizer node applies;
+            # otherwise the candidate is routed there only to be skipped as NOT_VIABLE.
+            and optimizer_route(self.current, _load_routing_settings()) is not None
             and (
                 self.eval_sh >= 1.20
                 or self.eval_sh >= self.near_pass_threshold

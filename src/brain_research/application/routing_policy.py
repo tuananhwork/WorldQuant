@@ -136,6 +136,14 @@ def optimizer_route(current: GraphStateModel, settings: Any) -> OptimizerRoute |
 def only_wq_checks_failed(rejection_reasons: Iterable[str]) -> list[str]:
     """Names of failed WQ checks when they are the *only* rejection reasons."""
     reasons = [str(r) for r in rejection_reasons]
-    if not reasons or not all(r.startswith(WQ_CHECK_PREFIX) for r in reasons):
+    names = [
+        r[len(WQ_CHECK_PREFIX) :].split(" ")[0]
+        for r in reasons
+        if r.startswith(WQ_CHECK_PREFIX)
+    ]
+    # [GUARD:BARE_CHECK_ECHO] The evaluation also lists each failed check by its bare
+    # name next to the prefixed reason; that echo is not a separate failure cause.
+    echoes = {r for r in reasons if not r.startswith(WQ_CHECK_PREFIX)}
+    if not names or not echoes <= set(names):
         return []
-    return [r[len(WQ_CHECK_PREFIX) :].split(" ")[0] for r in reasons]
+    return names
