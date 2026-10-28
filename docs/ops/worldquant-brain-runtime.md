@@ -108,7 +108,8 @@ uv run python main.py prune-orphaned-experiments --dry-run | --confirm
 
 - Operation key được reserve trước mọi external action (idempotency).
 - `POST /simulations` + polling; metrics, checks và quality grade đọc lại từ `/alphas/{id}` là nguồn authoritative.
-- `SELF_CORRELATION` lấy từ `/alphas/{id}/check` (bất đồng bộ); thiếu giá trị thì báo `UNAVAILABLE`, không coi là pass.
+- `SELF_CORRELATION` lấy từ `/alphas/{id}/check` (bất đồng bộ). Khi check chưa có giá trị, hệ thống tính cục bộ: Pearson của daily PnL (`/recordsets/daily-pnl`) với các alpha OS lưu trong `known_os_daily_pnl`, trên 4 năm cuối của dữ liệu chung — khớp `/check` trong 0.0011 trên 3 alpha thật. Nguồn được ghi là `self_correlation_source=PLATFORM|LOCAL`; vượt ngưỡng (policy `max_self_correlation`, mặc định `EVALUATION_MAX_CORRELATION=0.70`) thì loại candidate. Không có cả hai thì báo `UNAVAILABLE`, không coi là pass.
+- Bảng `known_os_daily_pnl` được đồng bộ ở chu kỳ đầu của lane 0 (`sync-os-pnl`); alpha mới submit cần sync lại để phép tính cục bộ thấy chúng.
 - Slot simulation đầy (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`): retry 15s × 6; 429: backoff 15s × 5.
 - CAPTCHA/MFA/consent hoặc timeout sau submit dừng ở trạng thái an toàn, không retry tự động.
 
