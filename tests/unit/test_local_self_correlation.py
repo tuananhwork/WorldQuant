@@ -118,7 +118,7 @@ def test_pending_platform_check_falls_back_to_local_and_rejects_over_the_limit()
     assert reading.source == "LOCAL"
     assert decision.passed is False
     assert decision.scorecard["self_correlation"] == 0.715
-    assert decision.scorecard["self_correlation_source"] == "LOCAL"
+    assert decision.self_correlation_source == "LOCAL"
     assert decision.rejection_reasons[-1].startswith("WQ_CHECK_FAILED:SELF_CORRELATION")
 
 

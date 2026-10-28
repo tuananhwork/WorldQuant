@@ -380,4 +380,6 @@ class EvaluationDecision(StrictModel):
     motif_fingerprint: str | None = None
     motif_attempts: int | None = None
     motif_peak_metric: float | None = None
+    # PLATFORM | LOCAL: where scorecard["self_correlation"] came from.
+    self_correlation_source: str | None = None
     failure_context: FailureContext | None = None

@@ -62,6 +62,8 @@ def is_pass_payload(
     }
     if value is not None:
         payload["self_correlation"] = round(float(value), 4)
+        if decision.self_correlation_source:
+            payload["self_correlation_source"] = decision.self_correlation_source
     if siblings is not None:
         payload["sibling_support"] = siblings
     return payload

@@ -51,7 +51,12 @@ def read_self_correlation(
         except Exception as exc:
             logger.warning("Local self-correlation failed for %s: %s", alpha_id, exc)
             result = None
-        if result is not None:
+        if (
+            isinstance(result, tuple)
+            and len(result) == 2
+            and isinstance(result[0], (int, float))
+            and not isinstance(result[0], bool)
+        ):
             value, correlated_id = result
             return SelfCorrelationReading(
                 value=round(float(value), 4),
@@ -91,20 +96,22 @@ def apply_self_correlation(
     scorecard = {
         **(decision.scorecard or {}),
         "self_correlation": reading.value,
-        "self_correlation_source": reading.source,
     }
     if reading.passed is False:
         return decision.model_copy(
             update={
                 "passed": False,
                 "scorecard": scorecard,
+                "self_correlation_source": reading.source,
                 "rejection_reasons": [
                     *decision.rejection_reasons,
                     f"{_FAIL_REASON} (score={reading.value}, source={reading.source})",
                 ],
             }
         )
-    return decision.model_copy(update={"scorecard": scorecard})
+    return decision.model_copy(
+        update={"scorecard": scorecard, "self_correlation_source": reading.source}
+    )
 
 
 def gate_self_correlation(
