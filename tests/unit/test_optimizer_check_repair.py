@@ -159,3 +159,54 @@ def test_ladder_respects_max_simulations() -> None:
     assert [r.candidate_id for r in browser.requests] == ["cand-base-opt-fix1"]
     assert result.simulations_run == 1
     assert result.improved is False
+
+
+def test_ladder_runs_when_bare_check_name_duplicates_the_wq_reason() -> None:
+    """The live evaluation also lists the bare check name next to the WQ reason."""
+    sim, _ = _initial("CONCENTRATED_WEIGHT")
+    ev = EvaluationDecision(
+        candidate_id="cand-base",
+        passed=False,
+        policy_version="t",
+        scorecard={"sharpe": 1.3, "fitness": 1.1},
+        rejection_reasons=["WQ_CHECK_FAILED:CONCENTRATED_WEIGHT", "CONCENTRATED_WEIGHT"],
+    )
+    browser = _FakeBrowser(passing_truncation="0.03")
+
+    result = _run(browser, MagicMock(), (sim, ev))
+
+    assert result.improved is True
+    assert [r.settings["truncation"] for r in browser.requests][:1] == ["0.03"]
+
+
+def test_concentrated_weight_ladder_widens_a_narrow_universe_first() -> None:
+    sim, ev = _initial("CONCENTRATED_WEIGHT")
+    narrow = {"universe": "TOP200", "truncation": "0.08", "decay": "10"}
+    sim = sim.model_copy(update={"settings": narrow})
+
+    class _UniverseBrowser(_FakeBrowser):
+        def simulate(self, req: SimulationRequest) -> SimulationResult:
+            self.requests.append(req)
+            ok = req.settings.get("universe") == "TOP3000"
+            return _sim(
+                req.candidate_id,
+                dict(req.settings),
+                None if ok else "CONCENTRATED_WEIGHT",
+            )
+
+    browser = _UniverseBrowser(passing_truncation=None)
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=2, modeler=MagicMock()
+    )
+    result = engine.optimize(
+        candidate=_candidate(),
+        initial_evaluation=ev,
+        initial_simulation=sim,
+        browser=browser,
+        evaluation_policy=POLICY,
+        base_settings=dict(narrow),
+    )
+
+    assert result.improved is True
+    assert browser.requests[0].settings["universe"] == "TOP3000"
+    assert result.best_evaluation is not None and result.best_evaluation.passed
