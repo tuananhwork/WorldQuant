@@ -600,13 +600,9 @@ class _PersistMemoryStage:
             self.persisted_state.update(self.output)
             with LangfuseTracer.trace_span(
                 OBS_DB_CHECKPOINT_SAVE,
-                input_data={
-                    "run_id": self.current.run_id,
-                    "iteration_id": self.current.iteration_id,
-                    "status": self.status.value,
-                    "experiment_count": len(self.current.experiments),
-                    "finding_count": len(self.current.findings),
-                },
+                # Counts live on the persist_memory node span; this span only
+                # times the write.
+                input_data={"status": self.status.value},
                 metadata={
                     "run_id": self.current.run_id,
                     "iteration_id": self.current.iteration_id,
@@ -617,13 +613,7 @@ class _PersistMemoryStage:
                     self.checkpoint_obs, "update"
                 ):
                     try:
-                        self.checkpoint_obs.update(
-                            output={
-                                "persisted": True,
-                                "status": self.status.value,
-                                "experiment_count": len(self.current.experiments),
-                            }
-                        )
+                        self.checkpoint_obs.update(output={"persisted": True})
                     except Exception:
                         logger.debug("Suppressed exception in node()", exc_info=True)
                         pass
