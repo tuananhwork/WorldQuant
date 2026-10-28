@@ -23,6 +23,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -46,8 +48,8 @@ from brain_research.llm_contracts.cartography import DataCartographyContract
 logger = logging.getLogger(__name__)
 
 
-def _submitted_field_names(current: GraphStateModel) -> set[str]:
-    """Lower-cased field names used by submitted OS alphas in research memory."""
+def _submitted_field_counts(current: GraphStateModel) -> Counter[str]:
+    """Lower-cased field names used by submitted OS alphas, with alpha counts."""
     mem = current.research_memory
     submitted_pool: list[Any] = []
     if hasattr(mem, "submitted_alphas") and mem.submitted_alphas:
@@ -55,40 +57,99 @@ def _submitted_field_names(current: GraphStateModel) -> set[str]:
     elif isinstance(mem, dict) and mem.get("submitted_alphas"):
         submitted_pool = list(mem["submitted_alphas"])
 
-    names: set[str] = set()
+    counts: Counter[str] = Counter()
     for sa in submitted_pool:
         fields = (
             sa.get("fields", []) if isinstance(sa, dict) else getattr(sa, "fields", [])
         )
-        for f in fields:
-            if isinstance(f, str) and f.strip():
-                names.add(f.strip().lower())
-    return names
+        counts.update(
+            {f.strip().lower() for f in fields if isinstance(f, str) and f.strip()}
+        )
+    return counts
 
 
-def _saturation_feedback(current: GraphStateModel) -> str | None:
+def _memory_expressions(current: GraphStateModel) -> list[str]:
+    """Expressions of experiments recorded in cross-run research memory."""
+    mem = current.research_memory
+    raw = (
+        mem.get("experiments", [])
+        if isinstance(mem, dict)
+        else getattr(mem, "experiments", [])
+    )
+    expressions: list[str] = []
+    for exp in raw or []:
+        expr = (
+            exp.get("expression")
+            if isinstance(exp, dict)
+            else getattr(exp, "expression", None)
+        )
+        if isinstance(expr, str) and expr:
+            expressions.append(expr)
+    return expressions
+
+
+def _explored_field_counts(
+    current: GraphStateModel, catalog_fields: set[str]
+) -> Counter[str]:
+    """How many experiments (this run and memory) used each catalog field."""
+    expressions = {
+        exp.candidate.expression
+        for exp in current.experiments
+        if exp.candidate is not None and exp.candidate.expression
+    }
+    expressions.update(_memory_expressions(current))
+    counts: Counter[str] = Counter()
+    for expression in expressions:
+        counts.update(
+            {
+                t
+                for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", expression)
+                if t in catalog_fields
+            }
+        )
+    return counts
+
+
+_FEEDBACK_FIELD_LIMIT = 12
+
+
+def _saturation_feedback(
+    current: GraphStateModel, catalog_fields: set[str] | None = None
+) -> str | None:
     """[GUARD:CARTOGRAPHY_DIVERSITY_INJECTION] Saturation and forbidden-field feedback."""
-    feedback: str | None = None
-    os_fields = _submitted_field_names(current)
-    if os_fields:
-        top_sat = sorted(os_fields)[:15]
-        feedback = (
-            f"Saturated / Highly Utilized Fields across submitted alphas: {', '.join(top_sat)}. "
-            "Where the economic hypothesis permits, prioritize orthogonal catalog fields with adequate cross-sectional coverage to avoid self-correlation."
+    parts: list[str] = []
+    os_counts = _submitted_field_counts(current)
+    if os_counts:
+        ranked = sorted(os_counts, key=lambda name: (-os_counts[name], name))
+        parts.append(
+            f"Saturated / Highly Utilized Fields across submitted alphas: "
+            f"{', '.join(ranked[:15])}. Where the economic hypothesis permits, "
+            "prioritize orthogonal catalog fields with adequate cross-sectional "
+            "coverage to avoid self-correlation."
+        )
+    explored = _explored_field_counts(current, catalog_fields or set())
+    if explored:
+        ranked = sorted(explored, key=lambda name: (-explored[name], name))
+        listing = ", ".join(
+            f"{name} ({explored[name]})" for name in ranked[:_FEEDBACK_FIELD_LIMIT]
+        )
+        parts.append(
+            "Fields already used by earlier experiments in this research "
+            f"(field and experiment count): {listing}."
         )
     restricted = sorted({*current.excluded_field_names, *current.quarantined_fields})
     if restricted:
-        feedback = (
-            f"{feedback or ''} Forbidden fields (excluded or "
-            f"quarantined; the mapping is rejected if it uses any): "
-            f"{', '.join(restricted)}."
-        ).strip()
-    return feedback
+        parts.append(
+            "Forbidden fields (excluded or quarantined; the mapping is rejected if "
+            f"it uses any): {', '.join(restricted)}."
+        )
+    return " ".join(parts) or None
 
 
 def _explore(
     current: GraphStateModel,
     active_agent: DataCartographerAgent | None,
+    catalog_fields: set[str] | None = None,
 ) -> tuple[DataCartographyContract | None, dict[str, Any]]:
     """Run the autonomous exploration; returns (contract, failure diagnostic)."""
     if active_agent is None or current.current_hypothesis is None:
@@ -110,7 +171,7 @@ def _explore(
             hypothesis=hyp_dict,
             allocation_contract=current.allocation_contract or {},
             runtime_environment=runtime_env,
-            saturation_feedback=_saturation_feedback(current),
+            saturation_feedback=_saturation_feedback(current, catalog_fields),
         )
     except Exception as agent_exc:
         logger.warning("DataCartographerAgent exploration failed: %s", agent_exc)
@@ -251,7 +312,9 @@ def _data_cartographer_agent(
                 llm_client=llm_client, catalog=active_catalog, max_turns=6
             )
 
-        contract, failure_details = _explore(current, active_agent)
+        contract, failure_details = _explore(
+            current, active_agent, {f.name for f in active_catalog.fields}
+        )
         if contract is None or not contract.final_selected_fields:
             failed = _failure_output(
                 current,
