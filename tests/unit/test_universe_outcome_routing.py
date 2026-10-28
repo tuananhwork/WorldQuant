@@ -41,14 +41,27 @@ def test_crowding_does_not_override_observed_feasibility() -> None:
     assert chosen["universe"] == "TOP3000"
 
 
-def test_untried_profile_is_explored_before_exploiting() -> None:
+def test_untried_profile_does_not_displace_a_proven_one() -> None:
     outcomes = {"TOP3000|10": (100, 20), "TOP1000|10": (100, 0)}
 
-    chosen = select_optimal_universe(
-        MATRIX, [], "least_crowded", step_index=0, outcomes=outcomes
-    )
+    for step in range(4):
+        chosen = select_optimal_universe(
+            MATRIX, [], "least_crowded", step_index=step, outcomes=outcomes
+        )
+        assert chosen["universe"] == "TOP3000"
 
-    assert chosen["universe"] == "TOP200"
+
+def test_profiles_rotate_while_nothing_has_a_record() -> None:
+    outcomes = {"TOP3000|10": (0, 0), "TOP1000|10": (0, 0), "TOP200|10": (0, 0)}
+
+    picked = [
+        select_optimal_universe(
+            MATRIX, [], "least_crowded", step_index=i, outcomes=outcomes
+        )["universe"]
+        for i in range(3)
+    ]
+
+    assert picked == ["TOP3000", "TOP1000", "TOP200"]
 
 
 def test_without_outcomes_routing_rotates_as_before() -> None:

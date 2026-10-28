@@ -203,9 +203,13 @@ def select_optimal_universe(
         ]
         candidate_indices = list(range(len(matrix_profiles)))
         if outcomes:
-            # Feasibility outranks crowding: Laplace-smoothed share of simulations
-            # that cleared every WQ check (untried profiles score 0.5, so they are
-            # explored first). Crowding only breaks ties between equal rates.
+            # Feasibility outranks crowding. A research cycle runs for hours, so an
+            # untried profile is not given free optimism: it starts from the pooled
+            # share of simulations that cleared every WQ check (prior strength 2).
+            pooled_total = sum(total for total, _ in outcomes.values())
+            pooled_clean = sum(clean for _, clean in outcomes.values())
+            prior = (pooled_clean + 1) / (pooled_total + 2)
+
             def clean_rate(i: int) -> float:
                 total, clean = outcomes.get(
                     profile_key(
@@ -214,7 +218,7 @@ def select_optimal_universe(
                     ),
                     (0, 0),
                 )
-                return (clean + 1) / (total + 2)
+                return (clean + 2 * prior) / (total + 2)
 
             best = max(clean_rate(i) for i in candidate_indices)
             candidate_indices = [
