@@ -20,7 +20,7 @@ from brain_research.application.service_run_once import (
 )
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.application.tracing_generation import trace_context_for_state
-from brain_research.domain.ledger import LedgerEntry, LedgerEventType
+from brain_research.domain.ledger import LedgerEntry, LedgerEventType, ledger_entry_id
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -491,9 +491,7 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
             else state.simulation_settings
         )
         return LedgerEntry(
-            entry_id=f"ledger-{state.run_id}-{state.iteration_id}-{exp.experiment_id}"[
-                :128
-            ],
+            entry_id=ledger_entry_id(state.run_id, exp.experiment_id),
             run_id=state.run_id,
             event_type=(
                 LedgerEventType.SIMULATION_COMPLETED

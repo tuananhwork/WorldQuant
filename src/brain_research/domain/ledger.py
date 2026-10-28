@@ -10,6 +10,7 @@ statistically valid multiple-testing evidence with Deflated Sharpe Ratio (DSR).
 
 from __future__ import annotations
 
+import hashlib
 import math
 from collections import Counter
 from datetime import datetime
@@ -71,6 +72,22 @@ class TrialAccountingPolicy(StrictModel):
     skewness: float = Field(default=0.0)
     kurtosis: float = Field(default=3.0)
     min_effective_trials: int = Field(default=1, ge=1)
+
+
+_ENTRY_ID_MAX = 128
+
+
+def ledger_entry_id(run_id: str, experiment_id: str) -> str:
+    """Ledger key for one experiment of a run, independent of the iteration that saves it.
+
+    Every iteration re-persists the run's experiments, so the key must not change between
+    iterations or the ledger would count the same trial again. Over-long keys are hashed
+    instead of truncated so two experiments can never share one.
+    """
+    key = f"ledger-{run_id}-{experiment_id}"
+    if len(key) <= _ENTRY_ID_MAX:
+        return key
+    return "ledger-" + hashlib.sha256(key.encode()).hexdigest()
 
 
 class LedgerEntry(StrictModel):
