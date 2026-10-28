@@ -229,3 +229,46 @@ def test_resolve_packet_pure_llm_exception_fails_closed(monkeypatch) -> None:
     assert thematic_called is False, (
         "Must fail closed without falling back to paper fetching"
     )
+
+
+def test_non_unique_idea_accepted_after_retries_is_reported(caplog) -> None:  # type: ignore[no-untyped-def]
+    import logging
+
+    settings = load_settings()
+    mock_llm = MagicMock()
+    mock_llm.complete_json.return_value = LLMResearchIdea(
+        anomaly_name="Repeated Capital Efficiency Thesis",
+        factor_category="FUNDAMENTAL_EFFICIENCY",
+        economic_rationale="High ratio of operating cashflow to total assets indicates capital efficiency.",
+        market_mechanism="CAPITAL_EFFICIENCY",
+        expected_direction="POSITIVE",
+        target_categories=["FUNDAMENTAL"],
+        target_field_keywords=["cashflow_op", "assets"],
+        target_concepts=["cash flow from operations", "total assets"],
+        holding_horizon_days=20,
+    )
+    memory = ResearchMemory()
+    deduplicator = SemanticResearchDeduplicator(memory=memory, threshold=0.78)
+    deduplicator.check_similarity = MagicMock(  # type: ignore[method-assign]
+        return_value=MagicMock(
+            is_unique=False,
+            max_similarity=0.93,
+            matched_title="Earlier Thesis",
+            feedback_payload=None,
+        )
+    )
+    agent = ResearchAgent(
+        settings=settings,
+        allowed_hosts=set(settings.research_allowed_hosts),
+        memory=memory,
+        research_generator=PureLLMResearchGenerator(
+            mock_llm, settings=settings, catalog=default_catalog()
+        ),
+        research_deduplicator=deduplicator,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        packet = agent.synthesize_pure_llm_packet(topic="Capital efficiency")
+
+    assert packet is not None
+    assert any("similarity" in r.getMessage().lower() for r in caplog.records)

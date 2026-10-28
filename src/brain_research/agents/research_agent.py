@@ -622,13 +622,24 @@ class ResearchAgent:
         )
 
         effective_exps = getattr(mem_obj, "experiments", None) if mem_obj else None
-        idea, _ = dedup.generate_orthogonal_idea(
+        idea, dedup_result = dedup.generate_orthogonal_idea(
             generator=self.research_generator,
             topic=topic_str or None,
             goal=goal,
             memory=mem_obj or memory,
             experiments=effective_exps,
         )
+        if not dedup_result.is_unique:
+            # [GUARD:DEDUP_EXHAUSTED] Retries ran out; the closest idea is used, so
+            # make the repeated thesis visible instead of silently accepting it.
+            logger.warning(
+                "Accepting research idea '%s' after %s dedup attempts: similarity %.2f "
+                "to '%s' exceeds the uniqueness threshold",
+                idea.anomaly_name,
+                dedup.max_retries,
+                dedup_result.max_similarity,
+                dedup_result.matched_title,
+            )
         return assemble_research_packet_from_llm_idea(
             idea,
             catalog=catalog or getattr(self.research_generator, "catalog", None),
