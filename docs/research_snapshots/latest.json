@@ -9392,7 +9392,18 @@
    "created_at": "2026-10-28T02:52:11.633935",
    "expression": "rank(group_neutralize(subtract(rank(divide(implied_volatility_put_20,add(abs(historical_volatility_20),0.001))),subtract(subtract(0,rank(ts_delta(anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean,60))),rank(ts_delta(divide(call_breakeven_120,add(abs(close),0.001)),40)))),sector))",
    "hypothesis_id": "hyp-232f3c55d716c5b75876133d",
-   "metrics": {},
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.0873,
+    "fitness": 1.08,
+    "longCount": 81.0,
+    "margin": 0.001424,
+    "pnl": 5437341.0,
+    "returns": 0.1099,
+    "sharpe": 1.28,
+    "shortCount": 80.0,
+    "turnover": 0.1543
+   },
    "passed": null,
    "rejection_reasons": [],
    "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
@@ -9405,10 +9416,10 @@
     "truncation": "0.08",
     "universe": "TOP200"
    },
-   "simulation_status": "PENDING"
+   "simulation_status": "SUCCEEDED"
   }
  ],
- "generated_at": "2026-10-28T02:53:07.244875+00:00",
+ "generated_at": "2026-10-28T03:03:11.698973+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
