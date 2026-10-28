@@ -20,6 +20,7 @@ class StrategistDecisionTask(BaseLLMTask[StrategistInput, SynthesisReflectionDec
     input_schema = StrategistInput
     output_schema = SynthesisReflectionDecision
     default_temperature = 0.5
+    default_max_tokens = 4096
 
     def build_system_prompt(self, payload: StrategistInput) -> str:
         return build_strategist_system_prompt(payload)

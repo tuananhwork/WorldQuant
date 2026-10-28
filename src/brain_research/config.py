@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     llm_api_key_file: Path | None = None
     llm_timeout_seconds: float = Field(default=300.0, gt=0, le=600)
     llm_connect_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    # Output budget for requests that do not set one, and the ceiling retries may grow it to.
+    llm_default_max_tokens: int = Field(default=8192, ge=256, le=65_536)
+    llm_max_completion_tokens: int = Field(default=16_384, ge=256, le=65_536)
     llm_max_retries: int = Field(default=5, ge=0, le=10)
     llm_retry_initial_backoff: float = Field(default=1.0, ge=0.01, le=60.0)
     llm_retry_max_backoff: float = Field(default=32.0, ge=0.1, le=300.0)

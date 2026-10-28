@@ -29,7 +29,7 @@ class AlphaRefinementTask(BaseLLMTask[RefinementInput, AlphaRefinementResponse])
     output_schema = AlphaRefinementResponse
     default_temperature = 0.5
     # Bounds runaway repetitive replies; a reply truncated here is retried with a larger budget.
-    default_max_tokens = 4096
+    default_max_tokens = 8192
 
     def build_system_prompt(self, payload: RefinementInput) -> str:
         return build_refinement_system_prompt(
@@ -47,7 +47,7 @@ class SyntaxRepairTask(BaseLLMTask[SyntaxRepairInput, SyntaxRepairResponse]):
     input_schema = SyntaxRepairInput
     output_schema = SyntaxRepairResponse
     default_temperature = 0.2
-    default_max_tokens = 1024
+    default_max_tokens = 2048
     # A repair returns one short expression; waiting longer than this only delays a retry.
     default_timeout_seconds = 60.0
 

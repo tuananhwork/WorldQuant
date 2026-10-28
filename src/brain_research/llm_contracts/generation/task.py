@@ -55,7 +55,7 @@ class AlphaGenerationTask(BaseLLMTask[AlphaGenerationInput, GeneratedAlphaBatch]
     input_schema = AlphaGenerationInput
     output_schema = GeneratedAlphaBatch
     default_temperature = 0.7
-    default_max_tokens = 2048
+    default_max_tokens = 8192
 
     def build_system_prompt(self, payload: AlphaGenerationInput) -> str:
         return build_generation_system_prompt(payload)

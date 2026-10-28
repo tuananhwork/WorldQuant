@@ -289,7 +289,7 @@ class ResearchLab:
                     user=user,
                     response_model=ThesisProposal,
                     temperature=min(1.0, 0.65 + (attempt - 1) * 0.08),
-                    max_tokens=1_600,
+                    max_tokens=4_096,
                     metadata={
                         "research_engine": "opportunity-led-lab-v1",
                         "research_lane": lane.value,

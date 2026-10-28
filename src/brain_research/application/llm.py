@@ -21,9 +21,6 @@ from brain_research.llm_contracts.base import StepResult
 
 logger = logging.getLogger(__name__)
 
-# A reply cut off at max_tokens cannot parse; retries grow the budget up to this ceiling.
-_MAX_COMPLETION_TOKENS = 8192
-
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -88,8 +85,9 @@ class _JsonCompletion(Generic[ModelT]):
                 else {"type": "json_object"}
             ),
         }
-        if max_tokens is not None:
-            self.body["max_tokens"] = max_tokens
+        if max_tokens is None:
+            max_tokens = client.settings.llm_default_max_tokens
+        self.body["max_tokens"] = max_tokens
         self.effective_name = name or f"llm:{response_model.__name__}"
         self.generation_metadata = self._generation_metadata(
             temperature, max_tokens, metadata
@@ -298,7 +296,7 @@ class _JsonCompletion(Generic[ModelT]):
                 raise LLMContractError(
                     f"structured completion did not match {self.response_model.__name__} after {self.attempts} attempts ({self.last_failure})"
                 ) from exc
-            if self._finish_reason() == "length":
+            if self._reply_looks_cut_off():
                 self._grow_token_budget()
             logger.warning(
                 "Structured completion for %s rejected (%s); retry %d/%d",
@@ -310,6 +308,27 @@ class _JsonCompletion(Generic[ModelT]):
             self.client._sleep_backoff(self.attempt)
             return None
         return result
+
+    def _reply_looks_cut_off(self) -> bool:
+        """True when the reply stopped at the budget, came back empty, or ends mid-JSON.
+
+        Reasoning models can spend the whole budget before emitting any text, and not every
+        gateway reports ``finish_reason == "length"`` for that, so empty and unterminated
+        replies count as cut off too. A complete reply of the wrong shape does not.
+        """
+        if self._finish_reason() == "length":
+            return True
+        try:
+            content = self.payload["choices"][0]["message"]["content"]
+        except KeyError, IndexError, TypeError, AttributeError:
+            return False
+        if content is None or not str(content).strip():
+            return True
+        try:
+            _parse_json_content(content)
+        except json.JSONDecodeError:
+            return True
+        return False
 
     def _finish_reason(self) -> str | None:
         """Provider finish_reason of the current reply, when present."""
@@ -324,7 +343,7 @@ class _JsonCompletion(Generic[ModelT]):
         current = self.current_body.get("max_tokens")
         if not isinstance(current, int):
             return
-        grown = min(current * 2, _MAX_COMPLETION_TOKENS)
+        grown = min(current * 2, self.client.settings.llm_max_completion_tokens)
         if grown <= current:
             return
         logger.warning(
@@ -527,8 +546,9 @@ class OpenAICompatibleClient:
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
-        if max_tokens is not None:
-            body["max_tokens"] = max_tokens
+        if max_tokens is None:
+            max_tokens = self.settings.llm_default_max_tokens
+        body["max_tokens"] = max_tokens
 
         generation_metadata = {
             **(metadata or {}),

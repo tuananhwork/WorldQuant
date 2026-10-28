@@ -20,6 +20,7 @@ class IntentGroundingTask(BaseLLMTask[IntentGroundingInput, IntentGroundingOutpu
     input_schema = IntentGroundingInput
     output_schema = IntentGroundingOutput
     default_temperature = 0.1
+    default_max_tokens = 4096
 
     def build_system_prompt(self, payload: IntentGroundingInput) -> str:
         return INTENT_GROUNDING_SYSTEM_PROMPT

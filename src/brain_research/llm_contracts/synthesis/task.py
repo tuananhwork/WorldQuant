@@ -24,6 +24,7 @@ class ResearchIdeaSynthesisTask(BaseLLMTask[ResearchIdeaInput, LLMResearchIdea])
     input_schema = ResearchIdeaInput
     output_schema = LLMResearchIdea
     default_temperature = 0.7
+    default_max_tokens = 4096
 
     def build_system_prompt(self, payload: ResearchIdeaInput) -> str:
         return RESEARCH_SYNTHESIS_SYSTEM_PROMPT
@@ -39,7 +40,7 @@ class FindingReflectionTask(BaseLLMTask[FindingReflectionInput, SynthesisReflect
     input_schema = FindingReflectionInput
     output_schema = SynthesisReflection
     default_temperature = 0.3
-    default_max_tokens = 2048
+    default_max_tokens = 4096
 
     def build_system_prompt(self, payload: FindingReflectionInput) -> str:
         return FINDING_REFLECTION_SYSTEM_PROMPT

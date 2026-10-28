@@ -26,6 +26,7 @@ class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch])
     input_schema = HypothesisInput
     output_schema = ResearchHypothesisBatch
     default_temperature = 0.5
+    default_max_tokens = 8192
 
     def build_system_prompt(self, payload: HypothesisInput) -> str:
         if payload.custom_system_prompt:
@@ -52,6 +53,7 @@ class HypothesisBatchTask(BaseLLMTask[HypothesisInput, ResearchHypothesisBatch])
             user=user,
             response_model=response_model,
             temperature=self.default_temperature,
+            max_tokens=self.default_max_tokens,
             metadata={"task_name": self.task_name, **(metadata or {})},
             strict_schema=False,
             name=name,
