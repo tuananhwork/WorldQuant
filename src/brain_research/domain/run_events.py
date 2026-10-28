@@ -40,6 +40,13 @@ _PROGRESS_KEYS = (
     "field_gate_status",
     "rejected_count",
     "rejection_reasons",
+    "alpha_id",
+    "sharpe",
+    "fitness",
+    "turnover",
+    "self_correlation",
+    "self_correlation_limit",
+    "self_correlation_status",
 )
 _PROGRESS_VALUE_LIMIT = 120
 _PROGRESS_LINE_LIMIT = 400
@@ -56,6 +63,8 @@ def format_progress_line(
     parts = [f"[{run_id[:12]}]", node, event_type]
     if elapsed_seconds is not None:
         parts.append(f"+{elapsed_seconds:.0f}s")
+    if payload.get("passed") is True:
+        parts.append("passed=True")
     for key in _PROGRESS_KEYS:
         value = payload.get(key)
         if value in (None, "", [], {}):

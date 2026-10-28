@@ -288,7 +288,15 @@ def _harvest_submission_record(
         else None,
         expression=active_candidate.expression,
         checks=platform.checks if platform is not None else sim_checks,
-        self_correlation=platform.self_correlation if platform is not None else None,
+        self_correlation=(
+            platform.self_correlation
+            if platform is not None and platform.self_correlation is not None
+            else (
+                current.evaluation.scorecard.get("self_correlation")
+                if current.evaluation
+                else None
+            )
+        ),
         settings=dict(
             (current.simulation.settings if current.simulation else None)
             or current.simulation_settings

@@ -5,6 +5,10 @@ from __future__ import annotations
 import logging
 import uuid
 
+from brain_research.application.alpha_pass_report import (
+    is_pass_payload,
+    self_correlation_limit,
+)
 from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
@@ -198,7 +202,7 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
                             update={"scorecard": self.updated_scorecard}
                         )
             except Exception as exc:
-                logger.debug(
+                logger.warning(
                     "Failed gated self-correlation check for alpha %s: %s",
                     self.sim_res.alpha_id,
                     exc,
@@ -498,9 +502,16 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
             self.current,
             "evaluate",
             "EVALUATION_COMPLETED",
-            passed=False,
-            rejection_reasons=self.decision.rejection_reasons,
-            reflection_feedback=self.single_feedback,
+            **{
+                "passed": False,
+                "rejection_reasons": self.decision.rejection_reasons,
+                "reflection_feedback": self.single_feedback,
+                **is_pass_payload(
+                    self.decision,
+                    self.simulation.alpha_id if self.simulation else None,
+                    self_correlation_limit(self.current.evaluation_policy),
+                ),
+            },
         )
         self.output["evaluation"] = self.decision.model_dump(mode="json")
         self.output["evaluation_status"] = "FAILED"
@@ -559,9 +570,16 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
             self.current,
             "evaluate",
             "EVALUATION_COMPLETED",
-            passed=self.decision.passed,
-            rejection_reasons=self.decision.rejection_reasons,
-            reflection_feedback=self.single_feedback,
+            **{
+                "passed": self.decision.passed,
+                "rejection_reasons": self.decision.rejection_reasons,
+                "reflection_feedback": self.single_feedback,
+                **is_pass_payload(
+                    self.decision,
+                    self.simulation.alpha_id if self.simulation else None,
+                    self_correlation_limit(self.current.evaluation_policy),
+                ),
+            },
         )
         self.output["evaluation"] = self.decision.model_dump(mode="json")
         self.output["evaluation_status"] = (

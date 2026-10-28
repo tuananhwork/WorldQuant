@@ -8,6 +8,10 @@ from collections.abc import Callable
 from typing import Any, cast
 
 from brain_research.agents.evaluation_agent import EvaluationAgent
+from brain_research.application.alpha_pass_report import (
+    is_pass_payload,
+    self_correlation_limit,
+)
 from brain_research.application.generation import (
     AlphaGenerator,
 )
@@ -423,7 +427,7 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
                             update={"scorecard": self.updated_sc}
                         )
             except Exception as exc:
-                logger.debug(
+                logger.warning(
                     "Failed gated self-correlation check for single alpha %s: %s",
                     self.simulation.alpha_id,
                     exc,
@@ -598,12 +602,19 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
             self.current,
             "evaluate",
             "EVALUATION_COMPLETED",
-            passed=self.best_dec.passed,
-            rejection_reasons=self.best_dec.rejection_reasons,
-            batch_evaluated=len(self.batch_evals),
-            passing_count=len(self.passing_evals),
-            reflection_feedback=self.batch_feedback,
-            composite_score=self.best_comp_score,
+            **{
+                "passed": self.best_dec.passed,
+                "rejection_reasons": self.best_dec.rejection_reasons,
+                "batch_evaluated": len(self.batch_evals),
+                "passing_count": len(self.passing_evals),
+                "reflection_feedback": self.batch_feedback,
+                "composite_score": self.best_comp_score,
+                **is_pass_payload(
+                    self.best_dec,
+                    self.best_sim.alpha_id,
+                    self_correlation_limit(self.current.evaluation_policy),
+                ),
+            },
         )
         self.output["candidate"] = self.best_cand.model_dump(mode="json")
         self.output["candidate_id"] = self.best_cand.candidate_id
