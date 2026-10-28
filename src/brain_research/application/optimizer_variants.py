@@ -12,6 +12,16 @@ from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import (
+    OBS_OPTIMIZER_VARIANT,
+    SCORE_OPTIMIZER_WINNER,
+    SCORE_STAGE_OPTIMIZER,
+    stage_score_name,
+)
+from brain_research.application.tracing_scores import (
+    record_candidate_scores,
+    verdict_status,
+)
 from brain_research.domain.evaluation_submission import (
     EvaluationPolicy,
     evaluate_simulation,
@@ -188,6 +198,10 @@ class _OptimizeRunVariants(_OptimizeRunBase):
             if self.step_obs is not None and hasattr(self.step_obs, "update"):
                 try:
                     self.step_obs.update(
+                        status_message=(
+                            f"step {self.step} improved: {self.best_cand.candidate_id} "
+                            f"score={self.best_score:.3f}"
+                        ),
                         output={
                             "status": "COMPLETED",
                             "improved": True,
@@ -195,7 +209,7 @@ class _OptimizeRunVariants(_OptimizeRunBase):
                             "best_score": self.best_score,
                             "sharpe": self.best_metrics.get("sharpe", 0.0),
                             "fitness": self.best_metrics.get("fitness", 0.0),
-                        }
+                        },
                     )
                 except Exception:
                     logger.debug("Suppressed exception in optimize()", exc_info=True)
@@ -213,11 +227,12 @@ class _OptimizeRunVariants(_OptimizeRunBase):
                 if self.step_obs is not None and hasattr(self.step_obs, "update"):
                     try:
                         self.step_obs.update(
+                            status_message=f"step {self.step}: inherited variants did not improve",
                             output={
                                 "status": "INHERITED_VARIANTS_UNIMPROVED",
                                 "improved": False,
                                 "best_score": self.best_score,
-                            }
+                            },
                         )
                     except Exception:
                         logger.debug(
@@ -262,7 +277,7 @@ class _OptimizeRunVariants(_OptimizeRunBase):
         self._evaluate_variant()
 
         with LangfuseTracer.trace_span(
-            name=f"optimizer:variant:{self.var_cand_id}",
+            name=OBS_OPTIMIZER_VARIANT,
             input_data={
                 "candidate_id": self.var_cand_id,
                 "step": self.step,
@@ -274,6 +289,7 @@ class _OptimizeRunVariants(_OptimizeRunBase):
             metadata={
                 "run_id": self.run_id,
                 "iteration_id": self.iteration_id,
+                "candidate_id": self.var_cand_id,
                 "optimizer_step": self.step,
                 "variant_index": self.var_idx,
                 "variant_count": len(self.variants),
@@ -438,7 +454,16 @@ class _OptimizeRunVariants(_OptimizeRunBase):
         """Attach the variant outcome to its trace span."""
         if self.variant_obs is not None and hasattr(self.variant_obs, "update"):
             try:
+                status = verdict_status(
+                    self.var_cand_id,
+                    bool(self.eval_res.passed),
+                    self.var_metrics,
+                    list(self.eval_res.rejection_reasons or []),
+                )
+                if self.variant_improved:
+                    status["status_message"] = f"WINNER {status['status_message']}"
                 self.variant_obs.update(
+                    **status,
                     output={
                         "status": "EVALUATED",
                         "candidate_id": self.var_cand_id,
@@ -450,7 +475,7 @@ class _OptimizeRunVariants(_OptimizeRunBase):
                         "returns": self.var_metrics.get("returns", 0.0),
                         "turnover": self.var_metrics.get("turnover", 0.0),
                         "margin": self.var_metrics.get("margin", 0.0),
-                    }
+                    },
                 )
             except Exception:
                 logger.debug(
@@ -460,50 +485,34 @@ class _OptimizeRunVariants(_OptimizeRunBase):
                 pass
 
     def _record_variant_scores(self) -> None:
-        """Publish the variant verdict and metrics as trace scores."""
-        try:
-            self.verdict_str = "PASSED" if self.eval_res.passed else "REJECTED"
-            self.obs_id = (
-                getattr(self.variant_obs, "id", None)
-                or getattr(self.variant_obs, "observation_id", None)
-                if self.variant_obs is not None
-                else None
-            )
-            self.target_trace_id = (
-                getattr(self.variant_obs, "trace_id", None)
-                if self.variant_obs is not None
-                else None
-            ) or self.run_id
-
-            def record(name: str, value: bool | float | str, data_type: str) -> None:
-                LangfuseTracer.record_score(
-                    name=name,
-                    value=value,
-                    data_type=data_type,
-                    metadata={
-                        "candidate_id": self.var_cand_id,
-                        "optimizer_step": self.step,
-                        "stage": "optimizer",
-                    },
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-
-            record("evaluation_passed", bool(self.eval_res.passed), "BOOLEAN")
-            record("evaluation_verdict", self.verdict_str, "CATEGORICAL")
-            if self.var_metrics.get("sharpe") is not None:
-                sharpe = float(self.var_metrics["sharpe"])
-                record("sharpe", sharpe, "NUMERIC")
-                record("sharpe_ratio", sharpe, "NUMERIC")
-            for metric in ("fitness", "turnover"):
-                if self.var_metrics.get(metric) is not None:
-                    record(metric, float(self.var_metrics[metric]), "NUMERIC")
-            if self.variant_improved:
-                record("optimizer_winner", 1.0, "NUMERIC")
-        except Exception as score_exc:
-            logger.debug(
-                "Failed recording optimizer variant Langfuse score: %s",
-                score_exc,
+        """Publish the variant verdict and metrics as ``optimizer.*`` trace scores."""
+        obs = self.variant_obs
+        trace_id = getattr(obs, "trace_id", None) if obs is not None else None
+        obs_id = getattr(obs, "id", None) if obs is not None else None
+        record_candidate_scores(
+            stage=SCORE_STAGE_OPTIMIZER,
+            candidate_id=self.var_cand_id,
+            passed=bool(self.eval_res.passed),
+            metrics=self.var_metrics,
+            rejection_reasons=list(self.eval_res.rejection_reasons or []),
+            composite_score=self.var_score,
+            trace_id=str(trace_id) if trace_id else None,
+            observation_id=str(obs_id) if obs_id else None,
+            extra_metadata={"optimizer_step": self.step},
+        )
+        if self.variant_improved and trace_id:
+            LangfuseTracer.record_score(
+                name=stage_score_name(SCORE_STAGE_OPTIMIZER, SCORE_OPTIMIZER_WINNER),
+                value=1.0,
+                data_type="NUMERIC",
+                metadata={
+                    "candidate_id": self.var_cand_id,
+                    "optimizer_step": self.step,
+                    "stage": SCORE_STAGE_OPTIMIZER,
+                },
+                comment=self.var_cand_id,
+                trace_id=str(trace_id),
+                observation_id=str(obs_id) if obs_id else None,
             )
 
     def _adopt_improved_variant(self) -> None:

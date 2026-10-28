@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_ROBUSTNESS_TEST
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.evaluation_submission import (
     EvaluationPolicy,
@@ -197,7 +198,7 @@ class _ProgressiveSuite:
             settings=self.clean_univ_settings,
         )
         with LangfuseTracer.trace_span(
-            f"robustness:test:univ_{self.universe_target.lower()}",
+            OBS_ROBUSTNESS_TEST,
             input_data={
                 "test_type": "universe_sensitivity",
                 "universe": self.universe_target,
@@ -209,6 +210,8 @@ class _ProgressiveSuite:
                 "run_id": self.run_id,
                 "iteration_id": self.iteration_id,
                 "candidate_id": self.candidate.candidate_id,
+                "test_type": "universe_sensitivity",
+                "universe": self.universe_target,
             },
         ) as self.univ_obs:
             self.univ_sim = self.browser.simulate(self.univ_req)
@@ -361,7 +364,7 @@ class _ProgressiveSuite:
             settings=self.clean_var_settings,
         )
         with LangfuseTracer.trace_span(
-            f"robustness:test:{self.var.candidate_id}",
+            OBS_ROBUSTNESS_TEST,
             input_data={
                 "test_type": "parameter_variation",
                 "candidate_id": self.var.candidate_id,
@@ -371,7 +374,9 @@ class _ProgressiveSuite:
             metadata={
                 "run_id": self.run_id,
                 "iteration_id": self.iteration_id,
+                "candidate_id": self.var.candidate_id,
                 "base_candidate_id": self.candidate.candidate_id,
+                "test_type": "parameter_variation",
             },
         ) as self.var_obs:
             self.var_sim = self.browser.simulate(self.var_req)

@@ -102,7 +102,6 @@ class _OptimizeRunBase:
     ladder_settings: list[dict[str, Any]]
     max_simulations: int | None
     max_steps_eff: int
-    obs_id: str | None
     packet: ResearchPacket | None
     parallel_workers: int | None
     parent_decay: int | None
@@ -123,7 +122,6 @@ class _OptimizeRunBase:
     step_best_sim: SimulationResult
     step_improved: bool
     step_obs: str
-    target_trace_id: str
     termination_reason: str
     used_inherited_only: bool
     var_cand: AlphaCandidate
@@ -134,7 +132,6 @@ class _OptimizeRunBase:
     variant_improved: bool
     variant_obs: str
     variants: list[str]
-    verdict_str: str
 
     def __init__(self, owner: "AlphaOptimizerEngine") -> None:
         self.owner = owner

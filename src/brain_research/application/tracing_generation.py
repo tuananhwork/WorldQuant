@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from brain_research.application.tracing_names import OBS_CYCLE_PREFIX
 from brain_research.application.tracing_summary_helpers import _safe_dict
 
 if TYPE_CHECKING:
@@ -119,7 +120,7 @@ class GenerationSpanManager:
             if "-" in gen_id and gen_id.split("-")[-1].isdigit()
             else str(self.generations_started)
         )
-        gen_name = f"generation-{num_part}"
+        gen_name = f"{OBS_CYCLE_PREFIX}{num_part}"
 
         parent_ctx = trace_context_for_state(self.parent_obs)
         try:
@@ -221,7 +222,12 @@ class GenerationSpanManager:
                             else len(getattr(target_state, "experiments", []) or [])
                         )
                         out_summary["experiment_count"] = exp_count
-                    self.active_obs.update(output=out_summary)
+                    message = f"{out_summary['status']} {self.active_gen_id}"
+                    if "decision" in out_summary:
+                        message += f" -> {out_summary['decision']}"
+                    if self.best_sharpe is not None:
+                        message += f" | best sharpe {self.best_sharpe:.2f}"
+                    self.active_obs.update(output=out_summary, status_message=message)
                 except Exception:
                     logger.debug(
                         "Suppressed exception in close_active()", exc_info=True

@@ -16,6 +16,11 @@ from brain_research.application.tracing_generation import (
     _observation_trace_context,
     trace_context_for_state,
 )
+from brain_research.application.tracing_names import SCORE_STAGE_EVALUATE
+from brain_research.application.tracing_scores import (
+    record_candidate_scores,
+    verdict_status,
+)
 from brain_research.application.tracing_summaries import (
     _extract_node_output_summary,
     _extract_node_trace_metadata,
@@ -174,56 +179,6 @@ def compute_model_cost(
     }
 
 
-def traced_graph_route(
-    name: str,
-    fn: Callable[..., str],
-) -> Callable[..., str]:
-    """Trace a LangGraph conditional-edge decision with bounded lineage data."""
-
-    global GraphState
-    from brain_research.domain.run_state import GraphState
-
-    def wrapped(state: GraphState, *args: Any, **kwargs: Any) -> str:
-        events = _safe_get(state, "audit_events", []) or []
-        last_event = events[-1] if isinstance(events, list) and events else None
-        input_data = {
-            "status": _safe_get(state, "status"),
-            "current_node": _safe_get(state, "current_node"),
-            "candidate_id": _safe_get(_safe_get(state, "candidate"), "candidate_id"),
-            "last_event_type": _safe_get(last_event, "event_type"),
-        }
-        metadata = {
-            "route": name,
-            **{
-                key: _safe_get(state, key)
-                for key in ("run_id", "iteration_id")
-                if _safe_get(state, key) is not None
-            },
-        }
-        with LangfuseTracer.trace_span(
-            f"route:{name}",
-            input_data=input_data,
-            metadata=metadata,
-            trace_context=_safe_get(state, "trace_context"),
-        ) as obs:
-            target = fn(state, *args, **kwargs)
-            if obs is not None and hasattr(obs, "update"):
-                try:
-                    obs.update(
-                        output={
-                            "route": str(target),
-                            "status": _safe_get(state, "status"),
-                            "last_event_type": input_data["last_event_type"],
-                        }
-                    )
-                except Exception:
-                    logger.debug("Suppressed exception in wrapped()", exc_info=True)
-                    pass
-            return target
-
-    return wrapped
-
-
 def _merge_state(state: GraphState, result: GraphState) -> GraphState:
     """The node result overlaid on its input state (when both are plain dicts)."""
     if isinstance(state, dict) and isinstance(result, dict):
@@ -283,79 +238,40 @@ def _state_trace_id(state: GraphState, obs: Any) -> Any:
     return target_trace_id
 
 
-_NUMERIC_EVALUATION_SCORES = (
-    ("sharpe_ratio", "sharpe"),
-    ("fitness", "fitness"),
-    ("turnover", "turnover"),
-    ("max_drawdown", "max_drawdown"),
-    ("margin", "margin"),
-)
+def _record_single_evaluation(
+    state: GraphState,
+    merged_result: GraphState,
+    output_summary: dict[str, Any],
+    obs: Any,
+) -> dict[str, Any]:
+    """Score a single-candidate evaluation and return its span ``level``/``status_message``.
 
-
-def _record_evaluation_scores(
-    output_summary: dict[str, Any], trace_id: Any, obs_id: Any
-) -> None:
-    """Publish the evaluation metrics and verdict as Langfuse scores."""
-    for score_name, key in _NUMERIC_EVALUATION_SCORES:
-        value = output_summary.get(key)
-        if value is not None:
-            LangfuseTracer.record_score(
-                name=score_name,
-                value=float(value),
-                data_type="NUMERIC",
-                trace_id=trace_id,
-                observation_id=obs_id,
-            )
-    verdict = output_summary.get("verdict")
-    if verdict is not None:
-        LangfuseTracer.record_score(
-            name="evaluation_verdict",
-            value=str(verdict),
-            data_type="CATEGORICAL",
-            trace_id=trace_id,
-            observation_id=obs_id,
-        )
+    Batch evaluations score each candidate on its own ``eval.candidate`` span instead.
+    """
     passed = output_summary.get("passed")
-    if passed is not None:
-        LangfuseTracer.record_score(
-            name="evaluation_passed",
-            value=bool(passed),
-            data_type="BOOLEAN",
-            trace_id=trace_id,
-            observation_id=obs_id,
-        )
-
-
-def _evaluation_tags(
-    state: GraphState, merged_result: GraphState, output_summary: dict[str, Any]
-) -> list[str]:
-    """Searchable quantitative tags (verdict, Sharpe, alpha id) for an evaluate span."""
+    if passed is None:
+        return {}
     cand_obj = _safe_dict(merged_result, "candidate") or _safe_dict(state, "candidate")
-    eval_obj = _safe_dict(merged_result, "evaluation") or _safe_dict(
-        state, "evaluation"
-    )
-    sim_obj = _safe_dict(merged_result, "simulation") or _safe_dict(state, "simulation")
-    alpha_id = (
-        _safe_get(cand_obj, "alpha_id")
-        or _safe_get(sim_obj, "alpha_id")
-        or _safe_get(eval_obj, "alpha_id")
+    candidate_id = str(
+        output_summary.get("candidate_id")
         or _safe_get(cand_obj, "candidate_id")
+        or "unknown"
     )
-    tags: list[str] = []
-    passed = output_summary.get("passed")
-    if passed is True:
-        tags.append("PASSED")
-    elif passed is False:
-        tags.append("REJECTED")
-    sharpe = output_summary.get("sharpe")
-    if sharpe is not None:
-        try:
-            tags.append(f"sharpe:{float(sharpe):.2f}")
-        except Exception:
-            tags.append(f"sharpe:{sharpe}")
-    if alpha_id:
-        tags.append(f"alpha:{alpha_id}")
-    return tags
+    reasons = output_summary.get("rejection_reasons")
+    reason_list = [str(r) for r in reasons] if isinstance(reasons, list) else []
+    trace_id = _state_trace_id(state, obs)
+    obs_id = getattr(obs, "id", None)
+    record_candidate_scores(
+        stage=SCORE_STAGE_EVALUATE,
+        candidate_id=candidate_id,
+        passed=bool(passed),
+        metrics=output_summary,
+        rejection_reasons=reason_list,
+        composite_score=output_summary.get("composite_score"),
+        trace_id=str(trace_id) if trace_id else None,
+        observation_id=str(obs_id) if obs_id else None,
+    )
+    return verdict_status(candidate_id, bool(passed), output_summary, reason_list)
 
 
 def _update_node_observation(
@@ -370,17 +286,12 @@ def _update_node_observation(
         merged_result = _merge_state(state, result)
         _refresh_terminal_summary(name, result, merged_result)
         output_summary = _extract_node_output_summary(name, merged_result)
+        status: dict[str, Any] = {}
         if name == "evaluate" and not merged_result.get("batch_summary"):
-            _record_evaluation_scores(
-                output_summary,
-                _state_trace_id(state, obs),
-                getattr(obs, "id", None),
+            status = _record_single_evaluation(
+                state, merged_result, output_summary, obs
             )
-            tags = _evaluation_tags(state, merged_result, output_summary)
-            if tags:
-                output_summary["tags"] = tags
-                node_meta["tags"] = tags
-        obs.update(output=output_summary, metadata=node_meta)
+        obs.update(output=output_summary, metadata=node_meta, **status)
     except Exception:
         logger.debug("Suppressed exception in wrapped()", exc_info=True)
 

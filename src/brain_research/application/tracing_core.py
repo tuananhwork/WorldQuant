@@ -16,6 +16,19 @@ from brain_research.application.tracing_generation import (
     GenerationSpanManager,
     _observation_trace_context,
 )
+from brain_research.application.tracing_names import (
+    OBS_ITERATION,
+    OBS_RUN_SUMMARY,
+    TRACE_ITERATION,
+    TRACE_RUN_SUMMARY,
+)
+from brain_research.application.tracing_run_scope import (
+    _ACTIVE_RUN_SCOPE,
+    DEFAULT_TRACE_TAGS,
+    RunTraceScope,
+    propagated_metadata,
+    split_lane_run_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +96,9 @@ def _activate_observation(observation: Any) -> Generator[None, None, None]:
 
 ALLOWED_ROOT_METADATA_KEYS: set[str] = {
     "run_id",
+    "base_run_id",
+    "lane",
+    "iteration_id",
     "version",
     "release",
     "environment",
@@ -93,9 +109,6 @@ ALLOWED_ROOT_METADATA_KEYS: set[str] = {
     "source_uris",
     "category",
     "topic",
-    "total_simulations",
-    "total_candidates",
-    "run_verdict",
     "status",
     "execution_mode",
     "user_id",
@@ -156,11 +169,14 @@ def _open_iteration_observation(
     metadata: dict[str, Any] | None,
     full_meta: dict[str, Any],
     is_nested: bool,
+    scope: RunTraceScope | None,
 ) -> tuple[Any, Any, Any]:
     """Enter the propagation and observation contexts for an iteration trace.
 
-    Returns ``(prop_cm, obs_cm, obs)``; ``obs`` is ``None`` when tracing is
-    unavailable or failed to start.
+    Outside an active trace the iteration is the root of its own
+    ``worldquant.iteration`` trace, grouped with the rest of the run through the
+    run scope's ``session_id``. Returns ``(prop_cm, obs_cm, obs)``; ``obs`` is
+    ``None`` when tracing is unavailable or failed to start.
     """
     prop_cm = None
     obs_cm = None
@@ -169,23 +185,30 @@ def _open_iteration_observation(
         if client is not None and not is_nested:
             from langfuse import propagate_attributes
 
+            identity: dict[str, Any] = {}
+            if scope is not None:
+                identity = {
+                    "user_id": scope.user_id,
+                    "version": scope.version,
+                    "environment": scope.environment,
+                }
             prop_cm = propagate_attributes(
-                trace_name="worldquant:autonomous_iteration",
-                session_id=run_id,
-                metadata=full_meta,
-                tags=["worldquant", "langgraph", "alpha-research"],
+                trace_name=TRACE_ITERATION,
+                session_id=scope.session_id if scope is not None else run_id,
+                metadata=propagated_metadata(
+                    {**(scope.metadata if scope is not None else {}), **full_meta}
+                ),
+                tags=list(scope.tags)
+                if scope is not None
+                else list(DEFAULT_TRACE_TAGS),
+                **identity,
             )
             prop_cm.__enter__()
 
         if client is not None:
-            obs_name = (
-                f"worldquant:{iteration_id}"
-                if is_nested
-                else "worldquant:autonomous_iteration"
-            )
             obs_cm = client.start_as_current_observation(
                 trace_context=_ACTIVE_TRACE_CONTEXT.get() if is_nested else None,
-                name=obs_name,
+                name=OBS_ITERATION,
                 as_type="chain",
                 input={
                     "run_id": run_id,
@@ -198,6 +221,35 @@ def _open_iteration_observation(
     except Exception:
         obs = None
     return prop_cm, obs_cm, obs
+
+
+def _emit_run_summary(client: Any, scope: RunTraceScope) -> None:
+    """Publish the run outcome as a short ``worldquant.run_summary`` trace."""
+    from langfuse import propagate_attributes
+
+    with propagate_attributes(
+        trace_name=TRACE_RUN_SUMMARY,
+        session_id=scope.session_id,
+        user_id=scope.user_id,
+        version=scope.version,
+        environment=scope.environment,
+        metadata=propagated_metadata(scope.metadata),
+        tags=list(scope.tags),
+    ):
+        with client.start_as_current_observation(
+            name=OBS_RUN_SUMMARY,
+            as_type="chain",
+            input={"run_id": scope.run_id, **scope.metadata},
+            metadata=scope.metadata,
+        ) as obs:
+            update: dict[str, Any] = {
+                "output": {"run_id": scope.run_id, **scope.output}
+            }
+            if scope.level is not None:
+                update["level"] = scope.level
+            if scope.status_message is not None:
+                update["status_message"] = scope.status_message
+            obs.update(**update)
 
 
 class LangfuseTracer:
@@ -284,74 +336,55 @@ class LangfuseTracer:
         metadata: dict[str, Any] | None = None,
         tags: list[str] | None = None,
         settings: Settings | None = None,
-    ) -> Generator[Any, None, None]:
-        """Root trace for an entire multi-iteration autonomous research run."""
+    ) -> Generator[RunTraceScope | None, None, None]:
+        """Run scope shared by every harvest-cycle trace of an autonomous run.
+
+        No long-lived observation is opened: each iteration becomes its own
+        trace in the run's session (``session_id`` is the base run id, so the
+        parallel lanes of one run share it), and the run outcome written via
+        ``scope.update(output=...)`` is published as a ``worldquant.run_summary``
+        trace on exit.
+        """
         client = cls.get_client(settings)
         if client is None:
             yield None
             return
 
         user_id, release, version, environment = _run_identity(settings)
-
+        base_run_id, lane = split_lane_run_id(run_id)
         full_meta = sanitize_root_trace_metadata(
             {
                 "run_id": run_id,
+                "base_run_id": base_run_id,
+                "lane": lane,
                 "version": version,
                 "release": release,
                 "environment": environment,
                 **(metadata or {}),
             }
         )
-        prop_cm = None
-        obs_cm = None
-        obs = None
-        exit_info: tuple[Any, Any, Any] = (None, None, None)
+        scope_tags = list(tags or DEFAULT_TRACE_TAGS)
+        if lane is not None:
+            scope_tags.append(f"lane:{lane}")
+        scope = RunTraceScope(
+            run_id=run_id,
+            session_id=base_run_id,
+            user_id=user_id,
+            version=version,
+            environment=environment,
+            tags=scope_tags,
+            metadata=full_meta,
+            lane=lane,
+        )
+        token = _ACTIVE_RUN_SCOPE.set(scope)
         try:
-            from langfuse import propagate_attributes
-
-            prop_cm = propagate_attributes(
-                trace_name="worldquant:autonomous_run",
-                session_id=run_id,
-                user_id=user_id,
-                version=version,
-                environment=environment,
-                metadata=full_meta,
-                tags=tags or ["worldquant", "langgraph", "alpha-research"],
-            )
-            prop_cm.__enter__()
-
-            obs_cm = client.start_as_current_observation(
-                name="worldquant:autonomous_run",
-                as_type="chain",
-                input={"run_id": run_id, **(metadata or {})},
-                metadata=full_meta,
-            )
-            obs = obs_cm.__enter__()
-        except Exception:
-            obs = None
-
-        try:
-            with _activate_observation(obs):
-                if obs is not None and hasattr(obs, "update"):
-                    try:
-                        obs.update(output={"run_id": run_id, "status": "RUNNING"})
-                        if client is not None and hasattr(client, "flush"):
-                            client.flush()
-                    except Exception:
-                        logger.debug(
-                            "Suppressed exception in trace_run()", exc_info=True
-                        )
-                        pass
-                yield obs
+            yield scope
         except Exception as exc:
-            exit_info = (type(exc), exc, exc.__traceback__)
-            _mark_observation_error(obs, exc)
+            scope.update(level="ERROR", status_message=str(exc))
             raise
         finally:
-            if obs_cm is not None:
-                _best_effort("trace_run", lambda: obs_cm.__exit__(*exit_info))
-            if prop_cm is not None:
-                _best_effort("trace_run", lambda: prop_cm.__exit__(*exit_info))
+            _best_effort("trace_run", lambda: _ACTIVE_RUN_SCOPE.reset(token))
+            _best_effort("trace_run", lambda: _emit_run_summary(client, scope))
             _best_effort("trace_run", lambda: client.flush())
 
     @classmethod
@@ -363,10 +396,11 @@ class LangfuseTracer:
         metadata: dict[str, Any] | None = None,
         settings: Settings | None = None,
     ) -> Generator[Any, None, None]:
-        """Trace observation for one autonomous research iteration.
+        """Trace for one autonomous research iteration (harvest cycle).
 
-        When called inside an active trace_run, nests as a child chain span.
-        When called standalone, establishes the root trace for the iteration.
+        Outside an active trace it is the root of its own trace, in the session
+        of the enclosing ``trace_run`` scope. Inside an active trace it nests as
+        a child chain span.
         """
         import uuid
 
@@ -377,29 +411,25 @@ class LangfuseTracer:
         )
 
         client = cls.get_client(settings)
-        full_meta = {
+        scope = _ACTIVE_RUN_SCOPE.get()
+        full_meta: dict[str, Any] = {
             "run_id": run_id,
             "iteration_id": iteration_id,
             **(metadata or {}),
         }
+        if scope is not None and scope.lane is not None:
+            full_meta.setdefault("lane", scope.lane)
 
         is_nested = _has_active_trace(client)
-        trace_id = None
-        if client is not None:
-            try:
-                trace_id = client.get_current_trace_id()
-            except Exception:
-                trace_id = None
-        trace_id = str(trace_id or uuid.uuid4().hex)
+        exit_info: tuple[Any, Any, Any] = (None, None, None)
+        prop_cm, obs_cm, obs = _open_iteration_observation(
+            client, run_id, iteration_id, metadata, full_meta, is_nested, scope
+        )
+        trace_id = str(getattr(obs, "trace_id", None) or uuid.uuid4().hex)
         run_log = RunLog(trace_id, run_id, iteration_id)
         run_log_token = activate_run_log(run_log)
         run_log.write(
             "iteration_context", metadata=full_meta, langfuse_enabled=client is not None
-        )
-
-        exit_info: tuple[Any, Any, Any] = (None, None, None)
-        prop_cm, obs_cm, obs = _open_iteration_observation(
-            client, run_id, iteration_id, metadata, full_meta, is_nested
         )
 
         gen_mgr = (
@@ -631,6 +661,7 @@ class LangfuseTracer:
         metadata: dict[str, Any] | None = None,
         trace_id: str | None = None,
         observation_id: str | None = None,
+        comment: str | None = None,
     ) -> None:
         """Record an evaluation metric/score on the active trace with multi-tier trace_id resolution."""
         client = cls.get_client()
@@ -664,6 +695,8 @@ class LangfuseTracer:
         }
         if observation_id:
             score_kwargs["observation_id"] = str(observation_id)
+        if comment:
+            score_kwargs["comment"] = comment
 
         try:
             client.create_score(**score_kwargs)

@@ -18,6 +18,14 @@ from brain_research.application.generation import (
 from brain_research.application.self_correlation import gate_self_correlation
 from brain_research.application.tracing import get_active_trace_context
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import (
+    OBS_EVAL_CANDIDATE,
+    SCORE_STAGE_EVALUATE,
+)
+from brain_research.application.tracing_scores import (
+    record_candidate_scores,
+    verdict_status,
+)
 from brain_research.domain.alpha import (
     default_catalog,
 )
@@ -229,7 +237,7 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
         )
 
         with LangfuseTracer.trace_span(
-            name=f"evaluate_alpha:{self.cand_id_str}",
+            name=OBS_EVAL_CANDIDATE,
             input_data={
                 "candidate_id": self.cand_id_str,
                 "expression": self.cand_expr_str,
@@ -255,26 +263,30 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
             self._finalize_batch_experiment()
             self._close_batch_eval_span()
 
-            self._record_batch_metric_scores()
-            self._record_batch_summary_scores()
+            self._record_batch_scores()
 
     def _trace_failed_batch_item(self) -> None:
         """Close the trace span and record scores for a failed batch simulation."""
         if self.eval_span_obs is not None and hasattr(self.eval_span_obs, "update"):
             try:
                 self.eval_span_obs.update(
+                    **verdict_status(
+                        self.cand_id_str,
+                        False,
+                        self.sim_res.metrics,
+                        self.decision.rejection_reasons,
+                    ),
                     output={
                         "passed": False,
                         "verdict": "REJECTED",
                         "rejection_reasons": self.decision.rejection_reasons,
-                    }
+                    },
                 )
             except Exception:
                 logger.debug(
                     "Suppressed exception in _evaluate_impl()",
                     exc_info=True,
                 )
-                pass
 
         self.obs_id = (
             getattr(self.eval_span_obs, "id", None)
@@ -289,19 +301,12 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
         if not self.target_trace_id and self.eval_span_obs is not None:
             self.target_trace_id = getattr(self.eval_span_obs, "trace_id", None)
 
-        LangfuseTracer.record_score(
-            name="evaluation_passed",
-            value=False,
-            data_type="BOOLEAN",
-            metadata={"candidate_id": self.cand_id_str},
-            trace_id=self.target_trace_id,
-            observation_id=self.obs_id,
-        )
-        LangfuseTracer.record_score(
-            name="evaluation_verdict",
-            value="REJECTED",
-            data_type="CATEGORICAL",
-            metadata={"candidate_id": self.cand_id_str},
+        record_candidate_scores(
+            stage=SCORE_STAGE_EVALUATE,
+            candidate_id=self.cand_id_str,
+            passed=False,
+            metrics=None,
+            rejection_reasons=self.decision.rejection_reasons,
             trace_id=self.target_trace_id,
             observation_id=self.obs_id,
         )

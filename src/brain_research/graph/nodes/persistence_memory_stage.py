@@ -6,6 +6,7 @@ import logging
 from typing import Any, cast
 
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_DB_CHECKPOINT_SAVE
 from brain_research.config import load_settings
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import CandidateExperiment, ExperimentDecision
@@ -598,7 +599,7 @@ class _PersistMemoryStage:
             self.persisted_state = self.current.to_state()
             self.persisted_state.update(self.output)
             with LangfuseTracer.trace_span(
-                "db:checkpoint_save",
+                OBS_DB_CHECKPOINT_SAVE,
                 input_data={
                     "run_id": self.current.run_id,
                     "iteration_id": self.current.iteration_id,

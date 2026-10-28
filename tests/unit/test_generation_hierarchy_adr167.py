@@ -38,7 +38,7 @@ def test_generation_span_manager_transitions_and_nests():
     assert ctx1["parent_span_id"] == "gen-span-1"
     mock_client.start_observation.assert_called_with(
         trace_context={"trace_id": "trace-123", "parent_span_id": "parent-cycle-obs"},
-        name="generation-1",
+        name="cycle-1",
         as_type="chain",
         input={"generation_id": "iteration-1", "generation_index": 1},
         metadata={"generation_id": "iteration-1", "generation_index": 1},
@@ -63,14 +63,15 @@ def test_generation_span_manager_transitions_and_nests():
     assert ctx2 is not None
     assert ctx2["parent_span_id"] == "gen-span-2"
 
-    # Verify generation-1 was closed with summary
+    # Verify cycle-1 was closed with summary and a readable status line
     mock_gen_obs_1.update.assert_called_with(
         output={
             "generation_id": "iteration-1",
             "status": "RUNNING",
             "best_sharpe": 0.35,
             "experiment_count": 0,
-        }
+        },
+        status_message="RUNNING iteration-1 | best sharpe 0.35",
     )
     mock_gen_obs_1.end.assert_called_once()
 

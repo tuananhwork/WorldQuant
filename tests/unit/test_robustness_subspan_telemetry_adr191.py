@@ -24,7 +24,7 @@ def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration()
     None
 ):
     """Verify that _robustness_agent creates informative compact sub-spans
-    (robustness:test:*) for each executed robustness configuration,
+    (robustness.test) for each executed robustness configuration,
     recording test index, configuration name, expression, and compact scorecard.
     """
     candidate = AlphaCandidate(
@@ -124,7 +124,7 @@ def test_robustness_agent_emits_compact_subspans_for_each_tested_configuration()
         node_func(state.to_state())
 
     # Verify that compact sub-spans were created for each tested configuration
-    rob_spans = [s for s in spans_captured if s["name"].startswith("robustness:test:")]
+    rob_spans = [s for s in spans_captured if s["name"] == "robustness.test"]
     assert len(rob_spans) == 2, (
         f"Expected 2 compact robustness sub-spans, got {len(rob_spans)}: {[s['name'] for s in spans_captured]}"
     )

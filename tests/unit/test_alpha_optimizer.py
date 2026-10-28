@@ -436,13 +436,14 @@ def test_optimizer_emits_step_and_variant_progress_spans(monkeypatch):
     )
 
     names = [name for name, _, _ in spans]
-    assert any(name == "optimizer:step:1" for name in names)
-    assert any(name.startswith("optimizer:variant:") for name in names)
+    assert any(name == "optimizer.step" for name in names)
+    assert any(name == "optimizer.variant" for name in names)
     variant = next(
-        kwargs for name, kwargs, _ in spans if name.startswith("optimizer:variant:")
+        kwargs for name, kwargs, _ in spans if name == "optimizer.variant"
     )
     assert variant["metadata"]["optimizer_step"] == 1
     assert "variant_index" in variant["metadata"]
+    assert variant["metadata"]["candidate_id"]
 
 
 def test_optimize_node_terminalizes_external_timeout():

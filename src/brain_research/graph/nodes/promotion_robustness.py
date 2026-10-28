@@ -12,6 +12,7 @@ from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_ROBUSTNESS_TEST
 from brain_research.config import load_settings
 from brain_research.domain.alpha import (
     default_catalog,
@@ -164,7 +165,7 @@ class _RobustnessStage:
         )
         # ADR-191: Emit compact, informative sub-span for each robustness configuration
         with LangfuseTracer.trace_span(
-            f"robustness:test:{self.idx}_{self.variant.candidate_id}",
+            OBS_ROBUSTNESS_TEST,
             input_data={
                 "test_index": self.idx,
                 "total_tests": len(self.robustness_variants),
@@ -194,7 +195,9 @@ class _RobustnessStage:
                 ):
                     try:
                         self.rob_test_obs.update(
-                            output={"status": "TIMEOUT", "error": str(exc)}
+                            level="WARNING",
+                            status_message=f"TIMEOUT {self.variant.candidate_id}",
+                            output={"status": "TIMEOUT", "error": str(exc)},
                         )
                     except Exception:
                         logger.debug("Suppressed exception in node()", exc_info=True)

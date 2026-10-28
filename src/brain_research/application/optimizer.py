@@ -21,6 +21,7 @@ from brain_research.application.optimizer_variant_generation import (
 from brain_research.application.optimizer_variants import _OptimizeRunVariants
 from brain_research.application.routing_policy import only_wq_checks_failed
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_OPTIMIZER_STEP
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.evaluation_submission import (
@@ -143,7 +144,7 @@ class _OptimizeRun(_OptimizeRunVariants):
         self._start_step()
 
         with LangfuseTracer.trace_span(
-            name=f"optimizer:step:{self.step}",
+            name=OBS_OPTIMIZER_STEP,
             input_data={
                 "candidate_id": self.best_cand.candidate_id,
                 "step": self.step,

@@ -22,6 +22,7 @@ from brain_research.application.research_packet_build import (
     _PacketBuild,
 )
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_RESEARCH_FETCH_SOURCE
 from brain_research.config import Settings
 from brain_research.domain.research import (
     EvidenceQuality,
@@ -62,7 +63,7 @@ class _SourceFetch:
         self.started_at = time.perf_counter()
         self.cache_hit = False
         with LangfuseTracer.trace_span(
-            "research:fetch_source",
+            OBS_RESEARCH_FETCH_SOURCE,
             input_data={
                 "source_id": self.source.source_id,
                 "uri": self.source.uri,
