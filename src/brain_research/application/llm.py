@@ -64,7 +64,9 @@ class _JsonCompletion(Generic[ModelT]):
         # json_object mode does not transport the schema, so the prompt must carry it.
         self.json_object_system = _system_with_schema(system, schema)
         self.body: dict[str, Any] = {
-            "model": client.model_name,
+            "model": client.settings.llm_task_models.get(
+                response_model.__name__, client.model_name
+            ),
             "temperature": temperature,
             "messages": [
                 {

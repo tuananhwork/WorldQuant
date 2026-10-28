@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     datasets_snapshot_path: Path = Path("data/datasets/datasets.json")
     llm_base_url: str = "http://127.0.0.1:8317/v1"
     llm_model_name: str = "gemini-3.8-flash-high"
+    # Per-task model by output schema name. Syntax repair is a short, simple reply: on the
+    # main model it queued behind minute-long refinement calls and stalled on ~40% of
+    # attempts, while lighter models repaired the same cases correctly in ~1.5s.
+    llm_task_models: dict[str, str] = Field(
+        default_factory=lambda: {"SyntaxRepairResponse": "claude-haiku-4-5-20251001"}
+    )
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None
     llm_timeout_seconds: float = Field(default=300.0, gt=0, le=600)
