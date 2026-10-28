@@ -192,3 +192,28 @@ def test_index_and_search_default_catalog_sample(tmp_path, embedding_model):
             "universe",
         ]:
             assert key in payload
+
+
+def test_concurrent_lanes_share_one_client_for_the_same_path(tmp_path) -> None:
+    """Parallel research lanes must not race to open the same local Qdrant storage."""
+    import threading
+
+    from brain_research.adapters import vector_store
+
+    path = str(tmp_path / "qdrant-concurrent")
+    barrier = threading.Barrier(6)
+    clients: list[object] = []
+
+    def open_client() -> None:
+        barrier.wait(timeout=10)
+        clients.append(vector_store.get_vector_store_client(path))
+
+    threads = [threading.Thread(target=open_client) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    vector_store._close_all_vector_clients()
+
+    assert len(clients) == 6
+    assert len({id(client) for client in clients}) == 1
