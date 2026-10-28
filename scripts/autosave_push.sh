@@ -36,7 +36,8 @@ cycle() {
   git add -- "${PATHS[@]}" 2>/dev/null
   if ! git diff --cached --quiet; then
     if uv run python -m compileall -q src main.py >/dev/null 2>&1; then
-      git commit -q -m "wip: autosave $(date -u +%Y-%m-%dT%H:%MZ)" -m "Claude-Session: https://claude.ai/code/session_01UooBCJwDWRofvnQAtSDU7f"
+      # [skip ci]: autosaves are mostly research-snapshot churn; CI runs on deliberate commits.
+      git commit -q -m "wip: autosave $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]" -m "Claude-Session: https://claude.ai/code/session_01UooBCJwDWRofvnQAtSDU7f"
       log "committed $(git rev-parse --short HEAD)"
     else
       git reset -q
