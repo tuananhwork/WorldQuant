@@ -201,8 +201,6 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
             "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
             f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(self.prompt_catalog_categories)}\n"
-            "SUPPORTED ALPHA CAPABILITIES: Analyst Consensus Estimates & Revisions, Point-in-time Corporate Fundamentals, "
-            "Intraday/Interday Price-Volume & Range Volatilities, News Sentiment & Event Shocks, Options Implied Volatility & Skew.\n"
             "EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on 13F Institutional Ownership, Insider Buying/Selling, "
             "Pure Macroeconomic Series (e.g. T10Y2Y as single-stock matrices), or Securities Lending Borrow Fees.\n"
             "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
@@ -221,7 +219,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             "You MUST select target_categories ONLY from the available platform dataset categories list above. "
             "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
             f"UNIVERSE PARITY MANDATE: All hypotheses must target cross-sectional equity alphas strictly for the active universe ({self.prompt_target_univ}). "
-            f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when active universe is {self.prompt_target_univ})."
+            "Do NOT formulate for or cite any other universe or index."
         )
         self.diag_feedback_lines = []
         if self.current.reflection_directives:
@@ -598,7 +596,7 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
             "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
             f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {self.prompt_target_univ} ({self.prompt_target_reg}). "
-            f"Do NOT formulate for or cite alternative universes (such as TOP200, TOP500, or S&P 500 when targeting {self.prompt_target_univ}). "
+            "Do NOT formulate for or cite any other universe or index. "
             f"Available dataset categories: {', '.join(self.prompt_catalog_categories)}. "
             "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
             "Do not use pure macro series as single-stock features. "
