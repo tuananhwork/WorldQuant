@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,6 +22,36 @@ logger = logging.getLogger(__name__)
 
 
 _MAX_SLOT_RETRIES = 6
+
+
+class SimulationSlotGate:
+    """Process-wide cap on in-flight platform simulations.
+
+    Research lanes and optimizer workers each hold their own adapter, so the platform's
+    concurrent-simulation limit has to be enforced across all of them, not per adapter.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = max(1, limit)
+        self._slots = threading.BoundedSemaphore(self.limit)
+
+    @contextmanager
+    def slot(self) -> Iterator[None]:
+        with self._slots:
+            yield
+
+
+_gate_lock = threading.Lock()
+_shared_gate: SimulationSlotGate | None = None
+
+
+def shared_simulation_gate(limit: int) -> SimulationSlotGate:
+    """The process-wide gate, created on first use with ``limit`` slots."""
+    global _shared_gate
+    with _gate_lock:
+        if _shared_gate is None:
+            _shared_gate = SimulationSlotGate(limit)
+        return _shared_gate
 
 
 @dataclass

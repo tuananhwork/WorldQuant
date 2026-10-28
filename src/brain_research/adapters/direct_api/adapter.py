@@ -19,6 +19,7 @@ from brain_research.adapters.direct_api.adapter_submission import (
     _OsPnlSync,
     _SubmitRun,
 )
+from brain_research.adapters.direct_api.adapter_support import shared_simulation_gate
 from brain_research.adapters.direct_api.adapter_transport import (
     _BrainDirectApiAdapterTransport,
 )
@@ -346,7 +347,11 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
         )
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
-        return _SimulationRun(self).run(request=request)
+        gate = shared_simulation_gate(
+            getattr(self.settings, "wqb_platform_concurrent_simulations", 3)
+        )
+        with gate.slot():
+            return _SimulationRun(self).run(request=request)
 
     def _worker_pool_concurrency(
         self,

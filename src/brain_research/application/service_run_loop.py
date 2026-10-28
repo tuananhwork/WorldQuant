@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -87,8 +88,9 @@ def _hard_block_reason(result: GraphStateModel) -> str | None:
 class _RunLoopExecution:
     """Method-object form of `AutonomousRunService.run_loop`: locals become attributes, phases become methods."""
 
-    def __init__(self, owner: "AutonomousRunService") -> None:
+    def __init__(self, owner: "AutonomousRunService", *, lane: int = 0) -> None:
         self.owner = owner
+        self.lane = lane
         self.index = 0
         self.consecutive_soft_blocks = 0
         self.consecutive_infra_failures = 0
@@ -140,7 +142,7 @@ class _RunLoopExecution:
             matrix_profiles=self.owner.settings.wqb_simulation_matrix,
             submitted_records=self.submitted_recs,
             mode=self.owner.settings.wqb_universe_routing_mode,
-            step_index=self.index - 1,
+            step_index=self.index - 1 + self.lane,
             outcomes=profile_outcomes(self.owner.engine),
         )
         logger.info(
@@ -157,7 +159,7 @@ class _RunLoopExecution:
             started_at=self.run_started_at,
             topic=self.topic,
             prior_experiments=self.accumulated_experiments,
-            _sync_os_daily_pnl=self.index == 1,
+            _sync_os_daily_pnl=self.index == 1 and self.lane == 0,
             _trace_run=False,
         )
 
@@ -177,6 +179,36 @@ class _RunLoopExecution:
                 result.checkpoints_deleted,
                 result.bytes_reclaimed / 1e6,
             )
+
+    def _run_parallel_lanes(self) -> list[GraphStateModel]:
+        """Run one research loop per lane concurrently; a failing lane never stops the rest."""
+        lanes = self.owner.settings.research_parallel_lanes
+        base_run_id = self.run_id or f"run-{uuid4()}"
+        self._prune_checkpoints()
+
+        def run_lane(lane: int) -> list[GraphStateModel]:
+            return _RunLoopExecution(self.owner, lane=lane).run(
+                source_uris=self.source_uris,
+                run_id=f"{base_run_id}-lane{lane}",
+                max_iterations=self.max_iterations,
+                topic=self.topic,
+            )
+
+        results: list[GraphStateModel] = []
+        failures: list[BaseException] = []
+        with ThreadPoolExecutor(max_workers=lanes, thread_name_prefix="lane") as pool:
+            futures = [pool.submit(run_lane, lane) for lane in range(lanes)]
+            for lane, future in enumerate(futures):
+                try:
+                    results.extend(future.result())
+                except Exception as exc:
+                    logger.warning(
+                        "Research lane %d stopped on an error: %s", lane, exc
+                    )
+                    failures.append(exc)
+        if failures and not results:
+            raise failures[0]
+        return results
 
     def _record_cycle_result(self) -> None:
         """Log the cycle and accumulate its new experiments."""
@@ -308,7 +340,10 @@ class _RunLoopExecution:
         self.topic = topic
         if not self.owner.settings.research_loop_enabled:
             raise RuntimeError("research loop is disabled by policy")
-        self._prune_checkpoints()
+        if self.lane == 0 and self.owner.settings.research_parallel_lanes > 1:
+            return self._run_parallel_lanes()
+        if self.lane == 0:
+            self._prune_checkpoints()
         self.requested = (
             self.max_iterations or self.owner.settings.research_max_iterations
         )

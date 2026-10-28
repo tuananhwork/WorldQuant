@@ -89,6 +89,8 @@ class Settings(BaseSettings):
     wqb_daily_simulation_limit: int = Field(default=2000, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=50, ge=0, le=1_000)
     wqb_max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
+    # Simulations the whole process may have in flight on the platform at once.
+    wqb_platform_concurrent_simulations: int = Field(default=3, ge=1, le=50)
     wqb_simulation_batch_size: int = Field(default=4, ge=1, le=50)
     max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
     simulation_batch_size: int = Field(default=4, ge=1, le=50)
@@ -146,6 +148,8 @@ class Settings(BaseSettings):
     )
     research_loop_enabled: bool = True
     research_max_iterations: int = Field(default=100, ge=1, le=10_000)
+    # Research cycles run side by side; each lane has its own run id and hypothesis stream.
+    research_parallel_lanes: int = Field(default=2, ge=1, le=8)
     # Experiments per graph cycle before the loop re-routes the simulation profile; 0 = no cap.
     research_cycle_max_experiments: int = Field(default=40, ge=0, le=100_000)
     # Checkpoints kept per earlier run thread when the research loop starts; 0 = keep all.
