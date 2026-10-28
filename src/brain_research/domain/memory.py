@@ -263,6 +263,21 @@ class ResearchMemory(StrictModel):
             else:
                 falsified_mechanisms.append(f)
 
+        # Callers render only the first few entries: strongest evidence first for
+        # seeds, then newest first, so prompts reflect current knowledge rather
+        # than whichever findings were recorded first.
+        def newest_first(f: ResearchFinding) -> float:
+            created = getattr(f, "created_at", None)
+            return -created.timestamp() if created is not None else float("inf")
+
+        positive_seeds.sort(
+            key=lambda f: (
+                -hyp_max_sharpe.get(f.hypothesis_id, float("-inf")),
+                newest_first(f),
+            )
+        )
+        falsified_mechanisms.sort(key=newest_first)
+
         if limit is not None and limit > 0:
             positive_seeds = positive_seeds[:limit]
             falsified_mechanisms = falsified_mechanisms[:limit]
