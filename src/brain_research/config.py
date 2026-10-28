@@ -89,8 +89,9 @@ class Settings(BaseSettings):
     wqb_daily_simulation_limit: int = Field(default=2000, ge=0, le=10_000)
     wqb_daily_submission_limit: int = Field(default=50, ge=0, le=1_000)
     wqb_max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
-    # Simulations the whole process may have in flight on the platform at once.
-    wqb_platform_concurrent_simulations: int = Field(default=3, ge=1, le=50)
+    # Simulations the whole process may have in flight on the platform at once. Two matches the
+    # concurrency a single lane ran with no slot rejections; three exhausted the slot retries.
+    wqb_platform_concurrent_simulations: int = Field(default=2, ge=1, le=50)
     wqb_simulation_batch_size: int = Field(default=4, ge=1, le=50)
     max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
     simulation_batch_size: int = Field(default=4, ge=1, le=50)

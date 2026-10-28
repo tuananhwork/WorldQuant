@@ -348,7 +348,7 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         gate = shared_simulation_gate(
-            getattr(self.settings, "wqb_platform_concurrent_simulations", 3)
+            getattr(self.settings, "wqb_platform_concurrent_simulations", 2)
         )
         with gate.slot():
             return _SimulationRun(self).run(request=request)
