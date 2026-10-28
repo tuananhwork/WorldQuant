@@ -109,7 +109,7 @@ def test_llm_client_complete_json_default_temperature_and_max_tokens() -> None:
 
 
 def test_finding_synthesizer_passes_temperature_and_max_tokens() -> None:
-    """AC-3: FindingSynthesizer passes temperature=1.0 and max_tokens=2048 to complete_json."""
+    """AC-3: FindingSynthesizer passes its low reflection temperature and 4096-token budget to complete_json."""
     mock_gen = MagicMock()
     mock_gen.complete_json.return_value = SynthesisReflection(
         conclusion="Synthesized finding",
@@ -141,4 +141,4 @@ def test_finding_synthesizer_passes_temperature_and_max_tokens() -> None:
     # Reflection is a low-variance synthesis task with a token budget above its conciseness cap.
     call_kwargs = mock_gen.complete_json.call_args.kwargs
     assert call_kwargs.get("temperature") == 0.3
-    assert call_kwargs.get("max_tokens") == 2048
+    assert call_kwargs.get("max_tokens") == 4096
