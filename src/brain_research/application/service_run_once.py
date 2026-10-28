@@ -23,6 +23,7 @@ from brain_research.application.planner import (
 )
 from brain_research.application.promotion import PromotionService
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.universe_outcomes import profile_outcomes
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.cartography import FactorCartography
@@ -508,6 +509,7 @@ class _RunOnceExecution:
                     else [],
                     mode=self.owner.settings.wqb_universe_routing_mode,
                     step_index=self.iter_num,
+                    outcomes=profile_outcomes(self.owner.engine),
                 ),
             }
         )

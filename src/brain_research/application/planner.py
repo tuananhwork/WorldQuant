@@ -7,6 +7,7 @@ targeted experiment design based on evidence, failure patterns, and memory.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import Field
@@ -15,6 +16,7 @@ from brain_research.application.exploration import select_cost_aware_candidates
 from brain_research.application.planner_experiment import (
     _ExperimentPlanning,
 )
+from brain_research.application.universe_outcomes import profile_key
 from brain_research.domain.alpha import ExpressionCompiler
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.memory import ResearchMemory
@@ -162,6 +164,7 @@ def select_optimal_universe(
     submitted_records: list[Any] | None = None,
     mode: str = "least_crowded",
     step_index: int | None = None,
+    outcomes: Mapping[str, tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     """Select target simulation profile dynamically based on saturation or round-robin."""
     if not matrix_profiles:
@@ -202,6 +205,23 @@ def select_optimal_universe(
         candidate_indices = [
             i for i, cnt in enumerate(profile_counts) if cnt == min_count
         ]
+        if outcomes:
+            # Laplace-smoothed share of simulations that cleared every WQ check:
+            # untried profiles score 0.5 and are explored first.
+            def clean_rate(i: int) -> float:
+                total, clean = outcomes.get(
+                    profile_key(
+                        matrix_profiles[i].get("universe"),
+                        matrix_profiles[i].get("decay"),
+                    ),
+                    (0, 0),
+                )
+                return (clean + 1) / (total + 2)
+
+            best = max(clean_rate(i) for i in candidate_indices)
+            candidate_indices = [
+                i for i in candidate_indices if clean_rate(i) >= best - 1e-9
+            ]
         chosen_idx = candidate_indices[(step_index or 0) % len(candidate_indices)]
         return dict(matrix_profiles[chosen_idx])
 

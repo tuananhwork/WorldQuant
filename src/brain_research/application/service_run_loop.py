@@ -12,6 +12,7 @@ from brain_research.application.planner import (
     select_optimal_universe,
 )
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.universe_outcomes import profile_outcomes
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import INFRASTRUCTURE_FAILURE_REASON, RunStatus
 from brain_research.domain.run_state import GraphStateModel
@@ -139,6 +140,7 @@ class _RunLoopExecution:
             submitted_records=self.submitted_recs,
             mode=self.owner.settings.wqb_universe_routing_mode,
             step_index=self.index - 1,
+            outcomes=profile_outcomes(self.owner.engine),
         )
         logger.info(
             "🔄 [HARVEST CYCLE %d/%d] Starting research harvest cycle (iteration_id=iteration-%d)...",
