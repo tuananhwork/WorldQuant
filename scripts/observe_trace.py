@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -79,6 +80,93 @@ def fetch_observation(obs_id: str, host: str, auth: str) -> dict[str, Any] | Non
     return _api_get(f"{host}/api/public/observations/{obs_id}", auth)
 
 
+# Stable observation names (ADR-222) and the id-carrying names of older traces.
+_KIND_NAMES: dict[str, tuple[str, str]] = {
+    "simulate": ("wq.simulate", "simulate_alpha:"),
+    "evaluate": ("eval.candidate", "evaluate_alpha:"),
+    "optimizer_step": ("optimizer.step", "optimizer:step:"),
+    "optimizer_variant": ("optimizer.variant", "optimizer:variant:"),
+    "robustness": ("robustness.test", "robustness:test:"),
+}
+
+
+def _is_kind(obs: dict[str, Any], kind: str) -> bool:
+    """True when the observation is of ``kind`` under the current or the legacy name."""
+    name = str(obs.get("name", ""))
+    stable, legacy_prefix = _KIND_NAMES[kind]
+    return name == stable or name.startswith(legacy_prefix)
+
+
+def _obs_candidate_id(obs: dict[str, Any], kind: str) -> str:
+    """Candidate id from metadata/input, falling back to a legacy id-carrying name."""
+    for key in ("metadata", "input"):
+        raw = obs.get(key)
+        if isinstance(raw, dict) and raw.get("candidate_id"):
+            return str(raw["candidate_id"])
+    name = str(obs.get("name", ""))
+    _, legacy_prefix = _KIND_NAMES[kind]
+    return name[len(legacy_prefix):] if name.startswith(legacy_prefix) else ""
+
+
+def _is_iteration(obs: dict[str, Any]) -> bool:
+    name = str(obs.get("name", ""))
+    return name == "iteration" or name.startswith(("worldquant:iteration-", "worldquant:cycle-"))
+
+
+def _is_cycle(obs: dict[str, Any]) -> bool:
+    name = str(obs.get("name", ""))
+    return name.startswith(("cycle-", "generation-"))
+
+
+def _base_run_id(run_id: str) -> str:
+    """Session id of a run: lane run ids ``<base>-laneN`` share the base id."""
+    head, sep, tail = run_id.rpartition("-lane")
+    return head if sep and tail.isdigit() else run_id
+
+
+def fetch_session_traces(session_id: str, host: str, auth: str, limit: int = 100) -> list[dict[str, Any]]:
+    """Traces of one run session, oldest first."""
+    data = _api_get(
+        f"{host}/api/public/traces?sessionId={urllib.parse.quote(session_id)}&limit={limit}&orderBy=timestamp.asc",
+        auth,
+    )
+    traces = data.get("data") if data else None
+    return [t for t in traces if isinstance(t, dict)] if isinstance(traces, list) else []
+
+
+def print_session(session_id: str, traces: list[dict[str, Any]]) -> None:
+    """One line per cycle trace of a run (all lanes), then the run summary line."""
+    print("=" * 84)
+    print(f"RUN SESSION: {session_id} ({len(traces)} traces)")
+    print("-" * 84)
+    if not traces:
+        print("  No traces found for this session.")
+        print("=" * 84)
+        return
+    summary_line = None
+    for t in traces[:100]:
+        raw_out = t.get("output")
+        out: dict[str, Any] = cast(dict[str, Any], raw_out) if isinstance(raw_out, dict) else {}
+        raw_meta = t.get("metadata")
+        meta: dict[str, Any] = cast(dict[str, Any], raw_meta) if isinstance(raw_meta, dict) else {}
+        headline = str(out.get("summary") or out.get("status") or "")[:90]
+        started = str(t.get("timestamp") or "").replace("T", " ")[:19]
+        lane = meta.get("lane")
+        lane_str = f"lane{lane}" if lane not in (None, "", "None") else "-"
+        line = (
+            f"  [{started}] {str(t.get('name', 'unnamed')):<26} {lane_str:<6} "
+            f"{str(t.get('id', ''))[:12]:<12} {format_duration(float(t.get('latency') or 0.0)):>9}  {headline}"
+        )
+        if t.get("name") == "worldquant.run_summary":
+            summary_line = line
+        else:
+            print(line)
+    if summary_line:
+        print("-" * 84)
+        print(summary_line)
+    print("=" * 84)
+
+
 def _smart_truncate(val: Any, max_len: int = 300, full: bool = False) -> Any:
     """Recursively truncate long string fields to avoid context blowup."""
     if full:
@@ -130,6 +218,9 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
     print(f"User      : {user_id}")
     print(f"Started   : {timestamp} | Duration: {format_duration(latency)}")
     print(f"Total Cost: ${total_cost:.4f}")
+    raw_trace_out = trace.get("output")
+    if isinstance(raw_trace_out, dict) and raw_trace_out.get("summary"):
+        print(f"Outcome   : {str(raw_trace_out['summary'])[:120]}")
     print("-" * 84)
 
     types_counter = Counter(str(o.get("type", "UNKNOWN")) for o in obs_list)
@@ -150,14 +241,13 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
     if models:
         print(f"  Models Used      : {', '.join(models)}")
 
-    sims = [o for o in obs_list if str(o.get("name", "")).startswith("simulate_alpha:")]
-    evals = [o for o in obs_list if str(o.get("name", "")).startswith("evaluate_alpha:")]
+    sims = [o for o in obs_list if _is_kind(o, "simulate")]
+    evals = [o for o in obs_list if _is_kind(o, "evaluate")]
     opts = [
         o for o in obs_list
-        if str(o.get("name", "")).startswith("optimizer:step:")
-        or str(o.get("name", "")) == "optimize_agent"
+        if _is_kind(o, "optimizer_step") or str(o.get("name", "")) == "optimize_agent"
     ]
-    opt_variants = [o for o in obs_list if str(o.get("name", "")).startswith("optimizer:variant:")]
+    opt_variants = [o for o in obs_list if _is_kind(o, "optimizer_variant")]
 
     candidates: set[str] = set()
     for o in obs_list:
@@ -178,11 +268,8 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
         status = str(out_dict.get("status", "UNKNOWN"))
         sim_statuses[status] += 1
 
-    harvest_cycles = [
-        o for o in obs_list
-        if str(o.get("name", "")).startswith(("worldquant:iteration-", "worldquant:cycle-"))
-    ]
-    gen_spans = [o for o in obs_list if str(o.get("name", "")).startswith("generation-")]
+    harvest_cycles = [o for o in obs_list if _is_iteration(o)]
+    gen_spans = [o for o in obs_list if _is_cycle(o)]
     if not gen_spans:
         iter_ids = {
             str(o.get("metadata", {}).get("iteration_id"))
@@ -209,7 +296,7 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
         raw_s_out = s.get("output")
         if isinstance(raw_s_out, dict):
             aid = raw_s_out.get("alpha_id")
-            s_name = str(s.get("name", "")).replace("simulate_alpha:", "")
+            s_name = _obs_candidate_id(s, "simulate")
             if aid and s_name:
                 alpha_ids_by_candidate[s_name] = str(aid)
 
@@ -217,7 +304,7 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
     for ev in evals:
         raw_ev_out = ev.get("output")
         out_eval: dict[str, Any] = cast(dict[str, Any], raw_ev_out) if isinstance(raw_ev_out, dict) else {}
-        cid = str(ev.get("name", "")).replace("evaluate_alpha:", "")
+        cid = _obs_candidate_id(ev, "evaluate")
         passed = bool(out_eval.get("passed", False))
         sh_val = out_eval.get("sharpe")
         fit_val = out_eval.get("fitness")
@@ -255,7 +342,7 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
     variant_data: list[dict[str, Any]] = []
     seen_var_ids: set[str] = set()
     for s in sims:
-        s_name = str(s.get("name", "")).replace("simulate_alpha:", "")
+        s_name = _obs_candidate_id(s, "simulate")
         if "-opt-" in s_name or "robustness:" in s_name:
             s_out = s.get("output")
             if isinstance(s_out, dict):
@@ -273,7 +360,7 @@ def print_summary(trace: dict[str, Any], obs_list: list[dict[str, Any]]) -> None
                         "status": str(s_out.get("status", "SUCCEEDED")),
                     })
     for v in opt_variants:
-        v_name = str(v.get("name", "")).replace("optimizer:variant:", "")
+        v_name = _obs_candidate_id(v, "optimizer_variant")
         if v_name not in seen_var_ids:
             v_out = v.get("output")
             if isinstance(v_out, dict) and v_out.get("sharpe") is not None:
@@ -337,7 +424,7 @@ def print_tree(
             if isinstance(meta, dict) and meta.get("iteration_id"):
                 iter_id = meta["iteration_id"]
                 break
-        label = f"worldquant:{iter_id} (IN_PROGRESS)" if iter_id else f"parent_span:{pid_str[:8]} (IN_PROGRESS)"
+        label = f"iteration:{iter_id} (IN_PROGRESS)" if iter_id else f"parent_span:{pid_str[:8]} (IN_PROGRESS)"
         synth_parent = {
             "id": pid_str,
             "type": "CHAIN",
@@ -380,7 +467,11 @@ def print_tree(
             extra.append(f"generations={out['final_inner_generation']}")
         if "error_code" in out and out["error_code"]:
             extra.append(f"err={out['error_code']}")
-        extra_str = f" -> ({', '.join(extra)})" if extra else ""
+        status_message = node.get("statusMessage")
+        if status_message:
+            extra_str = f" -> {str(status_message)[:140]}"
+        else:
+            extra_str = f" -> ({', '.join(extra)})" if extra else ""
 
         matches_filter = True
         if filter_type and filter_type.upper() != n_type.upper():
@@ -535,9 +626,8 @@ def print_errors(obs_list: list[dict[str, Any]]) -> None:
         if lvl in ("ERROR", "WARNING"):
             is_error = True
             reasons.append(f"level={lvl}")
-        if status_msg:
-            is_error = True
-            reasons.append(f"msg={status_msg}")
+            if status_msg:
+                reasons.append(f"msg={status_msg}")
         if status in ("ERROR", "UNKNOWN_EXTERNAL_RESULT", "FAILED"):
             is_error = True
             reasons.append(f"status={status}")
@@ -867,7 +957,8 @@ def main() -> None:
         description="Observe and debug Langfuse traces and observations for WorldQuant Brain research.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("target_id", help="Langfuse Trace ID (32 chars) or Observation ID (16 chars)")
+    parser.add_argument("target_id", help="Langfuse Trace ID (32 chars), Observation ID (16 chars), or run id with --session")
+    parser.add_argument("--session", action="store_true", help="List every cycle trace of a run (all lanes) plus its run summary; target_id is the run id")
     parser.add_argument("--summary", "-s", action="store_true", help="Display high-level trace summary, KPIs, and top alphas")
     parser.add_argument("--tree", "-t", action="store_true", help="Display ASCII hierarchical execution tree")
     parser.add_argument("--depth", "-d", type=int, default=None, help="Maximum tree depth level")
@@ -888,6 +979,11 @@ def main() -> None:
     args = parser.parse_args()
     host, auth = _load_langfuse_credentials()
     target_id = args.target_id.strip()
+
+    if args.session:
+        session_id = _base_run_id(target_id)
+        print_session(session_id, fetch_session_traces(session_id, host, auth))
+        return
 
     trace_data: dict[str, Any] | None = None
     obs_data: dict[str, Any] | None = None
