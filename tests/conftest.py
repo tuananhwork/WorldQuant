@@ -43,6 +43,20 @@ def isolate_test_telemetry() -> Generator[None, None, None]:
 
 
 @pytest.fixture(scope="session", autouse=True)
+def single_research_lane() -> Generator[None, None, None]:
+    """Default Settings() to one research lane so loop tests see a single sequential loop."""
+    old_lanes = os.environ.get("RESEARCH_PARALLEL_LANES")
+    os.environ["RESEARCH_PARALLEL_LANES"] = "1"
+    try:
+        yield
+    finally:
+        if old_lanes is not None:
+            os.environ["RESEARCH_PARALLEL_LANES"] = old_lanes
+        else:
+            os.environ.pop("RESEARCH_PARALLEL_LANES", None)
+
+
+@pytest.fixture(scope="session", autouse=True)
 def isolate_test_database() -> Generator[None, None, None]:
     """Isolate DATABASE_URL so any Settings() instantiated in tests defaults to in-memory SQLite."""
     old_db_url = os.environ.get("DATABASE_URL")
