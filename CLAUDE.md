@@ -113,7 +113,7 @@ All engineering activities must adhere strictly to canonical standards under `do
    - *Full-spectrum metrics*: Report Sharpe, Fitness, Turnover, Margin, Drawdown, Returns, and failing checks objectively. Anti-hyperbole standard.
 
 5. **Observability & Trace Auditing (`observe-trace` skill)**:
-   - **Mandatory Skill & CLI**: Khi nhận Trace ID hoặc Observation ID, kích hoạt skill `observe-trace` và sử dụng `uv run python scripts/observe_trace.py <ID> [--summary|--tree|--candidate|--errors|--obs|--ancestors]`. Tuyệt đối không dump JSON thô hoặc quét log terminal gây tràn context token. Đọc hướng dẫn chi tiết tại `.claude/skills/observe-trace/SKILL.md`.
+   - **Mandatory Skill & CLI**: Khi nhận Trace ID / Observation ID, run id, candidate id, hypothesis id hoặc được hỏi tiến độ/kết quả một run, kích hoạt skill `observe-trace`. Mặc định dùng `uv run python scripts/observe_run.py runs|summary|candidate|hypothesis|log` (DB + log, không cần Langfuse); chỉ dùng `scripts/observe_trace.py <ID> [--summary|--tree|--candidate|--errors|--obs|--ancestors]` khi có Langfuse. Tuyệt đối không dump JSON thô hoặc quét log terminal gây tràn context token. Đọc hướng dẫn chi tiết tại `.claude/skills/observe-trace/SKILL.md`.
 
 6. **LLM Prompt Architecture (`docs/dev_rules/LLM_PROMPT_RULES.md`)**:
    - 100% Pure Standard English across all prompts, feedback, and cues.

@@ -1,147 +1,44 @@
 ---
 name: observe-trace
-description: Deterministic inspection and forensic debugging of Langfuse Trace IDs and Observation IDs for autonomous alpha research runs. Make sure to use this skill whenever the user or system provides a Trace ID (32-char) or Observation ID (16-char), or asks to inspect, observe, audit, or debug an alpha research run, LangGraph execution tree, candidate lifecycle, simulation failure, or optimizer steps, even if they do not explicitly say "observe trace". Never dump raw JSON or scan huge terminal logs; always use this skill to run deterministic inspection commands.
-metadata:
-  origin: WorldQuant Brain Autonomous Research
+description: Inspects and debugs autonomous alpha research runs with bounded, deterministic CLI views instead of raw JSON or log scrolling. Reads the local research database and progress logs (scripts/observe_run.py, always available) and Langfuse traces (scripts/observe_trace.py, when Langfuse is configured). Use whenever the user gives a run id, candidate id, hypothesis id, run log, Langfuse Trace ID (32 hex chars) or Observation ID (16 hex chars), or asks how a research run is going, why a candidate failed, whether any alpha passed IS, or what a node, simulation, decision or optimizer step did.
+allowed-tools: Bash(uv run python scripts/observe_run.py:*), Bash(uv run python scripts/observe_trace.py:*), Read, Grep
 ---
 
-# Observe Trace: Langfuse Inspection & Diagnostic Playbook
+# Observe Trace
 
-Use this skill when auditing, observing, or debugging an autonomous research run using its **Trace ID** or **Observation ID**.
+Answer questions about research runs with the two inspection tools below. Their output is bounded, so the context never fills with megabytes of trace JSON or log lines.
 
-This skill guarantees **zero context overflow** and deterministic evidence by executing `scripts/observe_trace.py` via `uv run python` instead of dumping multi-megabyte JSON payloads into the agent context.
+## Pick the source
 
----
-
-## The Golden Rules
-
-1. **Never dump raw API JSON or parse logs blindly**: An autonomous research trace contains 50 to 250+ observations and tens of megabytes of JSON. Always inspect through `scripts/observe_trace.py`.
-2. **Follow the 3-Phase Diagnostic Playbook**:
-   - **Phase 1: Quick Scan**: Get the big picture (duration, total cost, simulation outcomes, top alphas).
-   - **Phase 2: Target Isolation**: Isolate the failing node, specific alpha candidate, or error spans.
-   - **Phase 3: Deep Dive & Causality**: Read exact prompts, FastExpr expressions, simulation metrics, and trace causality (ancestors/children).
-3. **Evidence-Based Reporting**: Report concrete numbers (Sharpe, Fitness, Turnover, latency, rejection codes). Never guess why an alpha failed.
-
----
-
-## Three-Phase Diagnostic Playbook
-
-```
-                         GẶP TRACE ID / OBSERVATION ID
-                                       │
-                                       ▼
-                  PHASE 1: SCAN TỔNG QUAN (QUICK SCAN)
-                  Chạy: uv run python scripts/observe_trace.py <ID> --summary
-                  • Nắm: Thời lượng, chi phí, số lượng candidates, số simulations.
-                  • Đánh giá: Có simulation nào pass không? Top Sharpe là bao nhiêu?
-                                       │
-                                       ▼
-                  PHASE 2: ĐỊNH VỊ ĐIỂM NÓNG (TARGET ISOLATION)
-                  ┌────────────────────┬────────────────────┐
-                  ▼                    ▼                    ▼
-           Trace bị lỗi/timeout    Muốn xem luồng DAG   Muốn soi 1 Alpha cụ thể
-           --errors                --tree --depth 2     --candidate <candidate_id>
-                                       │
-                                       ▼
-                  PHASE 3: SOI CHI TIẾT & CAUSALITY (DEEP DIVE)
-                  • Soi chi tiết node:   --obs <obs_id>
-                  • Truy vết ngược cha:  --ancestors (Ai gọi node này?)
-                  • Mở rộng nhánh con:   --children  (Node này đã làm những gì?)
-```
-
----
-
-## CLI Command Reference
-
-All commands run via `uv run python scripts/observe_trace.py <TARGET_ID>`:
-
-### 1. Overview & Summary
-```bash
-# Hiển thị KPI, tổng chi phí LLM, xếp hạng Top Candidates & Top Optimizer Variants kèm Alpha ID
-uv run python scripts/observe_trace.py <TRACE_ID> --summary
-```
-
-### 2. Execution Tree (LangGraph Hierarchy)
-```bash
-# Xem cây phân cấp tổng thể (giới hạn độ sâu 2 tầng để tránh ngập mắt)
-uv run python scripts/observe_trace.py <TRACE_ID> --tree --depth 2
-
-# Xem chi tiết toàn bộ các tầng (bao gồm từng cuộc gọi LLM generation)
-uv run python scripts/observe_trace.py <TRACE_ID> --tree
-
-# Lọc cây theo loại node hoặc tên
-uv run python scripts/observe_trace.py <TRACE_ID> --tree --filter-type AGENT
-uv run python scripts/observe_trace.py <TRACE_ID> --tree --filter-name simulate_alpha
-```
-
-### 3. Vòng Đời Của Một Alpha Candidate
-```bash
-# Xem toàn bộ hành trình 19+ bước từ lúc sinh ra đến mô phỏng, đánh giá và optimizer (kèm link WQB)
-uv run python scripts/observe_trace.py <TRACE_ID> --candidate <CANDIDATE_ID>
-```
-
-### 4. Giám Sát Thời Gian Thực (Active Run Monitoring)
-```bash
-# Xem N observation mới nhất của tiến trình đang chạy ngầm (mặc định 10)
-uv run python scripts/observe_trace.py <TRACE_ID> --recent
-uv run python scripts/observe_trace.py <TRACE_ID> --recent 20
-```
-
-### 5. Lọc Lỗi & Thất Bại (Failures & Timeouts)
-```bash
-# Quét toàn bộ trace để tìm node bị ERROR, WARNING, BROWSER_TIMEOUT hoặc check thất bại
-uv run python scripts/observe_trace.py <TRACE_ID> --errors
-```
-
-### 6. Quét Toàn Bộ LLM Calls (Telemetry & Invocations)
-```bash
-# Liệt kê tất cả các lượt gọi LLM trong trace kèm model, latency, tokens, cost và output preview
-uv run python scripts/observe_trace.py <TRACE_ID> --llm
-
-# Lọc các lần gọi LLM theo tên (ví dụ: chỉ xem các lần gọi AlphaRefinement)
-uv run python scripts/observe_trace.py <TRACE_ID> --llm --filter-name AlphaRefinement
-```
-
-### 7. Soi Chi Tiết Một Observation / LLM Node (Hỗ Trợ Short ID Prefix)
-```bash
-# Soi trực tiếp qua Observation ID (hỗ trợ cả ID đầy đủ lẫn tiền tố 6-8 ký tự từ cây tree)
-uv run python scripts/observe_trace.py <OBS_ID_OR_PREFIX>
-
-# Soi với toàn bộ nội dung không cắt ngắn (dùng khi cần đọc nguyên văn prompt/expression)
-uv run python scripts/observe_trace.py <OBS_ID_OR_PREFIX> --full
-
-# Chỉ trích xuất riêng Prompt & Context thô không escape (để copy/paste hoặc tái lập lỗi)
-uv run python scripts/observe_trace.py <OBS_ID_OR_PREFIX> --prompt
-
-# Chỉ trích xuất riêng kết quả Completion của LLM
-uv run python scripts/observe_trace.py <OBS_ID_OR_PREFIX> --output-only
-```
-
-### 8. Truy Vết Nhân Quả (Causality Chain)
-```bash
-# Truy vết ngược lên gốc: Node này sinh ra từ đâu? Ai là caller?
-uv run python scripts/observe_trace.py <OBS_ID> --ancestors
-
-# Mở rộng cây con xuống dưới: Node này đã gọi những sub-spans hoặc LLMs nào?
-uv run python scripts/observe_trace.py <OBS_ID> --children
-```
-
----
-
-## Domain Metrics Interpretation Guide
-
-Khi phân tích kết quả trả về từ `scripts/observe_trace.py`:
-
-| Chỉ số / Trạng thái | Ngưỡng / Ý nghĩa | Hướng xử lý |
+| You have | Use | Works offline |
 | :--- | :--- | :--- |
-| **`Sharpe >= 1.25` & `Fitness >= 1.0`** | Đạt chuẩn WorldQuant Brain IS qualification | Kiểm tra tiếp Turnover (1% - 70%) và Margin (>= 10 bps). |
-| **`THRESHOLD_FAILED:fitness`** | Fitness dưới ngưỡng chính sách | Cần tối ưu decay, neutralization hoặc thêm rank scaling. |
-| **`THRESHOLD_FAILED:sharpe`** | Sharpe ratio không đủ cao | Cần xem xét kết hợp tín hiệu phụ hoặc cải thiện hypothesis. |
-| **`BROWSER_TIMEOUT` / `UNKNOWN_EXTERNAL_RESULT`** | Mô phỏng bị treo quá 300s trên nền tảng WQB | Biểu thức quá phức tạp hoặc WQB queue quá tải. |
-| **`INHERITED_VARIANTS_UNIMPROVED`** | Optimizer thử nghiệm các biến thể nhưng không vượt qua gốc | Cần chuyển sang Refinement Prompt mới hoặc đổi giả thuyết. |
-| **`status=BLOCKED`** | Node LangGraph dừng theo policy hoặc circuit breaker | Kiểm tra lý do block trong output của node kế trước. |
+| run id / base id / prefix, candidate id, hypothesis id, run log | `scripts/observe_run.py` (DB + log) | yes |
+| Langfuse Trace ID (32 hex) or Observation ID (16 hex) | `scripts/observe_trace.py` (Langfuse API) | no |
 
----
+Default to `observe_run.py`. Use `observe_trace.py` only for a trace or observation ID, or for LLM prompt/completion text (which only Langfuse stores). If `observe_trace.py` reports missing credentials or a network error, Langfuse is unavailable: switch to `observe_run.py` and say so.
 
-## Tham Khảo Thêm
-- [trace_patterns.md](references/trace_patterns.md): Sổ tay các tình huống lỗi thường gặp và cách khắc phục.
+## Workflow
+
+1. **Health of a live run** — `uv run python scripts/observe_run.py log .local/runNN.log` gives signal counts (IS passes, slot limit, 429, LLM disconnects, hypothesis budget, tracebacks, `database is locked`) and the last progress lines. Find the running log with `ls -t .local/run*.log | head -1`.
+2. **Run overview** — `observe_run.py runs` lists recent runs, with parallel lanes (`-laneN`) grouped under their base id. Then `observe_run.py summary <run>` shows counts, Sharpe distribution, rejection reasons, decision reasons, experiments per hypothesis, IS passes and top candidates. A base id or unique prefix covers every lane.
+3. **Isolate** — `observe_run.py candidate <candidate_id>` shows the expression, each simulation (settings, metrics, alpha id, error code), the verdict and any submissions. `observe_run.py hypothesis <hypothesis_id>` shows the chain of unique experiments with best Sharpe and the median Sharpe change between consecutive experiments.
+4. **Prompts and causality (Langfuse only)** — run `observe_trace.py <TRACE_ID> --summary`, then `--errors`, `--tree --depth 2`, `--candidate <id>`, `--llm [--filter-name X]`. Use `<OBS_ID> --prompt` / `--output-only` for the exact LLM exchange, and `--ancestors` / `--children` for causality.
+
+Add `--json` to any `observe_run.py` command for structured output with the same bounds. Never use `observe_trace.py --json`: it dumps the raw trace, so redirect it to a file under `.local/` if you need it.
+
+## Reporting rules
+
+- Report the full metric set from the tool output (Sharpe, Fitness, Turnover, Returns, Drawdown, Margin) and every rejection reason, not just the best row. Give distributions for populations.
+- Thresholds come from the active `EvaluationPolicy` (shown in rejection reasons such as `THRESHOLD_FAILED:sharpe`); do not quote remembered numbers as the policy.
+- An alpha counts as submitted only with an external alpha ID that is listed in OS. Never call an IS pass "submitted" or "ready".
+- A pass with no self-correlation is `UNAVAILABLE`, not clean. `sibling_support=0` on a pass means no sibling experiment backs it; flag it as likely selection noise.
+- Quote the command you ran when you cite a number.
+
+## References
+
+- [references/data_model.md](references/data_model.md) — tables, IDs, event and reason codes, and known data quirks (read before writing ad-hoc SQL).
+- [references/trace_patterns.md](references/trace_patterns.md) — recurring failure patterns: symptom, tool command to confirm it, and what to check next.
+
+## Maintaining the tools
+
+The tools are project scripts. Change them like code: add or adjust a view in `scripts/observe_run.py` or `scripts/observe_trace.py`, cover it in `tests/unit/test_observe_run_script.py` / `tests/unit/test_observe_trace_script.py`, update the command list here and in `scripts/index.md`. Keep every view bounded: clip strings, cap lists, and never print cookies or raw platform payloads.

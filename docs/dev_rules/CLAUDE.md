@@ -63,7 +63,7 @@ For multi-step tasks, state a brief plan:
 - **Scripts:** reusable CLIs in `scripts/` (registered in `scripts/index.md`); ad-hoc probes in `.local/`, deleted when the round ends.
 - **Live submission standard:** only an alpha submitted on WorldQuant Brain with an external alpha ID and visible in OS tracking counts as submitted. Simulation passes, mocks and unit tests never do. Keep `SIMULATED`, `REAL` and `UNKNOWN_EXTERNAL_RESULT` distinct.
 - **Full-spectrum metrics:** report Sharpe, Fitness, Turnover, Returns, Drawdown, Margin and every failing check (including `SELF_CORRELATION`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`). Never call a candidate that fails platform checks "successful" or "ready"; report failure distributions across batches, not only the best row.
-- **Trace audit:** use `uv run python scripts/observe_trace.py <ID> [--summary|--tree|--candidate|--errors|--obs|--ancestors]` (skill `observe-trace`) and correlate `run_id` with `data/brain-research.db`. Never dump raw trace JSON or scan whole logs into context.
+- **Run and trace audit:** use the `observe-trace` skill: `uv run python scripts/observe_run.py runs|summary|candidate|hypothesis|log` (local DB and logs, always available) and `scripts/observe_trace.py <ID>` for Langfuse traces when Langfuse is configured. Never dump raw trace JSON or scan whole logs into context.
 
 ## 6. Topic Rule Index
 

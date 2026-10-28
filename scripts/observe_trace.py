@@ -32,7 +32,9 @@ def _load_langfuse_credentials() -> tuple[str, str]:
 
     if not pub_key or not sec_key:
         print(
-            "Error: LANGFUSE_PUBLIC_KEY or LANGFUSE_SECRET_KEY missing in .env or environment.",
+            "Error: LANGFUSE_PUBLIC_KEY or LANGFUSE_SECRET_KEY missing in .env or environment.\n"
+            "Langfuse is not configured; inspect runs locally with "
+            "`uv run python scripts/observe_run.py runs|summary|candidate|hypothesis|log`.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -59,7 +61,11 @@ def _api_get(url: str, auth_header: str) -> dict[str, Any] | None:
         print(f"Langfuse API HTTP {exc.code} for {url}: {exc.reason}", file=sys.stderr)
         return None
     except Exception as exc:
-        print(f"Network error querying Langfuse API: {exc}", file=sys.stderr)
+        print(
+            f"Network error querying Langfuse API: {exc}\n"
+            "If Langfuse is down, use `uv run python scripts/observe_run.py` (local DB and logs).",
+            file=sys.stderr,
+        )
         return None
 
 
@@ -877,7 +883,7 @@ def main() -> None:
     parser.add_argument("--full", action="store_true", help="Disable smart truncation on input/output strings")
     parser.add_argument("--filter-type", type=str, default=None, help="Filter tree by observation type (GENERATION, SPAN, AGENT, CHAIN)")
     parser.add_argument("--filter-name", type=str, default=None, help="Filter tree by observation name substring")
-    parser.add_argument("--json", action="store_true", help="Output raw or structured JSON instead of formatted text")
+    parser.add_argument("--json", action="store_true", help="Dump raw JSON (unbounded; pipe to a file, never into agent context)")
 
     args = parser.parse_args()
     host, auth = _load_langfuse_credentials()

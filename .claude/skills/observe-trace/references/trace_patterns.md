@@ -1,73 +1,59 @@
-# Trace Patterns & Diagnostic Playbook
+# Failure Patterns
 
-Tài liệu này tổng hợp các mẫu hình bất thường (failure patterns) phổ biến trong các Trace của WorldQuant Brain và quy trình xử lý chuẩn cho AI Agent.
+Each pattern: symptom → command that confirms it → what to check next. Commands assume the repo root. `R` = run id or prefix, `L` = run log, `C` = candidate id, `H` = hypothesis id.
 
----
+## Contents
+1. Simulation slot contention
+2. LLM gateway disconnects
+3. Platform simulation errors and timeouts
+4. Everything fails the same checks
+5. Refinement does not improve (winner's curse)
+6. Hypothesis pivots too early or too late
+7. Lone IS pass
+8. Generation produces nothing usable
+9. Run looks alive but is not
 
-## Pattern 1: Simulation Timeout (`BROWSER_TIMEOUT` / `UNKNOWN_EXTERNAL_RESULT`)
+## 1. Simulation slot contention
+- **Symptom:** `slot_limit` or `rate_limited_429` counts climbing in `observe_run.py log L`; simulations stall for minutes.
+- **Confirm:** compare the count over time; a simulation that exhausts `slot attempt 6/6` is followed by 429 backoff.
+- **Next:** `WQB_PLATFORM_CONCURRENT_SIMULATIONS` must not exceed what the account sustains (2 is proven; 3 exhausted the retries with two lanes). Check for another process or session using the same account.
 
-### Triệu chứng trong Trace
-- Node `simulate_alpha:<id>` chạy đúng 301s (5 phút) và kết thúc với:
-  ```json
-  {
-    "status": "UNKNOWN_EXTERNAL_RESULT",
-    "alpha_id": null,
-    "error_code": "BROWSER_TIMEOUT"
-  }
-  ```
-- Node `evaluate_alpha:<id>` theo sau bị reject với lý do `['BROWSER_TIMEOUT']`.
+## 2. LLM gateway disconnects
+- **Symptom:** `llm_disconnect` / `llm_retry` counts; long gaps (`+300s` or more) before `DECISION_MADE` or `CANDIDATES_GENERATED`.
+- **Confirm:** `grep -n "RemoteProtocolError" L | tail` for the task names (`AlphaRefinementResponse`, ...).
+- **Next:** the client retries with backoff and fails closed after the last retry; repeated failures on one task point to its token budget or timeout (`default_max_tokens` / `default_timeout_seconds` on the task).
 
-### Nguyên nhân
-1. Biểu thức FASTEXPR có độ phức tạp tính toán quá cao (ví dụ: nhiều hàm `ts_decay_linear` hoặc `group_rank` lồng nhau trên universe `TOP3000` với lookback dài 63-252 ngày).
-2. WorldQuant Brain API backend bị quá tải tạm thời hoặc nghẽn hàng đợi simulation.
+## 3. Platform simulation errors and timeouts
+- **Symptom:** `summary R` shows simulation status `FAILED` / `UNKNOWN_EXTERNAL_RESULT`; candidate error codes `SIMULATION_ERROR: ...`, `SIMULATION_RESERVATION_REQUIRES_RECONCILIATION`, `BROWSER_TIMEOUT`, `SIMULATION_TIMEOUT`.
+- **Confirm:** `observe_run.py candidate C` lists each simulation with its `error_code`.
+- **Next:** `SIMULATION_ERROR` is returned by the platform (retry once later or simplify); `REQUIRES_RECONCILIATION` means an operation key was reserved without a confirmed result, so check the platform before re-simulating. Validate heavy expressions with `uv run python scripts/validate_expression.py "<expr>"`.
 
-### Cách Agent chẩn đoán & xử lý
-1. Chạy `uv run python scripts/observe_trace.py <OBS_ID> --full` để lấy biểu thức `expression`.
-2. Dùng `uv run python scripts/validate_expression.py "<expression>"` để kiểm tra độ sâu AST, số phép toán nhóm và nested rank.
-3. Đề xuất: Giảm lookback window hoặc đơn giản hóa biểu thức để giảm tải engine mô phỏng.
+## 4. Everything fails the same checks
+- **Symptom:** in `summary R`, one or two reasons cover nearly every evaluation (e.g. `WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE`, `CONCENTRATED_WEIGHT`).
+- **Confirm:** the `rejection reasons` line and the `sharpe distribution` (a median near 0 means the signal itself is weak, not just one check).
+- **Next:** report the distribution; check whether the hypotheses share one data family (`hypothesis H` titles) or one universe (`candidate C` settings).
 
----
+## 5. Refinement does not improve (winner's curse)
+- **Symptom:** many `MUTATE_CANDIDATE:LLM_REFINED_CORE_EXPRESSION` decisions while best Sharpe stays flat.
+- **Confirm:** `observe_run.py hypothesis H`: a negative `median_consecutive_delta` and a best Sharpe set by an early experiment.
+- **Next:** this is selection noise being chased; the hypothesis budget (`RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS`) should end such chains.
 
-## Pattern 2: Circuit Breaker / Node Blocked (`status=BLOCKED`)
+## 6. Hypothesis pivots too early or too late
+- **Symptom:** `NEW_HYPOTHESIS:HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED` after few unique candidates, or chains far longer than the budget.
+- **Confirm:** `hypothesis H` → `experiments` (unique) and `duplicate_ledger_rows`. Duplicates in the ledger may mean state experiments are duplicated too, which spends the budget early.
+- **Next:** compare the unique count with the configured budget before changing it.
 
-### Triệu chứng trong Trace
-- Node `data_cartographer_agent` hoặc `persist_memory` trong `worldquant:iteration-X` có status `BLOCKED`.
-- Các node tiếp theo trong chu trình không được thực thi.
+## 7. Lone IS pass
+- **Symptom:** `passed=True` in the log or an IS pass in `summary R`.
+- **Confirm:** `candidate C` for the full metrics and self-correlation; the log line's `sibling_support` (0 = no sibling near the threshold).
+- **Next:** self-correlation `UNAVAILABLE` is not a pass; refresh it with `uv run python main.py harvested --refresh-self-correlation`. Treat `sibling_support=0` as likely noise until confirmed.
 
-### Nguyên nhân
-1. Policy hoặc Safety Gate kích hoạt (ví dụ: chạm giới hạn quota ngày, policy validation fail).
-2. Cartography Intent Resolution không tìm thấy datafield phù hợp trong catalog với concept đã đề xuất.
+## 8. Generation produces nothing usable
+- **Symptom:** `SEMANTIC_VALIDATION_FAILED`, `CANDIDATE_DUPLICATE`, `GENERATION_BLOCKED*`, `NEW_HYPOTHESIS:REFINEMENT_PRODUCED_NO_CANDIDATES`.
+- **Confirm:** `grep -n "SEMANTIC_VALIDATION_FAILED\|GENERATION_BLOCKED" L | tail`; with Langfuse, `observe_trace.py <TRACE_ID> --llm --filter-name AlphaGeneration` and `<OBS_ID> --prompt` for the exact prompt.
+- **Next:** check the reprompt diagnostics (`ExpressionStabilizer.validate_and_diagnose`) and field grounding before blaming the model.
 
-### Cách Agent chẩn đoán & xử lý
-1. Dùng `uv run python scripts/observe_trace.py <TRACE_ID> --tree --depth 2` để xác định node bị chặn đầu tiên.
-2. Soi output của node đó: `uv run python scripts/observe_trace.py <OBS_ID>`.
-3. Kiểm tra trường `status_message` hoặc `error` để lấy nguyên nhân chi tiết.
-
----
-
-## Pattern 3: Optimizer Stagnation (`INHERITED_VARIANTS_UNIMPROVED`)
-
-### Triệu chứng trong Trace
-- Node `optimizer:step:N` có status `INHERITED_VARIANTS_UNIMPROVED`.
-- Sau 3-4 biến thể (v0, v1, v2, v3), Sharpe và Fitness của biến thể đều thấp hơn hoặc bằng candidate ban đầu.
-
-### Nguyên nhân
-- Không gian tham số hiện tại (decay, neutralization, window) đã chạm cực trị địa phương (local optimum) cho cấu trúc biểu thức đó.
-
-### Cách Agent chẩn đoán & xử lý
-1. Xem chi tiết các biến thể: `uv run python scripts/observe_trace.py <OBS_ID> --children`.
-2. Kiểm tra `llm:AlphaRefinementResponse` kế tiếp để xem Agent có chuyển đổi cấu trúc (structural mutation) thay vì chỉ tinh chỉnh tham số hay không.
-
----
-
-## Pattern 4: AST Syntax Repair Spike (`llm:SyntaxRepairResponse`)
-
-### Triệu chứng trong Trace
-- Xuất hiện nhiều node `llm:SyntaxRepairResponse` (ví dụ: 10-17 lần trong một trace).
-
-### Nguyên nhân
-- LLM sinh ra công thức chứa tên trường sai (hallucinated datafield) hoặc sai cú pháp hàm FASTEXPR, buộc hệ thống phải kích hoạt bộ sửa lỗi tự động.
-
-### Cách Agent chẩn đoán & xử lý
-1. Lọc các lần repair: `uv run python scripts/observe_trace.py <TRACE_ID> --tree --filter-name SyntaxRepair`.
-2. Đọc input/output của 1 node repair để phát hiện trường dữ liệu nào bị hallucinate thường xuyên nhất.
+## 9. Run looks alive but is not
+- **Symptom:** `runs` shows `RUNNING` but the log's `last_event` is old.
+- **Confirm:** `ps -p <PID> -o etime=` and `observe_run.py log L` (`last_event`); `uptime -p` (a recycled container kills background loops).
+- **Next:** `runs.status` is not updated when the process dies; restart the loop and say it was restarted.
