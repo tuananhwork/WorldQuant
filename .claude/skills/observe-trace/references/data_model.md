@@ -45,5 +45,6 @@ The progress log prints `run_id[:12]`, so both lanes of one run show the same pr
 - **Only the best batch member is evaluated.** Batch siblings (often `candidatepk-refine-*`) have a simulation but no `evaluations` row; `observe_run.py summary` shows them as `[----]`. Their metrics are real; their pass/fail verdict is simply not recorded.
 - **Duplicate ledger rows.** `experiment_ledger` can record the same candidate more than once for a hypothesis; `observe_run.py hypothesis` counts each candidate once and reports `duplicate_ledger_rows`.
 - **`experiments.decision` is a Python repr string, not JSON.** Read decisions from `audit_events` (`DECISION_MADE`) instead.
+- **The DB lags the log during a cycle.** Evaluations, ledger rows and audit events are written when a graph cycle ends (up to `RESEARCH_CYCLE_MAX_EXPERIMENTS` experiments), while the progress log is real-time. An IS pass can show `passed=True` in the log while `summary` still reports `passed=0` and the candidate has no evaluation row. For live state, trust `observe_run.py log`; for history, the DB.
 - **`runs.status` stays `RUNNING`** for a loop that was killed; check the process and the log's last event time before calling a run active.
 - **Optimizer variants** may have simulations without a `candidates` row; join on `simulations.candidate_id LIKE '<parent>%'`.

@@ -33,6 +33,8 @@ Add `--json` to any `observe_run.py` command for structured output with the same
 - An alpha counts as submitted only with an external alpha ID that is listed in OS. Never call an IS pass "submitted" or "ready".
 - A pass with no self-correlation is `UNAVAILABLE`, not clean. `sibling_support=0` on a pass means no sibling experiment backs it; flag it as likely selection noise.
 - Quote the command you ran when you cite a number.
+- During a running cycle the DB lags the log (results are persisted at cycle end): take live IS passes from `observe_run.py log`, not from `summary`.
+- For an IS pass, read the platform checks with `uv run python main.py check-submit <alpha_id>` (calls `/check`, never submits) to get `SELF_CORRELATION` and `UNITS` before reporting it.
 
 ## References
 
