@@ -31,8 +31,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--db-path",
-        default=".local/checkpoints.sqlite",
-        help="Path to checkpoints.sqlite (default: .local/checkpoints.sqlite)",
+        default="data/checkpoints.sqlite",
+        help="Path to checkpoints.sqlite (default: data/checkpoints.sqlite)",
     )
     parser.add_argument(
         "--older-than-days",

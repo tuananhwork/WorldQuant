@@ -1,7 +1,7 @@
 # Quy Chuẩn Comment & Tổ Chức Graph Code Cho AI Agent & Developer (Code Comment & Graph Code Rules)
 
 **Mã tài liệu:** `docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md`  
-**Hiệu lực:** Bắt buộc áp dụng 100% trên toàn bộ codebase từ ngày 2026-10-13.  
+**Hiệu lực:** Áp dụng từ 2026-10-13; cập nhật 2026-10-28 (bảng tag đối soát với tag thực tế trong `src/`, bỏ ví dụ fallback/hằng số trái ADR-212 và `LLM_PROMPT_RULES.md`).  
 **Phạm vi áp dụng:** Mọi kỹ sư và AI Agent khi **thêm mới (implement), sửa lỗi (fix), hoặc tái cấu trúc (refactor)** — tóm lại bất kỳ hành động nào chạm vào code (`src/brain_research/`) đều bắt buộc phải tuân thủ.
 
 ---
@@ -35,31 +35,22 @@ Các hàm node chính trong `graph/nodes/` nên khai báo rõ ràng vai trò và
 
 ## 4. Trụ Cột 3: Hệ Thống Thẻ Neo Kiểm Toán (Forensic Tagging)
 
-Tuyệt đối **không** viết comment tự do, vô định hình như `# fix bug`, `# change here`, hay `# adr-196`.  
-Mọi dòng comment giải thích logic điều kiện, chốt chặn, hoặc nhánh rẽ bắt buộc phải mang một trong các **Forensic Tags** chuẩn dưới đây:
+Không viết comment tự do vô định hình như `# fix bug`, `# change here`, `# adr-196`.
+Comment giải thích chốt chặn, chính sách hoặc bất biến dùng một trong ba họ tag. Phần sau dấu `:` là chủ đề viết HOA, tự do nhưng phải tái sử dụng chủ đề đã có khi cùng nghĩa (grep trước khi đặt tên mới):
 
-| Forensic Tag | Khi nào sử dụng? | Ví dụ thực tế |
+| Họ tag | Khi nào dùng | Ví dụ có thật trong `src/` |
 | :--- | :--- | :--- |
-| `[GUARD:CONCENTRATION]` | Chốt chặn tỷ trọng / danh mục / rủi ro | `# [GUARD:CONCENTRATION] Ép rank() cho quotient divide(...) chống sập trọng số` |
-| `[GUARD:DENOMINATOR]` | Bảo vệ mẫu số không chia cho 0 | `# [GUARD:DENOMINATOR] Bọc add(abs(denom), 0.001) bảo đảm an toàn toán học` |
-| `[GUARD:AST_DEPTH]` | Giới hạn độ sâu cú pháp biểu thức | `# [GUARD:AST_DEPTH] Giới hạn group operator depth <= 2 theo ADR-203` |
-| `[POLICY:FITNESS]` | Chỉ dẫn toán học tối ưu Fitness/Sharpe | `# [POLICY:FITNESS] Nén turnover bằng ts_decay_linear(15-22) đưa Fitness >= 1.00` |
-| `[POLICY:HORIZON]` | Quy chuẩn chân trời đầu tư & chu kỳ | `# [POLICY:HORIZON] Ngăn chặn lag ngắn hạn trên dữ liệu kế toán theo quý` |
-| `[FALLBACK:OFFLINE]` | Nhánh rẽ khi thiếu LLM hoặc mạng lỗi | `# [FALLBACK:OFFLINE] Kích hoạt Genetic Crossover khi LLM client không khả dụng` |
-| `[INVARIANT:PURITY]` | Đảm bảo tính bất biến của dữ liệu/state | `# [INVARIANT:PURITY] State trả về phải là immutable, không mutate payload gốc` |
-| `[CIRCUIT_BREAKER]` | Ngắt mạch chống lặp vô hạn / bão syntax | `# [CIRCUIT_BREAKER] Dừng sau 2 lần thử cùng 1 motif signature bất thành` |
+| `[GUARD:<TOPIC>]` | Chốt chặn chặn/loại bỏ một nhánh không an toàn | `[GUARD:FAIL_CLOSED]`, `[GUARD:PURE_LLM]`, `[GUARD:DENOMINATOR]` (chỉ chẩn đoán, không sửa AST), `[GUARD:PROMOTE_TARGET]`, `[GUARD:OPTIMIZER_ROUTE]` |
+| `[POLICY:<TOPIC>]` | Quy tắc định tuyến/chính sách có chủ đích | `[POLICY:ROUTING]`, `[POLICY:HYPOTHESIS_BREADTH]`, `[POLICY:BATCH_PRIMARY]` |
+| `[INVARIANT:<TOPIC>]` | Bất biến dữ liệu/state phải giữ | `[INVARIANT:ASYNC_CHECK]`, `[INVARIANT:SEMANTIC_ALIGNMENT]` |
 
-### Quy tắc khai thác nhanh cho Agent khi điều tra lỗi:
-Agent khi tiếp nhận trace lỗi được lệnh sử dụng `grep` tìm kiếm trực tiếp các Tag này:
+- Cấm tag mô tả fallback rule-based (ví dụ `[FALLBACK:OFFLINE]` cho crossover khi thiếu LLM): hệ thống fail-closed theo ADR-212, nên không được có nhánh đó để gắn tag.
+- Comment không được chứa hằng số chính sách hay công thức mẫu (`ts_decay_linear(15-22)`, `Fitness >= 1.00`): ngưỡng sống trong `EvaluationPolicy`/`Settings`.
+
+### Khai thác nhanh khi điều tra lỗi
 ```bash
-# Tìm tất cả chốt chặn kiểm soát tỷ trọng:
-grep -rn "\[GUARD:CONCENTRATION\]" src/brain_research/
-
-# Tìm tất cả chốt chặn mẫu số:
-grep -rn "\[GUARD:DENOMINATOR\]" src/brain_research/
-
-# Tìm tất cả chính sách tối ưu Fitness:
-grep -rn "\[POLICY:FITNESS\]" src/brain_research/
+grep -rnoE "\[(GUARD|POLICY|INVARIANT):[A-Z_]+\]" src/brain_research | sort | uniq -c   # danh mục tag
+grep -rn "\[GUARD:FAIL_CLOSED\]" src/brain_research/                                   # một chủ đề
 ```
 
 ---
@@ -68,7 +59,7 @@ grep -rn "\[POLICY:FITNESS\]" src/brain_research/
 
 Bất kỳ AI Agent hoặc kỹ sư nào chạm vào file code:
 1. **Ưu tiên logic đúng & Type-safe:** Đảm bảo type hints chính xác, không dùng các hàm/thuộc tính tưởng tượng (`get` trên BaseModel, truy cập field trên `None`).
-2. **Comment Phải Mang Tag:** Mọi logic rẽ nhánh phức tạp hoặc chốt chặn an toàn nên có Tag neo chuẩn (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`).
+2. **Comment Phải Mang Tag:** Mọi logic rẽ nhánh phức tạp hoặc chốt chặn an toàn nên có Tag neo chuẩn (`[GUARD:...]`, `[POLICY:...]`, `[INVARIANT:...]`).
 3. **Không Thêm Dead Comment:** Xoá sạch code comment-out (`# some_old_code()`). Nếu muốn tham chiếu lịch sử, hãy dẫn link tới commit hoặc ADR cụ thể.
 4. **Tránh Boilerplate hình thức:** Không tự ý chèn sơ đồ ASCII dài dòng khi sửa bug cục bộ.
 

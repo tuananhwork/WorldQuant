@@ -1,9 +1,13 @@
 # Nhật ký Quyết định Kiến trúc & Vận hành (Decision Log)
 
 **Trạng thái:** ACTIVE  
-**Ngày cập nhật:** 2026-10-26  
+**Ngày cập nhật:** 2026-10-28  
 **Mục tiêu:** Cung cấp dòng thời gian (timeline) và bảng tra cứu tập trung cho toàn bộ các quyết định kiến trúc, công nghệ và vận hành quan trọng của WorldQuant BRAIN Alpha Factory.  
 **Nguyên tắc:** Mỗi quyết định lớn phải có 1 file tài liệu độc lập trong thư mục này và bắt buộc phải được ghi nhận vào bảng Timeline dưới đây.
+
+---
+
+---
 
 ---
 
@@ -221,6 +225,8 @@
 | **2026-10-14** | [`217-test-suite-cleanup-and-tech-debt-eradication.md`](217-test-suite-cleanup-and-tech-debt-eradication.md) | **ACTIVE** | Dọn dẹp toàn diện nợ kỹ thuật kiểm thử, triệt tiêu lỗi chí mạng SIGSEGV checkpointing, thanh trừng test HTML UI tĩnh đã deprecated, và hiện đại hóa test suite đồng bộ với chuỗi ADR-210..216. | `tests/unit/`, CI/CD, Test Suite |
 | **2026-10-14** | [`218-complete-and-irreversible-eradication-of-theme-architecture.md`](218-complete-and-irreversible-eradication-of-theme-architecture.md) | **ACTIVE** | Thanh trừng triệt để 100% kiến trúc Theme: Khai tử vĩnh viễn 2 file rác (`theme_diversification.py`, `thematic_research.py`), 2 Enums (`FactorTheme`, `InvestmentThemeEnum`), 2 Classes (`ThemeBanditEngine`, `ThemeSelector`), xóa bỏ bẫy fallback mớm bài `discover_theme_catalog_anchors`, và giải phóng 100% LLM prompts. | `domain/`, `application/`, `graph/nodes/`, `prompts.py`, `main.py`, `tests/` |
 | **2026-10-26** | [`219-purge-rule-based-generation-and-centralize-policy-thresholds.md`](219-purge-rule-based-generation-and-centralize-policy-thresholds.md) | **ACTIVE** | Thực thi triệt để ADR-76 / ADR-212 (Pure LLM Sovereignty, Fail-Closed) bằng cách xóa các nhánh sinh/biến đổi biểu thức rule-based còn sót, loại bỏ câu chữ chỉ định phương pháp (prescriptive remediation) khỏi ngữ cảnh LLM, và gom mọi ngưỡng Sharpe/Fitness/Turnover về một điểm duy nhất. | Core |
+| **2026-10-27** | [`220-llm-owned-intent-to-field-mapping.md`](220-llm-owned-intent-to-field-mapping.md) | **ACTIVE** | Thay các bảng từ vựng viết cứng (intent → tên field, intent → từ đồng nghĩa, topic → intent mồi) bằng ánh xạ do LLM quyết định và mã chỉ kiểm chứng với catalog. | Core |
+| **2026-10-28** | [`221-parallel-research-lanes-and-hypothesis-breadth.md`](221-parallel-research-lanes-and-hypothesis-breadth.md) | **ACTIVE** | Tăng thông lượng farm alpha bằng cách chạy nhiều vòng nghiên cứu song song dưới một gate simulation dùng chung, và chuyển ngân sách từ chuỗi tinh chỉnh sâu sang nhiều giả thuyết độc lập kèm tín hiệu đồng thuận giữa các thử nghiệm anh em. | Run loop, Direct API adapter, decision stage, evaluation events, vector store cache, `config.py`, `tests/conftest.py`. |
 
 ---
 

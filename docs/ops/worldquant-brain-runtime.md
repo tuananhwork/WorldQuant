@@ -1,133 +1,122 @@
 # Vận hành runtime WorldQuant Brain
 
-**Trạng thái:** IMPLEMENTED — bounded local runtime; live Submit vẫn gated
-**Ngày cập nhật:** 2026-08-27
+**Trạng thái:** ACTIVE — research loop tự trị chạy qua CLI; live Submit vẫn gated
+**Ngày cập nhật:** 2026-10-28
+**Mục tiêu:** Hướng dẫn cấu hình, khởi động, giám sát và dừng research loop; ghi các giá trị mặc định đang có hiệu lực trong `src/brain_research/config.py`.
+**Nguồn tham chiếu:** `src/brain_research/config.py`, `src/brain_research/cli/`, `src/brain_research/adapters/auth.py`, ADR-01, ADR-220, ADR-221.
+**Change log:**
+- 2026-08-27 — Khởi tạo (bounded local runtime).
+- 2026-10-28 — Bỏ hướng dẫn CDP runner/Chrome profile cá nhân và model mặc định lỗi thời; thêm thứ tự nguồn xác thực, các núm điều khiển research loop (lane song song, gate simulation, ngân sách giả thuyết, checkpoint, token LLM) và quy trình giám sát.
 
 ## Thành phần
 
-`brain_research.api:create_app` cung cấp health/readiness, trạng thái run và
-emergency stop cục bộ. `main.py` cung cấp CLI tương đương. Worker wiring nằm ở
-`AutonomousRunService`: đọc source allowlist, dựng research packet, đọc catalog
-browser khi automation bật, gọi structured LLM, rồi invoke LangGraph với SQLite
-checkpoint và SQLAlchemy projection.
+- `main.py` → `brain_research.cli` (một module cho mỗi nhóm lệnh). `brain_research.api:app` (FastAPI) cung cấp health/readiness, trạng thái run và emergency stop.
+- `AutonomousRunService` (`application/service*.py`) dựng graph 23 node (`graph/autonomous.py`) và chạy `run_once` / `run_loop` với checkpoint SQLite.
+- Local dùng SQLite `data/brain-research.db` (domain projection) và `data/checkpoints.sqlite` (LangGraph checkpoint, nén zlib). Production dùng PostgreSQL; chạy `uv run alembic upgrade head` trước khi khởi động.
+- Giao tiếp nền tảng qua `BrainDirectApiAdapter` (`adapters/direct_api/`, `httpx`). Browser-use/CDP runner đã bị loại bỏ; CDP chỉ còn là một nguồn lấy cookie (xem dưới).
 
-Production dùng PostgreSQL cho domain projection/submission idempotency và
-Postgres checkpointer; local dùng SQLite. `migrations/versions/0001_initial_runtime.py`
-là migration nền đầu tiên. Dockerfile chạy `alembic upgrade head` trước khi
-khởi động Uvicorn; local SQLite được khởi tạo bằng `Base.metadata.create_all`.
+## Cấu hình
 
-## Khởi động local/Docker
+### Xác thực WorldQuant Brain (`BrainAuthSession`)
+
+Cookie header được lấy theo thứ tự, dừng ở nguồn đầu tiên có giá trị:
+1. `WQB_COOKIE_STRING`
+2. `WQB_COOKIE_FILE`
+3. `WQB_COOKIE_CACHE_PATH` (mặc định `.local/wqb_cookie_cache.txt`)
+4. Đăng nhập bằng `WQB_EMAIL` + `WQB_PASSWORD` (cũng dùng để làm mới khi session hết hạn)
+5. Trích cookie từ Chrome đang mở cổng debug (`WQB_CDP_URL`), người vận hành tự đăng nhập/MFA
+
+Cookie không bao giờ được ghi vào graph state, database, artifact hay log.
+
+### LLM gateway
+
+| Biến | Mặc định | Ghi chú |
+| :--- | :--- | :--- |
+| `LLM_BASE_URL` | `http://127.0.0.1:8317/v1` | Gateway OpenAI-compatible; Compose gọi qua `host.docker.internal:8317` |
+| `LLM_MODEL_NAME` | `gemini-3.8-flash-high` | Model khác cần ngân sách token ≥ 8192 cho tác vụ sinh alpha |
+| `LLM_API_KEY` / `LLM_API_KEY_FILE` | — | File nằm ngoài repository |
+| `LLM_TIMEOUT_SECONDS` | 300 | Trần mỗi request; task có thể đặt timeout riêng thấp hơn |
+| `LLM_DEFAULT_MAX_TOKENS` / `LLM_MAX_COMPLETION_TOKENS` | 8192 / 16384 | Client tự tăng ngân sách tới trần khi phản hồi bị cắt hoặc rỗng |
+
+### Research loop
+
+| Biến | Mặc định | Ý nghĩa |
+| :--- | :--- | :--- |
+| `RESEARCH_LOOP_ENABLED` | `true` | Tắt thì `run --loop`/`worker` từ chối chạy |
+| `RESEARCH_MAX_ITERATIONS` | 100 | Trần số chu kỳ mỗi lane |
+| `RESEARCH_PARALLEL_LANES` | 2 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221) |
+| `WQB_PLATFORM_CONCURRENT_SIMULATIONS` | 2 | Gate dùng chung toàn tiến trình cho simulation đang chạy trên WQ. Giá trị 3 từng làm cạn retry slot (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) và gây 429 |
+| `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |
+| `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt) |
+| `RESEARCH_CYCLE_MAX_EXPERIMENTS` | 40 | Kết thúc một chu kỳ graph để loop định tuyến lại universe (0 = tắt) |
+| `RESEARCH_CHECKPOINT_KEEP_LAST_N` | 5 | Checkpoint giữ lại cho mỗi run cũ khi loop khởi động |
+| `RESEARCH_MAX_DURATION_SECONDS` | 604800 | Trần thời gian của một run |
+| `WQB_DAILY_SIMULATION_LIMIT` / `WQB_DAILY_SUBMISSION_LIMIT` | 2000 / 50 | QuotaGuard theo ngày |
+| `WQB_AUTONOMOUS_SUBMIT_ENABLED` | `false` | Submit thật; chỉ chủ dự án được bật |
+| `LANGFUSE_ENABLED` | `true` | Đặt `false` khi không có Langfuse để tránh request thừa |
+
+## Khởi động và giám sát loop
 
 ```bash
-uv sync --frozen --extra dev
-docker compose up --build -d
-docker compose ps
-curl -fsS http://127.0.0.1:8000/healthz
-curl -fsS http://127.0.0.1:8000/readyz
-```
-
-`.env` phải đặt `LLM_BASE_URL` tới CLIProxyAPI local và
-`LLM_API_KEY_FILE` tới config proxy bên ngoài repository. Host gọi
-`127.0.0.1:8317`; Compose mount file này read-only và gọi proxy qua
-`host.docker.internal:8317`. Model runtime mặc định là `gpt-5.6-luna`.
-
-## Cấp quyền phiên Chrome/CDP
-
-Chrome đang chạy bình thường không tự có CDP. Người vận hành phải đóng Chrome
-đang mở, khởi động lại bằng `--remote-debugging-port=9222`, rồi tự xử lý đăng
-nhập, MFA, CAPTCHA hoặc consent nếu xuất hiện:
-
-```bash
-/opt/google/chrome/chrome \
-  --remote-debugging-port=9222 \
-  --user-data-dir=/home/anhcbt/.config/google-chrome \
-  https://platform.worldquantbrain.com
-curl -fsS http://127.0.0.1:9222/json/version
-```
-
-Sau khi kiểm tra account thủ công, đặt `WQB_CDP_URL` và bật
-`WQB_BROWSER_AUTOMATION_ENABLED=true`; giữ autonomous submit tắt trong lần
-simulation đầu. Built-in CDP runner không tự nhập credential và không vượt
-qua security gate.
-
-## Chạy và dừng
-
-```bash
-# Kiểm tra môi trường và trạng thái Catalog snapshot
 uv run python main.py doctor
+LANGFUSE_ENABLED=false nohup uv run python main.py run --loop --max-iterations 10 > .local/runNN.log 2>&1 &
+```
 
-# Kiểm tra dữ liệu mới từ sàn (fields siêu nhẹ 1 request, thêm --check-operators để kiểm tra delta toán tử)
-uv run python main.py catalog check
-uv run python main.py catalog check --check-operators
+- Log tiến trình là một dòng mỗi event node: `HH:MM:SS [run-id] node EVENT +Ns key=value`. Alpha vượt IS hiện `passed=True`, `alpha_id`, `self_correlation_status` và `sibling_support` (số thử nghiệm cùng giả thuyết có Sharpe gần ngưỡng; 0 nghĩa là khả năng cao là nhiễu chọn lọc).
+- Các tín hiệu cần theo dõi trong log: `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`, `Rate limited (429)`, `RemoteProtocolError` (gateway LLM rớt kết nối), `HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED`, `Traceback`.
+- Dừng loop: gửi `SIGTERM` tới đúng PID của tiến trình python (không dùng `pkill -f`). Kết quả đã simulate nằm trong DB; `scripts/export_research_snapshot.py` xuất bản chụp JSON di động.
 
-# Đồng bộ thủ công dữ liệu trường và toán tử (local-first, TTL 7 ngày, có backoff chống 429)
+## Lệnh CLI
+
+```bash
+# Catalog (local-first, TTL 7 ngày, backoff chống 429)
+uv run python main.py catalog check [--check-operators]
 uv run python main.py catalog sync --delay 2.1
-# Chỉ cập nhật riêng snapshot 66 toán tử không cần phân trang data-fields
-uv run python main.py catalog sync --operators-only
-# Ép buộc tải lại toán tử từ /operators bất kể cache local còn hiệu lực
-uv run python main.py catalog sync --force-operators
+uv run python main.py catalog sync --operators-only | --force-operators
 
-# Chạy nghiên cứu alpha tự động (mặc định nạp catalog từ local snapshot <50ms)
-uv run python main.py run --source https://worldquantbrain.com/alpha-examples
-RESEARCH_LOOP_ENABLED=true uv run python main.py run --loop --max-iterations 10
+# Nghiên cứu
+uv run python main.py run [--topic "<seed>"] [--loop --max-iterations N]
+uv run python main.py research-lab
+RESEARCH_LOOP_ENABLED=true uv run python main.py worker
 
-# Các lệnh kiểm soát khẩn cấp
-uv run python main.py emergency-stop
-uv run python main.py clear-emergency-stop
-uv run python main.py pause
-uv run python main.py resume
+# Điều khiển khẩn cấp
+uv run python main.py emergency-stop | clear-emergency-stop | pause | resume
 
-# Quản lý phê duyệt & tiền kiểm tra nộp bài
-uv run python main.py approve-policy --confirm
+# Kết quả và nộp bài (thủ công)
+uv run python main.py harvested [--min-sharpe 1.25] [--limit 20] [--refresh-self-correlation]
 uv run python main.py check-submit <alpha-id>
+uv run python main.py approve-policy --confirm
 uv run python main.py approve-submit <alpha-id>
+uv run python main.py sync-os-pnl
 
-# Báo cáo, trạng thái & hàng đợi
+# Báo cáo và trạng thái
 uv run python main.py status
 uv run python main.py queue --run-id <run-id>
 uv run python main.py report --run-id <run-id>
 uv run python main.py export-report --run-id <run-id> --output <path>
 
-# Bảo trì cơ sở dữ liệu & dọn dẹp
+# Bảo trì
 uv run python main.py prune-checkpoints --older-than-days 7
-uv run python main.py prune-orphaned-experiments --dry-run
-uv run python main.py prune-orphaned-experiments --confirm
+uv run python main.py prune-orphaned-experiments --dry-run | --confirm
 ```
 
-`run` luôn bounded bởi `RESEARCH_MAX_ITERATIONS`, quota simulation/submission,
-LLM cost policy và lease. File `.local/emergency_stop` chặn external action mới;
-nó không cố đoán hay rollback action đã click.
-File `.local/research_pause` tạo pause mềm/resume được; graph persist trạng thái
-`PAUSED` và không bắt đầu external action mới khi pause đang bật.
-Terminal/needs-review/auth/quota states được append vào
-`NOTIFICATION_PATH` dưới dạng JSONL secret-free để operator theo dõi cục bộ.
+- `.local/emergency_stop` chặn external action mới; không rollback action đã gửi.
+- `.local/research_pause` tạo pause mềm; graph persist trạng thái `PAUSED`.
+- Trạng thái terminal/needs-review/auth/quota được ghi JSONL không chứa secret vào `NOTIFICATION_PATH`.
 
 ## Platform adapter contract
 
-Hệ thống giao tiếp trực tiếp với WorldQuant BRAIN qua `BrainDirectApiAdapter` (`direct_api`)
-bằng HTTP client an toàn (`httpx`). Quản lý xác thực qua session/cookie (`BrainAuthSession`).
-Thành phần browser-use/CDP runner trước đây đã được loại bỏ để tối ưu hiệu năng và độ ổn định.
-Cookie/session được lưu bảo mật trong session resolver; không đưa vào graph state,
-database, artifact hay audit log.
-
-`POST /simulations` và polling đã được probe có kiểm soát trong phiên tài khoản
-hiện tại; response simulation có id, settings, status và alpha reference. Adapter
-còn reserve operation key trước external action, đọc lại `/users/self/alphas` bằng
-GET trong cùng browser session để lưu train/test metrics, quality grade và checks
-làm nguồn authoritative; UI percentages chỉ là fallback không đủ điều kiện cho
-live evaluation policy. Các alpha đã probe trong
-vòng hiện tại đều `INFERIOR`/fail quality checks nên nút Submit bị disabled và
-không phát sinh submit write. CAPTCHA/MFA/consent hoặc timeout sau click đều
-dừng ở trạng thái an toàn, không retry tự động.
+- Operation key được reserve trước mọi external action (idempotency).
+- `POST /simulations` + polling; metrics, checks và quality grade đọc lại từ `/alphas/{id}` là nguồn authoritative.
+- `SELF_CORRELATION` lấy từ `/alphas/{id}/check` (bất đồng bộ); thiếu giá trị thì báo `UNAVAILABLE`, không coi là pass.
+- Slot simulation đầy (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`): retry 15s × 6; 429: backoff 15s × 5.
+- CAPTCHA/MFA/consent hoặc timeout sau submit dừng ở trạng thái an toàn, không retry tự động.
 
 ## Kiểm tra trước khi bật submit
 
-- xác nhận đúng account/profile và browser session;
-- catalog/operator/field đã đọc được trong phiên hiện tại;
-- simulation có alpha id, metrics finite và evidence artifact;
-- evaluation policy pass không bị sửa để “lách” candidate;
-- `WQB_BROWSER_AUTOMATION_ENABLED=true`, `WQB_AUTONOMOUS_SUBMIT_ENABLED=true`
-  `WQB_SUBMIT_CONTRACT_VERIFIED=true` và submission quota dương;
-- policy approval marker đã được tạo bằng `approve-policy --confirm` hoặc API;
-- emergency stop clear, database migration đã chạy, worker lease độc quyền;
-- theo dõi audit event và reconcile trước khi chạy vòng tiếp theo.
+- Đúng account, session hợp lệ (`doctor`).
+- Simulation có alpha id, metrics finite, mọi check của nền tảng (gồm `SELF_CORRELATION`) đã đọc.
+- Evaluation policy không bị nới để "lách" candidate.
+- `WQB_AUTONOMOUS_SUBMIT_ENABLED=true`, `WQB_SUBMIT_CONTRACT_VERIFIED=true`, quota submission dương, policy approval marker đã tạo (`approve-policy --confirm`).
+- Emergency stop đã clear, migration đã chạy, worker lease độc quyền.
+- Chỉ chủ dự án quyết định bật submit; một submission chỉ hoàn tất khi có alpha ID trên nền tảng và hiển thị trong OS.

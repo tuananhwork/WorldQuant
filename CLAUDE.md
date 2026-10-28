@@ -5,9 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository status
 
 - **Python & Packaging**: Python 3.14 project managed with `uv` (`pyproject.toml` and `.python-version`).
-- **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph DAG (22 nodes), FastAPI control plane, and dual SQLite/PostgreSQL persistence.
+- **Core Application**: Autonomous alpha research platform under `src/brain_research/` orchestrated via LangGraph DAG (23 nodes), FastAPI control plane, and dual SQLite/PostgreSQL persistence.
 - **Frontend Dashboard**: [DEPRECATED] Web UI under `ui/` is deprecated. Development is 100% focused on the core alpha research platform under `src/brain_research/`.
-- **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `worker`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `report`, `export-report`, `status`, `queue`, `approve-policy`, `approve-submit`, `check-submit`, `probe`, `catalog`, `prune-checkpoints`, `prune-orphaned-experiments`).
+- **Command-Line Interface**: `main.py` provides complete local management (`doctor`, `run`, `research-lab`, `worker`, `probe`, `emergency-stop`, `clear-emergency-stop`, `pause`, `resume`, `approve-policy`, `approve-submit`, `check-submit`, `report`, `export-report`, `status`, `queue`, `harvested`, `sync-os-pnl`, `catalog`, `prune-checkpoints`, `prune-orphaned-experiments`).
+- **Runtime knobs & operations**: defaults and monitoring (parallel lanes, simulation gate, hypothesis budget, LLM token budgets) are documented in `docs/ops/worldquant-brain-runtime.md`; keep it in sync when changing `config.py` defaults.
 - **Safety Gates**: Real WorldQuant Submit is strictly policy-gated (`WQB_AUTONOMOUS_SUBMIT_ENABLED=false` by default, requiring explicit verification and quota).
 - **ECC Tooling**: Cleaned and pruned. Only Python and core development tools are active in `.claude/`.
 
@@ -44,6 +45,7 @@ uv run python main.py pause
 uv run python main.py resume
 
 # Reports, queue & status
+uv run python main.py harvested --refresh-self-correlation
 uv run python main.py status
 uv run python main.py queue --run-id <run-id>
 uv run python main.py report --run-id <run-id>
@@ -67,11 +69,10 @@ uv run python main.py prune-orphaned-experiments --dry-run
 uv run python main.py prune-orphaned-experiments --confirm
 ```
 
-### Web Dashboard & Docker
+### API & Docker
 ```bash
-# FastAPI backend & UI
+# FastAPI backend (the ui/ dashboard is deprecated and not built)
 uv run uvicorn brain_research.api:app --reload
-cd ui && npm install && npm run build && cd ..
 
 # Docker PostgreSQL + API
 docker compose up --build -d
@@ -88,6 +89,7 @@ All engineering activities must adhere strictly to canonical standards under `do
 1. **Agent Behavior & Protocol (`docs/dev_rules/CLAUDE.md`)**:
    - *Think before coding*: Explicit assumptions, surgical changes, no speculative abstractions.
    - *Pragmatic execution*: Sửa lỗi & refactor tập trung dứt điểm bằng TDD và kiểm tra kiểu dữ liệu (`mypy`, `ruff`). Chỉ tạo tài liệu mới (`docs/plans/`, `docs/specs/`, ADR) cho các thay đổi kiến trúc lớn.
+   - *Delegated authority*: Chủ dự án giao toàn quyền quyết định technical/architecture cho agent; chỉ hỏi về phạm vi, ưu tiên hoặc submit thật.
    - *Evidence-based conclusion*: Report concrete paths/lines, commands, exit codes, and test outputs.
    - *Scripts*: Reusable in `scripts/` (index in `scripts/index.md`); ad-hoc in `.local/` (clean up immediately).
 
@@ -104,7 +106,7 @@ All engineering activities must adhere strictly to canonical standards under `do
    - **Zero-Segfault Mandate**: LangGraph checkpoint tests phải dùng `sqlite_saver` (với `PickleCheckpointSerializer`) hoặc in-memory state (`MemorySaver`). Tuyệt đối không khởi tạo raw `SqliteSaver` trên Python 3.14 vì gây crash Segmentation Fault.
    - **Black-box over White-box**: Test qua public interfaces và immutable DTOs (`GenerationRequest`, `StrategicDecisionService`). Không test/mock hàm private `_*`.
    - **Semantic Invariants**: Test cấu trúc AST, JSON schemas và bất biến toán học. Không assert độ dài chuỗi prompt dễ vỡ.
-   - **Fast Test Loop**: `uv run pytest tests/unit -m "not slow" -q`. Target tối thiểu 80% coverage. Không làm suy yếu assertion.
+   - **Fast Test Loop**: chạy file test liên quan trong vòng TDD; trước khi push chạy `uv run pytest tests/unit -m "not slow" -q -p no:cacheprovider` ở nền (~5–6 phút). Target tối thiểu 80% coverage. Không làm suy yếu assertion.
 
 4. **Live Submission Standard & Metrics Reporting**:
    - *Real WQ Brain submission only*: Local mock/simulation pass is NEVER a completed submission. Success requires external alpha ID and OS listing on platform.
@@ -129,7 +131,8 @@ All engineering activities must adhere strictly to canonical standards under `do
 
 9. **Codebase Design & Pragmatic Comments**:
    - *Deep Modules*: Small, typed interfaces hiding large implementations.
-   - *Thin Graph Nodes*: Every node in `graph/nodes/` must be <= 100 lines, wrapped with `@typed_node`.
+   - *Thin Graph Nodes*: The callable registered in `autonomous.py` only wires dependencies and delegates; large stages are method-objects split into phase modules, each file <= 800 lines (`CODEBASE_DESIGN_RULES.md` C3).
+   - *Lane-safe shared state*: Research lanes run as threads in one process; process-wide caches, singletons and platform gates must be lock-protected (`CODEBASE_DESIGN_RULES.md` C6).
    - *No ceremonial boilerplate*: Không bắt buộc vẽ sơ đồ ASCII flow map cho các chỉnh sửa/fix bug cục bộ để tránh lãng phí output token. Dùng forensic tags (`[GUARD:...]`, `[POLICY:...]`) cho các logic chốt chặn phức tạp.
 
 10. **Testing Architecture (`docs/dev_rules/TESTING_RULES.md`)**:
@@ -139,7 +142,8 @@ All engineering activities must adhere strictly to canonical standards under `do
 
 ## Architecture & Codebase Map
 
-- **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 22-node pipeline compiled in `autonomous.py`; routing tables and routers in `autonomous_edges.py`; node implementations under `graph/nodes/`; strategic decision stage under `graph/decision/`; the minimal simulate→submit graph used by acceptance tests lives in `submission_workflow.py`. Large stages are method-objects split into an inheritance chain of phase modules (`*_base.py` declares the typed state, later modules add phase methods, the entry module holds `run`).
+- **Supervisor & LangGraph DAG (`src/brain_research/graph/`)**: Autonomous 23-node pipeline compiled in `autonomous.py`; routing tables and routers in `autonomous_edges.py`; node implementations under `graph/nodes/`; strategic decision stage under `graph/decision/`; the minimal simulate→submit graph used by acceptance tests lives in `submission_workflow.py`. Large stages are method-objects split into an inheritance chain of phase modules (`*_base.py` declares the typed state, later modules add phase methods, the entry module holds `run`). The decision stage force-pivots a hypothesis after `research_hypothesis_max_experiments` failed experiments (ADR-221).
+- **Run loop & parallel lanes (`application/service_run_loop.py`)**: `run_loop` fans out `research_parallel_lanes` independent loops (run ids `<run>-lane<N>`); every platform simulation passes the process-wide `shared_simulation_gate` (`adapters/direct_api/adapter_support.py`) sized by `wqb_platform_concurrent_simulations` (ADR-221).
 - **Intent → field mapping is LLM-owned (ADR-220)**: `application/intent_grounding.py` + `llm_contracts/intent_grounding/` ground intents onto catalog fields (stored in `intent_field_hints`); `FieldIntentMapper` only validates; the cartographer declares `satisfies_intents`. Do not add static intent/field vocabularies.
 - **Run state & events (`domain/run_state.py`, `domain/run_events.py`)**: `GraphState` (TypedDict) and `GraphStateModel` live in the domain layer so every layer can use them.
 - **Specialized Agents (`src/brain_research/agents/`)**:

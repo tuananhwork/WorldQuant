@@ -1,7 +1,7 @@
 # Quy tắc AI sinh tài liệu dự án
 
 **Trạng thái:** ACTIVE
-**Ngày cập nhật:** 2026-08-25
+**Ngày cập nhật:** 2026-10-28
 **Mục tiêu:** Chuẩn hóa ngôn ngữ, vị trí, provenance và quyền ghi của agent khi
 sinh tài liệu dự án.
 **Nguồn tham chiếu:** yêu cầu workspace và quy ước thư mục hiện hành.
@@ -9,8 +9,9 @@ sinh tài liệu dự án.
 không thuộc phạm vi của rule này.
 **Câu hỏi mở:** có cần thêm loại thư mục tài liệu nào ngoài mapping hiện tại hay không.
 **Người/agent tạo:** Codex
-**Change log:** 2026-08-25 — chuẩn hóa semantic theo loại tài liệu và loại bỏ
-đường dẫn project-specific legacy.
+**Change log:**
+- 2026-08-25 — chuẩn hóa semantic theo loại tài liệu và loại bỏ đường dẫn project-specific legacy.
+- 2026-10-28 — ID và index ADR quản lý bằng `scripts/sync_decisions.py`; thêm quy tắc đánh dấu tài liệu deprecated thay vì để tài liệu lỗi thời trông như còn hiệu lực.
 
 ## Ngôn ngữ và vị trí
 
@@ -47,7 +48,7 @@ Chỉ những quyết định kiến trúc cốt lõi, thay đổi công nghệ 
 
 1. **Quy tắc đặt tên file bắt buộc (Mandatory File Naming Convention):**
    - Định dạng: `docs/decisions/<id>-<kebab-case-slug>.md`.
-   - Trong đó `<id>` là số nguyên tăng dần liên tục, được xác định bằng: `max(id hiện có trong thư mục docs/decisions/) + 1` (ví dụ: nếu quyết định mới nhất hiện có là `196-*.md`, quyết định tiếp theo bắt buộc là `197-<kebab-case-slug>.md`).
+   - `<id>` lấy bằng `uv run python scripts/sync_decisions.py --next-id` (= max ID hiện có + 1).
    - Tuyệt đối **không** tạo file không có số thứ tự (như `worldquant-brain-*.md`, `alpha-*.md` hay `fix-*.md`).
    - Slug dùng tiếng Anh kebab-case, mô tả đúng bản chất kỹ thuật cốt lõi (ngắn gọn dưới 8 từ).
 2. **Cấu trúc nội dung chuẩn của Decision Record:**
@@ -66,12 +67,18 @@ Chỉ những quyết định kiến trúc cốt lõi, thay đổi công nghệ 
      - `## 2. Quyết định Kiến trúc (Architectural Decision)` (chi tiết giải pháp kỹ thuật)
      - `## 3. Tác động Hệ thống & Rủi ro (Impact & Risks)` (trade-offs, backward compatibility)
      - `## 4. Tiêu chí Nghiệm thu & Kế hoạch Kiểm chứng (Acceptance Criteria & Verification)`
-3. **Cơ chế Re-index bắt buộc vào bảng Timeline (`docs/decisions/README.md`):**
-   - Bắt buộc duy trì file index tổng hợp cùng cấp: `docs/decisions/README.md`.
-   - Mỗi khi tạo một quyết định mới, **bắt buộc phải thêm ngay một hàng mới vào bảng Markdown Decision Timeline** trong `docs/decisions/README.md` theo đúng định dạng:
-     `| **YYYY-MM-DD** | [`<id>-<kebab-case-slug>.md`](#) | **<STATUS>** | <Tóm tắt cốt lõi 1-2 câu> | <Phạm vi / Tác động> |`
-   - Tuyệt đối **không** để dạng bullet list hoặc ghi chú ngoài bảng.
-   - Luôn đảm bảo bảng Timeline được sắp xếp đúng thứ tự thời gian và số thứ tự quyết định, phản ánh chính xác 1:1 với tất cả các file có trong `docs/decisions/`.
+3. **Index bắt buộc (`docs/decisions/README.md`) — chỉ cập nhật bằng script:**
+   - Sau khi tạo ADR: `uv run python scripts/sync_decisions.py --add docs/decisions/<file>.md` hoặc `--reindex`.
+   - Trước khi commit: `uv run python scripts/sync_decisions.py --check` phải pass (mọi file có trong bảng, thứ tự tăng dần theo ID).
+   - Không sửa tay bảng Timeline.
+4. **Thay thế quyết định:** khi ADR mới thay thế ADR cũ, đổi trạng thái ADR cũ thành `SUPERSEDED` và ghi ID thay thế; không xóa ADR cũ.
+
+## Tài liệu lỗi thời (Deprecated)
+
+- Tài liệu mô tả thành phần đã bỏ (ví dụ UI Dashboard `ui/`, browser-use/CDP runner) giữ nguyên chỗ nhưng dòng đầu sau tiêu đề phải là `**Trạng thái:** DEPRECATED — <lý do, ngày, tài liệu thay thế>`.
+- Không trích dẫn tài liệu DEPRECATED làm căn cứ cho thay đổi mới.
+- Plan/spec phải đóng trạng thái (`COMPLETED`, `ABANDONED` hoặc `SUPERSEDED by <ADR|file>`) trong cùng commit kết thúc công việc. Plan/spec cũ chưa đóng trạng thái được coi là lịch sử (`docs/plans/README.md`).
+- Lệnh, đường dẫn và giá trị mặc định trong tài liệu ACTIVE phải khớp code hiện tại; khi đổi default trong `config.py` thì cập nhật `docs/ops/worldquant-brain-runtime.md` trong cùng commit.
 
 ## Tính trung thực của nội dung
 

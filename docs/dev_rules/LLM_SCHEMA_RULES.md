@@ -1,7 +1,7 @@
 # Quy tắc Kiến trúc Schema LLM: Typed Contracts, Tool Calling và Phân lập Domain
 
 **Trạng thái:** ACTIVE  
-**Ngày cập nhật:** 2026-10-08  
+**Ngày cập nhật:** 2026-10-28  
 **Mục tiêu:** Thiết lập quy chuẩn bất biến cho việc định nghĩa, xác thực dữ liệu đầu vào (Input), đầu ra (Output), công cụ (Tools) và vòng đời thực thi của toàn bộ các LLM nodes trong dự án WorldQuant BRAIN Alpha Factory.  
 **Nguồn tham chiếu:**
 - `docs/dev_rules/LLM_PROMPT_RULES.md`
@@ -39,6 +39,8 @@ Mọi tương tác với LLM trong hệ thống (dù là single-turn hay multi-t
      - `llm_contracts/refinement/`: Tinh chỉnh toán học và sửa lỗi cú pháp AST FASTEXPR.
      - `llm_contracts/cartography/`: Khám phá và bản đồ hóa danh mục trường dữ liệu.
      - `llm_contracts/synthesis/`: Tổng hợp ý tưởng học thuật và bài học dài hạn vào bộ nhớ.
+     - `llm_contracts/intent_grounding/`: Ground intent của giả thuyết lên field trong shortlist catalog (ADR-220).
+     - `llm_contracts/tools/`: `BaseTool` và các tool dùng chung cho agentic task.
    - Mỗi task con gồm bộ 3 file tiêu chuẩn: `schemas.py` (Input/Output models), `prompts.py` (System/User builders tuân thủ `LLM_PROMPT_RULES.md`), và `task.py` (Executable Contract).
 
 ---
@@ -60,7 +62,7 @@ Mọi tương tác với LLM trong hệ thống (dù là single-turn hay multi-t
 ## 4. Nguyên tắc 4: Đóng gói Chu trình Agentic ReAct (BaseAgenticTask)
 
 Mọi node LLM có vòng lặp Tool Calling phải được đóng gói thành `BaseAgenticTask[InputT, OutputT]`:
-1. **Giới hạn số bước an toàn (`max_turns`):** Bắt buộc phải có trần vòng lặp (mặc định 4-6 turns) để chống kẹt vô tận và bùng nổ chi phí token.
+1. **Giới hạn số bước an toàn (`max_turns`):** Bắt buộc phải có trần vòng lặp (mặc định `BaseAgenticTask.max_turns = 5`) để chống kẹt vô tận và bùng nổ chi phí token.
 2. **Bound Token & Sanitized Observations:** Dữ liệu trả về từ tools khi đưa ngược lại vào conversation context phải được nén gọn, cắt tỉa boundary an toàn (dưới 2.000 ký tự cho mỗi kết quả quan sát).
 3. **Chuyển hóa về Output Schema cuối cùng:**
    - Khi kết thúc quá trình gọi tool, agentic task bắt buộc phải chuyển hóa toàn bộ các phát hiện thành đúng `OutputT` thông qua structured completion.
@@ -72,8 +74,9 @@ Mọi node LLM có vòng lặp Tool Calling phải được đóng gói thành `
 
 1. **Chuẩn hóa Giao diện `LLMClientProtocol`:**
    - Mọi component trong hệ thống chỉ phụ thuộc vào interface `LLMClientProtocol` cung cấp 2 phương thức chuẩn:
-     - `complete_json(*, system: str, user: str, response_model: type[OutputT], temperature: float, metadata: dict[str, Any] | None) -> OutputT`
-     - `chat_turn(*, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, temperature: float) -> StepResult`
+     - `complete_json(*, system, user, response_model, temperature, max_tokens=None, metadata=None, timeout_seconds=None) -> OutputT`
+     - `chat_turn(*, messages, tools=None, temperature, metadata=None) -> StepResult`
+   - Ngân sách token và timeout là thuộc tính của task (`default_max_tokens`, `default_timeout_seconds` trên `BaseLLMTask`), không truyền số cứng ở call site. Client tự tăng ngân sách khi phản hồi bị cắt hoặc rỗng, trong trần `LLM_MAX_COMPLETION_TOKENS`.
 2. **Cấm Code Production chiều theo Test Mocks:**
    - Tuyệt đối cấm các đoạn mã kiểm tra `is_mock_obj`, `_mock_children`, hay `hasattr(client, "complete_json")` trong code nghiệp vụ.
    - Các unit test và integration test bắt buộc phải mock client theo đúng signature và giao diện của `LLMClientProtocol`.

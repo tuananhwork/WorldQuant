@@ -1,6 +1,6 @@
 # Hướng dẫn Vận hành và Thao tác WorldQuant BRAIN UI Dashboard
 
-**Trạng thái:** ACTIVE  
+**Trạng thái:** DEPRECATED (2026-10-28) — UI Dashboard (`ui/`) ngừng phát triển; vận hành qua CLI `main.py` và `docs/ops/worldquant-brain-runtime.md`.
 **Ngày cập nhật:** 2026-08-25  
 **Mục tiêu:** Cung cấp tài liệu hướng dẫn chi tiết quy trình khởi động, điều khiển và khai thác toàn bộ tính năng trên giao diện web WorldQuant BRAIN Visualizer & Management Dashboard.  
 **Nguồn tham chiếu:**  

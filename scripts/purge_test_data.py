@@ -153,13 +153,13 @@ def main() -> None:
     parser.add_argument(
         "--db-path",
         type=Path,
-        default=Path(".local/brain-research.db"),
+        default=Path("data/brain-research.db"),
         help="Path to main SQLite database",
     )
     parser.add_argument(
         "--checkpoint-path",
         type=Path,
-        default=Path(".local/checkpoints.sqlite"),
+        default=Path("data/checkpoints.sqlite"),
         help="Path to checkpoints SQLite database",
     )
     parser.add_argument(

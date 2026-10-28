@@ -1,6 +1,6 @@
 # PRD — WorldQuant BRAIN Pipeline Visualizer & Management Dashboard
 
-**Trạng thái:** DRAFT — Đề xuất thiết kế Giao diện Trực quan hóa Pipeline và Bảng điều khiển Quản trị
+**Trạng thái:** DEPRECATED (2026-10-28) — UI Dashboard (`ui/`) ngừng phát triển; phát triển tập trung vào `src/brain_research/`.
 
 **Ngôn ngữ tài liệu:** Tiếng Việt
 

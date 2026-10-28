@@ -2,6 +2,8 @@
 
 Tài liệu này xác lập quy chuẩn kỹ thuật bắt buộc cho toàn bộ hoạt động thiết kế, triển khai, tái cấu trúc và thanh trừng bài kiểm thử (tests) trong dự án WorldQuant BRAIN Alpha Factory.
 
+**Ngày cập nhật:** 2026-10-28 — đối soát seam công khai với code thực tế, thay ngân sách thời gian bằng số đo thật, thêm quy tắc test đồng thời và cách chạy suite dài không treo phiên.
+
 ---
 
 ## 1. Triết lý Kiểm thử & Ranh giới Kiến trúc (Testing Architecture)
@@ -9,9 +11,10 @@ Tài liệu này xác lập quy chuẩn kỹ thuật bắt buộc cho toàn bộ
 ### 1.1. Black-Box Testing qua Public Seams (Cấm đào bới hàm private)
 - **Nguyên tắc cốt lõi:** Test kiểm tra hành vi (behavior) và hợp đồng (contract), không kiểm tra chi tiết cài đặt bên trong (implementation details).
 - **Public Seam duy nhất:**
-  - Application Services: `StrategicDecisionService.decide_next_step()`, `AlphaGenerator.generate()`, `PromotionService.certify_candidate()`.
+  - Application Services: `StrategicDecisionService.decide()`, `AlphaGenerator.generate(GenerationRequest)`, `PromotionService.certify_candidate()`, `AutonomousRunService.run_loop()` (với `run_once` được monkeypatch).
   - Domain AST Facade: `ExpressionStabilizer.validate_and_diagnose()`, `ExpressionCompiler.compile()`.
-  - Graph Nodes: Chỉ gọi các hàm node đã được bọc `@typed_node` với đầu vào `GraphState` hoặc `GraphStateModel`.
+  - Graph Nodes: gọi hàm node đăng ký trong graph (ví dụ `_research_decision(state.to_state(), alpha_agent=...)`) với `GraphState` dựng từ `GraphStateModel`, rồi assert trên state patch trả về.
+  - Pure helpers công khai (không tiền tố `_`) như `sibling_support`, `is_pass_payload`, `format_progress_line`.
 - **Tuyệt đối cấm:**
   - Cấm import hoặc mock các hàm private nội bộ (`_inner_*`, `_format_*`, `_build_*`, `_resolve_*`).
   - Khi một module được tái cấu trúc thành Deep Module (ADR-210, ADR-211), các hàm private có quyền bị thay đổi hoặc xóa bỏ hoàn toàn mà không được làm vỡ test suite.
@@ -31,6 +34,17 @@ Tài liệu này xác lập quy chuẩn kỹ thuật bắt buộc cho toàn bộ
 ### 1.4. Cách ly Hạ tầng Checkpoint & DB (Zero-Segfault Mandate)
 - Mọi bài test cần kiểm thử LangGraph checkpointer hoặc SQLite **bắt buộc** phải sử dụng fixture chuẩn `sqlite_saver` từ `tests/conftest.py` (vốn đã được cấu hình serializer an toàn `PickleCheckpointSerializer`) hoặc state in-memory.
 - **Tuyệt đối cấm:** Tự ý khởi tạo raw `SqliteSaver(sqlite3.connect(":memory:"))` không kèm serde, gây lỗi sập bộ nhớ CPython (`Segmentation fault 139`) do `ormsgpack` trên Python 3.14 đa luồng.
+
+---
+
+### 1.5. Test Đồng thời & Suite Dài (Research Lanes)
+- Mọi singleton/cache/gate dùng chung giữa research lane phải có test đồng thời: nhiều thread chờ chung `threading.Barrier(n, timeout=...)`, rồi assert bất biến (cùng một instance, đỉnh đồng thời ≤ giới hạn). Luôn đặt `timeout` cho `Barrier`/`join` để lỗi thành fail thay vì treo.
+- `tests/conftest.py` ép `RESEARCH_PARALLEL_LANES=1` cho mọi `Settings()` trong test; test về lane truyền `research_parallel_lanes` tường minh.
+- Suite đầy đủ và test import `sentence_transformers`/Qdrant chạy lâu khi máy đang chạy research loop: chạy nền và ghi log (`nohup uv run pytest ... > .local/<name>.log 2>&1 &`), không chạy foreground với timeout ngắn rồi kết luận là treo.
+
+### 1.6. Đặt tên theo Hành vi (Behavior-Based Naming)
+- File test, test case và fixture đặt tên theo hành vi/contract tái sử dụng được (`test_hypothesis_depth_cap.py`, `test_exhausted_hypothesis_budget_forces_a_new_hypothesis`), không theo trace/run/observation ID cụ thể.
+- Tái hiện sự cố được chuyển thành kịch bản tổng hợp tối giản, xác định, assert bất biến tổng quát; ID sự cố và nguồn điều tra nằm trong `docs/reports/` hoặc `docs/testing/`, không nằm trong tên test, docstring hay fixture. Test của chính chức năng tracing được dùng trace ID tổng hợp.
 
 ---
 
@@ -84,15 +98,16 @@ Tài liệu này xác lập quy chuẩn kỹ thuật bắt buộc cho toàn bộ
 
 ---
 
-## 3. Phân tầng Bộ Kiểm thử & Ngân sách Thời gian (Test Pyramid & Budgets)
+## 3. Phân tầng Bộ Kiểm thử & Thời gian Đo Thực tế
 
-| Tầng kiểm thử | Vị trí thư mục | Phạm vi & Công nghệ | Ngân sách thời gian | Tần suất chạy |
+| Tầng kiểm thử | Vị trí / marker | Phạm vi | Thời gian đo (2026-10-28) | Khi chạy |
 | :--- | :--- | :--- | :--- | :--- |
-| **Fast Unit Tests** | `tests/unit/` (với marker `-m "not slow"`) | Thuần CPU, AST, Models, In-memory math, mock LLM client | **< 30 giây** cho ~1,900 tests | Local Dev (mỗi turn TDD) & CI Job 1 |
-| **Slow Unit Tests** | `tests/unit/` (với marker `-m "slow"`) | Vòng đời `AutonomousRunService`, multi-iteration orchestration | **< 20 giây** cho ~16 tests | Pre-commit & CI Job 1 |
-| **Acceptance Tests** | `tests/acceptance/` | 22 nodes LangGraph workflow, checkpoint restore, state graph | **< 15 giây** cho toàn bộ DAG | CI Job 2 |
-| **Integration Tests** | `tests/integration/` | PostgreSQL 17 Service Container, Alembic migrations, QuotaGuard | **< 20 giây** | CI Job 3 |
-| **Live Contract Probes** | `tests/contract/` (marker `-m "live"`) | Giao tiếp mạng thật với sàn WorldQuant Brain | Không giới hạn | **Chỉ chạy thủ công có chủ đích** qua CLI |
+| **Fast Unit** | `tests/unit -m "not slow"` | Models, AST, services với LLM/adapter giả, node qua state | ~2,070 test, ~5–6 phút (338s khi loop chạy song song) | Trước mỗi commit chạm `src/`; chạy nền |
+| **Targeted Unit** | `uv run pytest tests/unit/<file>.py` | File test của phần vừa sửa | vài giây – 1 phút | Mỗi vòng TDD |
+| **Slow Unit** | `tests/unit -m "slow"` | Vòng đời `AutonomousRunService` nhiều iteration | ~18 test | Trước khi push thay đổi run loop |
+| **Acceptance** | `tests/acceptance/` | Workflow graph, restart từ checkpoint, submit idempotency | — | Khi đổi graph/checkpoint |
+| **Integration** | `tests/integration/` | PostgreSQL + QuotaGuard, luồng datafield/LLM | — | Khi đổi persistence (cần service ngoài) |
+| **Live Contract** | `tests/contract/` (`-m "live"`) | Gọi mạng thật tới WorldQuant Brain | Không giới hạn | Chỉ chạy thủ công có chủ đích |
 
 ---
 
@@ -104,4 +119,5 @@ Trước khi đánh dấu một task kiểm thử hoàn tất:
 - [ ] Không gọi trực tiếp hàm private bắt đầu bằng dấu gạch dưới (`_*`).
 - [ ] Không tự ý khởi tạo `SqliteSaver` mà không kèm `PickleCheckpointSerializer`.
 - [ ] Đã xóa bỏ các file test của các module bị bãi bỏ hoàn toàn bởi ADR mới nhất.
-- [ ] Toàn bộ test suite chạy thông suốt với `uv run pytest tests/unit -m "not slow and not live" -q`.
+- [ ] Test đồng thời (nếu có) dùng `Barrier`/`join` có timeout.
+- [ ] `uv run pytest tests/unit -m "not slow" -q -p no:cacheprovider` pass (chạy nền, đọc log), `uv run mypy src/brain_research main.py` và `uv run ruff check src tests main.py` sạch.

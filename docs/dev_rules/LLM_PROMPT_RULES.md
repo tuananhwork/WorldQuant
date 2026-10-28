@@ -1,7 +1,7 @@
 # Quy tắc Thiết kế Prompt LLM: Chuẩn hóa Tiếng Anh, Khử Thiên kiến Sample Alpha và Tự do Sáng tạo
 
 **Trạng thái:** ACTIVE  
-**Ngày cập nhật:** 2026-09-08  
+**Ngày cập nhật:** 2026-10-28  
 **Mục tiêu:** Thiết lập quy chuẩn bất biến cho toàn bộ luồng prompt LLM trong dự án WorldQuant BRAIN: 100% prompt phải được viết bằng tiếng Anh kỹ thuật định lượng chuẩn; tuyệt đối không bias / hardcode các sample alpha hoặc công thức mẫu vào prompt; giữ prompt ở mức generic để mô hình tự do sáng tạo và khai phá không gian alpha mới.  
 **Nguồn tham chiếu:**
 - `docs/dev_rules/AI_DOCUMENT_RULES.md`
@@ -9,11 +9,13 @@
 - `CLAUDE.md`
 - `docs/decisions/29-prompt-debiasing-and-english-standardization.md`
 **Assumption:**
-- Các mô hình Foundation LLM (Gemini 3.8 Flash High, Claude 3.5 Sonnet, GPT-4o) đạt hiệu suất suy luận tài chính định lượng, tuân thủ JSON schema và sinh biểu thức toán học FASTEXPR chuẩn xác nhất khi context thuần nhất tiếng Anh chuyên ngành.
-- Tiếng Việt được bảo lưu độc quyền cho các bề mặt giao tiếp với con người (tài liệu dự án trong `docs/`, giao diện UI Dashboard, và CLI log cho developer/researcher).
+- Model chạy qua gateway OpenAI-compatible (`LLM_MODEL_NAME`, mặc định `gemini-3.8-flash-high`; xem `docs/ops/worldquant-brain-runtime.md`). Mọi model đều tuân thủ JSON schema và sinh FASTEXPR ổn định hơn khi context thuần tiếng Anh chuyên ngành; rule này không phụ thuộc model cụ thể.
+- Tiếng Việt được bảo lưu cho bề mặt giao tiếp với con người (tài liệu trong `docs/`, CLI log cho developer/researcher). UI Dashboard (`ui/`) đã deprecated.
 **Câu hỏi mở:** Không có.  
 **Người/agent tạo:** Codex  
-**Change log:** 2026-09-08 — Khởi tạo tài liệu quy tắc chuẩn hóa prompt LLM, cấm hardcode sample alpha và bảo đảm tính generic sáng tạo.
+**Change log:**
+- 2026-09-08 — Khởi tạo tài liệu quy tắc chuẩn hóa prompt LLM, cấm hardcode sample alpha và bảo đảm tính generic sáng tạo.
+- 2026-10-28 — Bỏ danh sách model lỗi thời; bổ sung quy tắc ánh xạ intent → field do LLM sở hữu (ADR-220).
 
 ---
 
@@ -79,6 +81,7 @@ Mục tiêu cốt lõi của hệ thống sinh Alpha tự động là **khai ph�
 2. **Truy xuất Danh mục Động (Dynamic Catalog Retrieval):**
    - Cấm sử dụng các danh sách trường tĩnh đóng khung (như mảng tĩnh `CORE_PROMPT_FIELDS`).
    - Toàn bộ trường dữ liệu đưa vào prompt phải thông qua bộ chọn lọc ngữ nghĩa động (Semantic Hybrid Retrieval / Hierarchical Filtering) từ `BrainCatalog` theo giả thuyết và chủ đề đang nghiên cứu.
+   - Cấm bảng từ vựng viết cứng intent → field, intent → từ đồng nghĩa hoặc topic → intent mồi. Ánh xạ intent → field do LLM quyết định (`llm_contracts/intent_grounding/`, ADR-220); mã chỉ kiểm chứng tên field có trong shortlist catalog.
 
 ---
 

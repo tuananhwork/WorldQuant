@@ -1,6 +1,6 @@
-# CLAUDE.md
+# CLAUDE.md — Agent Behavior Guidelines
 
-Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
+Behavioral guidelines to reduce common LLM coding mistakes. Topic rules live in the dedicated files indexed in §6; this file does not restate them, so the two can never drift apart.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
@@ -9,10 +9,10 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
 
 Before implementing:
-- State your assumptions explicitly. If uncertain, ask.
+- State your assumptions explicitly.
 - If multiple interpretations exist, present them - don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
-- If something is unclear, stop. Name what's confusing. Ask.
+- The project owner has delegated technical and architectural decisions to the agent: decide those yourself and report the choice. Ask only about scope, priorities, or anything that touches real money/quota/submission (live WQ Submit stays an owner decision).
 
 ## 2. Simplicity First
 
@@ -34,11 +34,10 @@ When editing existing code:
 - Don't "improve" adjacent code, comments, or formatting.
 - Don't refactor things that aren't broken.
 - Match existing style, even if you'd do it differently.
-- If you notice unrelated dead code, mention it - don't delete it.
+- If you notice unrelated dead code, mention it - don't delete it (unless the task is a dead-code purge, see `CODEBASE_DESIGN_RULES.md` C5).
 
 When your changes create orphans:
 - Remove imports/variables/functions that YOUR changes made unused.
-- Don't remove pre-existing dead code unless asked.
 
 The test: Every changed line should trace directly to the user's request.
 
@@ -55,84 +54,29 @@ For multi-step tasks, state a brief plan:
 ```
 1. [Step] → verify: [check]
 2. [Step] → verify: [check]
-3. [Step] → verify: [check]
 ```
 
-Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+## 5. Evidence, Docs & Scripts
 
-## 5. Tài liệu & Thực thi Thực dụng (Pragmatic Docs & Execution)
+- **Evidence-based reporting:** report the real command, exit code and output (`pytest`, `mypy`, `ruff`, live run logs). A failing or skipped check is reported as such.
+- **Selective documentation:** new PRD/plan/ADR only for major features or architecture changes (`AI_DOCUMENT_RULES.md`). Bug fixes and local refactors are documented by the commit and its tests.
+- **Scripts:** reusable CLIs in `scripts/` (registered in `scripts/index.md`); ad-hoc probes in `.local/`, deleted when the round ends.
+- **Live submission standard:** only an alpha submitted on WorldQuant Brain with an external alpha ID and visible in OS tracking counts as submitted. Simulation passes, mocks and unit tests never do. Keep `SIMULATED`, `REAL` and `UNKNOWN_EXTERNAL_RESULT` distinct.
+- **Full-spectrum metrics:** report Sharpe, Fitness, Turnover, Returns, Drawdown, Margin and every failing check (including `SELF_CORRELATION`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`). Never call a candidate that fails platform checks "successful" or "ready"; report failure distributions across batches, not only the best row.
+- **Trace audit:** use `uv run python scripts/observe_trace.py <ID> [--summary|--tree|--candidate|--errors|--obs|--ancestors]` (skill `observe-trace`) and correlate `run_id` with `data/brain-research.db`. Never dump raw trace JSON or scan whole logs into context.
 
-- **Tài liệu hóa có chọn lọc:** Chỉ tạo PRD, Plan hoặc ADR mới cho các tính năng lớn hoặc thay đổi kiến trúc toàn cục.
-- **Sửa lỗi & Refactor cục bộ:** Tập trung giải quyết dứt điểm vấn đề qua chu trình TDD (Red-Green-Refactor) và kiểm thử kiểu dữ liệu (`mypy`, `ruff`). Không tạo thêm tài liệu trung gian khi sửa bug hay chỉnh sửa code hiện có.
-- **Báo cáo trung thực bằng chứng:** Sau khi hoàn tất sửa đổi, luôn kiểm tra bằng lệnh thực tế (`pytest`, `mypy`, `ruff`) và báo cáo output/exit code rõ ràng.
+## 6. Topic Rule Index
 
-### Scripts Management
-- **Reusable CLI scripts**: Place inside `scripts/` and register in `scripts/index.md`.
-- **Ad-hoc / temporary scripts**: Place inside `.local/` and clean up immediately after the round.
-
-## 6. LLM Prompt Architecture (Pure English & Zero Bias)
-
-Adhere strictly to `docs/dev_rules/LLM_PROMPT_RULES.md`:
-- **100% Pure Standard English**: All system/user prompts, diagnostic cues, and reflection directives must be technical English only (Vietnamese is strictly for `docs/`, UI, CLI logs).
-- **Zero Sample Alpha Bias**: Never hardcode formula examples, templates, or paper formula patterns.
-- **Generic Creative Exploration**: Supply grammar, operators, retrieved fields, and economic intuition without dictating archetypes.
-- **Dynamic Policy & Catalog**: Never hardcode magic numbers; dynamically inject policy thresholds and catalog metadata.
-
-## 7. LLM Schema Architecture (Typed Contracts & Domain Isolation)
-
-Adhere strictly to `docs/dev_rules/LLM_SCHEMA_RULES.md`:
-- **Dual Typed Contracts**: Every LLM task must define `InputT` and `OutputT` inheriting `StrictContractModel`. No raw `dict[str, Any]`.
-- **Domain Isolation**: `domain/models.py` contains core domain entities only. All LLM DTOs and prompt tasks live under `src/brain_research/llm_contracts/<task>/`.
-- **Pydantic-Driven Tools**: Define tools via `BaseTool[ArgsT, ReturnT]` with automatic argument validation. Never write raw JSON Schema dictionaries.
-- **Agentic ReAct & LLM Tasks (Fail-Closed)**: Encapsulate tool loops in `BaseAgenticTask` with `max_turns`; enforce strict fail-closed termination after retry/reprompt exhaustion (no rule-based formula or template fallback).
-- **Client Protocol**: Standardize on `LLMClientProtocol`. Prohibit `is_mock_obj` test inspection hacks in production code.
-
-## 8. Definition of Successful Submitted Alpha (Live WQ Brain Standard)
-
-- **Real Platform Submission & API Confirmation Required**: Local mock, simulation, or unit test pass is NEVER considered a completed submission. The alpha MUST be submitted via WorldQuant Brain Direct API / platform and listed in OS tracking state (`https://platform.worldquantbrain.com/alphas/submitted`).
-- **Strict Distinction**: Explicitly distinguish `SIMULATED`, `REAL`, and `UNKNOWN_EXTERNAL_RESULT`.
-
-## 9. Objective, Full-Spectrum Metrics Reporting
-
-- **Full Spectrum Required**: Report complete unvarnished metrics across ALL checks (`Sharpe`, `Fitness`, `Turnover`, `Returns`, `Drawdown`, `Margin`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `UNITS`, `SELF_CORRELATION`). Never cherry-pick.
-- **Anti-Hyperbole**: Never describe a candidate failing platform checks as "successful" or "ready".
-- **Population Transparency**: Report aggregate failure distributions across simulation batches.
-
-## 10. Standard for Trace & Observation Audit (Langfuse REST API First)
-
-When auditing with **Trace ID** or **Observation ID**:
-- **Langfuse REST API Over Raw Logs**: Query `GET {LANGFUSE_HOST}/api/public/traces/{trace_id}` and `observations/{observation_id}` with Basic Auth.
-- **Selective Filtering**: Filter `GENERATION` (prompts, tokens, costs) and `SPAN` / `AGENT` prefixes (`simulate_alpha:*`, `evaluate_alpha:*`, `optimizer:*`).
-- **Database Cross-Reference**: Correlate `run_id` and `trace_id` with relational tables in `data/brain-research.db`.
-
-## 11. Codebase Design & Architectural Constraints (Deep Modules & Seams)
-
-Adhere strictly to `docs/dev_rules/CODEBASE_DESIGN_RULES.md`:
-- **Deep Modules**: High leverage for callers, strict locality for maintainers. Never expose internal helpers when a single cohesive facade can protect invariants.
-- **No Parameter Sprawl**: Any service method receiving > 3 parameters must accept a single immutable `StrictContractModel` DTO (e.g., `GenerationRequest`, `RefinementInput`).
-- **The Deletion Test**: Domain application services (`StrategicDecisionService`, `AlphaGenerator`, `ExpressionStabilizer`) must remain 100% executable and testable independently of LangGraph.
-- **Thin Graph Nodes**: Keep graph nodes under 100 lines, wrapped with `@typed_node`. Prohibit business logic, AST mutations, or PnL heuristics inside node functions.
-- **Pure LLM Sovereignty & Expression Diagnostics (ADR-212)**: Prohibit rule-based AST mutation on LLM formulas. Enforce mathematical invariants (`max group depth <= 2`, safe denominators, `AST depth <= 8`, field allowlist) via non-mutating `ExpressionStabilizer.validate_and_diagnose()` paired with `execute_with_reprompt`.
-- **The Two-Adapter Rule**: Do not create speculative abstractions without at least two real adapters.
-- **The Zero-Residue Purge Mandate**: When deprecating or purging an architectural concept (e.g. FactorTheme, mechanical optimizer), delete at the root. Prohibit compatibility shims, stubs for legacy tests, ghost parameters, or silent defensive fallbacks. Grep audit on `src/` must return 0 hits before completion.
-
-## 12. Code Comment & Graph Code Rules (Agent-Navigable Codebase)
-
-Adhere strictly to `docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md`:
-- **Mandatory for any code touch**: Every implementation, bug fix, or refactoring touching `src/brain_research/` MUST apply these rules.
-- **Module-Level Flow Map**: Every node and application service file must begin with an ASCII flow map docstring.
-- **5-Field Node Contract**: Every node function must have a docstring declaring `[ROLE]`, `[INPUTS]`, `[DEEP DELEGATE]`, `[INVARIANTS]`, and `[EVENTS]`.
-- **Forensic Tagging**: All inline comments for conditionals or boundaries must use standardized searchable tags (`[GUARD:...]`, `[POLICY:...]`, `[FALLBACK:...]`, `[INVARIANT:...]`, `[CIRCUIT_BREAKER]`). Prohibit dead code comments or vague notes.
-
-## 13. Testing Architecture & ADR Reconciliation Protocol (`docs/dev_rules/TESTING_RULES.md`)
-
-Adhere strictly to `docs/dev_rules/TESTING_RULES.md`:
-- **Black-Box over White-Box**: Test via public interfaces and immutable DTOs (`GenerationRequest`, `RefinementInput`, `StrategicDecisionService`, `ExpressionStabilizer.validate_and_diagnose`). Never test or mock private `_*` internals.
-- **Semantic Invariants over String Matching**: Test AST validity, JSON schemas, and mathematical bounds. Never assert on brittle prompt string lengths (`len < 10500`) or exact conversational wording.
-- **Atomic ADR Delivery & Purge Mandate**: When an ADR supersedes or purges a module/concept, the author MUST permanently delete (`git rm`) all test files dedicated to that dead concept. Prohibit "tombstone tests" (`assert not hasattr`).
-- **The Max-ADR Precedence Rule**: In test conflicts, $\max(\text{ADR ID})$ wins. Tests for older ADRs must yield to newer ADR decisions.
-- **Zero-Segfault Checkpoint Mandate**: All LangGraph checkpoint tests MUST use `sqlite_saver` (with `PickleCheckpointSerializer`) or in-memory state. Never use raw `SqliteSaver` on Python 3.14.
+| Topic | Canonical file |
+| :--- | :--- |
+| Architecture, layering, thin nodes, purge mandate, concurrency | `docs/dev_rules/CODEBASE_DESIGN_RULES.md` |
+| Comments and forensic tags | `docs/dev_rules/CODE_COMMENT_AND_GRAPH_RULES.md` |
+| Prompts (pure English, no sample alphas, dynamic policy/catalog) | `docs/dev_rules/LLM_PROMPT_RULES.md` |
+| LLM contracts, tools, agentic tasks | `docs/dev_rules/LLM_SCHEMA_RULES.md` |
+| Tests, ADR reconciliation, segfault-safe checkpoints | `docs/dev_rules/TESTING_RULES.md` |
+| Documents, ADRs and their index | `docs/dev_rules/AI_DOCUMENT_RULES.md` |
+| Git and branches | `docs/dev_rules/GIT.md` |
 
 ---
 
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and decisions are explained before implementation rather than after mistakes.
