@@ -66,6 +66,7 @@ class LLMClientProtocol(Protocol):
         metadata: dict[str, Any] | None = None,
         strict_schema: bool = True,
         name: str | None = None,
+        timeout_seconds: float | None = None,
     ) -> Any:
         """Produce a structured completion conforming to response_model."""
         ...
@@ -90,6 +91,8 @@ class BaseLLMTask(Generic[InputT, OutputT], ABC):
     output_schema: type[OutputT]
     default_temperature: float = 0.5
     default_max_tokens: int | None = None
+    # Read timeout for one request; None keeps the client default.
+    default_timeout_seconds: float | None = None
 
     @abstractmethod
     def build_system_prompt(self, payload: InputT) -> str:
@@ -124,6 +127,8 @@ class BaseLLMTask(Generic[InputT, OutputT], ABC):
         optional: dict[str, Any] = (
             {} if effective_max_tokens is None else {"max_tokens": effective_max_tokens}
         )
+        if self.default_timeout_seconds is not None:
+            optional["timeout_seconds"] = self.default_timeout_seconds
         res = client.complete_json(
             system=self.build_system_prompt(input_data),
             user=self.build_user_prompt(input_data),

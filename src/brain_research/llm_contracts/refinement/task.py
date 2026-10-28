@@ -48,6 +48,8 @@ class SyntaxRepairTask(BaseLLMTask[SyntaxRepairInput, SyntaxRepairResponse]):
     output_schema = SyntaxRepairResponse
     default_temperature = 0.2
     default_max_tokens = 1024
+    # A repair returns one short expression; waiting longer than this only delays a retry.
+    default_timeout_seconds = 60.0
 
     def execute(
         self,

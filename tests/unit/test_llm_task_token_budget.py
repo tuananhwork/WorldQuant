@@ -53,3 +53,28 @@ def test_syntax_repair_requests_are_token_bounded() -> None:
     )
 
     _assert_bounded(client)
+
+
+def test_syntax_repair_requests_use_a_short_read_timeout() -> None:
+    client = _RecordingClient(SyntaxRepairResponse(expression="rank(close)"))
+
+    SyntaxRepairTask().execute(
+        client,  # type: ignore[arg-type]
+        SyntaxRepairInput(
+            broken_expression="rank(close", syntax_error_message="unbalanced"
+        ),
+    )
+
+    timeout = client.kwargs.get("timeout_seconds")
+    assert isinstance(timeout, int | float) and 0 < timeout <= 90
+
+
+def test_refinement_requests_keep_the_client_default_timeout() -> None:
+    client = _RecordingClient(AlphaRefinementResponse(refined_candidates=[]))
+
+    AlphaRefinementTask().execute(
+        client,  # type: ignore[arg-type]
+        RefinementInput(candidate_id="c-1", expression="rank(close)"),
+    )
+
+    assert "timeout_seconds" not in client.kwargs

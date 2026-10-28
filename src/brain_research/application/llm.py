@@ -56,8 +56,10 @@ class _JsonCompletion(Generic[ModelT]):
         strict_schema: bool,
         name: str | None,
         max_retries: int | None,
+        timeout_seconds: float | None = None,
     ) -> None:
         self.client = client
+        self.timeout_seconds = timeout_seconds
         self.response_model = response_model
         self.strict_schema = strict_schema
         schema = response_model.model_json_schema()
@@ -162,12 +164,23 @@ class _JsonCompletion(Generic[ModelT]):
     def _is_last_attempt(self) -> bool:
         return self.attempt == self.attempts - 1
 
+    def _request_timeout(self) -> httpx.Timeout | httpx._client.UseClientDefault:
+        """Per-request read timeout; connect, write and pool limits stay as configured."""
+        if self.timeout_seconds is None:
+            return httpx.USE_CLIENT_DEFAULT
+        base = self.client._client.timeout
+        return httpx.Timeout(
+            self.timeout_seconds, connect=base.connect, write=base.write, pool=base.pool
+        )
+
     def _post(self) -> bool:
         """POST the current body; False means a transient transport failure to retry."""
         self.request_started = time.monotonic()
         try:
             self.response = self.client._client.post(
-                "/chat/completions", json=self.current_body
+                "/chat/completions",
+                json=self.current_body,
+                timeout=self._request_timeout(),
             )
         except httpx.HTTPError as exc:
             self.last_failure = f"{type(exc).__name__}: {exc}"
@@ -480,6 +493,7 @@ class OpenAICompatibleClient:
         strict_schema: bool = True,
         name: str | None = None,
         max_retries: int | None = None,
+        timeout_seconds: float | None = None,
     ) -> ModelT:
         return _JsonCompletion(
             self,
@@ -492,6 +506,7 @@ class OpenAICompatibleClient:
             strict_schema=strict_schema,
             name=name,
             max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
         ).run()
 
     def chat_turn(
