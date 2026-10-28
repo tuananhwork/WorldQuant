@@ -12332,26 +12332,6 @@
    "simulation_status": "SUCCEEDED"
   },
   {
-   "candidate_id": "candidatepk-refine-845f8c62",
-   "created_at": "2026-10-28T07:24:06.379199",
-   "expression": "multiply(subtract(group_zscore(ts_decay_linear(ts_delta(inventory_turnover,42),10),subindustry),group_zscore(ts_decay_linear(ts_delta(divide(fnd6_cptnewqv1300_apq,add(abs(fnd6_newqv1300_cogsq),1000)),42),10),subindustry)),group_zscore(ts_decay_linear(divide(adv20,add(abs(cap),1000)),10),subindustry))",
-   "hypothesis_id": "hyp-00d812d53cab312f20bad261",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
-   "settings": {
-    "decay": "10",
-    "delay": "1",
-    "instrumentType": "EQUITY",
-    "neutralization": "SUBINDUSTRY",
-    "region": "USA",
-    "truncation": "0.08",
-    "universe": "TOP500"
-   },
-   "simulation_status": "PENDING"
-  },
-  {
    "candidate_id": "candidatepk-refine-907f8deb",
    "created_at": "2026-10-28T07:24:06.374499",
    "expression": "multiply(subtract(group_zscore(ts_decay_linear(ts_delta(inventory_turnover,63),10),industry),group_zscore(ts_decay_linear(ts_delta(divide(fnd6_cptnewqv1300_apq,add(abs(fnd6_newqv1300_cogsq),1000)),63),10),industry)),subtract(group_rank(ts_decay_linear(divide(adv20,add(abs(cap),1000)),10),industry),0.5))",
@@ -12516,6 +12496,26 @@
    "simulation_status": "SUCCEEDED"
   },
   {
+   "candidate_id": "candidatepk-refine-845f8c62",
+   "created_at": "2026-10-28T07:24:06.379199",
+   "expression": "multiply(subtract(group_zscore(ts_decay_linear(ts_delta(inventory_turnover,42),10),subindustry),group_zscore(ts_decay_linear(ts_delta(divide(fnd6_cptnewqv1300_apq,add(abs(fnd6_newqv1300_cogsq),1000)),42),10),subindustry)),group_zscore(ts_decay_linear(divide(adv20,add(abs(cap),1000)),10),subindustry))",
+   "hypothesis_id": "hyp-00d812d53cab312f20bad261",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-867290cc-53eb-448a-afc2-f7abd5671c22",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP500"
+   },
+   "simulation_status": "UNKNOWN_EXTERNAL_RESULT"
+  },
+  {
    "candidate_id": "candidate-pkt-ab18f37c85d6-3-d6648d",
    "created_at": "2026-10-28T06:10:29.910042",
    "expression": "group_rank(subtract(0,add(ts_av_diff(implied_volatility_mean_skew_60,15),add(ts_av_diff(pcr_vol_60,15),ts_av_diff(ts_backfill(earnings_per_share_standard_deviation,60),20)))),sector)",
@@ -12528,7 +12528,7 @@
    "simulation_status": null
   }
  ],
- "generated_at": "2026-10-28T07:45:13.856351+00:00",
+ "generated_at": "2026-10-28T07:55:19.121574+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
