@@ -9774,6 +9774,176 @@
    "created_at": "2026-10-28T03:32:53.006711",
    "expression": "signed_power(group_neutralize(subtract(rank(divide(implied_volatility_put_20,add(abs(historical_volatility_20),0.001))),subtract(subtract(0,rank(ts_delta(ts_backfill(anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean,250),60))),rank(ts_delta(divide(call_breakeven_120,add(abs(close),0.001)),40)))),sector),0.5)",
    "hypothesis_id": "hyp-232f3c55d716c5b75876133d",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.0851,
+    "fitness": 1.09,
+    "longCount": 71.0,
+    "margin": 0.001397,
+    "pnl": 5409610.0,
+    "returns": 0.1093,
+    "sharpe": 1.3,
+    "shortCount": 71.0,
+    "turnover": 0.1565
+   },
+   "passed": false,
+   "rejection_reasons": [
+    "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+    "CONCENTRATED_WEIGHT"
+   ],
+   "run_id": "run-fb751bc7-e7d2-43db-929d-383d90df7cc7",
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-3d1add0e-opt-s2v0",
+   "created_at": null,
+   "expression": "group_neutralize(add(rank(divide(implied_volatility_put_20,add(abs(divide(ts_std_dev(ts_delta(close,1),20),add(abs(close),0.001))),0.001))),add(rank(ts_delta(divide(actual_eps_value_quarterly,add(abs(close),0.001)),60)),rank(ts_delta(divide(forward_price_90,add(abs(close),0.001)),40)))),sector)",
+   "hypothesis_id": null,
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1674,
+    "fitness": 0.41,
+    "longCount": 80.0,
+    "margin": 0.000672,
+    "pnl": 3082268.0,
+    "returns": 0.0623,
+    "sharpe": 0.7,
+    "shortCount": 80.0,
+    "turnover": 0.1853
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "nanHandling": "OFF",
+    "nan_handling": "OFF",
+    "neutralization": "SUBINDUSTRY",
+    "pasteurization": "ON",
+    "region": "USA",
+    "truncation": "0.05",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-3d1add0e-opt-s2v1",
+   "created_at": null,
+   "expression": "group_neutralize(add(subtract(rank(implied_volatility_put_20),rank(divide(ts_std_dev(ts_delta(close,1),20),add(abs(close),0.001)))),add(rank(ts_delta(divide(actual_eps_value_quarterly,add(abs(close),0.001)),60)),rank(ts_delta(divide(forward_price_90,add(abs(close),0.001)),20)))),industry)",
+   "hypothesis_id": null,
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1103,
+    "fitness": 0.5,
+    "longCount": 80.0,
+    "margin": 0.000655,
+    "pnl": 3344981.0,
+    "returns": 0.0676,
+    "sharpe": 0.87,
+    "shortCount": 80.0,
+    "turnover": 0.2064
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "nanHandling": "OFF",
+    "nan_handling": "OFF",
+    "neutralization": "SUBINDUSTRY",
+    "pasteurization": "ON",
+    "region": "USA",
+    "truncation": "0.05",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-3d1add0e-opt-s2v2",
+   "created_at": null,
+   "expression": "group_neutralize(add(rank(divide(implied_volatility_put_20,add(abs(divide(ts_std_dev(ts_delta(close,1),20),add(abs(close),0.001))),0.001))),add(rank(ts_decay_linear(ts_delta(divide(actual_eps_value_quarterly,add(abs(close),0.001)),60),10)),rank(ts_decay_linear(ts_delta(divide(forward_price_90,add(abs(close),0.001)),40),10)))),sector)",
+   "hypothesis_id": null,
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1503,
+    "fitness": 0.43,
+    "longCount": 80.0,
+    "margin": 0.00077,
+    "pnl": 2987493.0,
+    "returns": 0.0604,
+    "sharpe": 0.69,
+    "shortCount": 80.0,
+    "turnover": 0.1569
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "nanHandling": "OFF",
+    "nan_handling": "OFF",
+    "neutralization": "SUBINDUSTRY",
+    "pasteurization": "ON",
+    "region": "USA",
+    "truncation": "0.05",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-3d1add0e-opt-s2v3",
+   "created_at": null,
+   "expression": "group_neutralize(add(group_zscore(divide(implied_volatility_put_20,add(abs(divide(ts_std_dev(ts_delta(close,1),20),add(abs(close),0.001))),0.001)),industry),add(group_zscore(ts_delta(divide(actual_eps_value_quarterly,add(abs(bookvalue_ps),0.001)),60),industry),group_zscore(ts_delta(divide(forward_price_90,add(abs(close),0.001)),40),industry))),sector)",
+   "hypothesis_id": null,
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1466,
+    "fitness": 0.18,
+    "longCount": 71.0,
+    "margin": 0.000364,
+    "pnl": 1778927.0,
+    "returns": 0.036,
+    "sharpe": 0.43,
+    "shortCount": 71.0,
+    "turnover": 0.1977
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "nanHandling": "OFF",
+    "nan_handling": "OFF",
+    "neutralization": "SUBINDUSTRY",
+    "pasteurization": "ON",
+    "region": "USA",
+    "truncation": "0.05",
+    "universe": "TOP200"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-0d575157",
+   "created_at": "2026-10-28T03:42:43.757094",
+   "expression": "winsorize(group_neutralize(subtract(rank(divide(implied_volatility_put_20,add(abs(historical_volatility_20),0.001))),subtract(subtract(0,rank(ts_delta(ts_backfill(anl4_fs_detail_estimates_basic_af_v4_nd_eps_mean,250),60))),rank(ts_delta(divide(call_breakeven_120,add(abs(close),0.001)),40)))),sector))",
+   "hypothesis_id": "hyp-232f3c55d716c5b75876133d",
    "metrics": {},
    "passed": null,
    "rejection_reasons": [],
@@ -9790,7 +9960,7 @@
    "simulation_status": "PENDING"
   }
  ],
- "generated_at": "2026-10-28T03:33:24.583329+00:00",
+ "generated_at": "2026-10-28T03:43:28.840708+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -9957,10 +10127,10 @@
   }
  ],
  "totals": {
-  "candidates": 270,
-  "evaluated": 200,
+  "candidates": 275,
+  "evaluated": 201,
   "harvested": 2,
   "passed": 3,
-  "simulated": 276
+  "simulated": 281
  }
 }
