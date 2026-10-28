@@ -112,9 +112,7 @@ class _EvaluateStageBase:
         tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]
     ]
     raw_cand: AlphaCandidate | None
-    remote_checks: dict[str, Any]
     returns_val: float | None
-    sc_chk: dict[str, Any]
     sharpe_val: float | None
     sim_m: dict[str, float]
     sim_metrics: dict[str, float]
@@ -126,8 +124,6 @@ class _EvaluateStageBase:
     state: GraphState
     target_trace_id: str | None
     turnover_val: float | None
-    updated_sc: dict[str, float]
-    updated_scorecard: dict[str, float]
     verdict_str: str
 
     def __init__(self, evaluation_agent: Any = None, browser: Any = None) -> None:

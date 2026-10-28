@@ -297,38 +297,13 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
             if threshold is not None
             else self.settings.evaluation_max_correlation
         )
-        proxy = LocalCorrelationProxy()
+        proxy = self._os_correlation_proxy()
 
-        # 1. Try loading from database table known_os_daily_pnl first
-        db_engine = (
-            getattr(self, "engine", None)
-            or getattr(self.simulation_store, "engine", None)
-            or getattr(self.simulation_store, "_engine", None)
-        )
-        if db_engine is None and getattr(self, "settings", None):
-            try:
-                from brain_research.persistence.runtime_support import (
-                    create_runtime_engine,
-                )
-
-                db_engine = create_runtime_engine(self.settings)
-            except Exception:
-                logger.debug(
-                    "Suppressed exception in check_candidate_decorrelation()",
-                    exc_info=True,
-                )
-                pass
-        if db_engine is not None:
-            load_os_daily_pnl_from_db(proxy, db_engine)
-
-        # 2. Fallback to known submitted records or OS JSON snapshot if db is empty
-        if not proxy.os_daily_pnl and not proxy.os_pnl:
-            known_submitted = self.get_known_submitted_alphas()
-            proxy.load_os_pnl_from_records(known_submitted)
-
-        # 3. If candidate_pnl is an alpha_id string, fetch its daily-pnl series
+        # If candidate_pnl is an alpha_id string, fetch its daily-pnl series
         actual_pnl: dict[str, float] | list[float]
+        exclude: str | None = None
         if isinstance(candidate_pnl, str):
+            exclude = candidate_pnl
             actual_pnl = self.fetch_alpha_daily_pnl(candidate_pnl)
             if not actual_pnl:
                 logger.debug(
@@ -344,7 +319,53 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
             threshold=eff_threshold,
             settings=self.settings,
             candidate_sharpe=candidate_sharpe,
+            exclude_alpha_id=exclude,
         )
+
+    def local_self_correlation(self, alpha_id: str) -> tuple[float, str | None] | None:
+        """Max daily-PnL correlation of ``alpha_id`` with the stored submitted alphas.
+
+        Mirrors the platform's SELF_CORRELATION (trailing four-year window) so a value is
+        available while ``/check`` is still pending. None when either side has no data.
+        """
+        proxy = self._os_correlation_proxy()
+        if not proxy.os_daily_pnl and not proxy.os_pnl:
+            return None
+        candidate_pnl = self.fetch_alpha_daily_pnl(alpha_id)
+        if not candidate_pnl:
+            return None
+        _, max_corr, correlated_id = proxy.check_candidate_correlation(
+            candidate_pnl, threshold=1.0, exclude_alpha_id=alpha_id
+        )
+        return max_corr, correlated_id
+
+    def _os_correlation_proxy(self) -> LocalCorrelationProxy:
+        """Proxy loaded with stored OS daily PnL, else with known submitted records."""
+        proxy = LocalCorrelationProxy()
+        db_engine = (
+            getattr(self, "engine", None)
+            or getattr(self.simulation_store, "engine", None)
+            or getattr(self.simulation_store, "_engine", None)
+            or getattr(self, "_correlation_engine", None)
+        )
+        if db_engine is None and getattr(self, "settings", None):
+            try:
+                from brain_research.persistence.runtime_support import (
+                    create_runtime_engine,
+                )
+
+                db_engine = create_runtime_engine(self.settings)
+                self._correlation_engine = db_engine
+            except Exception:
+                logger.debug(
+                    "Suppressed exception creating the correlation engine",
+                    exc_info=True,
+                )
+        if db_engine is not None:
+            load_os_daily_pnl_from_db(proxy, db_engine)
+        if not proxy.os_daily_pnl and not proxy.os_pnl:
+            proxy.load_os_pnl_from_records(self.get_known_submitted_alphas())
+        return proxy
 
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         gate = shared_simulation_gate(

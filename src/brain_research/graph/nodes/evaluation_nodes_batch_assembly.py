@@ -12,6 +12,7 @@ from brain_research.application.alpha_pass_report import (
 from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
+from brain_research.application.self_correlation import gate_self_correlation
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.evaluation_submission import evaluate_simulation
 from brain_research.domain.models import CandidateExperiment, ExperimentType
@@ -159,55 +160,21 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
         }
 
     def _gate_batch_self_correlation(self) -> None:
-        """Fetch the remote self-correlation check for a passing batch candidate."""
+        """Gate a passing batch candidate on self-correlation unless its checks already settled it."""
         self.cand_self_corr_val: float | None = None
-        if (
-            self.decision.passed
-            and self.cand_checks_summary.get("SELF_CORRELATION") == "PENDING"
-            and self.sim_res.alpha_id
-            and self.browser is not None
-            and hasattr(self.browser, "fetch_alpha_check")
-        ):
-            try:
-                self.remote_checks = self.browser.fetch_alpha_check(
-                    self.sim_res.alpha_id
-                )
-                if "SELF_CORRELATION" in self.remote_checks:
-                    self.sc_chk = self.remote_checks["SELF_CORRELATION"]
-                    self.cand_checks_summary["SELF_CORRELATION"] = str(
-                        self.sc_chk.get("result", "PENDING")
-                    )
-                    if self.sc_chk.get("value") is not None:
-                        try:
-                            self.cand_self_corr_val = float(self.sc_chk["value"])
-                        except ValueError, TypeError:
-                            pass
-                    self.updated_scorecard = dict(self.decision.scorecard or {})
-                    if self.cand_self_corr_val is not None:
-                        self.updated_scorecard["self_correlation"] = (
-                            self.cand_self_corr_val
-                        )
-                    if self.sc_chk.get("result") == "FAIL":
-                        self.decision = self.decision.model_copy(
-                            update={
-                                "passed": False,
-                                "scorecard": self.updated_scorecard,
-                                "rejection_reasons": [
-                                    *self.decision.rejection_reasons,
-                                    f"WQ_CHECK_FAILED:SELF_CORRELATION (score={self.cand_self_corr_val})",
-                                ],
-                            }
-                        )
-                    elif self.cand_self_corr_val is not None:
-                        self.decision = self.decision.model_copy(
-                            update={"scorecard": self.updated_scorecard}
-                        )
-            except Exception as exc:
-                logger.warning(
-                    "Failed gated self-correlation check for alpha %s: %s",
-                    self.sim_res.alpha_id,
-                    exc,
-                )
+        if self.cand_checks_summary.get("SELF_CORRELATION") in ("PASS", "FAIL"):
+            return
+        self.decision, reading = gate_self_correlation(
+            self.decision,
+            self.browser,
+            self.sim_res.alpha_id,
+            self_correlation_limit(self.current.evaluation_policy),
+        )
+        if reading is not None and reading.passed is not None:
+            self.cand_self_corr_val = reading.value
+            self.cand_checks_summary["SELF_CORRELATION"] = (
+                "PASS" if reading.passed else "FAIL"
+            )
 
     def _finalize_batch_experiment(self) -> None:
         """Attach the decision to the experiment and queue it for ranking."""

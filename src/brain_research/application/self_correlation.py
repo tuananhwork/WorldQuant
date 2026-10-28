@@ -1,0 +1,131 @@
+"""Self-correlation of a passing alpha: platform verdict when ready, local estimate otherwise."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from brain_research.config import Settings
+from brain_research.domain.models_execution import EvaluationDecision
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "SelfCorrelationReading",
+    "apply_self_correlation",
+    "gate_self_correlation",
+    "read_self_correlation",
+]
+
+Source = Literal["PLATFORM", "LOCAL", "UNAVAILABLE"]
+_FAIL_REASON = "WQ_CHECK_FAILED:SELF_CORRELATION"
+
+
+@dataclass(frozen=True)
+class SelfCorrelationReading:
+    """One self-correlation figure, whether it passes the limit, and where it came from."""
+
+    value: float | None
+    passed: bool | None
+    source: Source
+    correlated_alpha_id: str | None = None
+
+
+def read_self_correlation(
+    browser: Any, alpha_id: str, limit: float
+) -> SelfCorrelationReading:
+    """Read the platform's SELF_CORRELATION check, falling back to the local estimate.
+
+    The platform check is computed asynchronously and is often still pending right after a
+    simulation; the local estimate (daily-PnL correlation with stored submitted alphas over
+    the same window) matches it closely and stands in until the platform value exists.
+    """
+    platform = _platform_reading(browser, alpha_id)
+    if platform is not None:
+        return platform
+    local = getattr(browser, "local_self_correlation", None)
+    if callable(local):
+        try:
+            result = local(alpha_id)
+        except Exception as exc:
+            logger.warning("Local self-correlation failed for %s: %s", alpha_id, exc)
+            result = None
+        if result is not None:
+            value, correlated_id = result
+            return SelfCorrelationReading(
+                value=round(float(value), 4),
+                passed=float(value) <= limit,
+                source="LOCAL",
+                correlated_alpha_id=correlated_id,
+            )
+    return SelfCorrelationReading(value=None, passed=None, source="UNAVAILABLE")
+
+
+def _platform_reading(browser: Any, alpha_id: str) -> SelfCorrelationReading | None:
+    fetch = getattr(browser, "fetch_alpha_check", None)
+    if not callable(fetch):
+        return None
+    try:
+        check = (fetch(alpha_id) or {}).get("SELF_CORRELATION") or {}
+    except Exception as exc:
+        logger.warning(
+            "Platform self-correlation check failed for %s: %s", alpha_id, exc
+        )
+        return None
+    result = str(check.get("result", "")).upper()
+    value = check.get("value")
+    if result not in ("PASS", "FAIL") or not isinstance(value, (int, float)):
+        return None
+    return SelfCorrelationReading(
+        value=float(value), passed=result == "PASS", source="PLATFORM"
+    )
+
+
+def apply_self_correlation(
+    decision: EvaluationDecision, reading: SelfCorrelationReading
+) -> EvaluationDecision:
+    """Record the reading on the scorecard and reject the decision when it fails."""
+    if reading.value is None:
+        return decision
+    scorecard = {
+        **(decision.scorecard or {}),
+        "self_correlation": reading.value,
+        "self_correlation_source": reading.source,
+    }
+    if reading.passed is False:
+        return decision.model_copy(
+            update={
+                "passed": False,
+                "scorecard": scorecard,
+                "rejection_reasons": [
+                    *decision.rejection_reasons,
+                    f"{_FAIL_REASON} (score={reading.value}, source={reading.source})",
+                ],
+            }
+        )
+    return decision.model_copy(update={"scorecard": scorecard})
+
+
+def gate_self_correlation(
+    decision: EvaluationDecision,
+    browser: Any,
+    alpha_id: str | None,
+    policy_limit: float | None,
+) -> tuple[EvaluationDecision, SelfCorrelationReading | None]:
+    """Gate a passing decision on self-correlation; non-passing decisions are untouched.
+
+    The limit is the policy's ``max_self_correlation`` or, when the policy sets none, the
+    runtime ``evaluation_max_correlation``.
+    """
+    if not decision.passed or not alpha_id or browser is None:
+        return decision, None
+    limit = policy_limit
+    if limit is None:
+        limit = getattr(
+            getattr(browser, "settings", None), "evaluation_max_correlation", None
+        )
+    if not isinstance(limit, (int, float)):
+        limit = Settings.model_fields["evaluation_max_correlation"].default
+    reading = read_self_correlation(browser, alpha_id, float(limit))
+    return apply_self_correlation(decision, reading), reading

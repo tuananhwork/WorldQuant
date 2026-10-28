@@ -10,6 +10,18 @@ from brain_research.config import Settings
 
 logger = logging.getLogger(__name__)
 
+# The platform's SELF_CORRELATION covers the four years ending at the last shared trading day
+# (matched /check to within 0.0011 on three live alphas).
+SELF_CORRELATION_WINDOW_YEARS = 4
+
+
+def _window_start(last_date: str, years: int) -> str:
+    """ISO date ``years`` before ``last_date`` (Feb 29 maps to Feb 28)."""
+    year, rest = last_date[:4], last_date[4:]
+    if rest.startswith("-02-29"):
+        rest = "-02-28" + rest[6:]
+    return f"{int(year) - years}{rest}"
+
 
 class LocalCorrelationProxy:
     def __init__(
@@ -52,8 +64,11 @@ class LocalCorrelationProxy:
     def _date_aligned_pearson(
         dict_a: dict[str, float], dict_b: dict[str, float]
     ) -> float:
-        """Calculate Pearson correlation on intersecting trading dates."""
+        """Pearson correlation on the shared trading dates of the trailing platform window."""
         common_dates = sorted(set(dict_a.keys()) & set(dict_b.keys()))
+        if common_dates:
+            start = _window_start(common_dates[-1], SELF_CORRELATION_WINDOW_YEARS)
+            common_dates = [d for d in common_dates if d > start]
         n = len(common_dates)
         if n < 2:
             return 0.0
@@ -187,10 +202,12 @@ class LocalCorrelationProxy:
         threshold: float | None = None,
         settings: Settings | None = None,
         candidate_sharpe: float | None = None,
+        exclude_alpha_id: str | None = None,
     ) -> tuple[bool, float, str | None]:
         """Flag any candidate with correlation > threshold against submitted alphas.
         Supports official WorldQuant BRAIN upgrade exception: If correlation >= threshold,
         allow submission if candidate_sharpe >= 1.10 * correlated_alpha_sharpe (+10% upgrade).
+        ``exclude_alpha_id`` skips the candidate's own entry when it is already submitted.
         Returns tuple of (is_pass, max_correlation, correlated_alpha_id).
         """
         eff_threshold = (
@@ -206,6 +223,8 @@ class LocalCorrelationProxy:
 
         if isinstance(candidate_pnl, dict):
             for os_id, os_map in self.os_daily_pnl.items():
+                if os_id == exclude_alpha_id:
+                    continue
                 corr = self._date_aligned_pearson(candidate_pnl, os_map)
                 if corr > max_corr:
                     max_corr = corr

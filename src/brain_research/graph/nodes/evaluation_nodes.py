@@ -15,6 +15,7 @@ from brain_research.application.alpha_pass_report import (
 from brain_research.application.generation import (
     AlphaGenerator,
 )
+from brain_research.application.self_correlation import gate_self_correlation
 from brain_research.application.tracing import get_active_trace_context
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.domain.alpha import (
@@ -389,50 +390,14 @@ class _EvaluateStage(_EvaluateStageBatchAssembly):
             )
 
     def _gate_single_self_correlation(self) -> None:
-        """Fetch the remote self-correlation check for a passing candidate."""
-        self.single_self_corr_val: float | None = None
-        if (
-            self.decision.passed
-            and self.simulation
-            and self.simulation.alpha_id
-            and self.browser is not None
-            and hasattr(self.browser, "fetch_alpha_check")
-        ):
-            try:
-                self.remote_checks = self.browser.fetch_alpha_check(
-                    self.simulation.alpha_id
-                )
-                if "SELF_CORRELATION" in self.remote_checks:
-                    self.sc_chk = self.remote_checks["SELF_CORRELATION"]
-                    if self.sc_chk.get("value") is not None:
-                        try:
-                            self.single_self_corr_val = float(self.sc_chk["value"])
-                        except ValueError, TypeError:
-                            pass
-                    self.updated_sc = dict(self.decision.scorecard or {})
-                    if self.single_self_corr_val is not None:
-                        self.updated_sc["self_correlation"] = self.single_self_corr_val
-                    if self.sc_chk.get("result") == "FAIL":
-                        self.decision = self.decision.model_copy(
-                            update={
-                                "passed": False,
-                                "scorecard": self.updated_sc,
-                                "rejection_reasons": [
-                                    *self.decision.rejection_reasons,
-                                    f"WQ_CHECK_FAILED:SELF_CORRELATION (score={self.single_self_corr_val})",
-                                ],
-                            }
-                        )
-                    elif self.single_self_corr_val is not None:
-                        self.decision = self.decision.model_copy(
-                            update={"scorecard": self.updated_sc}
-                        )
-            except Exception as exc:
-                logger.warning(
-                    "Failed gated self-correlation check for single alpha %s: %s",
-                    self.simulation.alpha_id,
-                    exc,
-                )
+        """Gate a passing candidate on self-correlation (platform value, else local estimate)."""
+        self.decision, reading = gate_self_correlation(
+            self.decision,
+            self.browser,
+            self.simulation.alpha_id if self.simulation else None,
+            self_correlation_limit(self.current.evaluation_policy),
+        )
+        self.single_self_corr_val = reading.value if reading is not None else None
 
     def _record_single_rejection(self) -> None:
         """Record rejection culprits and quarantine triggers."""
