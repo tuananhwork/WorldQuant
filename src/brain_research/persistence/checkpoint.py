@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import pickle
 import sqlite3
+import zlib
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -31,10 +32,16 @@ class PickleCheckpointSerializer:
         self._legacy = JsonPlusSerializer(pickle_fallback=True)
 
     def dumps_typed(self, obj: Any) -> tuple[str, bytes]:
-        return "pickle", pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+        # Every checkpoint carries the full catalog and research memory; level-1
+        # deflate keeps the per-step cost low while shrinking them by an order of
+        # magnitude.
+        raw = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+        return "pickle+zlib", zlib.compress(raw, 1)
 
     def loads_typed(self, data: tuple[str, bytes]) -> Any:
         blob_type, blob = data
+        if blob_type == "pickle+zlib":
+            return pickle.loads(zlib.decompress(blob))
         if blob_type == "pickle":
             return pickle.loads(blob)
         return self._legacy.loads_typed(data)
