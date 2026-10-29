@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import Field
 
 from brain_research.domain.expression_limits import (
+    DENOMINATOR_GUARD_RULE,
     FITNESS_TURNOVER_FLOOR,
     MAX_AST_DEPTH,
     MAX_GROUP_OPERATOR_NESTING,
@@ -152,7 +153,7 @@ SEMANTIC_PRINCIPLES = (
     "1. Scale Invariance: extensive accounting, volume and price quantities carry heterogeneous units; "
     "relate them to an appropriate scale anchor before cross-sectional standardization and never "
     "add or subtract operands of different dimension.\n"
-    "2. Denominator safety: every divisor must be bounded away from zero in both signs.\n"
+    f"2. Denominator safety: {DENOMINATOR_GUARD_RULE}.\n"
     "3. Cadence: align lookback horizons with the reporting frequency of each datafield and the "
     "hypothesis holding horizon; low-frequency disclosures form step functions when used as levels.\n"
     "4. Distribution: combine terms that share a distribution space; multiplying normalized "

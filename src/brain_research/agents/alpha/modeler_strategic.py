@@ -20,6 +20,7 @@ from brain_research.application.ast_validator import StrictAstPreflightValidator
 from brain_research.config import load_settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
+from brain_research.domain.ast.stabilizers import describe_unconstrained_divide
 from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
 from brain_research.domain.models import (
     AlphaCandidate,
@@ -62,10 +63,10 @@ def _build_syntax_repair_hints(raw_expr: str, val: Any) -> list[str]:
         "UNCONSTRAINED" in s for s in errors_str
     ):
         hints.append(
-            "UNCONSTRAINED DENOMINATOR DETECTED: Division operator contains raw unconstrained denominator. "
-            "On WorldQuant Brain, denominators near zero cause simulation crashes and extreme weight concentration. "
-            "Safeguard the denominator against zero division using non-zero offset bounds, magnitude constraints, "
-            "cross-sectional percentile normalization, or reformulating as a difference/spread."
+            "UNCONSTRAINED DENOMINATOR DETECTED: denominators near zero cause simulation "
+            "crashes and extreme weight concentration. "
+            + describe_unconstrained_divide(raw_expr).split(": ", 1)[1]
+            + " Alternatively reformulate the ratio as a difference or spread."
         )
     if any("ARITY_MISMATCH" in s for s in errors_str) or any(
         getattr(d, "rule_code", "") == "ARITY_MISMATCH" for d in error_details

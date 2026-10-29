@@ -22,6 +22,7 @@ from brain_research.domain.ast.ast_metric_space import (
     check_add_accumulation,
     compute_group_operator_depth,
 )
+from brain_research.domain.ast.stabilizers import describe_unconstrained_divide
 from brain_research.domain.expression_limits import (
     MAX_GROUP_OPERATOR_NESTING,
     MAX_PARALLEL_RANKS,
@@ -455,9 +456,7 @@ class StrictAstPreflightValidator:
             return False, [days_backfill_msg]
 
         if has_unconstrained_divide(expression):
-            return False, [
-                "UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"
-            ]
+            return False, [describe_unconstrained_divide(expression)]
         has_piecewise_err, piecewise_err = check_piecewise_returns_conditioning(
             expression
         )
