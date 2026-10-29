@@ -45,9 +45,14 @@ class Settings(BaseSettings):
     llm_model_name: str = "gemini-3.8-flash-high"
     # Per-task model by output schema name. Syntax repair is a short, simple reply: on the
     # main model it queued behind minute-long refinement calls and stalled on ~40% of
-    # attempts, while lighter models repaired the same cases correctly in ~1.5s.
+    # attempts, while lighter models repaired the same cases correctly in ~1.5s. Refinement
+    # on the main model took a median 67-78s with gateway disconnects on long replies; a fast
+    # model answered in 2-3s with every expression valid and more pass-grade children (run47).
     llm_task_models: dict[str, str] = Field(
-        default_factory=lambda: {"SyntaxRepairResponse": "claude-haiku-4-5-20251001"}
+        default_factory=lambda: {
+            "SyntaxRepairResponse": "claude-haiku-4-5-20251001",
+            "AlphaRefinementResponse": "gemini-3-flash",
+        }
     )
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None

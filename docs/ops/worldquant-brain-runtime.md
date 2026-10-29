@@ -37,7 +37,7 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `LLM_API_KEY` / `LLM_API_KEY_FILE` | — | File nằm ngoài repository |
 | `LLM_TIMEOUT_SECONDS` | 300 | Trần mỗi request; task có thể đặt timeout riêng thấp hơn |
 | `LLM_DEFAULT_MAX_TOKENS` / `LLM_MAX_COMPLETION_TOKENS` | 8192 / 16384 | Client tự tăng ngân sách tới trần khi phản hồi bị cắt hoặc rỗng |
-| `LLM_TASK_MODELS` | `{"SyntaxRepairResponse": "claude-haiku-4-5-20251001"}` | Model riêng theo tên output schema của task. Syntax repair trên model chính xếp hàng sau các lệnh refinement dài và treo ~40% lượt; model nhẹ sửa đúng cùng bộ ca trong ~1.5s |
+| `LLM_TASK_MODELS` | `{"SyntaxRepairResponse": "claude-haiku-4-5-20251001", "AlphaRefinementResponse": "gemini-3-flash"}` | Model riêng theo tên output schema của task. Syntax repair trên model chính xếp hàng sau các lệnh refinement dài và treo ~40% lượt; model nhẹ sửa đúng cùng bộ ca trong ~1.5s. Refinement trên model chính mất median 67–78s và hay bị gateway ngắt kết nối; replay 12 request + A/B live (run46 vs run47): model nhanh trả lời median 2s, 44/44 biểu thức hợp lệ, con refinement đạt pass-grade 4/31 so với 1/46 |
 
 ### Research loop
 
