@@ -59,7 +59,7 @@ def read_self_correlation(
         # The platform publishes daily PnL shortly after a simulation completes; wait
         # briefly rather than report UNAVAILABLE (E563W0QP: ready within minutes).
         result = None
-        retries = LOCAL_PNL_RETRIES if _platform_pending(browser, alpha_id) else 0
+        retries = LOCAL_PNL_RETRIES if _pnl_not_ready(browser, alpha_id) else 0
         for attempt in range(retries + 1):
             if attempt:
                 sleep(LOCAL_PNL_RETRY_SECONDS)
@@ -88,23 +88,15 @@ def read_self_correlation(
     return SelfCorrelationReading(value=None, passed=None, source="UNAVAILABLE")
 
 
-def _platform_pending(browser: Any, alpha_id: str) -> bool:
-    """True while the platform has no finished check yet (none reported, or PENDING)."""
-    fetch = getattr(browser, "fetch_alpha_check", None)
-    if not callable(fetch):
+def _pnl_not_ready(browser: Any, alpha_id: str) -> bool:
+    """True when the adapter reports the alpha's daily PnL as not published yet."""
+    ready = getattr(browser, "daily_pnl_ready", None)
+    if not callable(ready):
         return False
     try:
-        checks = fetch(alpha_id)
+        return ready(alpha_id) is False
     except Exception:
         return False
-    if checks is None:
-        checks = {}
-    if not isinstance(checks, dict):
-        return False
-    check = checks.get("SELF_CORRELATION")
-    if check is None:
-        return True
-    return isinstance(check, dict) and str(check.get("result", "")).upper() == "PENDING"
 
 
 def _platform_reading(browser: Any, alpha_id: str) -> SelfCorrelationReading | None:

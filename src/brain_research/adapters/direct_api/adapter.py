@@ -339,6 +339,10 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
         )
         return max_corr, correlated_id
 
+    def daily_pnl_ready(self, alpha_id: str) -> bool:
+        """Whether the platform has published the alpha's daily PnL recordset yet."""
+        return bool(self.fetch_alpha_daily_pnl(alpha_id))
+
     def _os_correlation_proxy(self) -> LocalCorrelationProxy:
         """Proxy loaded with stored OS daily PnL, else with known submitted records."""
         proxy = LocalCorrelationProxy()

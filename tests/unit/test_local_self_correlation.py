@@ -227,6 +227,9 @@ class _LaggingBrowser(_Browser):
         self.local_calls += 1
         return self.local if self.local_calls > self.ready_after else None
 
+    def daily_pnl_ready(self, alpha_id: str) -> bool:
+        return self.local_calls >= self.ready_after
+
 
 def test_local_estimate_waits_briefly_for_the_daily_pnl() -> None:
     browser = _LaggingBrowser(ready_after=2)
@@ -249,10 +252,21 @@ def test_local_estimate_gives_up_after_its_retries() -> None:
 
 
 def test_local_estimate_also_waits_when_the_platform_has_no_check_yet() -> None:
-    # Live (88RAvV27, E563W0QP): right after simulation /check returned no checks at all.
+    # Live (88RAvV27, E563W0QP): right after simulation /check returned no checks at all;
+    # what matters is that the daily PnL is not published yet.
     browser = _LaggingBrowser(ready_after=1)
     browser.check = None
 
     reading = read_self_correlation(browser, "a", limit=0.7, sleep=lambda _: None)
 
     assert (reading.source, reading.value) == ("LOCAL", 0.634)
+
+
+def test_no_wait_when_the_daily_pnl_is_already_published() -> None:
+    browser = _Browser(None, local=None)
+    browser.daily_pnl_ready = lambda alpha_id: True  # type: ignore[attr-defined]
+    waits: list[float] = []
+
+    read_self_correlation(browser, "a", limit=0.7, sleep=waits.append)
+
+    assert waits == []
