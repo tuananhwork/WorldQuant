@@ -379,9 +379,12 @@ def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | N
             if (is_left_quantile and is_right_raw) or (
                 is_right_quantile and is_left_raw
             ):
+                left_expr = children[0].to_expr().strip()[:80]
+                right_expr = children[1].to_expr().strip()[:80]
                 msg = (
                     f"HETEROGENEOUS_QUANTILE_ALIGNMENT: Arithmetic '{val}' combines bounded quantile rank space "
-                    f"with unranked continuous variable (left={left_space}, right={right_space}). "
+                    f"with unranked continuous variable (left={left_space}: {left_expr}; "
+                    f"right={right_space}: {right_expr}). "
                     "Both terms must be in the same metric space (both ranked or both unranked)."
                 )
                 errors.append(msg)

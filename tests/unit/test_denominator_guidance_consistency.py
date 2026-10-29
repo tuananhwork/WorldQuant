@@ -77,3 +77,20 @@ def test_syntax_repair_hint_matches_the_validator() -> None:
     prompt = client.repair_prompts[0]
     assert "percentile normalization" not in prompt
     assert "rank(assets)" in prompt
+
+
+def test_quantile_alignment_error_names_the_offending_operands() -> None:
+    # run38: two refinements lost all such proposals and repair rescued none; the message
+    # did not say which add/subtract mixed rank space with a raw variable.
+    expression = (
+        "group_neutralize(subtract(multiply(sales, close), rank(assets)), subindustry)"
+    )
+
+    ok, errors = StrictAstPreflightValidator(default_catalog()).validate_expression(
+        expression
+    )
+
+    assert not ok
+    message = next(e for e in errors if "HETEROGENEOUS_QUANTILE_ALIGNMENT" in e)
+    assert "multiply(sales,close)" in message.replace(" ", "")
+    assert "rank(assets)" in message.replace(" ", "")
