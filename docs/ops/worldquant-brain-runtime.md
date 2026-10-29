@@ -54,14 +54,16 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `RESEARCH_MAX_DURATION_SECONDS` | 604800 | Trần thời gian của một run |
 | `WQB_DAILY_SIMULATION_LIMIT` / `WQB_DAILY_SUBMISSION_LIMIT` | 2000 / 50 | QuotaGuard theo ngày |
 | `WQB_AUTONOMOUS_SUBMIT_ENABLED` | `false` | Submit thật; chỉ chủ dự án được bật |
-| `LANGFUSE_ENABLED` | `true` | Đặt `false` khi không có Langfuse để tránh request thừa |
+| `LANGFUSE_ENABLED` | `true` | Nếu host Langfuse không kết nối được lúc khởi tạo, tracing tự tắt kèm một cảnh báo; đặt `false` để bỏ qua cả bước kiểm tra |
 
 ## Khởi động và giám sát loop
 
 ```bash
 uv run python main.py doctor
-LANGFUSE_ENABLED=false nohup uv run python main.py run --loop --max-iterations 10 > .local/runNN.log 2>&1 &
+(setsid nohup uv run python main.py run --loop --max-iterations 10 > .local/runNN.log 2>&1 < /dev/null &)
 ```
+
+- Luôn chạy loop bằng `setsid` khi khởi động từ shell của agent: không có nó, tiến trình nằm chung process group với shell và bị giết khi shell đó bị dọn (run32 chết im lặng sau 30 phút vì lý do này).
 
 - Log tiến trình là một dòng mỗi event node: `HH:MM:SS [run-id] node EVENT +Ns key=value`. Alpha vượt IS hiện `passed=True`, `alpha_id`, `self_correlation_status` và `sibling_support` (số thử nghiệm cùng giả thuyết có Sharpe gần ngưỡng; 0 nghĩa là khả năng cao là nhiễu chọn lọc).
 - Các tín hiệu cần theo dõi trong log: `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`, `Rate limited (429)`, `RemoteProtocolError` (gateway LLM rớt kết nối), `HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED`, `Traceback`.
