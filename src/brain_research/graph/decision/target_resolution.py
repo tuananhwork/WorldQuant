@@ -28,6 +28,7 @@ from brain_research.domain.models import (
     ExperimentType,
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
+from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
 from brain_research.domain.run_state import (
     GraphState,
     pipeline_mode_for_run,
@@ -520,7 +521,7 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
         if self.peak_sharpe < 0.8 * min_sharpe or target_sharpe is None:
             return
         if abs(target_sharpe) < self.peak_sharpe - 0.1 * min_sharpe:
-            logger.info(
+            logging.getLogger(PROGRESS_LOGGER_NAME).info(
                 "[TargetStrength] refining peak %s (Sharpe %.2f) instead of %s (Sharpe %.2f).",
                 self.peak_exp.candidate.candidate_id,
                 self.peak_sharpe,
