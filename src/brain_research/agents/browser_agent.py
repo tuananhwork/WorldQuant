@@ -28,6 +28,20 @@ class BrowserAgent(BrowserAdapter):
     def simulate(self, request: SimulationRequest) -> SimulationResult:
         return self.adapter.simulate(request)
 
+    # Read-only self-correlation sources used by the evaluation gate. Without them the
+    # gate saw neither the platform check nor the local estimate (always UNAVAILABLE).
+    def fetch_alpha_check(self, alpha_id: str) -> dict[str, Any]:
+        fetch = getattr(self.adapter, "fetch_alpha_check", None)
+        return fetch(alpha_id) if callable(fetch) else {}
+
+    def local_self_correlation(self, alpha_id: str) -> tuple[float, str | None] | None:
+        local = getattr(self.adapter, "local_self_correlation", None)
+        return local(alpha_id) if callable(local) else None
+
+    def daily_pnl_ready(self, alpha_id: str) -> bool | None:
+        ready = getattr(self.adapter, "daily_pnl_ready", None)
+        return ready(alpha_id) if callable(ready) else None
+
     def simulate_batch(
         self,
         requests: Sequence[SimulationRequest],

@@ -270,3 +270,29 @@ def test_no_wait_when_the_daily_pnl_is_already_published() -> None:
     read_self_correlation(browser, "a", limit=0.7, sleep=waits.append)
 
     assert waits == []
+
+
+def test_graph_browser_agent_exposes_the_self_correlation_sources() -> None:
+    # The live graph wraps the adapter in BrowserAgent; without delegation every reading
+    # was UNAVAILABLE (d5WqPO6w, 88RAvV27, E563W0QP) because the wrapper lacked the methods.
+    from brain_research.agents.browser_agent import BrowserAgent
+
+    adapter = _LaggingBrowser(ready_after=0)
+    agent = BrowserAgent(adapter)  # type: ignore[arg-type]
+
+    reading = read_self_correlation(agent, "a", limit=0.7, sleep=lambda _: None)
+
+    assert (reading.source, reading.value) == ("LOCAL", 0.634)
+
+
+def test_browser_agent_without_adapter_support_reports_unavailable() -> None:
+    from unittest.mock import create_autospec
+
+    from brain_research.agents.browser_agent import BrowserAgent
+    from brain_research.application.contracts import BrowserAdapter
+
+    agent = BrowserAgent(create_autospec(BrowserAdapter, instance=True))
+
+    reading = read_self_correlation(agent, "a", limit=0.7, sleep=lambda _: None)
+
+    assert reading.source == "UNAVAILABLE"
