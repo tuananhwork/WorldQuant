@@ -49,6 +49,8 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `WQB_PLATFORM_CONCURRENT_SIMULATIONS` | 2 | Gate dùng chung toàn tiến trình cho simulation đang chạy trên WQ. Giá trị 3 từng làm cạn retry slot (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) và gây 429 |
 | `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |
 | `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt); giả thuyết đang near-pass hoặc vừa lập Sharpe cao nhất được thêm tối đa N/2 thử nghiệm |
+| `NEAR_PASS_SHARPE_RATIO` / `NEAR_PASS_FITNESS_RATIO` | 0.80 / 0.50 | Candidate có Sharpe ≥ tỷ lệ × `min_sharpe` và fitness ≥ tỷ lệ × `min_fitness` của policy được đưa vào optimizer (run31–run45: biến thể optimizer đạt chuẩn 18% mỗi lần simulate, tinh chỉnh LLM cùng cha 5.6%) |
+| `OPTIMIZER_MAX_STEPS` | 5 | Số bước optimizer tối đa; dừng sớm ngay khi một bước không cải thiện |
 | `RESEARCH_CYCLE_MAX_EXPERIMENTS` | 40 | Kết thúc một chu kỳ graph để loop định tuyến lại universe (0 = tắt) |
 | `RESEARCH_CHECKPOINT_KEEP_LAST_N` | 5 | Checkpoint giữ lại cho mỗi run cũ khi loop khởi động |
 | `RESEARCH_MAX_DURATION_SECONDS` | 604800 | Trần thời gian của một run |

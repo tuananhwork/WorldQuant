@@ -199,9 +199,12 @@ def test_near_pass_high_pnl_preserves_simulation_and_evaluation() -> None:
     agent = _build_mock_agent()
     out = _research_decision(state, alpha_agent=agent)
 
-    assert out["research_decision"] == ExperimentDecision.MUTATE_CANDIDATE.value
-    assert out.get("simulation") is None
-    assert out.get("evaluation") is None
+    # Seed exploitation (runs 31-45): Sharpe 1.10 >= 0.8x the policy minimum now goes to
+    # the optimizer (18% pass-grade per simulation) instead of LLM mutation (5.6%).
+    assert out["research_decision_reason"] == "NEAR_PASS_ROUTE_TO_OPTIMIZER"
+    # The partial update must not clear the simulation/evaluation the optimizer needs.
+    assert out.get("simulation", "unchanged") is not None
+    assert out.get("evaluation", "unchanged") is not None
 
 
 def test_non_near_pass_candidate_clears_simulation_and_evaluation() -> None:
