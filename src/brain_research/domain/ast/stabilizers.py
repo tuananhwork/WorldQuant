@@ -30,7 +30,7 @@ from brain_research.domain.ast.stabilizers_quantiles import (
     auto_align_heterogeneous_quantiles,
     ensure_anti_concentration_bounds,
 )
-from brain_research.domain.expression_limits import DENOMINATOR_GUARD_RULE
+from brain_research.domain.expression_limits import DENOMINATOR_GUARD_FORMS
 
 KNOWN_GROUP_FIELDS: set[str] = {
     "subindustry",
@@ -216,7 +216,7 @@ def describe_unconstrained_divide(expression: str) -> str:
     listed = "; ".join(denominators[:4]) if denominators else "unknown"
     return (
         f"UNCONSTRAINED_DIVIDE: unguarded denominator(s) [{listed}]: "
-        f"{DENOMINATOR_GUARD_RULE}."
+        f"{DENOMINATOR_GUARD_FORMS}."
     )
 
 
