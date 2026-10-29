@@ -10,8 +10,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import pytest
-
 from brain_research.agents.alpha_agent import AlphaAgent
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.models import AlphaCandidate
@@ -25,6 +23,29 @@ from brain_research.llm_contracts.refinement import (
 PARENT = "group_neutralize(rank(ts_mean(close, 20)), subindustry)"
 VALID = "group_neutralize(rank(ts_mean(close, 10)), subindustry)"
 BROKEN = "rank(field_that_does_not_exist_xyz)"
+
+
+class _ProgressCapture(logging.Handler):
+    """Collect progress-logger lines directly; other tests may disable propagation."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+    def __enter__(self) -> "_ProgressCapture":
+        logger = logging.getLogger(PROGRESS_LOGGER_NAME)
+        self._level = logger.level
+        logger.setLevel(logging.INFO)
+        logger.addHandler(self)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        logger = logging.getLogger(PROGRESS_LOGGER_NAME)
+        logger.removeHandler(self)
+        logger.setLevel(self._level)
 
 
 class _FakeClient:
@@ -46,21 +67,17 @@ class _FakeClient:
         )
 
 
-def test_refinement_logs_one_funnel_line(caplog: pytest.LogCaptureFixture) -> None:
+def test_refinement_logs_one_funnel_line() -> None:
     client = _FakeClient()
     agent = AlphaAgent(catalog=default_catalog(), client=client)
     parent = AlphaCandidate(
         candidate_id="cand-parent", expression=PARENT, fingerprint="fp-parent"
     )
 
-    with caplog.at_level(logging.INFO, logger=PROGRESS_LOGGER_NAME):
+    with _ProgressCapture() as capture:
         refined = agent.refine_candidate_with_llm(parent)
 
-    lines = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == PROGRESS_LOGGER_NAME and "Refinement funnel" in r.getMessage()
-    ]
+    lines = [line for line in capture.lines if "Refinement funnel" in line]
     assert len(refined) == 1
     assert client.repair_calls == 2
     assert len(lines) == 1

@@ -7,6 +7,7 @@ and its two siblings, and only step 2 tried anything new.
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import MagicMock
 
 from brain_research.application.optimizer import AlphaOptimizerEngine
@@ -15,8 +16,33 @@ from brain_research.domain.evaluation_submission import EvaluationPolicy
 from brain_research.domain.models import AlphaCandidate, CandidateExperiment
 from brain_research.domain.models_core import ExecutionMode, ExternalOperationStatus
 from brain_research.domain.models_execution import EvaluationDecision, SimulationResult
+from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
 from brain_research.domain.run_state import GraphStateModel
 from brain_research.graph.nodes.decision_promotion import _optimize_agent
+
+
+class _ProgressCapture(logging.Handler):
+    """Collect progress-logger lines directly; other tests may disable propagation."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+    def __enter__(self) -> "_ProgressCapture":
+        logger = logging.getLogger(PROGRESS_LOGGER_NAME)
+        self._level = logger.level
+        logger.setLevel(logging.INFO)
+        logger.addHandler(self)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        logger = logging.getLogger(PROGRESS_LOGGER_NAME)
+        logger.removeHandler(self)
+        logger.setLevel(self._level)
+
 
 PARENT = "group_neutralize(rank(ts_mean(returns, 20)), subindustry)"
 SIBLING = "group_neutralize(rank(ts_mean(returns, 40)), subindustry)"
@@ -91,19 +117,11 @@ def test_near_pass_optimization_spends_no_simulation_on_the_simulated_batch() ->
     assert FRESH.replace(" ", "") in simulated
 
 
-def test_each_optimizer_step_reports_where_its_variants_went(caplog) -> None:
-    import logging
-
-    from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
-
-    with caplog.at_level(logging.INFO, logger=PROGRESS_LOGGER_NAME):
+def test_each_optimizer_step_reports_where_its_variants_went() -> None:
+    with _ProgressCapture() as capture:
         test_near_pass_optimization_spends_no_simulation_on_the_simulated_batch()
 
-    steps = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == PROGRESS_LOGGER_NAME and "Optimizer step" in r.getMessage()
-    ]
+    steps = [line for line in capture.lines if "Optimizer step" in line]
     assert steps == [
         "Optimizer step 1/1: 1 variants proposed, 0 rejected by the contract gate, 1 simulated"
     ]

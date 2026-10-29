@@ -59,6 +59,7 @@ class _OptimizeStage:
         self.browser = browser
         self.engine = engine
         self.settings = settings
+        self.opt_variant_pool: list[Any] = []
 
     def run(self, state: GraphState) -> GraphState:
         self.state = state
@@ -197,6 +198,9 @@ class _OptimizeStage:
         re-proposing known results (run33, alpha 88RqopJX).
         """
         pool = list(self.current.candidate_batch or self.current.candidate_queue or [])
+        # The whole pool is handed to the optimizer (and pruned from the queue afterwards);
+        # only the simulation of already-known expressions is skipped.
+        self.opt_variant_pool = pool
 
         def key(expression: str) -> str:
             return "".join(expression.split())
@@ -378,7 +382,7 @@ class _OptimizeStage:
         self.consumed_variant_ids = {
             getattr(v, "candidate_id", None)
             or (v.get("candidate_id") if isinstance(v, dict) else None)
-            for v in (self.opt_initial_variants or [])
+            for v in self.opt_variant_pool
         }
         self.output["candidate_batch"] = []
         self.output["candidate_queue"] = [
