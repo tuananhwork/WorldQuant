@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import socket
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -59,13 +60,20 @@ def test_safety_guard_allows_memory_and_temp_dbs() -> None:
     engine.dispose()
 
 
-def test_langfuse_client_receives_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_langfuse_client_receives_environment(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
     """LangfuseTracer.get_client should pass environment to Langfuse client."""
     LangfuseTracer.reset()
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    request.addfinalizer(server.close)
     settings = Settings(
         langfuse_enabled=True,
         langfuse_public_key="pk-test",
         langfuse_secret_key="sk-test",
+        langfuse_host=f"http://127.0.0.1:{server.getsockname()[1]}",
         environment="staging",
     )
     with patch("langfuse.Langfuse") as mock_langfuse:

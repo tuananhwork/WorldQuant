@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import TYPE_CHECKING, Any, Callable, Generator
+from urllib.parse import urlparse
 
 from brain_research.config import Settings, load_settings
 
@@ -200,6 +202,22 @@ def _open_iteration_observation(
     return prop_cm, obs_cm, obs
 
 
+def _host_reachable(host: str, timeout: float = 2.0) -> bool:
+    """[GUARD:LANGFUSE_REACHABILITY] TCP-probe the Langfuse host once at client creation.
+
+    A dead host otherwise makes every span-batch export retry and flood the run log.
+    """
+    parsed = urlparse(host)
+    if not parsed.hostname:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((parsed.hostname, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 class LangfuseTracer:
     """Manages Langfuse client and provides structured tracing context managers."""
 
@@ -241,6 +259,12 @@ class LangfuseTracer:
                 or "local"
             )
 
+            if enabled and pub_key and sec_key and not _host_reachable(str(host or "")):
+                logger.warning(
+                    "Langfuse host %s is unreachable; tracing disabled for this process",
+                    host,
+                )
+                enabled = False
             if enabled and pub_key and sec_key:
                 from langfuse import Langfuse
 
