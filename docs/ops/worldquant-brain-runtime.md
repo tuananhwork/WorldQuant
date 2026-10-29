@@ -48,7 +48,7 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `RESEARCH_PARALLEL_LANES` | 2 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221) |
 | `WQB_PLATFORM_CONCURRENT_SIMULATIONS` | 2 | Gate dùng chung toàn tiến trình cho simulation đang chạy trên WQ. Giá trị 3 từng làm cạn retry slot (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) và gây 429 |
 | `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |
-| `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt) |
+| `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt); giả thuyết đang near-pass hoặc vừa lập Sharpe cao nhất được thêm tối đa N/2 thử nghiệm |
 | `RESEARCH_CYCLE_MAX_EXPERIMENTS` | 40 | Kết thúc một chu kỳ graph để loop định tuyến lại universe (0 = tắt) |
 | `RESEARCH_CHECKPOINT_KEEP_LAST_N` | 5 | Checkpoint giữ lại cho mỗi run cũ khi loop khởi động |
 | `RESEARCH_MAX_DURATION_SECONDS` | 604800 | Trần thời gian của một run |

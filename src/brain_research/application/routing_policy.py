@@ -118,19 +118,24 @@ def optimizer_route(current: GraphStateModel, settings: Any) -> OptimizerRoute |
         return None
     if current.evaluation.passed:
         return "PASSED"
-    thresholds = resolve_policy_thresholds(current.evaluation_policy, settings)
-    min_sharpe = thresholds.min_sharpe
-    min_fitness = thresholds.min_fitness
-    if is_near_pass(
-        sharpe=_metric(current, "sharpe"),
-        fitness=_metric(current, "fitness"),
-        min_sharpe=min_sharpe,
-        min_fitness=min_fitness,
-        sharpe_ratio=float(getattr(settings, "near_pass_sharpe_ratio", 0.90)),
-        fitness_ratio=float(getattr(settings, "near_pass_fitness_ratio", 0.70)),
-    ):
+    if current_is_near_pass(current, settings):
         return "NEAR_PASS"
     return None
+
+
+def current_is_near_pass(current: GraphStateModel, settings: Any) -> bool:
+    """Policy-relative near-pass test of the current evaluation, optimized or not."""
+    if current.evaluation is None or not evaluation_belongs_to_candidate(current):
+        return False
+    thresholds = resolve_policy_thresholds(current.evaluation_policy, settings)
+    return is_near_pass(
+        sharpe=_metric(current, "sharpe"),
+        fitness=_metric(current, "fitness"),
+        min_sharpe=thresholds.min_sharpe,
+        min_fitness=thresholds.min_fitness,
+        sharpe_ratio=float(getattr(settings, "near_pass_sharpe_ratio", 0.90)),
+        fitness_ratio=float(getattr(settings, "near_pass_fitness_ratio", 0.70)),
+    )
 
 
 def only_wq_checks_failed(rejection_reasons: Iterable[str]) -> list[str]:
