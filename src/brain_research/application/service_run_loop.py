@@ -246,7 +246,7 @@ class _RunLoopExecution:
                 else:
                     # A later cycle's view (e.g. HARVESTED disposition) supersedes the
                     # earlier copy so the next cycles inherit it.
-                    self.accumulated_experiments = [
+                    self.accumulated_experiments[:] = [
                         self.exp
                         if getattr(prev, "candidate", None) is not None
                         and prev.candidate.candidate_id == self.cid
