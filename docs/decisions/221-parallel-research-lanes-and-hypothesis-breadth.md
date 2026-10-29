@@ -35,3 +35,8 @@
 - Test: `tests/unit/test_parallel_research_lanes.py` (lane chạy đồng thời với run id riêng, lane lỗi không dừng lane khác, đỉnh gate không vượt giới hạn), `tests/unit/test_hypothesis_depth_cap.py`, `tests/unit/test_sibling_consensus.py`, `tests/unit/test_vector_store.py::test_concurrent_lanes_share_one_client_for_the_same_path`.
 - Live: run28 (gate 2) không có `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` hay 429 trong 25 phút đầu; run27 ghi nhận `HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED` một lần và chuyển giả thuyết bình thường.
 - Chưa kiểm chứng: tỷ lệ alpha vượt IS và giá trị `sibling_support` trên alpha thật cần nhiều giờ chạy để so sánh với các run trước. Nếu `sibling_support = 0` chiếm đa số alpha vượt IS mà sau đó trượt OS, nâng chú thích thành gate promote.
+
+## Bổ sung 2026-10-29: chọn target tinh chỉnh theo độ mạnh
+
+Đo trên run31–run40 (mỗi lần simulate): tinh chỉnh cha có Sharpe ≥ 1.0 cho Sharpe ≥ 1.25 ở 19,3% số lần; cha 0.5–1.0 cho 2,0%; cha < 0.5 cho 0%; candidate ban đầu 0,7%; biến thể optimizer 26,2%. Strategist (LLM) có lúc chọn target cũ yếu (Sharpe 0.36) trong khi giả thuyết đã có candidate 1.03–1.12. Phase `_prefer_strong_target` ([POLICY:TARGET_STRENGTH], `graph/decision/target_resolution.py`): nếu đỉnh của giả thuyết đạt ≥ 0.8 × `min_sharpe` của policy và |Sharpe| của target do strategist chọn thấp hơn đỉnh quá 0.1 × `min_sharpe`, target được đổi sang đỉnh. Không cắt tinh chỉnh cha 0.5–1.0 vì nhóm này vẫn hiệu quả hơn sinh candidate mới.
+
