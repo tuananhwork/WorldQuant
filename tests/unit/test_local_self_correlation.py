@@ -156,7 +156,9 @@ def test_gated_decision_survives_graph_state_validation() -> None:
 
 
 def test_no_platform_or_local_data_leaves_the_decision_unchanged() -> None:
-    reading = read_self_correlation(_Browser(None, local=None), "a", limit=0.7)
+    reading = read_self_correlation(
+        _Browser(None, local=None), "a", limit=0.7, sleep=lambda _: None
+    )
 
     assert reading.source == "UNAVAILABLE"
     assert apply_self_correlation(_decision(), reading) == _decision()
@@ -244,3 +246,13 @@ def test_local_estimate_gives_up_after_its_retries() -> None:
 
     assert reading.source == "UNAVAILABLE"
     assert browser.local_calls <= 5
+
+
+def test_local_estimate_also_waits_when_the_platform_has_no_check_yet() -> None:
+    # Live (88RAvV27, E563W0QP): right after simulation /check returned no checks at all.
+    browser = _LaggingBrowser(ready_after=1)
+    browser.check = None
+
+    reading = read_self_correlation(browser, "a", limit=0.7, sleep=lambda _: None)
+
+    assert (reading.source, reading.value) == ("LOCAL", 0.634)

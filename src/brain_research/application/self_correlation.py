@@ -89,14 +89,21 @@ def read_self_correlation(
 
 
 def _platform_pending(browser: Any, alpha_id: str) -> bool:
-    """True when the platform reports the check as still being computed."""
+    """True while the platform has no finished check yet (none reported, or PENDING)."""
     fetch = getattr(browser, "fetch_alpha_check", None)
     if not callable(fetch):
         return False
     try:
-        check = (fetch(alpha_id) or {}).get("SELF_CORRELATION") or {}
+        checks = fetch(alpha_id)
     except Exception:
         return False
+    if checks is None:
+        checks = {}
+    if not isinstance(checks, dict):
+        return False
+    check = checks.get("SELF_CORRELATION")
+    if check is None:
+        return True
     return isinstance(check, dict) and str(check.get("result", "")).upper() == "PENDING"
 
 
