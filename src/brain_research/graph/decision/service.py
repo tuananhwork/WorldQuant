@@ -28,6 +28,7 @@ from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
 )
+from brain_research.graph.decision.polarity import polarity_inversion_decision
 from brain_research.graph.decision.support import (
     TERMINAL_STATUSES,
     _resolve_status_for_running,
@@ -79,6 +80,7 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
         for phase in (
             self._guard_budget,
             self._route_by_policy,
+            self._invert_strong_negatives,
             self._hypothesis_budget_breaker,
             self._motif_circuit_breaker,
             self._run_injected_planner,
@@ -145,6 +147,10 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
             if early is not None:
                 return early
         return self._emit_no_candidates()
+
+    def _invert_strong_negatives(self) -> GraphState | None:
+        """Queue inverted strong negative signals of the latest batch. [POLICY:POLARITY_INVERSION]"""
+        return polarity_inversion_decision(self.current)
 
     def _run_injected_planner(self) -> GraphState | None:
         """Handle explicitly injected (non-default) experiment planners. [1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)]"""
