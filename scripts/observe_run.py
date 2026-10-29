@@ -30,7 +30,7 @@ _LANE_SUFFIX = re.compile(r"-lane\d+$")
 _METRIC_KEYS = ("sharpe", "fitness", "turnover", "returns", "drawdown", "margin")
 # Operational signals worth counting in a progress log; label -> regex.
 LOG_SIGNALS: dict[str, str] = {
-    "is_pass": r"passed=True",
+    "is_pass": r"EVALUATION_COMPLETED .*passed=True",
     "slot_limit": r"CONCURRENT_SIMULATION_LIMIT_EXCEEDED",
     "rate_limited_429": r"Rate limited \(429\)",
     "llm_disconnect": r"RemoteProtocolError",

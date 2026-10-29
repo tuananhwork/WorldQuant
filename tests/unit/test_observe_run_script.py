@@ -286,3 +286,14 @@ def test_log_scan_totals_refinement_funnel_and_optimizer_steps(tmp_path: Path) -
         "gate_rejected": 3,
         "simulated": 1,
     }
+
+
+def test_robustness_pass_is_not_counted_as_an_is_pass(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(
+        "08:39:50 [run-x] evaluate EVALUATION_COMPLETED +0s passed=True alpha_id=A sharpe=1.49\n"
+        "08:54:30 [run-x] robustness_agent ROBUSTNESS_EVALUATED +690s passed=True status=ROBUST\n",
+        encoding="utf-8",
+    )
+
+    assert scan_log(log)["signals"]["is_pass"] == 1
