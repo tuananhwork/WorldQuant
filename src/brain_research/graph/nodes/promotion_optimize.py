@@ -40,6 +40,23 @@ def _skip_optimization(current: GraphStateModel, reason: str) -> GraphState:
     return output
 
 
+_MAX_OPTIMIZER_TRIALS = 64
+
+
+def _merged_trials(current: GraphStateModel, result: Any) -> list[dict[str, Any]]:
+    """Append this run's simulated variants to the bounded trial log."""
+    keys = ("candidate_id", "expression", "fingerprint", "lineage", "hypothesis_id")
+    initial = getattr(getattr(result, "initial_candidate", None), "candidate_id", None)
+    new = [
+        {k: row.get(k) for k in keys}
+        for row in (getattr(result, "history", None) or [])
+        if isinstance(row, dict)
+        and row.get("candidate_id") not in (None, initial)
+        and row.get("expression")
+    ]
+    return [*current.optimizer_trials, *new][-_MAX_OPTIMIZER_TRIALS:]
+
+
 def _optimized_ids(result: Any, input_id: str) -> list[str]:
     ids: list[str] = [input_id]
     best = getattr(result, "best_candidate", None)
@@ -369,6 +386,7 @@ class _OptimizeStage:
         self.output["optimization_report"] = self._report_with_ids(
             self.result, self.current
         )
+        self.output["optimizer_trials"] = _merged_trials(self.current, self.result)
         self.output["simulation_count"] = self.current.simulation_count + max(
             0, self.result.simulations_run
         )

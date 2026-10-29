@@ -125,3 +125,48 @@ def test_each_optimizer_step_reports_where_its_variants_went() -> None:
     assert steps == [
         "Optimizer step 1/1: 1 variants proposed, 0 rejected by the contract gate, 1 simulated"
     ]
+
+
+def test_optimizer_trials_carry_each_simulated_variant_with_its_lineage() -> None:
+    # The optimizer's variants were simulated but never stored as candidates, so every
+    # yield or lineage query missed the best-yielding channel (26% of variants at
+    # Sharpe >= 1.25 in runs 31-41).
+    parent = _candidate("cand-parent", PARENT)
+    modeler = MagicMock()
+    modeler.refine_candidate_with_llm.return_value = [_candidate("cand-fresh", FRESH)]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=modeler
+    )
+    browser = MagicMock()
+    browser.simulate_batch.side_effect = AttributeError
+    browser.simulate.side_effect = lambda req: _simulation(req.candidate_id, 1.0)
+    state = GraphStateModel(
+        run_id="run-trials",
+        candidate=parent,
+        experiments=[
+            CandidateExperiment(
+                candidate=parent, simulation=_simulation("cand-parent", 1.54)
+            )
+        ],
+        evaluation=EvaluationDecision(
+            candidate_id=parent.candidate_id,
+            policy_version="p",
+            passed=False,
+            scorecard={"sharpe": 1.54, "fitness": 1.38, "turnover": 0.08},
+            rejection_reasons=["WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE"],
+        ),
+        simulation=_simulation("cand-parent", 1.54),
+        evaluation_policy=EvaluationPolicy(
+            version="p", min_sharpe=1.25, min_fitness=1.0
+        ),
+        simulation_count=1,
+    ).to_state()
+
+    out = _optimize_agent(browser=browser, optimizer_engine=engine)(state)
+
+    trials = out["optimizer_trials"]
+    assert [t["expression"].replace(" ", "") for t in trials] == [
+        FRESH.replace(" ", "")
+    ]
+    assert "cand-parent" in trials[0]["lineage"]
+    assert trials[0]["candidate_id"].startswith("cand-parent-opt-")

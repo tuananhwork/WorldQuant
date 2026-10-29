@@ -274,6 +274,12 @@ class AutonomousRunService(_AutonomousRunServiceRunOnceFlow):
             self._persist_experiment_candidates(state)
         )
         self._persist_pending_candidate(state, pending_candidate, persisted_candidates)
+        if state.optimizer_trials and hasattr(self.repository, "save_optimizer_trials"):
+            self.repository.save_optimizer_trials(
+                run_id=state.run_id,
+                iteration_id=state.iteration_id,
+                trials=state.optimizer_trials,
+            )
         hypotheses_to_persist = self._collect_hypotheses_to_persist(state, experiments)
         self._save_hypotheses(state, hypotheses_to_persist)
         self._persist_findings(state)

@@ -123,6 +123,7 @@ class GraphState(TypedDict, total=False):
     allocation_contract: dict[str, Any]
     research_budget: dict[str, Any] | None
     optimization_report: dict[str, Any] | None
+    optimizer_trials: list[dict[str, Any]]
     robustness_report: dict[str, Any] | None
     portfolio_assessment: dict[str, Any] | None
     promotion_decision: dict[str, Any] | None
@@ -615,6 +616,8 @@ class GraphStateModel(StrictModel):
     allocation_contract: dict[str, Any] = Field(default_factory=dict)
     research_budget: ResearchBudget | None = None
     optimization_report: dict[str, Any] | None = None
+    # Simulated optimizer variants (bounded), persisted as candidate rows at cycle end.
+    optimizer_trials: list[dict[str, Any]] = Field(default_factory=list)
     robustness_report: RobustnessReport | None = None
     portfolio_assessment: PortfolioAssessment | None = None
     promotion_decision: PromotionDecision | None = None
