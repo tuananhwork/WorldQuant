@@ -40782,8 +40782,15 @@
     "shortCount": 376.0,
     "turnover": 0.0777
    },
-   "passed": null,
-   "rejection_reasons": [],
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
    "run_id": "run-d8258aee-b561-4c1b-b26e-d26e6fbffe0a-lane0",
    "self_correlation": null,
    "settings": {
@@ -40814,8 +40821,15 @@
     "shortCount": 333.0,
     "turnover": 0.1261
    },
-   "passed": null,
-   "rejection_reasons": [],
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
    "run_id": "run-d8258aee-b561-4c1b-b26e-d26e6fbffe0a-lane0",
    "self_correlation": null,
    "settings": {
@@ -41766,9 +41780,61 @@
    "self_correlation": null,
    "settings": {},
    "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-d67f67c5",
+   "created_at": "2026-10-29T05:48:41.037696",
+   "expression": "group_neutralize(add(subtract(ts_zscore(inventory_turnover,120),ts_decay_linear(divide(subtract(ts_delta(fnd6_newqv1300_invfgq,120),ts_delta(fnd6_newqv1300_invrmq,120)),add(abs(cogs),100)),20)),group_zscore(anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_std,sector)),sector)",
+   "hypothesis_id": "hyp-29bf5d2c2d6ea69f9b9ac457",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-d8258aee-b561-4c1b-b26e-d26e6fbffe0a-lane0",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-ce39ae81",
+   "created_at": "2026-10-29T05:48:41.041112",
+   "expression": "group_neutralize(add(if_else(fnd6_newqv1300_invfgq,subtract(ts_zscore(inventory_turnover,120),ts_decay_linear(divide(subtract(ts_delta(fnd6_newqv1300_invfgq,120),ts_delta(fnd6_newqv1300_invrmq,120)),add(abs(cogs),100)),20)),ts_zscore(inventory_turnover,120)),group_zscore(anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_std,sector)),sector)",
+   "hypothesis_id": "hyp-29bf5d2c2d6ea69f9b9ac457",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-d8258aee-b561-4c1b-b26e-d26e6fbffe0a-lane0",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-dc2187f1",
+   "created_at": "2026-10-29T05:48:41.045188",
+   "expression": "group_neutralize(subtract(ts_decay_linear(ts_zscore(inventory_turnover,120),15),add(ts_decay_linear(divide(subtract(ts_delta(fnd6_newqv1300_invfgq,120),ts_delta(fnd6_newqv1300_invrmq,120)),add(abs(cogs),100)),15),group_zscore(divide(1,add(abs(anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_std),0.01)),sector))),sector)",
+   "hypothesis_id": "hyp-29bf5d2c2d6ea69f9b9ac457",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-d8258aee-b561-4c1b-b26e-d26e6fbffe0a-lane0",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
+  },
+  {
+   "candidate_id": "candidatepk-refine-d72ea283",
+   "created_at": "2026-10-29T05:48:41.049685",
+   "expression": "group_neutralize(add(subtract(ts_zscore(inventory_turnover,120),ts_decay_linear(divide(ts_delta(fnd6_newqv1300_invfgq,120),add(abs(assets_curr),100)),20)),group_zscore(anl4_fs_detail_estimates_basic_qf_delay1_v4_nd_eps_std,sector)),sector)",
+   "hypothesis_id": "hyp-29bf5d2c2d6ea69f9b9ac457",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-d8258aee-b561-4c1b-b26e-d26e6fbffe0a-lane0",
+   "self_correlation": null,
+   "settings": {},
+   "simulation_status": null
   }
  ],
- "generated_at": "2026-10-29T05:48:17.161851+00:00",
+ "generated_at": "2026-10-29T05:50:18.703428+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -42011,8 +42077,8 @@
   }
  ],
  "totals": {
-  "candidates": 1160,
-  "evaluated": 889,
+  "candidates": 1164,
+  "evaluated": 891,
   "harvested": 3,
   "passed": 4,
   "simulated": 1108
