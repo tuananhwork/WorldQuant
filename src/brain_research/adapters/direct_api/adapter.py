@@ -29,8 +29,8 @@ from brain_research.adapters.direct_api.catalog import (
 )
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
-    BrowserOperationTimeoutError,
     BrowserContractError,
+    BrowserOperationTimeoutError,
 )
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG

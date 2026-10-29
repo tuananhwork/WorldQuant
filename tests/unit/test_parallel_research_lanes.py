@@ -170,13 +170,13 @@ def test_a_timed_out_simulation_keeps_its_slot_for_the_hold_period() -> None:
     # simulation, so the next POST hit CONCURRENT_SIMULATION_LIMIT_EXCEEDED (20x) and 429s.
     gate = SimulationSlotGate(limit=1)
 
-    class _Timeout(Exception):
+    class _TimeoutError(Exception):
         pass
 
     try:
-        with gate.slot(hold_on=(_Timeout,), hold_seconds=0.3):
-            raise _Timeout()
-    except _Timeout:
+        with gate.slot(hold_on=(_TimeoutError,), hold_seconds=0.3):
+            raise _TimeoutError()
+    except _TimeoutError:
         pass
 
     assert (
