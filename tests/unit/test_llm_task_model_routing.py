@@ -70,3 +70,14 @@ def test_syntax_repair_is_routed_off_the_main_model_by_default() -> None:
         None,
         "main-model",
     )
+
+
+def test_alpha_refinement_is_routed_off_the_main_model_by_default() -> None:
+    # Replay of 12 live refinement requests: the reasoning main model took a median 67s
+    # (gateway disconnects on long replies); a fast model answered in 3s, all valid.
+    settings = Settings(llm_model_name="main-model")
+
+    assert settings.llm_task_models.get("AlphaRefinementResponse") not in (
+        None,
+        "main-model",
+    )
