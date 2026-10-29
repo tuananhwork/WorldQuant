@@ -23,6 +23,7 @@ from brain_research.llm_contracts.refinement import (
 PARENT = "group_neutralize(rank(ts_mean(close, 20)), subindustry)"
 VALID = "group_neutralize(rank(ts_mean(close, 10)), subindustry)"
 BROKEN = "rank(field_that_does_not_exist_xyz)"
+UNRELATED = "group_neutralize(rank(ts_mean(volume, 10)), subindustry)"
 
 
 class _ProgressCapture(logging.Handler):
@@ -63,6 +64,7 @@ class _FakeClient:
                 RefinedAlphaCandidate(expression=VALID),
                 RefinedAlphaCandidate(expression=BROKEN),
                 RefinedAlphaCandidate(expression=VALID),
+                RefinedAlphaCandidate(expression=UNRELATED),
             ]
         )
 
@@ -82,7 +84,24 @@ def test_refinement_logs_one_funnel_line() -> None:
     assert client.repair_calls == 2
     assert len(lines) == 1
     assert lines[0].startswith(
-        "Refinement funnel: 3 proposed, 1 accepted, 0 repaired, 1 invalid, "
-        "1 duplicate, 0 off-lineage"
+        "Refinement funnel: 4 proposed, 1 accepted, 0 repaired, 1 invalid, "
+        "1 duplicate, 1 off-lineage"
     )
     assert "field_that_does_not_exist_xyz" in lines[0]
+    assert lines[0].endswith(
+        "; first off-lineage: parent [close] child [volume] parent fields excluded: no"
+    )
+
+
+def test_off_lineage_detail_flags_parent_fields_removed_from_the_prompt() -> None:
+    client = _FakeClient()
+    agent = AlphaAgent(catalog=default_catalog(), client=client)
+    parent = AlphaCandidate(
+        candidate_id="cand-parent", expression=PARENT, fingerprint="fp-parent"
+    )
+
+    with _ProgressCapture() as capture:
+        agent.refine_candidate_with_llm(parent, quarantined_fields=["close"])
+
+    line = next(line for line in capture.lines if "Refinement funnel" in line)
+    assert line.endswith("parent fields excluded: yes")

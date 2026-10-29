@@ -146,6 +146,7 @@ class _RefinementLoop:
         self.item: Any = None
         self.funnel: Counter[str] = Counter()
         self.first_invalid_error = ""
+        self.first_off_lineage = ""
 
     def _preflight_item(self) -> bool | None:
         """Strictly validate the refined expression before any repair."""
@@ -266,6 +267,24 @@ class _RefinementLoop:
                 return False
         return None
 
+    def _off_lineage_detail(self) -> str:
+        """Parent vs child feature fields, and whether the parent's were kept out of the prompt."""
+        excluded = {
+            str(f).lower()
+            for source in (
+                getattr(self, "excluded_field_names", None),
+                getattr(self, "quarantined_fields", None),
+                getattr(self, "diagnostic_culprits", None),
+            )
+            for f in (source or [])
+        }
+        parent = sorted(self.parent_feature_fields)
+        child = sorted(self.child_feature_fields)
+        return (
+            f"parent [{', '.join(parent[:4])}] child [{', '.join(child[:4])}] "
+            f"parent fields excluded: {'yes' if excluded & set(parent) else 'no'}"
+        )
+
     def _compile_refined(self) -> None:
         """Compile the accepted expression into a refined candidate."""
         self.seen_normalized.add(self.norm_expr)
@@ -321,6 +340,8 @@ class _RefinementLoop:
         early = self._lacks_lineage_anchor()
         if early is not None:
             self.funnel["off_lineage"] += 1
+            if not self.first_off_lineage:
+                self.first_off_lineage = self._off_lineage_detail()
             return early
         self._compile_refined()
         self.refined_candidates.append(self.compiled_cand)
@@ -424,12 +445,13 @@ class _RefinementLoop:
         self.preflight_validator = StrictAstPreflightValidator(self.compiler.catalog)
         self.funnel = Counter()
         self.first_invalid_error = ""
+        self.first_off_lineage = ""
         for self.item in self.response.refined_candidates:
             if self._refine_item():
                 break
         logging.getLogger(PROGRESS_LOGGER_NAME).info(
             "Refinement funnel: %d proposed, %d accepted, %d repaired, %d invalid, "
-            "%d duplicate, %d off-lineage%s",
+            "%d duplicate, %d off-lineage%s%s",
             self.funnel["proposed"],
             self.funnel["accepted"],
             self.funnel["repaired"],
@@ -438,6 +460,9 @@ class _RefinementLoop:
             self.funnel["off_lineage"],
             f"; first invalid: {self.first_invalid_error}"
             if self.first_invalid_error
+            else "",
+            f"; first off-lineage: {self.first_off_lineage}"
+            if self.first_off_lineage
             else "",
         )
         return self.refined_candidates

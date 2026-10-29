@@ -46,7 +46,8 @@ _LLM_DONE = re.compile(r"LLM request for (\w+) completed in (\d+)s")
 _LLM_FAILED = re.compile(r"LLM request for (\w+) failed \((\w+)")
 _FUNNEL = re.compile(
     r"Refinement funnel: (\d+) proposed, (\d+) accepted, (\d+) repaired, (\d+) invalid, "
-    r"(\d+) duplicate, (\d+) off-lineage(?:; first invalid: (.*))?"
+    r"(\d+) duplicate, (\d+) off-lineage(?:; first invalid: (.*?))?"
+    r"(?:; first off-lineage: (.*))?$"
 )
 _FUNNEL_KEYS = (
     "proposed",
@@ -422,6 +423,7 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
     failures: Counter[str] = Counter()
     funnel: Counter[str] = Counter({k: 0 for k in ("refinements", *_FUNNEL_KEYS)})
     invalid_errors: Counter[str] = Counter()
+    parent_excluded: Counter[str] = Counter({"yes": 0, "no": 0})
     opt_steps: Counter[str] = Counter({k: 0 for k in ("steps", *_OPT_KEYS)})
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
@@ -432,6 +434,10 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
                     funnel[key] += int(value)
                 if refined.group(7):
                     invalid_errors[_clip(refined.group(7).strip(), 120) or ""] += 1
+                if refined.group(8):
+                    parent_excluded[
+                        "yes" if refined.group(8).rstrip().endswith("yes") else "no"
+                    ] += 1
             step = _OPT_STEP.search(line)
             if step:
                 opt_steps["steps"] += 1
@@ -463,6 +469,7 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
         "llm_failures": dict(failures.most_common()),
         "refinement_funnel": dict(funnel),
         "first_invalid_errors": dict(invalid_errors.most_common(5)),
+        "off_lineage_parent_excluded": dict(parent_excluded),
         "optimizer_steps": dict(opt_steps),
         "last_lines": last,
     }
@@ -590,6 +597,12 @@ def _print_log(scan: dict[str, Any]) -> None:
         )
         for error, count in scan["first_invalid_errors"].items():
             print(f"    first invalid x{count}: {error}")
+        excluded = scan["off_lineage_parent_excluded"]
+        if excluded["yes"] or excluded["no"]:
+            print(
+                f"    off-lineage with parent fields excluded from the prompt: "
+                f"{excluded['yes']} yes / {excluded['no']} no"
+            )
     steps = scan["optimizer_steps"]
     if steps["steps"]:
         print("  optimizer steps:", ", ".join(f"{k}={v}" for k, v in steps.items()))
