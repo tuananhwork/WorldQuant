@@ -72,13 +72,7 @@ class _OptimizeStage:
         self.deadline_at = self.current.started_at + timedelta(
             seconds=self.current.policy.limits.max_duration_seconds
         )
-        self.opt_initial_variants = (
-            list(self.current.candidate_batch)
-            if self.current.candidate_batch
-            else list(self.current.candidate_queue)
-            if self.current.candidate_queue
-            else None
-        )
+        self.opt_initial_variants = self._unsimulated_initial_variants()
         try:
             self.result = self.engine.optimize(
                 candidate=self.current.candidate,
@@ -194,6 +188,38 @@ class _OptimizeStage:
         ]
         self.exps_list.append(self.opt_exp.model_dump(mode="json"))
         out["experiments"] = self.exps_list
+
+    def _unsimulated_initial_variants(self) -> list[Any] | None:
+        """Refined variants the optimizer may inherit, minus anything already simulated.
+
+        [GUARD:NO_RESIMULATION] On near-pass routing ``candidate_batch`` is the batch that was
+        just simulated (the candidate and its siblings); inheriting it spent optimizer step 1
+        re-proposing known results (run33, alpha 88RqopJX).
+        """
+        pool = list(self.current.candidate_batch or self.current.candidate_queue or [])
+
+        def key(expression: str) -> str:
+            return "".join(expression.split())
+
+        seen_ids = {
+            e.candidate.candidate_id
+            for e in self.current.experiments
+            if e.simulation is not None
+        }
+        seen_exprs = {
+            key(e.candidate.expression)
+            for e in self.current.experiments
+            if e.simulation is not None
+        }
+        if self.current.candidate is not None:
+            seen_ids.add(self.current.candidate.candidate_id)
+            seen_exprs.add(key(self.current.candidate.expression))
+        fresh = [
+            c
+            for c in pool
+            if c.candidate_id not in seen_ids and key(c.expression) not in seen_exprs
+        ]
+        return fresh or None
 
     def _guard_optimization(self) -> GraphState | None:
         """Skip optimization when the budget, routing or inputs rule it out."""

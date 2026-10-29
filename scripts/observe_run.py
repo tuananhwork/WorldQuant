@@ -44,6 +44,23 @@ LOG_SIGNALS: dict[str, str] = {
 _PROGRESS_LINE = re.compile(r"^\d{2}:\d{2}:\d{2} \[")
 _LLM_DONE = re.compile(r"LLM request for (\w+) completed in (\d+)s")
 _LLM_FAILED = re.compile(r"LLM request for (\w+) failed \((\w+)")
+_FUNNEL = re.compile(
+    r"Refinement funnel: (\d+) proposed, (\d+) accepted, (\d+) repaired, (\d+) invalid, "
+    r"(\d+) duplicate, (\d+) off-lineage(?:; first invalid: (.*))?"
+)
+_FUNNEL_KEYS = (
+    "proposed",
+    "accepted",
+    "repaired",
+    "invalid",
+    "duplicate",
+    "off_lineage",
+)
+_OPT_STEP = re.compile(
+    r"Optimizer step \d+/\d+: (\d+) variants proposed, (\d+) rejected by the contract gate, "
+    r"(\d+) simulated"
+)
+_OPT_KEYS = ("proposed", "gate_rejected", "simulated")
 
 
 def connect(db_path: Path) -> sqlite3.Connection:
@@ -403,8 +420,23 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
     last_ts: str | None = None
     durations: dict[str, list[int]] = {}
     failures: Counter[str] = Counter()
+    funnel: Counter[str] = Counter({k: 0 for k in ("refinements", *_FUNNEL_KEYS)})
+    invalid_errors: Counter[str] = Counter()
+    opt_steps: Counter[str] = Counter({k: 0 for k in ("steps", *_OPT_KEYS)})
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
+            refined = _FUNNEL.search(line)
+            if refined:
+                funnel["refinements"] += 1
+                for key, value in zip(_FUNNEL_KEYS, refined.groups()[:6]):
+                    funnel[key] += int(value)
+                if refined.group(7):
+                    invalid_errors[_clip(refined.group(7).strip(), 120) or ""] += 1
+            step = _OPT_STEP.search(line)
+            if step:
+                opt_steps["steps"] += 1
+                for key, value in zip(_OPT_KEYS, step.groups()):
+                    opt_steps[key] += int(value)
             for label, rx in patterns.items():
                 if rx.search(line):
                     counts[label] += 1
@@ -429,6 +461,9 @@ def scan_log(path: Path, tail: int = 15) -> dict[str, Any]:
             task: _latency(values) for task, values in sorted(durations.items())
         },
         "llm_failures": dict(failures.most_common()),
+        "refinement_funnel": dict(funnel),
+        "first_invalid_errors": dict(invalid_errors.most_common(5)),
+        "optimizer_steps": dict(opt_steps),
         "last_lines": last,
     }
 
@@ -547,6 +582,17 @@ def _print_log(scan: dict[str, Any]) -> None:
             "  llm failures:",
             ", ".join(f"{k}={v}" for k, v in scan["llm_failures"].items()),
         )
+    funnel = scan["refinement_funnel"]
+    if funnel["refinements"]:
+        print(
+            "  refinement funnel:",
+            ", ".join(f"{k}={v}" for k, v in funnel.items()),
+        )
+        for error, count in scan["first_invalid_errors"].items():
+            print(f"    first invalid x{count}: {error}")
+    steps = scan["optimizer_steps"]
+    if steps["steps"]:
+        print("  optimizer steps:", ", ".join(f"{k}={v}" for k, v in steps.items()))
     for line in scan["last_lines"]:
         print(f"  {line}")
 

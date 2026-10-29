@@ -39,6 +39,7 @@ from brain_research.domain.models_execution import (
     SimulationRequest,
     SimulationResult,
 )
+from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -164,9 +165,18 @@ class _OptimizeRun(_OptimizeRunVariants):
         ) as self.step_obs:
             # 1. Compile and gate candidate variants
             self._prepare_variant_requests()
+            sims_before_step = self.simulations_run
 
             # 2. Chunk into parallel simulation batches respecting max_simulations and deadline
             early = self._run_variant_batches()
+            logging.getLogger(PROGRESS_LOGGER_NAME).info(
+                "Optimizer step %d/%d: %d variants proposed, %d rejected by the contract gate, %d simulated",
+                self.step,
+                self.max_steps_eff,
+                len(self.variants),
+                len(self.variants) - len(self.prepared_variants),
+                self.simulations_run - sims_before_step,
+            )
             if early is not None:
                 return early
 

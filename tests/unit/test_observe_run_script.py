@@ -255,3 +255,32 @@ def test_cli_returns_error_code_for_missing_candidate(
     assert main(["--db", str(db), "candidate", "cand-missing"]) == 1
     assert main(["--db", str(db), "--json", "summary", BASE]) == 0
     assert json.loads(capsys.readouterr().out)["simulated"] == 3
+
+
+def test_log_scan_totals_refinement_funnel_and_optimizer_steps(tmp_path: Path) -> None:
+    log = tmp_path / "run.log"
+    log.write_text(
+        "12:00:00 Refinement funnel: 4 proposed, 1 accepted, 2 repaired, 2 invalid, 1 duplicate, 0 off-lineage; first invalid: unknown field x\n"
+        "12:01:00 Refinement funnel: 3 proposed, 3 accepted, 0 repaired, 0 invalid, 0 duplicate, 0 off-lineage\n"
+        "12:02:00 Optimizer step 1/3: 4 variants proposed, 3 rejected by the contract gate, 1 simulated\n",
+        encoding="utf-8",
+    )
+
+    scan = scan_log(log)
+
+    assert scan["refinement_funnel"] == {
+        "refinements": 2,
+        "proposed": 7,
+        "accepted": 4,
+        "repaired": 2,
+        "invalid": 2,
+        "duplicate": 1,
+        "off_lineage": 0,
+    }
+    assert scan["first_invalid_errors"] == {"unknown field x": 1}
+    assert scan["optimizer_steps"] == {
+        "steps": 1,
+        "proposed": 4,
+        "gate_rejected": 3,
+        "simulated": 1,
+    }

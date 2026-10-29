@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from typing import TYPE_CHECKING, Any, Sequence
 
 from brain_research.agents.alpha.fields import (
@@ -26,6 +27,7 @@ from brain_research.domain.models import (
     CandidateSimulation,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
+from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
 from brain_research.domain.transformations import (
     has_unconstrained_divide,
 )
@@ -141,6 +143,9 @@ class _RefinementLoop:
         self.max_repair_attempts = 2
         self.sys_prompt = ""
         self.user_prompt = ""
+        self.item: Any = None
+        self.funnel: Counter[str] = Counter()
+        self.first_invalid_error = ""
 
     def _preflight_item(self) -> bool | None:
         """Strictly validate the refined expression before any repair."""
@@ -295,18 +300,31 @@ class _RefinementLoop:
 
     def _refine_item(self) -> bool:
         """Run one loop iteration; True stops the loop (former ``break``)."""
+        self.funnel["proposed"] += 1
         early = self._preflight_item()
         if early is not None:
+            self.funnel["invalid"] += 1
             return early
+        was_valid = self.val.valid
         self._repair_expression()
+        if not was_valid and self.val.valid:
+            self.funnel["repaired"] += 1
         early = self._reject_invalid_or_duplicate()
         if early is not None:
+            if self.val.valid:
+                self.funnel["duplicate"] += 1
+            else:
+                self.funnel["invalid"] += 1
+                if not self.first_invalid_error and self.val.errors:
+                    self.first_invalid_error = str(self.val.errors[0])[:160]
             return early
         early = self._lacks_lineage_anchor()
         if early is not None:
+            self.funnel["off_lineage"] += 1
             return early
         self._compile_refined()
         self.refined_candidates.append(self.compiled_cand)
+        self.funnel["accepted"] += 1
         if len(self.refined_candidates) >= self.limit:
             return True
         return False
@@ -404,9 +422,24 @@ class _RefinementLoop:
         self.refined_candidates: list[AlphaCandidate] = []
         self.seen_normalized: set[str] = set()
         self.preflight_validator = StrictAstPreflightValidator(self.compiler.catalog)
+        self.funnel = Counter()
+        self.first_invalid_error = ""
         for self.item in self.response.refined_candidates:
             if self._refine_item():
                 break
+        logging.getLogger(PROGRESS_LOGGER_NAME).info(
+            "Refinement funnel: %d proposed, %d accepted, %d repaired, %d invalid, "
+            "%d duplicate, %d off-lineage%s",
+            self.funnel["proposed"],
+            self.funnel["accepted"],
+            self.funnel["repaired"],
+            self.funnel["invalid"],
+            self.funnel["duplicate"],
+            self.funnel["off_lineage"],
+            f"; first invalid: {self.first_invalid_error}"
+            if self.first_invalid_error
+            else "",
+        )
         return self.refined_candidates
 
 
