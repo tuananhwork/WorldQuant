@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 from brain_research.application.pipeline_intent_mapper import FieldIntentMapper
 from brain_research.application.routing_policy import (
     evaluation_belongs_to_candidate,
+    harvested_candidate_ids,
     optimizer_route,
 )
 from brain_research.domain.alpha import (
@@ -386,7 +387,7 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
         self.winning_eval: Any = None
         # [GUARD:HARVESTED_ONCE] A harvested alpha (submit blocked by policy) is done;
         # promoting it again re-ran optimize/robustness for nothing (run43, 88RAvV27).
-        harvested = set(self.current.harvested_candidate_ids)
+        harvested = harvested_candidate_ids(self.current)
         if (
             self.current.candidate
             and self.current.candidate.candidate_id not in harvested

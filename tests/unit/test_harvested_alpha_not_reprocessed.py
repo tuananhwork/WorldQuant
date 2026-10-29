@@ -56,7 +56,7 @@ def _eval(cid: str, passed: bool, sharpe: float) -> EvaluationDecision:
     )
 
 
-def _decide(harvested: list[str]) -> dict[str, Any]:
+def _decide(harvested: list[str], disposition: str | None = None) -> dict[str, Any]:
     winner = _cand("cand-winner", 20)
     current = _cand("cand-current", 40)
     agent = MagicMock()
@@ -74,6 +74,7 @@ def _decide(harvested: list[str]) -> dict[str, Any]:
                 simulation=_sim("cand-winner", 1.36),
                 evaluation=_eval("cand-winner", True, 1.36),
                 hypothesis_id=HYP,
+                candidate_disposition=disposition,
             ),
             CandidateExperiment(
                 candidate=current,
@@ -103,6 +104,15 @@ def test_unharvested_passed_alpha_is_still_promoted_directly() -> None:
 
 def test_harvested_passed_alpha_is_not_promoted_again() -> None:
     out = _decide(["cand-winner"])
+
+    assert out.get("research_decision_reason") != (
+        "CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION"
+    )
+
+
+def test_alpha_marked_harvested_on_its_experiment_is_not_promoted_again() -> None:
+    # Across harvest cycles only experiments are carried over, not the id list.
+    out = _decide([], disposition="HARVESTED")
 
     assert out.get("research_decision_reason") != (
         "CANDIDATE_PASSED_EVALUATION_DIRECT_PROMOTION"

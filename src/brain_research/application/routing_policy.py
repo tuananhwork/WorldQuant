@@ -152,3 +152,21 @@ def only_wq_checks_failed(rejection_reasons: Iterable[str]) -> list[str]:
     if not names or not echoes <= set(names):
         return []
     return names
+
+
+HARVESTED_DISPOSITION = "HARVESTED"
+
+
+def harvested_candidate_ids(current: GraphStateModel) -> set[str]:
+    """Passed candidates already harvested under a disabled submit policy.
+
+    The id list lives only within one harvest cycle; the experiment disposition is what
+    later cycles inherit through ``prior_experiments``.
+    """
+    ids = set(current.harvested_candidate_ids)
+    ids.update(
+        e.candidate.candidate_id
+        for e in current.experiments
+        if e.candidate is not None and e.candidate_disposition == HARVESTED_DISPOSITION
+    )
+    return ids

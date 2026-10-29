@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
+    CandidateExperiment,
     CandidateSimulation,
 )
 from brain_research.domain.models_core import (
@@ -78,6 +79,11 @@ def test_submit_preflight_persists_promoted_alpha_to_store_when_autonomous_disab
     )
 
     state.candidate = candidate
+    state.experiments = [
+        CandidateExperiment(
+            candidate=candidate, simulation=simulation, evaluation=evaluation
+        )
+    ]
     state.simulation = simulation
     state.evaluation = evaluation
     state.candidate_readiness = readiness
@@ -95,3 +101,5 @@ def test_submit_preflight_persists_promoted_alpha_to_store_when_autonomous_disab
     assert saved_record.fitness == 1.24
     # The harvested candidate is recorded so later decisions never promote it again.
     assert output["harvested_candidate_ids"] == ["candidate-pkt-harvest-1"]
+    # ...and marked on its experiment, which is what later harvest cycles inherit.
+    assert [e["candidate_disposition"] for e in output["experiments"]] == ["HARVESTED"]
