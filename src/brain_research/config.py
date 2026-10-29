@@ -66,9 +66,6 @@ class Settings(BaseSettings):
     llm_retry_max_backoff: float = Field(default=32.0, ge=0.1, le=300.0)
     llm_retry_backoff_factor: float = Field(default=2.0, ge=1.0, le=10.0)
     llm_generation_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    # A/B switch: ask initial generation for one- or two-field core signals instead of
-    # formulas that stack every hypothesis intent (96% of seeds combined 4+ fields).
-    generation_compact_signals: bool = False
     wqb_platform_url: str = "https://platform.worldquantbrain.com"
     wqb_api_base_url: str = "https://api.worldquantbrain.com"
     wqb_adapter_mode: str = "direct_api"
