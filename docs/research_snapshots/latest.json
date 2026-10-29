@@ -33487,8 +33487,15 @@
     "shortCount": 1354.0,
     "turnover": 0.1277
    },
-   "passed": null,
-   "rejection_reasons": [],
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
    "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
    "self_correlation": null,
    "settings": {
@@ -33501,27 +33508,6 @@
     "universe": "TOP3000"
    },
    "simulation_status": "SUCCEEDED"
-  },
-  {
-   "candidate_id": "candidate-pkt-b0da7a7ddcb1-3-da6442",
-   "created_at": "2026-10-29T01:03:23.700128",
-   "expression": "group_neutralize(add(rank(subtract(divide(ts_delta(revenue,63),max(revenue,100)),divide(ts_delta(cogs,63),max(cogs,100)))),rank(ts_corr(vwap,volume,20))),industry)",
-   "hypothesis_id": "hyp-90948105dd4e4c780b6bdbf3",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
-   "self_correlation": null,
-   "settings": {
-    "decay": "10",
-    "delay": "1",
-    "instrumentType": "EQUITY",
-    "neutralization": "SUBINDUSTRY",
-    "region": "USA",
-    "truncation": "0.08",
-    "universe": "TOP3000"
-   },
-   "simulation_status": "PENDING"
   },
   {
    "candidate_id": "candidate-pkt-b0da7a7ddcb1-2-e70fa6",
@@ -33540,8 +33526,52 @@
     "shortCount": 999.0,
     "turnover": 0.1862
    },
-   "passed": null,
-   "rejection_reasons": [],
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE"
+   ],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-b0da7a7ddcb1-3-da6442",
+   "created_at": "2026-10-29T01:03:23.700128",
+   "expression": "group_neutralize(add(rank(subtract(divide(ts_delta(revenue,63),max(revenue,100)),divide(ts_delta(cogs,63),max(cogs,100)))),rank(ts_corr(vwap,volume,20))),industry)",
+   "hypothesis_id": "hyp-90948105dd4e4c780b6bdbf3",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1991,
+    "fitness": -0.2,
+    "longCount": 1366.0,
+    "margin": -0.000367,
+    "pnl": -1051760.0,
+    "returns": -0.0213,
+    "sharpe": -0.49,
+    "shortCount": 1365.0,
+    "turnover": 0.1159
+   },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE"
+   ],
    "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
    "self_correlation": null,
    "settings": {
@@ -33559,6 +33589,221 @@
    "candidate_id": "candidate-pkt-084e7e0fe9a7-1-4d2155",
    "created_at": "2026-10-29T01:05:53.882607",
    "expression": "subtract(0,group_neutralize(add(ts_zscore(subtract(implied_volatility_put_30,implied_volatility_call_30),20),add(ts_zscore(volume,20),ts_zscore(vec_avg(anl4_adxqfv110_mean),20))),subindustry))",
+   "hypothesis_id": "hyp-0f66873cae0741336cc39e3b",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.193,
+    "fitness": 0.04,
+    "longCount": 319.0,
+    "margin": 2.8e-05,
+    "pnl": 1063192.0,
+    "returns": 0.0215,
+    "sharpe": 0.38,
+    "shortCount": 304.0,
+    "turnover": 1.5367
+   },
+   "passed": false,
+   "rejection_reasons": [
+    "THRESHOLD_FAILED:fitness",
+    "THRESHOLD_FAILED:sharpe",
+    "THRESHOLD_FAILED:turnover",
+    "WQ_CHECK_FAILED:CONCENTRATED_WEIGHT",
+    "WQ_CHECK_FAILED:HIGH_TURNOVER",
+    "WQ_CHECK_FAILED:LOW_FITNESS",
+    "WQ_CHECK_FAILED:LOW_SHARPE",
+    "WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE",
+    "LOW_SUB_UNIVERSE_SHARPE",
+    "CONCENTRATED_WEIGHT"
+   ],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane0",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-084e7e0fe9a7-2-a64af6",
+   "created_at": "2026-10-29T01:05:53.889207",
+   "expression": "subtract(0,group_neutralize(add(rank(ts_delta(subtract(implied_volatility_put_30,implied_volatility_call_30),15)),add(rank(ts_delta(volume,15)),rank(ts_delta(vec_avg(anl4_adxqfv110_mean),15)))),industry))",
+   "hypothesis_id": "hyp-0f66873cae0741336cc39e3b",
+   "metrics": {},
+   "passed": false,
+   "rejection_reasons": [
+    "BROWSER_TIMEOUT"
+   ],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane0",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "UNKNOWN_EXTERNAL_RESULT"
+  },
+  {
+   "candidate_id": "candidate-pkt-b0da7a7ddcb1-1-58c2b4",
+   "created_at": "2026-10-29T01:11:55.329180",
+   "expression": "add(group_rank(subtract(divide(operating_income,add(abs(revenue),1000)),divide(ebit_median,add(abs(sales_estimate_median_quarterly),1000))),subindustry),group_rank(ts_zscore(volume,60),subindustry))",
+   "hypothesis_id": "hyp-ba3cd351e423509eafb3d516",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.0986,
+    "fitness": 0.11,
+    "longCount": 1290.0,
+    "margin": 0.000183,
+    "pnl": 708025.0,
+    "returns": 0.0143,
+    "sharpe": 0.35,
+    "shortCount": 1277.0,
+    "turnover": 0.1561
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-b0da7a7ddcb1-2-5fd59d",
+   "created_at": "2026-10-29T01:11:55.332147",
+   "expression": "group_neutralize(subtract(divide(operating_income,add(abs(shareholders_equity_median),1000)),divide(ebit_median,add(abs(sales_estimate_median_quarterly),1000))),sector)",
+   "hypothesis_id": "hyp-ba3cd351e423509eafb3d516",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.2253,
+    "fitness": -0.31,
+    "longCount": 1187.0,
+    "margin": -0.00283,
+    "pnl": -1587268.0,
+    "returns": -0.0321,
+    "sharpe": -0.61,
+    "shortCount": 856.0,
+    "turnover": 0.0227
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidate-pkt-b0da7a7ddcb1-4-bf8444",
+   "created_at": "2026-10-29T01:11:55.340093",
+   "expression": "add(subtract(group_rank(divide(operating_income,add(abs(shareholders_equity_median),1000)),industry),group_rank(divide(revenue,add(abs(sales_estimate_median_quarterly),1000)),industry)),group_rank(ts_zscore(volume,25),industry))",
+   "hypothesis_id": "hyp-ba3cd351e423509eafb3d516",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.2187,
+    "fitness": -0.24,
+    "longCount": 1000.0,
+    "margin": -0.00033,
+    "pnl": -1566470.0,
+    "returns": -0.0317,
+    "sharpe": -0.59,
+    "shortCount": 951.0,
+    "turnover": 0.1922
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-d701ba79",
+   "created_at": "2026-10-29T01:13:58.052238",
+   "expression": "subtract(0,rank(multiply(ts_delta(subtract(implied_volatility_put_30,implied_volatility_call_30),15),rank(divide(adv20,add(abs(cap),1000))))))",
+   "hypothesis_id": "hyp-0f66873cae0741336cc39e3b",
+   "metrics": {},
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane0",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "PENDING"
+  },
+  {
+   "candidate_id": "candidate-pkt-b0da7a7ddcb1-3-1d6f1e",
+   "created_at": "2026-10-29T01:11:55.336326",
+   "expression": "add(subtract(group_rank(divide(operating_income,add(abs(shareholders_equity_median),1000)),subindustry),group_rank(divide(cogs,add(abs(revenue),1000)),subindustry)),group_rank(ts_zscore(volume,60),subindustry))",
+   "hypothesis_id": "hyp-ba3cd351e423509eafb3d516",
+   "metrics": {
+    "bookSize": 20000000.0,
+    "drawdown": 0.1787,
+    "fitness": -0.08,
+    "longCount": 1001.0,
+    "margin": -0.000193,
+    "pnl": -709817.0,
+    "returns": -0.0143,
+    "sharpe": -0.26,
+    "shortCount": 951.0,
+    "turnover": 0.1483
+   },
+   "passed": null,
+   "rejection_reasons": [],
+   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane1",
+   "self_correlation": null,
+   "settings": {
+    "decay": "10",
+    "delay": "1",
+    "instrumentType": "EQUITY",
+    "neutralization": "SUBINDUSTRY",
+    "region": "USA",
+    "truncation": "0.08",
+    "universe": "TOP3000"
+   },
+   "simulation_status": "SUCCEEDED"
+  },
+  {
+   "candidate_id": "candidatepk-refine-4e044c03",
+   "created_at": "2026-10-29T01:13:58.056322",
+   "expression": "subtract(0,rank(add(ts_delta(subtract(implied_volatility_put_30,implied_volatility_call_30),15),ts_delta(divide(adv20,add(abs(cap),1000)),15))))",
    "hypothesis_id": "hyp-0f66873cae0741336cc39e3b",
    "metrics": {},
    "passed": null,
@@ -34160,22 +34405,9 @@
    "self_correlation": null,
    "settings": {},
    "simulation_status": null
-  },
-  {
-   "candidate_id": "candidate-pkt-084e7e0fe9a7-2-a64af6",
-   "created_at": "2026-10-29T01:05:53.889207",
-   "expression": "subtract(0,group_neutralize(add(rank(ts_delta(subtract(implied_volatility_put_30,implied_volatility_call_30),15)),add(rank(ts_delta(volume,15)),rank(ts_delta(vec_avg(anl4_adxqfv110_mean),15)))),industry))",
-   "hypothesis_id": "hyp-0f66873cae0741336cc39e3b",
-   "metrics": {},
-   "passed": null,
-   "rejection_reasons": [],
-   "run_id": "run-50362746-1076-4e10-9f69-fa5f19d7af78-lane0",
-   "self_correlation": null,
-   "settings": {},
-   "simulation_status": null
   }
  ],
- "generated_at": "2026-10-29T01:06:14.670955+00:00",
+ "generated_at": "2026-10-29T01:16:19.024454+00:00",
  "harvested": [
   {
    "alpha_id": "npv9zmqz",
@@ -34418,10 +34650,10 @@
   }
  ],
  "totals": {
-  "candidates": 943,
-  "evaluated": 726,
+  "candidates": 949,
+  "evaluated": 731,
   "harvested": 3,
   "passed": 4,
-  "simulated": 909
+  "simulated": 916
  }
 }
