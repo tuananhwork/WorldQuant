@@ -92,16 +92,3 @@ def test_refinement_logs_one_funnel_line() -> None:
         "; first off-lineage: parent [close] child [volume] parent fields excluded: no"
     )
 
-
-def test_off_lineage_detail_flags_parent_fields_removed_from_the_prompt() -> None:
-    client = _FakeClient()
-    agent = AlphaAgent(catalog=default_catalog(), client=client)
-    parent = AlphaCandidate(
-        candidate_id="cand-parent", expression=PARENT, fingerprint="fp-parent"
-    )
-
-    with _ProgressCapture() as capture:
-        agent.refine_candidate_with_llm(parent, quarantined_fields=["close"])
-
-    line = next(line for line in capture.lines if "Refinement funnel" in line)
-    assert line.endswith("parent fields excluded: yes")

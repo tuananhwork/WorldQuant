@@ -11,6 +11,7 @@ from brain_research.agents.alpha.fields import (
     _curate_grouping_fields,
     _resolve_curated_fields,
 )
+from brain_research.agents.alpha.modeler_lineage import _LineageAnchor
 from brain_research.agents.alpha.modeler_prompt import (
     _compute_differential_lineage_contrast,
 )
@@ -20,7 +21,6 @@ from brain_research.config import load_settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_diagnostics import _extract_failed_checks_and_cues
 from brain_research.domain.expression_limits import MAX_GROUP_OPERATOR_NESTING
-from brain_research.domain.field_roles import GROUP_FIELDS
 from brain_research.domain.models import (
     AlphaCandidate,
     CandidateEvaluation,
@@ -126,7 +126,7 @@ def _settings_policy_requirements() -> PolicyRequirements:
     return PolicyRequirements.resolve(None, load_settings())
 
 
-class _RefinementLoop:
+class _RefinementLoop(_LineageAnchor):
     """Shared LLM-refinement pipeline: candidate context, client, request, validate/repair/compile."""
 
     def __init__(self, owner: "AlphaModeler") -> None:
@@ -231,59 +231,6 @@ class _RefinementLoop:
             return False
 
         return None
-
-    def _lacks_lineage_anchor(self) -> bool | None:
-        """Reject children sharing no core field or intent with the parent."""
-        # Soft Lineage Anchor: Grouping fields (subindustry, industry, sector),
-        # decay operators, and risk-conditioning fields can be freely substituted or added,
-        # but refined candidate must preserve at least one core feature/signal field from parent
-        # or match parent's declared field_intents.
-        self.parent_fields = set(
-            self.compiler.validate(self.cand_expr).referenced_fields
-        )
-        self.group_fields = GROUP_FIELDS
-        self.parent_feature_fields = {
-            f.lower()
-            for f in self.parent_fields
-            if f.lower() not in self.group_fields and not f.lower().startswith("pv13_")
-        }
-        self.child_feature_fields = {
-            f.lower()
-            for f in self.val.referenced_fields
-            if f.lower() not in self.group_fields and not f.lower().startswith("pv13_")
-        }
-        if self.parent_feature_fields and self.child_feature_fields:
-            self.has_feature_overlap = bool(
-                self.parent_feature_fields & self.child_feature_fields
-            )
-            self.has_intent_overlap = bool(
-                self.cand_intents
-                and any(
-                    str(intent).lower() in self.child_feature_fields
-                    for intent in self.cand_intents
-                )
-            )
-            if not self.has_feature_overlap and not self.has_intent_overlap:
-                return False
-        return None
-
-    def _off_lineage_detail(self) -> str:
-        """Parent vs child feature fields, and whether the parent's were kept out of the prompt."""
-        excluded = {
-            str(f).lower()
-            for source in (
-                getattr(self, "excluded_field_names", None),
-                getattr(self, "quarantined_fields", None),
-                getattr(self, "diagnostic_culprits", None),
-            )
-            for f in (source or [])
-        }
-        parent = sorted(self.parent_feature_fields)
-        child = sorted(self.child_feature_fields)
-        return (
-            f"parent [{', '.join(parent[:4])}] child [{', '.join(child[:4])}] "
-            f"parent fields excluded: {'yes' if excluded & set(parent) else 'no'}"
-        )
 
     def _compile_refined(self) -> None:
         """Compile the accepted expression into a refined candidate."""
