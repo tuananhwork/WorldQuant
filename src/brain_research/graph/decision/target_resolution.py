@@ -27,6 +27,7 @@ from brain_research.domain.models import (
     ExperimentDecision,
     ExperimentType,
 )
+from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.run_state import (
     GraphState,
     pipeline_mode_for_run,
@@ -161,6 +162,8 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
         self._resolve_explicit_target()
 
         self._find_peak_candidate()
+
+        self._prefer_strong_target()
 
         if self.target_cand is None:
             self.target_cand = self.current.candidate or (
@@ -496,6 +499,44 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
             ):
                 self.target_cand = self.peak_exp.candidate
                 self.is_peak_rollback = True
+
+    def _prefer_strong_target(self) -> None:
+        """Refine the hypothesis peak when the chosen target is clearly weaker. [POLICY:TARGET_STRENGTH]
+
+        Refining a parent at Sharpe >= 0.8x the policy minimum reached the minimum in ~19% of
+        simulations versus 0-2% for weaker parents (runs 31-40), so a strategist-named target
+        that trails a viable peak by more than 0.1x the minimum yields to the peak.
+        """
+        if self.target_cand is None or self.peak_exp is None:
+            return
+        if self.peak_exp.candidate is None:
+            return
+        if self.peak_exp.candidate.candidate_id == self.target_cand.candidate_id:
+            return
+        min_sharpe = resolve_policy_thresholds(
+            self.current.evaluation_policy
+        ).min_sharpe
+        target_sharpe = self._known_sharpe(self.target_cand.candidate_id)
+        if self.peak_sharpe < 0.8 * min_sharpe or target_sharpe is None:
+            return
+        if abs(target_sharpe) < self.peak_sharpe - 0.1 * min_sharpe:
+            logger.info(
+                "[TargetStrength] refining peak %s (Sharpe %.2f) instead of %s (Sharpe %.2f).",
+                self.peak_exp.candidate.candidate_id,
+                self.peak_sharpe,
+                self.target_cand.candidate_id,
+                target_sharpe,
+            )
+            self.target_cand = self.peak_exp.candidate
+            self.is_peak_rollback = True
+
+    def _known_sharpe(self, candidate_id: str) -> float | None:
+        """Sharpe of a simulated candidate of this run, if known."""
+        for exp in self.current.experiments:
+            if exp.candidate is not None and exp.candidate.candidate_id == candidate_id:
+                value = (exp.metrics or {}).get("sharpe")
+                return float(value) if value is not None else None
+        return None
 
     def _plan_with_injected_planner(self) -> None:
         """Ask the injected planner for the next experiment plan."""
