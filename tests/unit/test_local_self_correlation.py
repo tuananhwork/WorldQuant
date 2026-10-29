@@ -210,3 +210,37 @@ def test_is_pass_report_names_the_self_correlation_source() -> None:
     assert "self_correlation_source=LOCAL" in format_progress_line(
         "run-1", "evaluate", "EVALUATION_COMPLETED", payload
     )
+
+
+class _LaggingBrowser(_Browser):
+    """Daily PnL is not published yet on the first local attempts (live: E563W0QP)."""
+
+    def __init__(self, ready_after: int) -> None:
+        super().__init__(
+            {"result": "PENDING", "value": None}, local=(0.634, "RR7PbAd1")
+        )
+        self.ready_after = ready_after
+
+    def local_self_correlation(self, alpha_id: str) -> tuple[float, str | None] | None:
+        self.local_calls += 1
+        return self.local if self.local_calls > self.ready_after else None
+
+
+def test_local_estimate_waits_briefly_for_the_daily_pnl() -> None:
+    browser = _LaggingBrowser(ready_after=2)
+    waits: list[float] = []
+
+    reading = read_self_correlation(browser, "a", limit=0.7, sleep=waits.append)
+
+    assert (reading.source, reading.value) == ("LOCAL", 0.634)
+    assert browser.local_calls == 3
+    assert waits and all(w > 0 for w in waits)
+
+
+def test_local_estimate_gives_up_after_its_retries() -> None:
+    browser = _LaggingBrowser(ready_after=99)
+
+    reading = read_self_correlation(browser, "a", limit=0.7, sleep=lambda _: None)
+
+    assert reading.source == "UNAVAILABLE"
+    assert browser.local_calls <= 5
