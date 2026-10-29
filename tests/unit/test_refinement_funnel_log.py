@@ -23,7 +23,7 @@ from brain_research.llm_contracts.refinement import (
 PARENT = "group_neutralize(rank(ts_mean(close, 20)), subindustry)"
 VALID = "group_neutralize(rank(ts_mean(close, 10)), subindustry)"
 BROKEN = "rank(field_that_does_not_exist_xyz)"
-UNRELATED = "group_neutralize(rank(ts_mean(volume, 10)), subindustry)"
+UNRELATED = "group_neutralize(rank(ts_mean(sales, 10)), subindustry)"
 
 
 class _ProgressCapture(logging.Handler):
@@ -89,6 +89,6 @@ def test_refinement_logs_one_funnel_line() -> None:
     )
     assert "field_that_does_not_exist_xyz" in lines[0]
     assert lines[0].endswith(
-        "; first off-lineage: parent [close] child [volume] parent fields excluded: no"
+        "; first off-lineage: parent [close] child [sales] parent fields excluded: no"
     )
 

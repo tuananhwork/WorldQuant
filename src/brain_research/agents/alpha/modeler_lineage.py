@@ -24,11 +24,11 @@ class _LineageAnchor:
     has_intent_overlap: bool
 
     def _lacks_lineage_anchor(self) -> bool | None:
-        """Reject children sharing no core field or intent with the parent."""
-        # Soft Lineage Anchor: Grouping fields (subindustry, industry, sector),
-        # decay operators, and risk-conditioning fields can be freely substituted or added,
-        # but refined candidate must preserve at least one core feature/signal field from parent
-        # or match parent's declared field_intents.
+        """Reject children sharing no core field or data category with the parent.
+
+        Grouping fields can be freely substituted; a child must keep at least one of the
+        parent's feature fields, or stay in one of the parent's catalog data categories.
+        """
         self.parent_fields = set(
             self.compiler.validate(self.cand_expr).referenced_fields
         )
@@ -44,8 +44,10 @@ class _LineageAnchor:
             if f.lower() not in self.group_fields and not f.lower().startswith("pv13_")
         }
         # [GUARD:LINEAGE_ANCHOR] Parent fields the prompt withheld (excluded, quarantined or
-        # blamed) cannot be required, and a child anchors on the parent's datasets rather than
-        # on exact field names (run34/run35: 62% of proposals dropped as off-lineage).
+        # blamed) cannot be required, and a child anchors on the parent's data categories
+        # rather than on exact field names: run34/run35 dropped 62% of proposals as
+        # off-lineage, and dataset ids split one family across vendor tables (option8 vs
+        # option9). Swapping a withheld field for another of its category is the intended fix.
         self.required_parent_fields = (
             self.parent_feature_fields - self._withheld_fields()
         )
@@ -55,8 +57,8 @@ class _LineageAnchor:
             self.has_feature_overlap = bool(
                 self.required_parent_fields & self.child_feature_fields
             ) or bool(
-                self._datasets(self.required_parent_fields)
-                & self._datasets(self.child_feature_fields)
+                self._families(self.parent_feature_fields)
+                & self._families(self.child_feature_fields)
             )
             self.has_intent_overlap = bool(
                 self.cand_intents
@@ -81,13 +83,13 @@ class _LineageAnchor:
             for f in (source or [])
         }
 
-    def _datasets(self, fields: set[str]) -> set[str]:
-        """Catalog dataset ids of ``fields`` (fields without one contribute nothing)."""
+    def _families(self, fields: set[str]) -> set[str]:
+        """Catalog data categories of ``fields`` (unknown fields contribute nothing)."""
         field_map = self.compiler.catalog.field_map
         return {
-            str(field_map[f].dataset_id)
+            str(field_map[f].category).lower()
             for f in fields
-            if f in field_map and field_map[f].dataset_id
+            if f in field_map and field_map[f].category
         }
 
     def _off_lineage_detail(self) -> str:
