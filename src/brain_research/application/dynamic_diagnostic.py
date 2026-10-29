@@ -226,6 +226,14 @@ class _SimulationDiagnostics:
         self.sub_sharpe = _extract_metric(
             self.scorecard, "sub_universe_sharpe", "subUniverseSharpe", "sub_sharpe"
         )
+        # The platform check carries the authoritative value and its universe-scaled limit.
+        for chk in self.checks:
+            if not _is_check_failed(chk, "SUB_UNIVERSE_SHARPE"):
+                continue
+            if isinstance(chk.get("value"), (int, float)):
+                self.sub_sharpe = float(chk["value"])
+            if isinstance(chk.get("limit"), (int, float)):
+                self.sub_sh_thresh = float(chk["limit"])
 
         self.is_low_sub_sharpe = self.sub_sharpe_check_failed or (
             self.sub_sharpe is not None and self.sub_sharpe < self.sub_sh_thresh
