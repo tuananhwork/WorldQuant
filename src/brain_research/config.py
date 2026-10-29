@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     # Simulations the whole process may have in flight on the platform at once. Two matches the
     # concurrency a single lane ran with no slot rejections; three exhausted the slot retries.
     wqb_platform_concurrent_simulations: int = Field(default=2, ge=1, le=50)
+    # A simulation that timed out locally keeps running on the platform; keep its gate slot.
+    wqb_timeout_slot_hold_seconds: float = Field(default=300.0, ge=0.0, le=3600.0)
     wqb_simulation_batch_size: int = Field(default=4, ge=1, le=50)
     max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
     simulation_batch_size: int = Field(default=4, ge=1, le=50)
@@ -156,7 +158,7 @@ class Settings(BaseSettings):
     research_loop_enabled: bool = True
     research_max_iterations: int = Field(default=100, ge=1, le=10_000)
     # Research cycles run side by side; each lane has its own run id and hypothesis stream.
-    research_parallel_lanes: int = Field(default=2, ge=1, le=8)
+    research_parallel_lanes: int = Field(default=3, ge=1, le=8)
     # Experiments per graph cycle before the loop re-routes the simulation profile; 0 = no cap.
     research_cycle_max_experiments: int = Field(default=40, ge=0, le=100_000)
     # Experiments one hypothesis may consume before a new one is drawn; 0 = no cap. Refinement

@@ -36,9 +36,37 @@ class SimulationSlotGate:
         self._slots = threading.BoundedSemaphore(self.limit)
 
     @contextmanager
-    def slot(self) -> Iterator[None]:
-        with self._slots:
+    def slot(
+        self,
+        *,
+        hold_on: tuple[type[BaseException], ...] = (),
+        hold_seconds: float = 0.0,
+    ) -> Iterator[None]:
+        """Hold one slot; on a ``hold_on`` failure keep it ``hold_seconds`` longer.
+
+        A local timeout does not stop the platform's simulation, which keeps occupying a
+        platform slot; releasing ours at once made the next POST hit the platform limit.
+        """
+        self._slots.acquire()
+        try:
             yield
+        except hold_on:
+            timer = threading.Timer(hold_seconds, self._slots.release)
+            timer.daemon = True
+            timer.start()
+            raise
+        except BaseException:
+            self._slots.release()
+            raise
+        else:
+            self._slots.release()
+
+    def try_acquire(self) -> bool:
+        """Probe whether a slot is free right now (does not keep it)."""
+        acquired = self._slots.acquire(blocking=False)
+        if acquired:
+            self._slots.release()
+        return acquired
 
 
 _gate_lock = threading.Lock()

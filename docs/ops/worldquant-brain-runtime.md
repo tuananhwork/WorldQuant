@@ -45,8 +45,9 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | :--- | :--- | :--- |
 | `RESEARCH_LOOP_ENABLED` | `true` | Tắt thì `run --loop`/`worker` từ chối chạy |
 | `RESEARCH_MAX_ITERATIONS` | 100 | Trần số chu kỳ mỗi lane |
-| `RESEARCH_PARALLEL_LANES` | 2 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221) |
+| `RESEARCH_PARALLEL_LANES` | 3 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221). Lane thứ 3 lấp thời gian slot đứng không khi các lane khác đang gọi LLM; trần simulate đồng thời vẫn do gate quyết định |
 | `WQB_PLATFORM_CONCURRENT_SIMULATIONS` | 2 | Gate dùng chung toàn tiến trình cho simulation đang chạy trên WQ. Giá trị 3 từng làm cạn retry slot (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) và gây 429 |
+| `WQB_TIMEOUT_SLOT_HOLD_SECONDS` | 300 | Khi simulate timeout ở local, slot gate được giữ thêm bấy nhiêu giây vì simulation có thể vẫn chạy trên platform (tránh `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`/429) |
 | `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |
 | `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt); giả thuyết đang near-pass hoặc vừa lập Sharpe cao nhất được thêm tối đa N/2 thử nghiệm |
 | `NEAR_PASS_SHARPE_RATIO` / `NEAR_PASS_FITNESS_RATIO` | 0.80 / 0.50 | Candidate có Sharpe ≥ tỷ lệ × `min_sharpe` và fitness ≥ tỷ lệ × `min_fitness` của policy được đưa vào optimizer (run31–run45: biến thể optimizer đạt chuẩn 18% mỗi lần simulate, tinh chỉnh LLM cùng cha 5.6%) |

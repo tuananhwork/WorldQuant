@@ -163,3 +163,36 @@ def test_a_later_cycles_view_of_an_experiment_replaces_the_earlier_one(
 
     third_cycle_prior = priors[2]
     assert [e.candidate_disposition for e in third_cycle_prior] == ["HARVESTED"]
+
+
+def test_a_timed_out_simulation_keeps_its_slot_for_the_hold_period() -> None:
+    # run45: a local timeout released the slot while the platform kept running the
+    # simulation, so the next POST hit CONCURRENT_SIMULATION_LIMIT_EXCEEDED (20x) and 429s.
+    gate = SimulationSlotGate(limit=1)
+
+    class _Timeout(Exception):
+        pass
+
+    try:
+        with gate.slot(hold_on=(_Timeout,), hold_seconds=0.3):
+            raise _Timeout()
+    except _Timeout:
+        pass
+
+    assert (
+        gate.try_acquire() is False
+    )  # still held for the platform's running simulation
+    time.sleep(0.5)
+    assert gate.try_acquire() is True
+
+
+def test_other_failures_release_the_slot_immediately() -> None:
+    gate = SimulationSlotGate(limit=1)
+
+    try:
+        with gate.slot(hold_on=(TimeoutError,), hold_seconds=30):
+            raise RuntimeError("platform rejected the request")
+    except RuntimeError:
+        pass
+
+    assert gate.try_acquire() is True

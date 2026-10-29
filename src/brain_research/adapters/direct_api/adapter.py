@@ -29,6 +29,7 @@ from brain_research.adapters.direct_api.catalog import (
 )
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
+    BrowserOperationTimeoutError,
     BrowserContractError,
 )
 from brain_research.domain.alpha_default_catalog import BrainCatalog
@@ -375,7 +376,12 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
         gate = shared_simulation_gate(
             getattr(self.settings, "wqb_platform_concurrent_simulations", 2)
         )
-        with gate.slot():
+        with gate.slot(
+            hold_on=(BrowserOperationTimeoutError,),
+            hold_seconds=float(
+                getattr(self.settings, "wqb_timeout_slot_hold_seconds", 300.0)
+            ),
+        ):
             return _SimulationRun(self).run(request=request)
 
     def _worker_pool_concurrency(
