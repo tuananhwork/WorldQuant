@@ -36,3 +36,14 @@ Audit sau PR #2 cho thấy ADR-76/212 chưa được thực thi hết: `AlphaGen
 - ~100 hàm > 100 dòng ngoài `graph/` (`context_compiler.retrieve_semantic_fields`, `tracing._extract_node_output_summary`, `api.create_app`, `optimizer.optimize`, `domain/alpha._validate_cached`, `service._run_once_impl`, …) cần tách theo pha trong các thay đổi riêng, mỗi lần một hàm kèm test hồi quy.
 - `AlphaPromotionPolicy` vẫn có default riêng (`min_fitness=0.70`) khác Settings; cần quyết định nghiệp vụ.
 - Trường `ResearchMemory.catalog_operators` giữ lại vì schema persisted (`extra="forbid"`).
+
+## Bổ sung 2026-10-29: ngoại lệ đảo dấu (chủ dự án phê duyệt)
+
+Đảo dấu là phép biến đổi cố định duy nhất được phép trên biểu thức. Đây là quyết định của chủ dự án ngày 2026-10-29.
+
+- **Bằng chứng.** Run31–run41 có 584 candidate ban đầu. Chiều tín hiệu gần như tung đồng xu: ở |Sharpe| ≥ 0.5 có 78 dương và 84 âm. Cả 23 candidate có Sharpe ≤ −0.8 đều bị bỏ, không được tinh chỉnh, optimize hay đảo dấu.
+- **Lý do.** Đảo dấu không làm mất thông tin: |Sharpe|, turnover và độ phân tán trọng số giữ nguyên. Nó chỉ sửa chiều mà hypothesis đoán sai, không thay đổi cấu trúc tín hiệu.
+- **Cách làm.** `domain/ast/polarity.invert_polarity` bọc biểu thức thành `subtract(0, expr)`, hoặc gỡ ra nếu biểu thức đã có dạng đó. Phase `_invert_strong_negatives` ([POLICY:POLARITY_INVERSION], `graph/decision/polarity.py`) xếp hàng bản đảo của mọi candidate trong lô vừa simulate có Sharpe ≤ −0.8 × `min_sharpe` của policy.
+- **Giới hạn.** Mỗi candidate chỉ được đảo một lần: lineage ghi `polarity_inversion` và bản đảo không bao giờ bị đảo tiếp. Bản đảo đã từng simulate thì không xếp hàng lại.
+- **Phạm vi không đổi.** Mọi thay đổi cấu trúc khác vẫn thuộc về LLM modeler.
+
