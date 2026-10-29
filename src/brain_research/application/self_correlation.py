@@ -55,6 +55,7 @@ def read_self_correlation(
             isinstance(result, tuple)
             and len(result) == 2
             and isinstance(result[0], (int, float))
+            and not isinstance(result[0], bool)
         ):
             value, correlated_id = result
             return SelfCorrelationReading(

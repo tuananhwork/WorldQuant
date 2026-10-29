@@ -15,6 +15,7 @@ from brain_research.application.tracing_core import (
     LangfuseTracer,
 )
 from brain_research.domain.run_state import GraphState
+from tests.unit.otel_doubles import active_otel_span
 
 
 def test_record_score_multi_tier_fallback() -> None:
@@ -64,16 +65,18 @@ def test_record_score_multi_tier_fallback() -> None:
     try:
         with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
             LangfuseTracer.record_score(
-                name="evaluation_passed",
-                value=True,
-                data_type="BOOLEAN",
+                name="evaluation_verdict",
+                value="PASSED",
+                data_type="CATEGORICAL",
+                comment="cand-tier-3",
             )
             mock_client.create_score.assert_called_once_with(
                 trace_id="contextvar-trace-tier-3",
-                name="evaluation_passed",
-                value=True,
-                data_type="BOOLEAN",
+                name="evaluation_verdict",
+                value="PASSED",
+                data_type="CATEGORICAL",
                 metadata=None,
+                comment="cand-tier-3",
             )
     finally:
         _ACTIVE_TRACE_CONTEXT.reset(token)
@@ -153,49 +156,30 @@ def test_evaluate_node_extracts_scorecard_and_records_scores() -> None:
     assert output["turnover"] == 0.28
     assert output["rejection_reasons"] == []
 
-    # Verify all 5 scores recorded to Langfuse
+    # Verdict and metrics are recorded once each, on the evaluate observation
+    meta = {"candidate_id": "cand-001", "stage": "evaluate"}
     expected_calls = [
         call(
             trace_id="trace-eval-test",
             observation_id="obs-eval-test",
-            name="sharpe_ratio",
-            value=1.75,
-            data_type="NUMERIC",
-            metadata=None,
-        ),
-        call(
-            trace_id="trace-eval-test",
-            observation_id="obs-eval-test",
-            name="fitness",
-            value=1.25,
-            data_type="NUMERIC",
-            metadata=None,
-        ),
-        call(
-            trace_id="trace-eval-test",
-            observation_id="obs-eval-test",
-            name="turnover",
-            value=0.28,
-            data_type="NUMERIC",
-            metadata=None,
-        ),
-        call(
-            trace_id="trace-eval-test",
-            observation_id="obs-eval-test",
-            name="evaluation_verdict",
-            value="PASSED",
-            data_type="CATEGORICAL",
-            metadata=None,
-        ),
-        call(
-            trace_id="trace-eval-test",
-            observation_id="obs-eval-test",
-            name="evaluation_passed",
-            value=True,
-            data_type="BOOLEAN",
-            metadata=None,
-        ),
+            name=name,
+            value=value,
+            data_type=data_type,
+            metadata=meta,
+            comment="cand-001",
+        )
+        for name, value, data_type in (
+            ("evaluation_verdict", "PASSED", "CATEGORICAL"),
+            ("sharpe_ratio", 1.75, "NUMERIC"),
+            ("fitness", 1.25, "NUMERIC"),
+            ("turnover", 0.28, "NUMERIC"),
+        )
     ]
+    score_names = [c.kwargs["name"] for c in mock_client.create_score.call_args_list]
+    assert len(score_names) == len(set(score_names))
+    assert "evaluation_passed" not in score_names
+    assert "level" not in update_call.kwargs
+    assert update_call.kwargs["status_message"].startswith("PASSED cand-001")
     mock_client.create_score.assert_has_calls(expected_calls, any_order=True)
 
 
@@ -236,7 +220,10 @@ def test_evaluate_node_rejected_verdict() -> None:
         "simulation": {"status": "SUCCESS", "metrics": {"sharpe": 0.85}},
     }
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         evaluate_rejected(input_state)
 
     output = mock_obs.update.call_args.kwargs["output"]
@@ -248,21 +235,29 @@ def test_evaluate_node_rejected_verdict() -> None:
     assert output["turnover"] == 0.72
     assert output["rejection_reasons"] == ["LOW_SHARPE", "LOW_FITNESS"]
 
+    meta = {"candidate_id": "cand-002", "stage": "evaluate"}
     mock_client.create_score.assert_any_call(
         trace_id="trace-eval-rej",
         observation_id="obs-eval-rej",
         name="evaluation_verdict",
         value="REJECTED",
         data_type="CATEGORICAL",
-        metadata=None,
+        metadata=meta,
+        comment="cand-002",
     )
     mock_client.create_score.assert_any_call(
         trace_id="trace-eval-rej",
         observation_id="obs-eval-rej",
-        name="evaluation_passed",
-        value=False,
-        data_type="BOOLEAN",
-        metadata=None,
+        name="primary_failure_reason",
+        value="LOW_SHARPE",
+        data_type="CATEGORICAL",
+        metadata=meta,
+        comment="cand-002",
+    )
+    update_kwargs = mock_obs.update.call_args.kwargs
+    assert update_kwargs["level"] == "WARNING"
+    assert update_kwargs["status_message"].startswith(
+        "REJECTED cand-002: LOW_SHARPE, LOW_FITNESS"
     )
 
 

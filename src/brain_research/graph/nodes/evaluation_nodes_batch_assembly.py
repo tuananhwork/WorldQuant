@@ -13,7 +13,11 @@ from brain_research.application.dynamic_diagnostic import (
     build_simulation_diagnostics,
 )
 from brain_research.application.self_correlation import gate_self_correlation
-from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import SCORE_STAGE_EVALUATE
+from brain_research.application.tracing_scores import (
+    record_candidate_scores,
+    verdict_status,
+)
 from brain_research.domain.evaluation_submission import evaluate_simulation
 from brain_research.domain.models import CandidateExperiment, ExperimentType
 from brain_research.domain.models_core import CandidateStatus, RunStatus
@@ -215,6 +219,12 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
         if self.eval_span_obs is not None and hasattr(self.eval_span_obs, "update"):
             try:
                 self.eval_span_obs.update(
+                    **verdict_status(
+                        self.cand_id_str,
+                        bool(self.decision.passed),
+                        self.sim_res.metrics,
+                        self.decision.rejection_reasons,
+                    ),
                     output={
                         "passed": self.decision.passed,
                         "verdict": "PASSED" if self.decision.passed else "REJECTED",
@@ -228,7 +238,7 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
                         "rejection_reasons": self.decision.rejection_reasons,
                         "checks_summary": self.cand_checks_summary,
                         "units_warning": self.cand_units_msg,
-                    }
+                    },
                 )
             except Exception:
                 logger.debug(
@@ -250,145 +260,19 @@ class _EvaluateStageBatchAssembly(_EvaluateStageBase):
         if not self.target_trace_id and self.eval_span_obs is not None:
             self.target_trace_id = getattr(self.eval_span_obs, "trace_id", None)
 
-    def _record_batch_metric_scores(self) -> None:
-        """Record per-metric trace scores for the batch item."""
-        self.sim_m = self.sim_res.metrics or {}
-        self.sharpe_val = self.sim_m.get("sharpe")
-        self.fitness_val = self.sim_m.get("fitness")
-        self.turnover_val = self.sim_m.get("turnover")
-        self.margin_val = self.sim_m.get("margin")
-        self.max_dd_val = (
-            self.sim_m.get("drawdown")
-            if self.sim_m.get("drawdown") is not None
-            else self.sim_m.get("draw_down")
-        )
-        self.verdict_str = "PASSED" if self.decision.passed else "REJECTED"
-
-        LangfuseTracer.record_score(
-            name="evaluation_passed",
-            value=bool(self.decision.passed),
-            data_type="BOOLEAN",
-            metadata={"candidate_id": self.cand_id_str},
+    def _record_batch_scores(self) -> None:
+        """Publish the batch item's verdict and metrics as Langfuse scores."""
+        record_candidate_scores(
+            stage=SCORE_STAGE_EVALUATE,
+            candidate_id=self.cand_id_str,
+            passed=bool(self.decision.passed),
+            metrics=self.sim_res.metrics,
+            rejection_reasons=self.decision.rejection_reasons,
+            composite_score=self.cand_comp_score,
+            self_correlation=self.cand_self_corr_val,
             trace_id=self.target_trace_id,
             observation_id=self.obs_id,
         )
-        LangfuseTracer.record_score(
-            name="evaluation_verdict",
-            value=self.verdict_str,
-            data_type="CATEGORICAL",
-            metadata={"candidate_id": self.cand_id_str},
-            trace_id=self.target_trace_id,
-            observation_id=self.obs_id,
-        )
-        if self.sharpe_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="sharpe_ratio",
-                    value=float(self.sharpe_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-        if self.fitness_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="fitness",
-                    value=float(self.fitness_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-        if self.turnover_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="turnover",
-                    value=float(self.turnover_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-        if self.margin_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="margin",
-                    value=float(self.margin_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-        if self.max_dd_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="max_drawdown",
-                    value=float(self.max_dd_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-
-    def _record_batch_summary_scores(self) -> None:
-        """Record composite and rejection trace scores for the batch item."""
-        self.returns_val = self.sim_m.get("returns")
-        if self.returns_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="returns",
-                    value=float(self.returns_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-
-        LangfuseTracer.record_score(
-            name="composite_score",
-            value=self.cand_comp_score,
-            data_type="NUMERIC",
-            metadata={"candidate_id": self.cand_id_str},
-            trace_id=self.target_trace_id,
-            observation_id=self.obs_id,
-        )
-
-        if self.cand_self_corr_val is not None:
-            try:
-                LangfuseTracer.record_score(
-                    name="self_correlation",
-                    value=float(self.cand_self_corr_val),
-                    data_type="NUMERIC",
-                    metadata={"candidate_id": self.cand_id_str},
-                    trace_id=self.target_trace_id,
-                    observation_id=self.obs_id,
-                )
-            except ValueError, TypeError:
-                pass
-
-        if not self.decision.passed and self.decision.rejection_reasons:
-            self.primary_fail = str(self.decision.rejection_reasons[0])
-            LangfuseTracer.record_score(
-                name="primary_failure_reason",
-                value=self.primary_fail,
-                data_type="CATEGORICAL",
-                metadata={"candidate_id": self.cand_id_str},
-                trace_id=self.target_trace_id,
-                observation_id=self.obs_id,
-            )
 
     def _build_failed_single(self) -> None:
         """Build the failed-simulation decision and experiment."""

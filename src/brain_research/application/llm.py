@@ -22,6 +22,8 @@ from brain_research.llm_contracts.base import StepResult
 
 logger = logging.getLogger(__name__)
 
+_MAX_TRACED_FAILURES = 5
+
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -104,6 +106,7 @@ class _JsonCompletion(Generic[ModelT]):
         self.response_status: int | None = None
         self.response_id: str | None = None
         self.attempt = 0
+        self.attempt_failures: list[str] = []
         self.generation_obs: Any = None
         self.response: httpx.Response
         self.run_log: Any = None
@@ -154,10 +157,12 @@ class _JsonCompletion(Generic[ModelT]):
             metadata=self.generation_metadata,
         ) as self.generation_obs:
             for self.attempt in range(self.attempts):
-                self.generation_metadata["retry_attempt"] = self.attempt
                 result = self._attempt()
                 if result is not None:
                     return result
+                self.attempt_failures.append(
+                    f"attempt {self.attempt + 1}: {self.last_failure}"[:240]
+                )
             raise LLMContractError(
                 f"LLM provider request did not complete after {self.attempts} attempts ({self.last_failure})"
             )
@@ -395,9 +400,14 @@ class _JsonCompletion(Generic[ModelT]):
                 for key in ("cost", "total_cost", "cost_usd")
                 if key in usage
             }
+            # The model that actually answered (gateway fallback-aware), so the
+            # generation shows and prices the right model.
+            served_model = (
+                self.payload.get("model") if isinstance(self.payload, dict) else None
+            ) or self.client.current_model_name
             if not cost_details and (prompt_tok > 0 or completion_tok > 0):
                 cost_details = compute_model_cost(
-                    self.client.model_name or self.client.settings.llm_model_name,
+                    str(served_model or self.client.settings.llm_model_name),
                     prompt_tokens=prompt_tok,
                     completion_tokens=completion_tok,
                 )
@@ -410,14 +420,18 @@ class _JsonCompletion(Generic[ModelT]):
                     "response_id": self.response_id,
                     "fallback_json_mode": self.fallback_used,
                     "usage_present": bool(usage),
-                    "totalCost": cost_details.get("total", 0.0)
-                    if cost_details
-                    else 0.0,
-                    "usageDetails": usage_details,
-                    "retries_exhausted": False,
                     "total_attempts": self.attempt + 1,
+                    "attempt_failures": self.attempt_failures[-_MAX_TRACED_FAILURES:],
                 },
             }
+            if served_model:
+                update_kwargs["model"] = served_model
+            if self.attempt_failures:
+                update_kwargs["level"] = "WARNING"
+                update_kwargs["status_message"] = (
+                    f"succeeded after {len(self.attempt_failures)} retries; last: "
+                    f"{self.attempt_failures[-1]}"
+                )[:240]
             if cost_details:
                 update_kwargs["cost_details"] = cost_details
             self.generation_obs.update(**update_kwargs)
@@ -566,7 +580,12 @@ class OpenAICompatibleClient:
             **(metadata or {}),
             "temperature": temperature,
             "max_tokens": max_tokens,
-            "tools": tools or [],
+            # Tool names only: the full JSON schemas are already in the request.
+            "tools": [
+                str((t.get("function") or {}).get("name", "?"))
+                for t in tools or []
+                if isinstance(t, dict)
+            ],
             "resolved_model": self.current_model_name,
         }
         with LangfuseTracer.trace_generation(
@@ -580,13 +599,23 @@ class OpenAICompatibleClient:
             payload = response.json()
             self._record_usage(payload)
             if observation is not None:
+                prompt_tok = int(self._last_usage.get("prompt_tokens", 0))
+                completion_tok = int(self._last_usage.get("completion_tokens", 0))
+                served_model = str(payload.get("model") or self.current_model_name)
                 observation.update(
                     output=payload.get("choices", []),
+                    model=served_model,
                     usage_details={
-                        "input": int(self._last_usage.get("prompt_tokens", 0)),
-                        "output": int(self._last_usage.get("completion_tokens", 0)),
-                        "total": int(self._last_usage.get("total_tokens", 0)),
+                        "input": prompt_tok,
+                        "output": completion_tok,
+                        "total": int(self._last_usage.get("total_tokens", 0))
+                        or prompt_tok + completion_tok,
                     },
+                    cost_details=compute_model_cost(
+                        served_model,
+                        prompt_tokens=prompt_tok,
+                        completion_tokens=completion_tok,
+                    ),
                     metadata={
                         **generation_metadata,
                         "response_id": payload.get("id"),

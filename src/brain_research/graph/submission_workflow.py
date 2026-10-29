@@ -14,6 +14,7 @@ from brain_research.application.contracts import (
     SubmissionStore,
 )
 from brain_research.application.tracing import traced_graph_node
+from brain_research.application.tracing_names import NODE_OBSERVATION_TYPES
 from brain_research.domain.models_core import (
     ExternalOperationStatus,
 )
@@ -77,7 +78,12 @@ def build_submission_workflow(
     builder: StateGraph[GraphState] = StateGraph(GraphState)
     builder.add_node(
         "load_policy",
-        cast(Any, traced_graph_node("load_policy", "span")(_load_policy)),
+        cast(
+            Any,
+            traced_graph_node("load_policy", NODE_OBSERVATION_TYPES["load_policy"])(
+                _load_policy
+            ),
+        ),
     )
     # LangGraph's current stubs cannot infer the state type through a node
     # factory, although the runtime contract is the same as the direct nodes.
@@ -85,24 +91,36 @@ def build_submission_workflow(
         "browser_simulate",
         cast(
             Any,
-            traced_graph_node("browser_simulate", "agent")(_browser_simulate(browser)),
+            traced_graph_node(
+                "browser_simulate", NODE_OBSERVATION_TYPES["browser_simulate"]
+            )(_browser_simulate(browser)),
         ),
     )
     builder.add_node(
         "reconcile",
-        cast(Any, traced_graph_node("reconcile", "span")(_reconcile)),
+        cast(
+            Any,
+            traced_graph_node("reconcile", NODE_OBSERVATION_TYPES["reconcile"])(
+                _reconcile
+            ),
+        ),
     )
     builder.add_node(
         "submit_preflight",
-        cast(Any, traced_graph_node("submit_preflight", "span")(_submit_preflight)),
+        cast(
+            Any,
+            traced_graph_node(
+                "submit_preflight", NODE_OBSERVATION_TYPES["submit_preflight"]
+            )(_submit_preflight),
+        ),
     )
     builder.add_node(
         "browser_submit",
         cast(
             Any,
-            traced_graph_node("browser_submit", "agent")(
-                _browser_submit(browser, store)
-            ),
+            traced_graph_node(
+                "browser_submit", NODE_OBSERVATION_TYPES["browser_submit"]
+            )(_browser_submit(browser, store)),
         ),
     )
     builder.add_edge(START, "load_policy")

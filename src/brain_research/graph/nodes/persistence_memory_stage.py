@@ -6,6 +6,7 @@ import logging
 from typing import Any, cast
 
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_DB_CHECKPOINT_SAVE
 from brain_research.config import load_settings
 from brain_research.domain.memory import ResearchMemory
 from brain_research.domain.models import CandidateExperiment, ExperimentDecision
@@ -598,14 +599,10 @@ class _PersistMemoryStage:
             self.persisted_state = self.current.to_state()
             self.persisted_state.update(self.output)
             with LangfuseTracer.trace_span(
-                "db:checkpoint_save",
-                input_data={
-                    "run_id": self.current.run_id,
-                    "iteration_id": self.current.iteration_id,
-                    "status": self.status.value,
-                    "experiment_count": len(self.current.experiments),
-                    "finding_count": len(self.current.findings),
-                },
+                OBS_DB_CHECKPOINT_SAVE,
+                # Counts live on the persist_memory node span; this span only
+                # times the write.
+                input_data={"status": self.status.value},
                 metadata={
                     "run_id": self.current.run_id,
                     "iteration_id": self.current.iteration_id,
@@ -616,13 +613,7 @@ class _PersistMemoryStage:
                     self.checkpoint_obs, "update"
                 ):
                     try:
-                        self.checkpoint_obs.update(
-                            output={
-                                "persisted": True,
-                                "status": self.status.value,
-                                "experiment_count": len(self.current.experiments),
-                            }
-                        )
+                        self.checkpoint_obs.update(output={"persisted": True})
                     except Exception:
                         logger.debug("Suppressed exception in node()", exc_info=True)
                         pass

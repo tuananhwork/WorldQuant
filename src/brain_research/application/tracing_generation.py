@@ -5,12 +5,41 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from brain_research.application.tracing_names import OBS_CYCLE_PREFIX
 from brain_research.application.tracing_summary_helpers import _safe_dict
 
 if TYPE_CHECKING:
     pass
 
 logger = logging.getLogger(__name__)
+
+
+_AS_ROOT_ATTRIBUTE = "langfuse.internal.as_root"
+
+
+def keep_under_parent(observation: Any, trace_context: Any | None) -> None:
+    """Stop a child span from being treated as the root of its trace.
+
+    The Langfuse SDK marks every span started with an explicit ``trace_context``
+    as a trace root, so the server copies its input, output and metadata onto
+    the trace and the last node to finish overwrites the iteration summary.
+    Spans that have a real parent are children; only the iteration (or run
+    summary) observation describes the trace.
+    """
+    if observation is None or trace_context is None:
+        return
+    parent = (
+        trace_context.get("parent_span_id")
+        if isinstance(trace_context, dict)
+        else getattr(trace_context, "parent_span_id", None)
+    )
+    otel_span = getattr(observation, "_otel_span", None)
+    if not parent or otel_span is None:
+        return
+    try:
+        otel_span.set_attribute(_AS_ROOT_ATTRIBUTE, False)
+    except Exception:
+        logger.debug("Suppressed exception in keep_under_parent()", exc_info=True)
 
 
 def _observation_trace_context(observation: Any) -> Any | None:
@@ -119,7 +148,7 @@ class GenerationSpanManager:
             if "-" in gen_id and gen_id.split("-")[-1].isdigit()
             else str(self.generations_started)
         )
-        gen_name = f"generation-{num_part}"
+        gen_name = f"{OBS_CYCLE_PREFIX}{num_part}"
 
         parent_ctx = trace_context_for_state(self.parent_obs)
         try:
@@ -159,6 +188,7 @@ class GenerationSpanManager:
                 )
                 self.active_obs = self.active_obs_cm.__enter__()
 
+            keep_under_parent(self.active_obs, parent_ctx)
             if self.active_obs is not None and hasattr(self.active_obs, "update"):
                 self.active_obs.update(
                     output={"generation_id": gen_id, "status": "RUNNING"}
@@ -221,7 +251,12 @@ class GenerationSpanManager:
                             else len(getattr(target_state, "experiments", []) or [])
                         )
                         out_summary["experiment_count"] = exp_count
-                    self.active_obs.update(output=out_summary)
+                    message = f"{out_summary['status']} {self.active_gen_id}"
+                    if "decision" in out_summary:
+                        message += f" -> {out_summary['decision']}"
+                    if self.best_sharpe is not None:
+                        message += f" | best sharpe {self.best_sharpe:.2f}"
+                    self.active_obs.update(output=out_summary, status_message=message)
                 except Exception:
                     logger.debug(
                         "Suppressed exception in close_active()", exc_info=True

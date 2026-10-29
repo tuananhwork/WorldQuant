@@ -20,6 +20,15 @@ from brain_research.application.service_run_once import (
 )
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.application.tracing_generation import trace_context_for_state
+from brain_research.application.tracing_kpis import (
+    experiment_kpis,
+    kpi_headline,
+    new_experiments,
+)
+from brain_research.application.tracing_names import (
+    SCORE_CYCLE_BEST_SHARPE,
+    SCORE_CYCLE_IS_PASSES,
+)
 from brain_research.domain.ledger import LedgerEntry, LedgerEventType, ledger_entry_id
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import (
@@ -36,6 +45,27 @@ if TYPE_CHECKING:
     from brain_research.application.service import AutonomousRunService
 
 logger = logging.getLogger(__name__)
+
+
+def _record_cycle_scores(iter_obs: Any, kpis: dict[str, Any]) -> None:
+    """Trace-level outcome scores, filterable in the Langfuse traces table."""
+    trace_id = getattr(iter_obs, "trace_id", None)
+    if not trace_id:
+        return
+    LangfuseTracer.record_score(
+        name=SCORE_CYCLE_IS_PASSES,
+        value=float(kpis.get("is_passes") or 0),
+        data_type="NUMERIC",
+        trace_id=str(trace_id),
+    )
+    best = kpis.get("best_sharpe")
+    if best is not None:
+        LangfuseTracer.record_score(
+            name=SCORE_CYCLE_BEST_SHARPE,
+            value=float(best),
+            data_type="NUMERIC",
+            trace_id=str(trace_id),
+        )
 
 
 class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
@@ -107,8 +137,18 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
                 )
                 if run_obs is not None and hasattr(run_obs, "update"):
                     try:
+                        kpis = experiment_kpis(
+                            new_experiments(result.experiments, prior_experiments)
+                        )
+                        headline = kpi_headline(result.status.value, kpis)
                         run_obs.update(
+                            status_message=headline,
                             output={
+                                "summary": headline,
+                                "kpis": {
+                                    **kpis,
+                                    "simulations": result.simulation_count,
+                                },
                                 "run_id": run_identifier,
                                 "iteration_id": iteration_id,
                                 "status": result.status.value,
@@ -118,7 +158,7 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
                                     if result.terminal_summary is not None
                                     else None
                                 ),
-                            }
+                            },
                         )
                     except Exception:
                         logger.debug(
@@ -186,8 +226,18 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
             result = implementation(**implementation_kwargs)
             if iter_obs is not None and hasattr(iter_obs, "update"):
                 try:
+                    kpis = experiment_kpis(
+                        new_experiments(result.experiments, prior_experiments)
+                    )
+                    headline = kpi_headline(result.status.value, kpis)
                     iter_obs.update(
+                        status_message=headline,
                         output={
+                            "summary": headline,
+                            "kpis": {
+                                **kpis,
+                                "simulations": result.simulation_count,
+                            },
                             "run_id": run_id,
                             "iteration_id": iteration_id,
                             "cycle_type": "HARVEST_CYCLE",
@@ -208,8 +258,9 @@ class _AutonomousRunServiceRunOnceFlow(_AutonomousRunServiceBase):
                                 if result.terminal_summary is not None
                                 else None
                             ),
-                        }
+                        },
                     )
+                    _record_cycle_scores(iter_obs, kpis)
                 except Exception:
                     logger.debug("Suppressed exception in _run_once()", exc_info=True)
                     pass

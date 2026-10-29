@@ -13,6 +13,7 @@ from brain_research.application.planner import (
     select_optimal_universe,
 )
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_kpis import experiment_kpis, kpi_headline
 from brain_research.application.universe_outcomes import profile_outcomes
 from brain_research.domain.models import CandidateExperiment
 from brain_research.domain.models_core import INFRASTRUCTURE_FAILURE_REASON, RunStatus
@@ -375,16 +376,25 @@ class _RunLoopExecution:
                     break
             if self.run_obs is not None and hasattr(self.run_obs, "update"):
                 try:
+                    final_status = (
+                        self.results[-1].status.value if self.results else "EMPTY"
+                    )
+                    kpis = experiment_kpis(self.accumulated_experiments)
+                    headline = kpi_headline(final_status, kpis)
                     self.run_obs.update(
+                        status_message=headline,
                         output={
+                            "summary": headline,
+                            "kpis": {
+                                **kpis,
+                                "simulations": sum(
+                                    r.simulation_count for r in self.results
+                                ),
+                            },
                             "total_iterations": len(self.results),
-                            "final_status": (
-                                self.results[-1].status.value
-                                if self.results
-                                else "EMPTY"
-                            ),
+                            "final_status": final_status,
                             "statuses": [r.status.value for r in self.results],
-                        }
+                        },
                     )
                 except Exception:
                     logger.debug("Suppressed exception in run_loop()", exc_info=True)

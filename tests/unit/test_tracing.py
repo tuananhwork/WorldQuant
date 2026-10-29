@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from typing import get_type_hints
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from brain_research.application.tracing import traced_graph_node, traced_graph_route
+from brain_research.application.tracing import traced_graph_node
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.config import Settings
 from brain_research.domain.run_state import GraphState, initial_state
+from tests.unit.otel_doubles import active_otel_span
 
 
 def test_tracer_disabled_by_default() -> None:
@@ -53,7 +53,10 @@ def test_traced_graph_node_records_error_on_exception() -> None:
     def failing_node(state: GraphState) -> GraphState:
         raise ValueError("simulated node failure")
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         with pytest.raises(ValueError, match="simulated node failure"):
             failing_node({"status": "RUNNING", "iteration_id": "iter-1"})
 
@@ -105,48 +108,13 @@ def test_trace_node_executes_when_trace_is_active() -> None:
     obs_enter = mock_client.start_as_current_observation.return_value.__enter__
     obs_enter.return_value = mock_obs
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         with LangfuseTracer.trace_node("active_node", as_type="span") as obs:
             assert obs is mock_obs
         mock_client.start_as_current_observation.assert_called_once()
-
-
-def test_traced_graph_route_records_decision_under_explicit_context() -> None:
-    mock_client = MagicMock()
-    mock_client.get_current_trace_id.return_value = None
-    mock_obs = MagicMock()
-    mock_client.start_as_current_observation.return_value.__enter__.return_value = (
-        mock_obs
-    )
-    trace_context = {"trace_id": "trace-route", "parent_span_id": "span-iteration"}
-
-    route = traced_graph_route("after_evaluation", lambda state: "analyze")
-    state: GraphState = {
-        "status": "RUNNING",
-        "current_node": "evaluate",
-        "trace_context": trace_context,
-        "audit_events": [{"event_type": "evaluation_completed", "payload": {}}],
-    }
-
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
-        assert route(state) == "analyze"
-
-    call = mock_client.start_as_current_observation.call_args
-    assert call.kwargs["name"] == "route:after_evaluation"
-    assert call.kwargs["trace_context"] == trace_context
-    mock_obs.update.assert_called_once_with(
-        output={
-            "route": "analyze",
-            "status": "RUNNING",
-            "last_event_type": "evaluation_completed",
-        }
-    )
-
-
-def test_traced_graph_route_exposes_resolvable_runtime_state_annotation() -> None:
-    route = traced_graph_route("after_policy", lambda state: "load_catalog")
-
-    assert get_type_hints(route)["state"] is GraphState
 
 
 def test_traced_graph_node_summarizes_merged_delta_state() -> None:
@@ -167,7 +135,10 @@ def test_traced_graph_node_summarizes_merged_delta_state() -> None:
             }
         }
 
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
+    with (
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+        active_otel_span(),
+    ):
         browser_simulate(initial_state())
 
     output_calls = [
@@ -200,25 +171,36 @@ def test_tracer_records_scores_when_available() -> None:
         )
 
 
-def test_trace_run_and_iteration_hierarchy_mocked() -> None:
+def test_trace_run_makes_each_iteration_its_own_trace_in_the_base_run_session() -> None:
     LangfuseTracer.reset()
     mock_client = MagicMock()
-    # Initially no trace is active
-    mock_client.get_current_trace_id.side_effect = [None, "trace-run-1", "trace-run-1"]
-
-    run_obs = MagicMock()
+    mock_client.get_current_trace_id.return_value = None
     iter_obs = MagicMock()
+    iter_obs.trace_id = "trace-iter-1"
+    mock_client.start_as_current_observation.return_value.__enter__.return_value = (
+        iter_obs
+    )
 
-    mock_client.start_as_current_observation.side_effect = [
-        MagicMock(__enter__=MagicMock(return_value=run_obs), __exit__=MagicMock()),
-        MagicMock(__enter__=MagicMock(return_value=iter_obs), __exit__=MagicMock()),
-    ]
-
-    with patch.object(LangfuseTracer, "get_client", return_value=mock_client):
-        with LangfuseTracer.trace_run("run-100", metadata={"key": "val"}) as r_obs:
-            assert r_obs is run_obs
-            with LangfuseTracer.trace_iteration("run-100", "iter-1") as i_obs:
+    with (
+        patch("langfuse.propagate_attributes") as mock_prop,
+        patch.object(LangfuseTracer, "get_client", return_value=mock_client),
+    ):
+        with LangfuseTracer.trace_run("run-100-lane2", metadata={"key": "val"}):
+            # The run scope opens no long-lived observation of its own.
+            mock_client.start_as_current_observation.assert_not_called()
+            with LangfuseTracer.trace_iteration("run-100-lane2", "iter-1") as i_obs:
                 assert i_obs is iter_obs
+
+    iteration_prop = mock_prop.call_args_list[0].kwargs
+    assert iteration_prop["trace_name"] == "worldquant.iteration"
+    assert iteration_prop["session_id"] == "run-100"
+    assert "lane:2" in iteration_prop["tags"]
+    assert iteration_prop["metadata"]["iteration_id"] == "iter-1"
+    assert all(isinstance(v, str) for v in iteration_prop["metadata"].values())
+
+    first_obs = mock_client.start_as_current_observation.call_args_list[0].kwargs
+    assert first_obs["name"] == "iteration"
+    assert first_obs["trace_context"] is None
 
 
 def test_extract_node_output_summary_has_no_null_status() -> None:
@@ -238,35 +220,30 @@ def test_extract_node_output_summary_has_no_null_status() -> None:
     assert summary.get("is_duplicate") is True
 
 
-def test_trace_run_injects_metadata_and_updates_root_output() -> None:
+def test_trace_run_publishes_run_summary_trace_on_exit() -> None:
     LangfuseTracer.reset()
     mock_client = MagicMock()
-    run_obs = MagicMock()
+    summary_obs = MagicMock()
     mock_client.start_as_current_observation.return_value.__enter__.return_value = (
-        run_obs
+        summary_obs
     )
 
     with (
         patch("langfuse.propagate_attributes") as mock_prop,
         patch.object(LangfuseTracer, "get_client", return_value=mock_client),
     ):
-        mock_prop.return_value.__enter__ = MagicMock()
-        mock_prop.return_value.__exit__ = MagicMock()
+        with LangfuseTracer.trace_run("run-audit-meta") as scope:
+            assert scope is not None
+            scope.update(output={"summary": "COMPLETED | 3 exp"})
 
-        with LangfuseTracer.trace_run("run-audit-meta") as obs:
-            assert obs is run_obs
-
-        # Verify propagate_attributes received user_id, release, version
-        _, kwargs = mock_prop.call_args
-        assert "user_id" in kwargs
+        kwargs = mock_prop.call_args.kwargs
+        assert kwargs["trace_name"] == "worldquant.run_summary"
+        assert kwargs["session_id"] == "run-audit-meta"
         assert kwargs["user_id"] is not None
-        assert "release" in kwargs.get("metadata", {})
         assert kwargs["metadata"]["release"] is not None
-        assert "version" in kwargs
         assert kwargs["version"] is not None
 
-        # Verify root observation output was updated before exit
-        run_obs.update.assert_called()
-        update_call = run_obs.update.call_args
-        assert "output" in update_call.kwargs
-        assert update_call.kwargs["output"] is not None
+        obs_kwargs = mock_client.start_as_current_observation.call_args.kwargs
+        assert obs_kwargs["name"] == "run.summary"
+        output = summary_obs.update.call_args.kwargs["output"]
+        assert output == {"run_id": "run-audit-meta", "summary": "COMPLETED | 3 exp"}

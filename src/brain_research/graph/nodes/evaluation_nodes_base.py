@@ -89,11 +89,8 @@ class _EvaluateStageBase:
     failure_code: str
     fc: FailureContext
     fc_val: str
-    fitness_val: float | None
     hyp_id: str
-    margin_val: float | None
     matching_exps: list[CandidateExperiment]
-    max_dd_val: float | None
     metric_quality_issue: str | None
     new_experiment: CandidateExperiment
     new_q: list[str]
@@ -105,16 +102,12 @@ class _EvaluateStageBase:
         tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]
     ]
     pol_ver: str
-    primary_fail: str
     q_culprits: list[str]
     r: str
     ranked_pool: list[
         tuple[AlphaCandidate, SimulationResult, EvaluationDecision, CandidateExperiment]
     ]
     raw_cand: AlphaCandidate | None
-    returns_val: float | None
-    sharpe_val: float | None
-    sim_m: dict[str, float]
     sim_metrics: dict[str, float]
     sim_res: SimulationResult
     simulation: SimulationResult
@@ -123,8 +116,6 @@ class _EvaluateStageBase:
     single_self_corr_val: float | None
     state: GraphState
     target_trace_id: str | None
-    turnover_val: float | None
-    verdict_str: str
 
     def __init__(self, evaluation_agent: Any = None, browser: Any = None) -> None:
         self.evaluation_agent = evaluation_agent

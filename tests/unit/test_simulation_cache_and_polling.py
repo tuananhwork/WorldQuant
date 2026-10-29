@@ -381,7 +381,7 @@ def test_browser_agent_cache_integration(tmp_path: Path):
 
 
 def test_simulate_batch_spawns_subspan_for_cache_hits(tmp_path):
-    """Verify simulate_batch creates simulate_alpha subspan for cache-hit candidates."""
+    """Verify simulate_batch creates a wq.simulate subspan for cache-hit candidates."""
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if request.method == "POST" and "/simulations" in str(request.url):
@@ -447,11 +447,12 @@ def test_simulate_batch_spawns_subspan_for_cache_hits(tmp_path):
             "cache://ast_fingerprint/" in ref for ref in results[0].evidence_refs
         )
 
-        # Check that simulate_alpha span was created for the cache-hit candidate
+        # Check that a wq.simulate span was created for the cache-hit candidate
         cache_spans = [
             call
             for call in mock_trace_span.call_args_list
-            if call.kwargs.get("name") == "simulate_alpha:cand-trace-2"
+            if call.kwargs.get("name") == "wq.simulate"
+            and call.kwargs.get("metadata", {}).get("candidate_id") == "cand-trace-2"
         ]
         assert len(cache_spans) == 1
         assert cache_spans[0].kwargs.get("metadata", {}).get("cached") is True

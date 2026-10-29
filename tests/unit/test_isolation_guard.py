@@ -102,8 +102,9 @@ def test_langfuse_trace_run_metadata_includes_environment() -> None:
         mock_prop.return_value.__enter__ = MagicMock()
         mock_prop.return_value.__exit__ = MagicMock()
 
-        with LangfuseTracer.trace_run("run-env-test", settings=settings) as obs:
-            assert obs is run_obs
+        with LangfuseTracer.trace_run("run-env-test", settings=settings) as scope:
+            assert scope is not None
+            assert scope.environment == "production-sim"
 
         _, kwargs = mock_prop.call_args
         assert kwargs.get("environment") == "production-sim"

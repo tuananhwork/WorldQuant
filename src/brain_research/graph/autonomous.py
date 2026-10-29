@@ -39,6 +39,7 @@ from brain_research.application.robustness import RobustnessService
 from brain_research.application.tracing import (
     traced_graph_node,
 )
+from brain_research.application.tracing_names import NODE_OBSERVATION_TYPES
 from brain_research.domain.alpha import (
     resolve_active_catalog,
 )
@@ -149,67 +150,60 @@ def build_autonomous_workflow(
     from brain_research.graph.nodes.cartography_nodes import _data_cartographer_agent
 
     builder: StateGraph[GraphState] = StateGraph(GraphState)
-    node_specs: list[tuple[str, str, Callable[[GraphState], GraphState]]] = [
-        ("load_policy", "span", _load_policy),
-        ("load_catalog", "span", _load_catalog(selected_catalog)),
+    node_specs: list[tuple[str, Callable[[GraphState], GraphState]]] = [
+        ("load_policy", _load_policy),
+        ("load_catalog", _load_catalog(selected_catalog)),
         (
             "research_agent",
-            "agent",
             _research_agent(research_provider, seed_packet, research_agent),
         ),
-        ("research_manager", "agent", _research_manager(research_manager)),
+        ("research_manager", _research_manager(research_manager)),
         (
             "hypothesis_agent",
-            "agent",
             lambda s: _hypothesis_agent(s, llm_client=llm_client),
         ),
         (
             "data_cartographer_agent",
-            "agent",
             lambda s: _data_cartographer_agent(llm_client=llm_client)(s),
         ),
-        ("planner_agent", "agent", _planner_agent(active_exp_planner)),
-        ("expression_agent", "agent", _expression_agent(generator, alpha_agent)),
-        ("static_validate", "span", _static_validate),
-        ("dedupe", "span", _dedupe(duplicate_check, persist=persist)),
-        ("screening_simulate", "agent", _screening_simulate(browser)),
-        ("screening_evaluate", "agent", _screening_evaluate(screening_policy)),
-        ("browser_simulate", "agent", _browser_simulate(browser)),
+        ("planner_agent", _planner_agent(active_exp_planner)),
+        ("expression_agent", _expression_agent(generator, alpha_agent)),
+        ("static_validate", _static_validate),
+        ("dedupe", _dedupe(duplicate_check, persist=persist)),
+        ("screening_simulate", _screening_simulate(browser)),
+        ("screening_evaluate", _screening_evaluate(screening_policy)),
+        ("browser_simulate", _browser_simulate(browser)),
         (
             "evaluate",
-            "agent",
             lambda state: _evaluate(state, evaluation_agent, browser=browser),
         ),
-        ("analyze", "agent", _analyze_node(generator)),
+        ("analyze", _analyze_node(generator)),
         (
             "research_decision",
-            "agent",
             lambda state: _research_decision(
                 state, alpha_agent=alpha_agent, planner=active_exp_planner
             ),
         ),
         (
             "optimize_agent",
-            "agent",
             _optimize_node(browser, optimizer_engine, selected_catalog, alpha_agent),
         ),
         (
             "robustness_agent",
-            "agent",
             _robustness_agent(browser, robustness_service, selected_catalog),
         ),
         (
             "promotion_agent",
-            "agent",
             _promotion_agent(portfolio_intelligence, promotion_service, store),
         ),
-        ("submit_preflight", "span", _make_submit_preflight_node(store, browser)),
-        ("browser_submit", "agent", _browser_submit(browser, store)),
-        ("reconcile", "span", _reconcile),
-        ("persist_memory", "span", _persist_memory(persist)),
+        ("submit_preflight", _make_submit_preflight_node(store, browser)),
+        ("browser_submit", _browser_submit(browser, store)),
+        ("reconcile", _reconcile),
+        ("persist_memory", _persist_memory(persist)),
     ]
-    assert tuple(n for n, _, _ in node_specs) == AUTONOMOUS_NODE_NAMES
-    for name, kind, node in node_specs:
+    assert tuple(n for n, _ in node_specs) == AUTONOMOUS_NODE_NAMES
+    for name, node in node_specs:
+        kind = NODE_OBSERVATION_TYPES.get(name, "span")
         builder.add_node(name, cast(Any, traced_graph_node(name, kind)(node)))
 
     _wire_edges(builder, enable_screening=enable_screening)

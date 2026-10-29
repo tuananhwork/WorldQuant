@@ -14,6 +14,7 @@ Answer questions about research runs with the two inspection tools below. Their 
 | :--- | :--- | :--- |
 | run id / base id / prefix, candidate id, hypothesis id, run log | `scripts/observe_run.py` (DB + log) | yes |
 | Langfuse Trace ID (32 hex) or Observation ID (16 hex) | `scripts/observe_trace.py` (Langfuse API) | no |
+| run id, to list its Langfuse cycle traces | `scripts/observe_trace.py <run_id> --session` | no |
 
 Default to `observe_run.py`. Use `observe_trace.py` only for a trace or observation ID, or for LLM prompt/completion text (which only Langfuse stores). If `observe_trace.py` reports missing credentials or a network error, Langfuse is unavailable: switch to `observe_run.py` and say so.
 
@@ -22,7 +23,8 @@ Default to `observe_run.py`. Use `observe_trace.py` only for a trace or observat
 1. **Health of a live run** — `uv run python scripts/observe_run.py log .local/runNN.log` gives signal counts (IS passes, slot limit, 429, LLM disconnects, hypothesis budget, tracebacks, `database is locked`) and the last progress lines. Find the running log with `ls -t .local/run*.log | head -1`.
 2. **Run overview** — `observe_run.py runs` lists recent runs, with parallel lanes (`-laneN`) grouped under their base id. Then `observe_run.py summary <run>` shows counts, Sharpe distribution, rejection reasons, decision reasons, experiments per hypothesis, IS passes and top candidates. A base id or unique prefix covers every lane.
 3. **Isolate** — `observe_run.py candidate <candidate_id>` shows the expression, each simulation (settings, metrics, alpha id, error code), the verdict and any submissions. `observe_run.py hypothesis <hypothesis_id>` shows the chain of unique experiments with best Sharpe and the median Sharpe change between consecutive experiments.
-4. **Prompts and causality (Langfuse only)** — run `observe_trace.py <TRACE_ID> --summary`, then `--errors`, `--tree --depth 2`, `--candidate <id>`, `--llm [--filter-name X]`. Use `<OBS_ID> --prompt` / `--output-only` for the exact LLM exchange, and `--ancestors` / `--children` for causality.
+4. **Prompts and causality (Langfuse only)** — a run is one Langfuse *session*: each harvest cycle is its own `worldquant.iteration` trace and the run ends with a `worldquant.run_summary` trace (ADR-222). `observe_trace.py <run_id> --session` lists them (lane run ids resolve to the base run) with each cycle's outcome line; pick a trace, then run `observe_trace.py <TRACE_ID> --summary`, `--errors` (WARNING/ERROR observations only), `--tree --depth 2`, `--candidate <id>`, `--llm [--filter-name X]`. Use `<OBS_ID> --prompt` / `--output-only` for the exact LLM exchange, and `--ancestors` / `--children` for causality.
+   - Observation names are fixed (`wq.simulate`, `eval.candidate`, `optimizer.step`, `optimizer.variant`, `robustness.test`, `cycle-N`, `cartographer.tool.<tool>`, `llm:<Task>`); the candidate id is in metadata and in the `statusMessage` the tree prints. Rejections are `WARNING`, failed simulations `ERROR`, cache hits `DEBUG`. Optimizer scores carry the `optimizer.` prefix; main evaluation scores are bare (`sharpe_ratio`, `evaluation_verdict`, ...). Traces before ADR-222 use id-carrying names (`simulate_alpha:<id>`); the tool reads both.
 
 Add `--json` to any `observe_run.py` command for structured output with the same bounds. Never use `observe_trace.py --json`: it dumps the raw trace, so redirect it to a file under `.local/` if you need it.
 

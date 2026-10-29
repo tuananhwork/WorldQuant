@@ -5,7 +5,6 @@ from unittest.mock import MagicMock, patch
 from brain_research.application.tracing import (
     compute_model_cost,
     traced_graph_node,
-    traced_graph_route,
 )
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.application.tracing_generation import trace_context_for_state
@@ -120,8 +119,9 @@ def test_traced_graph_node_preserves_iteration_trace_context():
     assert result["trace_context"]["parent_span_id"] == "span-iteration-1"
 
 
-def test_evaluate_node_attaches_searchable_tags():
-    # Test quantitative search tags generation on evaluate node
+def test_evaluate_node_shows_verdict_in_status_message_not_fake_tags():
+    # Langfuse tags exist only at trace level; the evaluate span carries its
+    # verdict in status_message (shown in the trace tree) instead.
     mock_obs = MagicMock()
     mock_obs.id = "obs-eval-1"
     mock_obs.trace_id = "trace-eval-1"
@@ -164,16 +164,17 @@ def test_evaluate_node_attaches_searchable_tags():
         mock_trace_node.return_value.__enter__.return_value = mock_obs
         wrapped(eval_result_state)
 
-        # Verify obs.update was called with quantitative tags
         assert mock_obs.update.called
         update_call = mock_obs.update.call_args
         output_payload = update_call.kwargs.get("output", {})
         metadata_payload = update_call.kwargs.get("metadata", {})
 
-        tags = output_payload.get("tags") or metadata_payload.get("tags") or []
-        assert "PASSED" in tags
-        assert any("sharpe:" in t for t in tags)
-        assert any("alpha:" in t for t in tags)
+        assert "tags" not in output_payload
+        assert "tags" not in metadata_payload
+        assert "level" not in update_call.kwargs
+        message = update_call.kwargs["status_message"]
+        assert message.startswith("PASSED cand-test-123")
+        assert "sharpe=1.71" in message
 
 
 def test_ast_validation_and_dedupe_run_without_micro_spans():
@@ -229,16 +230,6 @@ def test_ast_validation_and_dedupe_run_without_micro_spans():
         assert len(dedupe_micro_spans) == 0
         assert res_dd["candidate_batch"] is not None
         assert len(res_dd["candidate_batch"]) == 5
-
-
-def test_traced_graph_route_lightweight_execution():
-    def dummy_route_fn(state: dict, extra: str = "") -> str:
-        return "next_node"
-
-    wrapped = traced_graph_route("after_test", dummy_route_fn)
-    # Direct execution returns target node without throwing error
-    target = wrapped({"status": "RUNNING"})
-    assert target == "next_node"
 
 
 def test_autonomous_workflow_routes_unwrapped():

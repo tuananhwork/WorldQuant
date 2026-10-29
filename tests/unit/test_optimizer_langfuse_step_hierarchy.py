@@ -108,19 +108,19 @@ def test_optimizer_step_parent_hierarchy_and_winner_recording():
         )
 
         # Verify step span was created
-        step_spans = [s for s in created_spans if "optimizer:step:1" in s]
+        step_spans = [s for s in created_spans if s == "optimizer.step"]
         assert len(step_spans) == 1
 
         # Verify variant spans were created
-        variant_spans = [s for s in created_spans if "optimizer:variant:" in s]
+        variant_spans = [s for s in created_spans if s == "optimizer.variant"]
         assert len(variant_spans) >= 1
 
         # Verify scores were recorded with observation_id
         score_names = [s.get("name") for s in recorded_scores]
-        assert "sharpe" in score_names
-        assert "fitness" in score_names
-        assert "evaluation_verdict" in score_names
-        assert "optimizer_winner" in score_names
+        assert "optimizer.sharpe_ratio" in score_names
+        assert "optimizer.fitness" in score_names
+        assert "optimizer.evaluation_verdict" in score_names
+        assert "optimizer.winner" in score_names
 
         # Verify observation_id was passed
         obs_ids = [

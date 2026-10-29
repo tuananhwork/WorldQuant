@@ -21,6 +21,8 @@ from brain_research.application.contracts import (
 )
 from brain_research.application.tracing import get_active_trace_context
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import OBS_SIMULATE
+from brain_research.application.tracing_scores import simulation_status
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_core import (
     DEFAULT_SIMULATION_SETTINGS,
@@ -61,7 +63,7 @@ class _SimulationWorker:
             time.sleep(self.owner.stagger_step * worker_idx)
 
         with LangfuseTracer.trace_span(
-            name=f"simulate_alpha:{req.candidate_id}",
+            name=OBS_SIMULATE,
             input_data={
                 "candidate_id": req.candidate_id,
                 "expression": req.expression,
@@ -140,6 +142,13 @@ class _SimulationWorker:
                     f"https://platform.worldquantbrain.com/alphas/{result_obj.alpha_id}"
                 )
             self.span_obs.update(
+                **simulation_status(
+                    result_obj.candidate_id,
+                    str(getattr(result_obj.status, "value", result_obj.status)),
+                    alpha_id=result_obj.alpha_id,
+                    error_code=result_obj.error_code,
+                    checks=result_obj.checks,
+                ),
                 output={
                     "status": result_obj.status.value
                     if hasattr(result_obj.status, "value")
@@ -331,7 +340,7 @@ class _BatchSimulation:
                     self.owner.simulation_store.complete_simulation(self.reused_res)
 
                 with LangfuseTracer.trace_span(
-                    name=f"simulate_alpha:{req.candidate_id}",
+                    name=OBS_SIMULATE,
                     input_data={
                         "candidate_id": req.candidate_id,
                         "expression": req.expression,
@@ -359,6 +368,20 @@ class _BatchSimulation:
                                     f"https://platform.worldquantbrain.com/alphas/{self.reused_res.alpha_id}"
                                 )
                             self.cache_span_obs.update(
+                                **simulation_status(
+                                    req.candidate_id,
+                                    str(
+                                        getattr(
+                                            self.reused_res.status,
+                                            "value",
+                                            self.reused_res.status,
+                                        )
+                                    ),
+                                    alpha_id=self.reused_res.alpha_id,
+                                    error_code=self.reused_res.error_code,
+                                    checks=self.reused_res.checks,
+                                    cached=True,
+                                ),
                                 output={
                                     "status": (
                                         self.reused_res.status.value

@@ -10,7 +10,13 @@ from __future__ import annotations
 import io
 from contextlib import redirect_stdout
 
-from scripts.observe_trace import print_recent, print_summary, print_tree
+from scripts.observe_trace import (
+    print_errors,
+    print_recent,
+    print_session,
+    print_summary,
+    print_tree,
+)
 
 
 def test_print_summary_counts_optimizer_steps_and_variants() -> None:
@@ -100,7 +106,7 @@ def test_print_tree_groups_unfinalized_parent_observations() -> None:
     output = f.getvalue()
 
     assert "worldquant:iteration-1" in output
-    assert "worldquant:iteration-2 (IN_PROGRESS)" in output
+    assert "iteration:iteration-2 (IN_PROGRESS)" in output
     assert "simulate_alpha:test" in output
     assert "evaluate" in output
 
@@ -184,3 +190,110 @@ def test_print_recent_sorts_descending() -> None:
     assert "latest_node" in output
     assert "middle_node" in output
     assert "first_node" not in output
+
+
+def _capture(fn, *args) -> str:  # type: ignore[no-untyped-def]
+    f = io.StringIO()
+    with redirect_stdout(f):
+        fn(*args)
+    return f.getvalue()
+
+
+def test_print_summary_reads_stable_names_and_metadata_candidate_ids() -> None:
+    """ADR-222 traces carry ids in metadata, not in observation names."""
+    trace_obj = {
+        "id": "trace-new",
+        "name": "worldquant.iteration",
+        "output": {"summary": "COMPLETED | 2 exp | 1 IS pass | best sharpe 1.65"},
+    }
+    obs_list = [
+        {"id": "i1", "name": "iteration", "type": "CHAIN"},
+        {"id": "c1", "name": "cycle-1", "type": "CHAIN"},
+        {
+            "id": "s1",
+            "name": "wq.simulate",
+            "type": "TOOL",
+            "metadata": {"candidate_id": "cand-a"},
+            "output": {"status": "SUCCEEDED", "alpha_id": "ALPHA1"},
+        },
+        {
+            "id": "e1",
+            "name": "eval.candidate",
+            "type": "SPAN",
+            "metadata": {"candidate_id": "cand-a"},
+            "output": {"passed": True, "sharpe": 1.65, "fitness": 1.1},
+        },
+        {"id": "p1", "name": "optimizer.step", "type": "SPAN"},
+        {
+            "id": "v1",
+            "name": "optimizer.variant",
+            "type": "SPAN",
+            "metadata": {"candidate_id": "cand-a-opt-s1v0"},
+        },
+    ]
+
+    output = _capture(print_summary, trace_obj, obs_list)
+
+    assert "Outcome   : COMPLETED | 2 exp | 1 IS pass | best sharpe 1.65" in output
+    assert "Total Simulations Run     : 1" in output
+    assert "Total Evaluations Run     : 1" in output
+    assert "Optimizer Steps Run       : 1 (Variants Tested: 1)" in output
+    assert "cand-a" in output and "Alpha ID: ALPHA1" in output
+
+
+def test_print_tree_prefers_status_message() -> None:
+    obs_list = [
+        {
+            "id": "e1",
+            "name": "eval.candidate",
+            "type": "EVALUATOR",
+            "level": "WARNING",
+            "statusMessage": "REJECTED cand-a: THRESHOLD_FAILED:sharpe | sharpe=1.04",
+            "output": {"passed": False, "sharpe": 1.04},
+        }
+    ]
+    output = _capture(print_tree, obs_list)
+    assert "[WARNING] -> REJECTED cand-a: THRESHOLD_FAILED:sharpe | sharpe=1.04" in output
+
+
+def test_print_errors_ignores_informational_status_messages() -> None:
+    obs_list = [
+        {"id": "ok", "name": "eval.candidate", "statusMessage": "PASSED cand-a"},
+        {"id": "dbg", "name": "wq.simulate", "level": "DEBUG", "statusMessage": "cached"},
+        {
+            "id": "bad",
+            "name": "wq.simulate",
+            "level": "ERROR",
+            "statusMessage": "FAILED cand-b: INVALID_EXPRESSION",
+        },
+    ]
+    output = _capture(print_errors, obs_list)
+    assert "Found 1 issues" in output
+    assert "msg=FAILED cand-b: INVALID_EXPRESSION" in output
+
+
+def test_print_session_lists_cycles_then_run_summary() -> None:
+    traces = [
+        {
+            "id": "t-summary",
+            "name": "worldquant.run_summary",
+            "timestamp": "2026-10-28T03:00:00Z",
+            "output": {"summary": "COMPLETED | 5 exp | 1 IS pass"},
+        },
+        {
+            "id": "t-cycle-1",
+            "name": "worldquant.iteration",
+            "timestamp": "2026-10-28T01:00:00Z",
+            "metadata": {"lane": "0"},
+            "latency": 600.0,
+            "output": {"summary": "COMPLETED | 3 exp | 0 IS passes"},
+        },
+    ]
+    output = _capture(print_session, "run-x", traces)
+    lines = output.splitlines()
+    cycle_idx = next(i for i, line in enumerate(lines) if "t-cycle-1" in line)
+    summary_idx = next(i for i, line in enumerate(lines) if "t-summary" in line)
+    assert cycle_idx < summary_idx
+    assert "lane0" in lines[cycle_idx]
+    assert "COMPLETED | 3 exp | 0 IS passes" in lines[cycle_idx]
+

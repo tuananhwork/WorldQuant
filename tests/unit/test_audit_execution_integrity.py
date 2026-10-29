@@ -359,9 +359,13 @@ def test_agentic_provider_turn_records_actual_messages_tools_and_usage(
     finally:
         client.close()
     assert observations[0]["input_messages"] == messages
-    assert observations[0]["metadata"]["tools"] == tools
+    # Tool names only: the schemas are already part of the request body.
+    assert observations[0]["metadata"]["tools"] == ["inspect"]
     assert observations[0]["metadata"]["hypothesis_id"] == "h"
-    assert observation.update.call_args.kwargs["usage_details"]["total"] == 10
+    update_kwargs = observation.update.call_args.kwargs
+    assert update_kwargs["usage_details"]["total"] == 10
+    assert update_kwargs["model"] == "audit-model"
+    assert update_kwargs["cost_details"]["total"] >= 0.0
 
 
 def test_current_cartography_covers_every_required_intent_without_status_patch() -> (

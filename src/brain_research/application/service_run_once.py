@@ -23,6 +23,11 @@ from brain_research.application.planner import (
 )
 from brain_research.application.promotion import PromotionService
 from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_names import (
+    OBS_DB_LOAD_MEMORY,
+    OBS_RESEARCH_BUILD_PACKET,
+    OBS_RESEARCH_RESOLVE_SOURCES,
+)
 from brain_research.application.universe_outcomes import profile_outcomes
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
@@ -66,7 +71,7 @@ class _RunOnceExecution:
     def _load_memory_snapshot(self) -> None:
         """Load persisted research memory and the cartography snapshot."""
         with LangfuseTracer.trace_span(
-            "db:load_research_memory",
+            OBS_DB_LOAD_MEMORY,
             input_data={"run_id": self.run_id, "iteration_id": self.iteration_id},
             metadata={"run_id": self.run_id, "iteration_id": self.iteration_id},
             trace_context=self.trace_context,
@@ -393,7 +398,7 @@ class _RunOnceExecution:
     def _resolve_source_uris(self) -> None:
         """Resolve the source URIs for the research packet under a trace span."""
         with LangfuseTracer.trace_span(
-            "research:resolve_sources",
+            OBS_RESEARCH_RESOLVE_SOURCES,
             input_data={
                 "topic": str(self.selected_topic) if self.selected_topic else None,
                 "iteration_index": self.iter_num,
@@ -429,7 +434,7 @@ class _RunOnceExecution:
     def _build_packet_from_sources(self) -> None:
         """Build the research packet from the resolved sources."""
         with LangfuseTracer.trace_span(
-            "research:build_packet",
+            OBS_RESEARCH_BUILD_PACKET,
             input_data={
                 "source_count": len(self.resolved_sources),
                 "topic": str(self.selected_topic) if self.selected_topic else None,

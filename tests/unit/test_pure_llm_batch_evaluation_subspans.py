@@ -47,14 +47,16 @@ def test_evaluate_node_spawns_subspans_for_each_candidate():
     with patch.object(LangfuseTracer, "trace_span") as mock_trace_span:
         res = _evaluate(state)
 
-        # Check that evaluate_alpha:<id> sub-spans were spawned for each of the 4 candidates
+        # One eval.candidate sub-span per candidate, identified by metadata (not by name)
         evaluate_alpha_spans = [
             call
             for call in mock_trace_span.call_args_list
-            if call.kwargs.get("name", "").startswith("evaluate_alpha:")
-            or (call.args and call.args[0].startswith("evaluate_alpha:"))
+            if call.kwargs.get("name") == "eval.candidate"
         ]
         assert len(evaluate_alpha_spans) == 4
+        assert {c.kwargs["metadata"]["candidate_id"] for c in evaluate_alpha_spans} == {
+            f"cand-sp-{i}" for i in range(4)
+        }
 
         # Check batch_summary in output
         assert "batch_summary" in res
@@ -67,7 +69,7 @@ def test_evaluate_node_spawns_subspans_for_each_candidate():
 
 
 def test_evaluate_alpha_subspans_inherit_evaluate_parent_span_id():
-    """Verify evaluate_alpha subspans are properly nested under evaluate node span."""
+    """Verify eval.candidate subspans are properly nested under evaluate node span."""
     from unittest.mock import MagicMock
 
     from brain_research.application.tracing import traced_graph_node
@@ -131,7 +133,7 @@ def test_evaluate_alpha_subspans_inherit_evaluate_parent_span_id():
         subspan_calls = [
             call
             for call in mock_client.start_as_current_observation.call_args_list
-            if call.kwargs.get("name", "").startswith("evaluate_alpha:")
+            if call.kwargs.get("name") == "eval.candidate"
         ]
         assert len(subspan_calls) == 1
         subspan_ctx = subspan_calls[0].kwargs.get("trace_context")
@@ -201,12 +203,15 @@ def test_evaluate_node_records_scores_for_each_candidate_in_batch():
             for call in mock_record_score.call_args_list
             if call.kwargs.get("name") == "evaluation_verdict"
         ]
-        passed_calls = [
+        drawdown_calls = [
             call
             for call in mock_record_score.call_args_list
-            if call.kwargs.get("name") == "evaluation_passed"
+            if call.kwargs.get("name") == "max_drawdown"
         ]
 
         assert len(sharpe_calls) == 3
         assert len(verdict_calls) == 3
-        assert len(passed_calls) == 3
+        assert len(drawdown_calls) == 3
+        assert {c.kwargs["comment"] for c in verdict_calls} == {
+            f"cand-score-{i}" for i in range(3)
+        }
