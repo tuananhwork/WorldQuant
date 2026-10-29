@@ -93,3 +93,5 @@ def test_submit_preflight_persists_promoted_alpha_to_store_when_autonomous_disab
     assert saved_record.status == SubmissionStatus.PENDING
     assert saved_record.sharpe == 2.10
     assert saved_record.fitness == 1.24
+    # The harvested candidate is recorded so later decisions never promote it again.
+    assert output["harvested_candidate_ids"] == ["candidate-pkt-harvest-1"]

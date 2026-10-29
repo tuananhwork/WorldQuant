@@ -326,6 +326,9 @@ def _harvest_alpha(
     )
     output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
     output["research_memory"] = _harvest_memory_payload(current, active_candidate)
+    output["harvested_candidate_ids"] = list(
+        dict.fromkeys([*current.harvested_candidate_ids, active_candidate.candidate_id])
+    )[-256:]
     return output
 
 

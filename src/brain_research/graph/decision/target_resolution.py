@@ -384,8 +384,12 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
         self.winning_cand: AlphaCandidate | None = None
         self.winning_sim: Any = None
         self.winning_eval: Any = None
+        # [GUARD:HARVESTED_ONCE] A harvested alpha (submit blocked by policy) is done;
+        # promoting it again re-ran optimize/robustness for nothing (run43, 88RAvV27).
+        harvested = set(self.current.harvested_candidate_ids)
         if (
             self.current.candidate
+            and self.current.candidate.candidate_id not in harvested
             and self.current.evaluation
             and self.current.evaluation.passed
         ):
@@ -396,6 +400,7 @@ class _ResearchDecisionStageTargetResolution(_ResearchDecisionStageDispositionHa
             for exp in reversed(self.current.experiments or []):
                 if (
                     exp.candidate
+                    and exp.candidate.candidate_id not in harvested
                     and exp.evaluation
                     and getattr(exp.evaluation, "passed", False)
                 ):
