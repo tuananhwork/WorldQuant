@@ -133,8 +133,8 @@ def current_is_near_pass(current: GraphStateModel, settings: Any) -> bool:
         fitness=_metric(current, "fitness"),
         min_sharpe=thresholds.min_sharpe,
         min_fitness=thresholds.min_fitness,
-        sharpe_ratio=float(getattr(settings, "near_pass_sharpe_ratio", 0.90)),
-        fitness_ratio=float(getattr(settings, "near_pass_fitness_ratio", 0.70)),
+        sharpe_ratio=float(getattr(settings, "near_pass_sharpe_ratio", 0.80)),
+        fitness_ratio=float(getattr(settings, "near_pass_fitness_ratio", 0.50)),
     )
 
 

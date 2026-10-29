@@ -329,7 +329,8 @@ class Settings(BaseSettings):
     optimized_decay: str = Field(default="4")
     optimized_universe: str = Field(default="TOP3000")
     optimized_neutralization: str = Field(default="SUBINDUSTRY")
-    optimizer_max_steps: int = Field(default=3, ge=1, le=20)
+    # Steps continue only while a step improves (early stop otherwise).
+    optimizer_max_steps: int = Field(default=5, ge=1, le=20)
     optimizer_min_improvement: float = Field(default=0.02, ge=0.0, le=1.0)
     optimizer_elite_fast_track_enabled: bool = Field(default=True)
     optimizer_elite_sharpe_threshold: float = Field(default=2.50, ge=1.0)
@@ -344,8 +345,10 @@ class Settings(BaseSettings):
     optimizer_pass_early_exit_margin_bps: float = Field(default=5.0, ge=0.0)
     # Near-pass routing: a failed candidate is worth optimizer budget only when it is
     # within these ratios of the active policy thresholds (see application/routing_policy.py).
-    near_pass_sharpe_ratio: float = Field(default=0.90, gt=0.0, le=1.0)
-    near_pass_fitness_ratio: float = Field(default=0.70, gt=0.0, le=1.0)
+    # Optimizer entry (runs 31-45: optimizer variants 18% pass-grade vs 5.6% for LLM
+    # refinement of the same strong parents).
+    near_pass_sharpe_ratio: float = Field(default=0.80, gt=0.0, le=1.0)
+    near_pass_fitness_ratio: float = Field(default=0.50, gt=0.0, le=1.0)
     # Harvest loop: BLOCKED cycles caused by candidate/hypothesis-level failures are
     # skipped; the loop stops only after this many consecutive soft-blocked cycles.
     research_max_consecutive_soft_blocks: int = Field(default=5, ge=1, le=100)
