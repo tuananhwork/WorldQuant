@@ -36,6 +36,15 @@ from brain_research.domain.pipeline_mode import normalize_pipeline_mode
 logger = logging.getLogger(__name__)
 
 
+COMPACT_SIGNAL_DIRECTIVE = (
+    "COMPACT SIGNAL DIRECTIVE:\n"
+    "Build each expression around one or two core data fields that carry the economic signal; "
+    "any further field may only condition, scale or normalize that core signal. "
+    "An expression does not need to express every intent of the hypothesis: spread the intents "
+    "across the batch instead of stacking them into one formula."
+)
+
+
 class _GenerationPassPromptSections(_GenerationPassBase):
     def _record_rejection(
         self,
@@ -506,6 +515,16 @@ class _GenerationPassPromptSections(_GenerationPassBase):
         if self.neg_directives:
             self.user_prompt_parts.append("\n\n".join(self.neg_directives))
 
+        # [POLICY:COMPACT_SIGNALS] opt-in A/B switch; MagicMock clients must not enable it.
+        if (
+            getattr(
+                getattr(self.gen.client, "settings", None),
+                "generation_compact_signals",
+                False,
+            )
+            is True
+        ):
+            self.user_prompt_parts.append(COMPACT_SIGNAL_DIRECTIVE)
         self.user_prompt_parts.append(
             f"Produce a concise, testable hypothesis and 1 to {self.gen.max_candidates} distinct expressions. "
             "Vary the mathematical structure across the batch without requiring any named archetype "
