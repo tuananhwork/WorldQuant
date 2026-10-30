@@ -16,8 +16,10 @@ __all__ = ["LIQUIDITY_TILT_CHECK", "liquidity_tilt_variants"]
 
 LIQUIDITY_TILT_CHECK = "LOW_SUB_UNIVERSE_SHARPE"
 
-# (field, exponent) from strongest to mildest observed effect on sub-universe Sharpe.
-_TILTS: tuple[tuple[str, int], ...] = (("cap", 2), ("cap", 1), ("adv20", 1))
+# (field, exponent): the strong tilt that cleared the check live, then a mild one on another
+# liquidity measure for signals the strong tilt over-bends. Two, so an optimizer step with a
+# budget of about four simulations still tries the LLM modeler's variants.
+_TILTS: tuple[tuple[str, int], ...] = (("cap", 2), ("adv20", 1))
 
 
 def liquidity_tilt_variants(

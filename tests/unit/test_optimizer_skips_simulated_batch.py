@@ -96,7 +96,7 @@ def test_near_pass_optimization_spends_no_simulation_on_the_simulated_batch() ->
             policy_version="p",
             passed=False,
             scorecard={"sharpe": 1.54, "fitness": 1.38, "turnover": 0.08},
-            rejection_reasons=["WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE"],
+            rejection_reasons=["WQ_CHECK_FAILED:UNITS"],
         ),
         simulation=_simulation("cand-parent", 1.54),
         evaluation_policy=EvaluationPolicy(
@@ -153,7 +153,7 @@ def test_optimizer_trials_carry_each_simulated_variant_with_its_lineage() -> Non
             policy_version="p",
             passed=False,
             scorecard={"sharpe": 1.54, "fitness": 1.38, "turnover": 0.08},
-            rejection_reasons=["WQ_CHECK_FAILED:LOW_SUB_UNIVERSE_SHARPE"],
+            rejection_reasons=["WQ_CHECK_FAILED:UNITS"],
         ),
         simulation=_simulation("cand-parent", 1.54),
         evaluation_policy=EvaluationPolicy(

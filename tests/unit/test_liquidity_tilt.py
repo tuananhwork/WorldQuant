@@ -45,7 +45,7 @@ def _fields(node: object) -> list[str]:
 def test_tilts_keep_the_signal_and_weight_it_by_a_liquidity_field() -> None:
     variants = liquidity_tilt_variants(BASE, {"cap", "adv20"})
 
-    assert len(variants) == 3
+    assert len(variants) == 2
     assert {_tilt_field(v) for v in variants} == {"cap", "adv20"}
 
 
@@ -67,7 +67,7 @@ def test_optimizer_tries_tilts_first_when_the_sub_universe_check_fails() -> None
         BASE, failing_checks=[LIQUIDITY_TILT_CHECK], max_variants=4
     )
 
-    assert {_tilt_field(v) for v in variants[:3]} == {"cap", "adv20"}
+    assert {_tilt_field(v) for v in variants[:2]} == {"cap", "adv20"}
 
 
 def test_optimizer_does_not_tilt_when_the_check_passes() -> None:
@@ -76,3 +76,71 @@ def test_optimizer_does_not_tilt_when_the_check_passes() -> None:
     )
 
     assert not any(v.replace(" ", "").startswith("multiply(") for v in variants)
+
+
+def test_optimize_node_simulates_the_tilts_and_still_the_llm_variant() -> None:
+    from brain_research.domain.evaluation_submission import EvaluationPolicy
+    from brain_research.domain.models import AlphaCandidate, CandidateExperiment
+    from brain_research.domain.models_core import (
+        ExecutionMode,
+        ExternalOperationStatus,
+    )
+    from brain_research.domain.models_execution import (
+        EvaluationDecision,
+        SimulationResult,
+    )
+    from brain_research.domain.run_state import GraphStateModel
+    from brain_research.graph.nodes.decision_promotion import _optimize_agent
+
+    fresh = "group_neutralize(rank(ts_zscore(returns, 60)), subindustry)"
+
+    def sim(cid: str, sharpe: float) -> SimulationResult:
+        return SimulationResult(
+            operation_key=f"op-{cid}",
+            candidate_id=cid,
+            status=ExternalOperationStatus.SUCCEEDED,
+            execution_mode=ExecutionMode.REAL,
+            metrics={"sharpe": sharpe, "fitness": 1.0, "turnover": 0.1},
+        )
+
+    parent = AlphaCandidate(candidate_id="cand-p", expression=BASE, fingerprint="fp-p")
+    modeler = MagicMock()
+    modeler.refine_candidate_with_llm.return_value = [
+        AlphaCandidate(candidate_id="cand-f", expression=fresh, fingerprint="fp-f")
+    ]
+    engine = AlphaOptimizerEngine(
+        catalog=default_catalog(), max_steps=1, modeler=modeler
+    )
+    browser = MagicMock()
+    browser.simulate_batch.side_effect = AttributeError
+    browser.simulate.side_effect = lambda req: sim(req.candidate_id, 1.0)
+    state = GraphStateModel(
+        run_id="run-tilt",
+        candidate=parent,
+        experiments=[
+            CandidateExperiment(candidate=parent, simulation=sim("cand-p", 1.7))
+        ],
+        evaluation=EvaluationDecision(
+            candidate_id="cand-p",
+            policy_version="p",
+            passed=False,
+            scorecard={"sharpe": 1.7, "fitness": 1.05, "turnover": 0.15},
+            rejection_reasons=[f"WQ_CHECK_FAILED:{LIQUIDITY_TILT_CHECK}"],
+        ),
+        simulation=sim("cand-p", 1.7),
+        evaluation_policy=EvaluationPolicy(
+            version="p", min_sharpe=1.25, min_fitness=1.0
+        ),
+        simulation_count=2,
+    ).to_state()
+
+    _optimize_agent(browser=browser, optimizer_engine=engine)(state)
+
+    simulated = [c.args[0].expression for c in browser.simulate.call_args_list]
+    assert {
+        _tilt_field(v) for v in simulated if v.replace(" ", "").startswith("multiply(")
+    } == {
+        "cap",
+        "adv20",
+    }
+    assert fresh.replace(" ", "") in [v.replace(" ", "") for v in simulated]
