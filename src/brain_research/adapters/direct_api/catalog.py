@@ -72,7 +72,10 @@ def _is_event_like_metadata(
     is_news_metadata = (
         "news" in category_text or "news" in dataset_text or "ravenpack" in dataset_text
     )
-    return is_news_metadata and normalized_type in {"vector", "matrix"}
+    # News MATRIX fields (news12, news18) are regular daily cross-sections: live
+    # simulations of three of them returned ~1,480 names per side. Only VECTOR news
+    # needs vector operators, so only it is event-like.
+    return is_news_metadata and normalized_type == "vector"
 
 
 _FIELD_NAME_KEYS = ("name", "field_name", "field", "id")

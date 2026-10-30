@@ -231,8 +231,10 @@ def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartog
 
     analyzed = _analyze(state)
     merged = {**state, **analyzed}
-    assert "debt" in merged["excluded_field_names"]
-    # Contract still has close and volume, so hash and contract must be synchronized
+    # [POLICY:SOFT_CULPRITS] the concentrated field is a culprit, not a hard exclusion,
+    # so the hypothesis keeps it; hash and contract must still agree on the restrictions.
+    assert "debt" in merged["diagnostic_culprits"]
+    assert "debt" not in merged["excluded_field_names"]
     expected_new_hash = cartography_context_identity(
         hyp,
         card,
@@ -244,7 +246,7 @@ def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartog
         ],
     )
     assert merged["cartography_context_hash"] == expected_new_hash
-    assert "debt" not in merged["data_cartography_contract"]["final_selected_fields"]
+    assert "debt" in merged["data_cartography_contract"]["final_selected_fields"]
 
 
 def test_finding3_new_hypothesis_preserves_packet_when_hypothesis_queue_is_compatible() -> (

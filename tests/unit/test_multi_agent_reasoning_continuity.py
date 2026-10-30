@@ -152,15 +152,16 @@ def test_analyze_identifies_and_adds_offending_fields_upon_concentrated_weight()
 
     assert "excluded_field_names" in output
     assert "diagnostic_culprits" in output
-    # 'ebit' should be extracted from tags and candidate expression tokens
-    assert "ebit" in output["excluded_field_names"]
+    # 'ebit' is extracted from tags and expression tokens as a soft culprit only
+    # ([POLICY:SOFT_CULPRITS]): one failed experiment does not hard-exclude a field.
     assert "ebit" in output["diagnostic_culprits"]
+    assert "ebit" not in output["excluded_field_names"]
     # Prior excluded field names must be preserved
     assert "prior_bad_field" in output["excluded_field_names"]
 
 
 def test_analyze_identifies_offending_fields_upon_negative_drift_and_culprit() -> None:
-    """Test _analyze identifies offending fields upon severe negative drift (Sharpe <= -0.50) and diagnostic fault culprit."""
+    """A severe negative drift (Sharpe <= -0.50) is diagnosed as inverse predictability, not a bad field."""
     state = initial_state(run_id="run-analyze-negative-drift")
 
     hypothesis = ResearchHypothesis(
@@ -200,9 +201,11 @@ def test_analyze_identifies_offending_fields_upon_negative_drift_and_culprit() -
     output = _analyze(state, generator=generator)
 
     assert "excluded_field_names" in output
-    # 'sales' should be captured from tags, candidate expression, or culprit
-    assert "sales" in output["excluded_field_names"]
-    assert "sales" in output["diagnostic_culprits"]
+    # A strongly negative Sharpe is a polarity question (ADR-219): the diagnosis names the
+    # inverse predictability and the field is neither excluded nor blamed.
+    assert "STRONG_INVERSE_PREDICTABILITY" in output["diagnostic_culprits"]
+    assert "sales" not in output["diagnostic_culprits"]
+    assert "sales" not in output["excluded_field_names"]
 
 
 def test_hypothesis_agent_defaults_to_top3000() -> None:
