@@ -233,6 +233,15 @@ class _RefinementLoop(_LineageAnchor):
 
         return None
 
+    def _withheld_fields_used(self) -> list[str]:
+        """[GUARD:WITHHELD_FIELDS] Fields the prompt withheld that the proposal still uses.
+
+        The pre-simulation gate blocks such a child anyway (run50: three blocked batches with
+        a misleading intent-coverage error), so it is dropped here, where the cause is known.
+        """
+        withheld = getattr(self, "all_excluded_fields", set())
+        return sorted({str(f).lower() for f in self.val.referenced_fields} & withheld)
+
     def _compile_refined(self) -> None:
         """Compile the accepted expression into a refined candidate."""
         self.seen_normalized.add(self.norm_expr)
@@ -285,6 +294,12 @@ class _RefinementLoop(_LineageAnchor):
                 if not self.first_invalid_error and self.val.errors:
                     self.first_invalid_error = str(self.val.errors[0])[:160]
             return early
+        withheld = self._withheld_fields_used()
+        if withheld:
+            self.funnel["invalid"] += 1
+            if not self.first_invalid_error:
+                self.first_invalid_error = f"uses withheld field {withheld[0]}"
+            return False
         early = self._lacks_lineage_anchor()
         if early is not None:
             self.funnel["off_lineage"] += 1
