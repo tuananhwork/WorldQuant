@@ -23,7 +23,9 @@ BASE = "group_neutralize(rank(ts_mean(returns, 20)), subindustry)"
 
 def _call(node: object) -> tuple[str, list[object]]:
     name = str(getattr(node, "value", "") or getattr(node, "name", "")).lower()
-    return name, list(getattr(node, "children", None) or getattr(node, "args", None) or [])
+    return name, list(
+        getattr(node, "children", None) or getattr(node, "args", None) or []
+    )
 
 
 def _tilt_field(variant: str) -> str:
@@ -48,7 +50,9 @@ def test_tilts_keep_the_signal_and_weight_it_by_a_liquidity_field() -> None:
 
 
 def test_tilts_only_use_fields_the_catalog_has() -> None:
-    assert {_tilt_field(v) for v in liquidity_tilt_variants(BASE, {"adv20"})} == {"adv20"}
+    assert {_tilt_field(v) for v in liquidity_tilt_variants(BASE, {"adv20"})} == {
+        "adv20"
+    }
     assert liquidity_tilt_variants(BASE, set()) == []
 
 

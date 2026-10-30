@@ -20,13 +20,17 @@ LIQUIDITY_TILT_CHECK = "LOW_SUB_UNIVERSE_SHARPE"
 _TILTS: tuple[tuple[str, int], ...] = (("cap", 2), ("cap", 1), ("adv20", 1))
 
 
-def liquidity_tilt_variants(expression: str, available_fields: Collection[str]) -> list[str]:
+def liquidity_tilt_variants(
+    expression: str, available_fields: Collection[str]
+) -> list[str]:
     """Return ``multiply(expr, rank(f))`` / ``multiply(expr, power(rank(f), 2))`` tilts."""
     base = expression.strip()
     variants: list[str] = []
     for field, exponent in _TILTS:
         if field not in available_fields:
             continue
-        weight = f"rank({field})" if exponent == 1 else f"power(rank({field}), {exponent})"
+        weight = (
+            f"rank({field})" if exponent == 1 else f"power(rank({field}), {exponent})"
+        )
         variants.append(f"multiply({base}, {weight})")
     return variants

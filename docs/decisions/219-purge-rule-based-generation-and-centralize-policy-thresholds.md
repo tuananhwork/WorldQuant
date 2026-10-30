@@ -47,3 +47,12 @@ Audit sau PR #2 cho thấy ADR-76/212 chưa được thực thi hết: `AlphaGen
 - **Giới hạn.** Mỗi candidate chỉ được đảo một lần: lineage ghi `polarity_inversion` và bản đảo không bao giờ bị đảo tiếp. Bản đảo đã từng simulate thì không xếp hàng lại.
 - **Phạm vi không đổi.** Mọi thay đổi cấu trúc khác vẫn thuộc về LLM modeler.
 
+
+## Bổ sung 2026-10-30: ngoại lệ nghiêng thanh khoản (theo quyền technical được giao)
+
+Phép biến đổi cố định thứ hai, chỉ dùng để sửa đúng check `LOW_SUB_UNIVERSE_SHARPE`. Câu "đảo dấu là phép biến đổi cố định duy nhất" ở mục trên nay có thêm ngoại lệ này.
+
+- **Bằng chứng.** 13 alpha có Sharpe 1.3–2.0 chỉ trượt `LOW_SUB_UNIVERSE_SHARPE`. Con của chúng qua LLM refinement và optimizer giữ được Sharpe 1.6–1.99 nhưng không con nào qua check này. Thử live trên `refine-ce1a7678` (Sharpe 1.99, sub-universe 0.72/0.86): `rank(cap)` nâng lên 0.82/0.83, còn `power(rank(cap), 2)` cho alpha `88RkdpKa` Sharpe 1.71, Fitness 1.24, qua mọi check IS (sub-universe 0.90/0.74). Với tín hiệu fundamental (`refine-2c103a87`) thì nghiêng làm Sharpe sụp còn 0.25–0.39, nên phải để optimizer chấm điểm thay vì áp cứng.
+- **Lý do.** Check này đo Sharpe trên nhóm cổ phiếu thanh khoản nhất. Nhân tín hiệu với một rank thanh khoản dương giữ nguyên dấu và thứ tự trong từng nhóm thanh khoản, chỉ dồn trọng số về phía mã thanh khoản. Phép này không đổi cấu trúc ý tưởng.
+- **Cách làm.** `domain/ast/liquidity_tilt.liquidity_tilt_variants` sinh `multiply(expr, power(rank(cap), 2))`, `multiply(expr, rank(cap))`, `multiply(expr, rank(adv20))` (chỉ dùng field có trong catalog). `[POLICY:LIQUIDITY_TILT]` trong `application/optimizer_variant_generation.py` đặt các bản này lên đầu danh sách variant khi incumbent trượt check đó; phần còn lại vẫn do LLM sinh, và optimizer giữ bản tốt nhất theo điểm như mọi variant khác.
+- **Phạm vi không đổi.** Mọi thay đổi cấu trúc khác vẫn thuộc về LLM modeler.

@@ -5,6 +5,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from brain_research.domain.ast.liquidity_tilt import (
+    LIQUIDITY_TILT_CHECK,
+    liquidity_tilt_variants,
+)
 from brain_research.domain.models import AlphaCandidate
 from brain_research.domain.models_execution import (
     EvaluationDecision,
@@ -52,6 +56,37 @@ class _VariantGeneration:
             self.sim_metrics.update(self.evaluation.scorecard)
         self.cur_sh = float(self.sim_metrics.get("sharpe", 0.0) or 0.0)
         self.cur_to = float(self.sim_metrics.get("turnover", 0.0) or 0.0)
+
+    def _fails_sub_universe_check(self) -> bool:
+        """Whether the incumbent failed LOW_SUB_UNIVERSE_SHARPE by any reported channel."""
+        named = [str(c) for c in (self.failing_checks or [])]
+        named += [str(r) for r in (self.rejection_reasons or [])]
+        if self.evaluation is not None:
+            named += [str(r) for r in self.evaluation.rejection_reasons]
+        checks = self.simulation.checks if self.simulation is not None else None
+        if isinstance(checks, list):
+            named += [
+                str(c.get("name"))
+                for c in checks
+                if isinstance(c, dict) and "FAIL" in str(c.get("result", "")).upper()
+            ]
+        elif isinstance(checks, dict):
+            named += [str(k) for k, v in checks.items() if "FAIL" in str(v).upper()]
+        return any(LIQUIDITY_TILT_CHECK in n.upper() for n in named)
+
+    def _prepend_liquidity_tilts(self) -> None:
+        """[POLICY:LIQUIDITY_TILT] Try liquidity-weighted copies first on a sub-universe failure."""
+        if not self._fails_sub_universe_check():
+            return
+        fields = {f.name for f in self.owner.catalog.fields}
+        for expr in liquidity_tilt_variants(self.val.normalized_expression, fields):
+            tilted = self.owner.compiler.validate(expr)
+            if not tilted.valid or tilted.normalized_expression in self.seen:
+                continue
+            self.seen.add(tilted.normalized_expression)
+            self.unique_variants.append(tilted.normalized_expression)
+            if len(self.unique_variants) >= self.limit_val:
+                return
 
     def _prepare_candidate_and_checks(self) -> None:
         """Resolve the candidate and normalize its failing checks."""
@@ -152,6 +187,9 @@ class _VariantGeneration:
         """Ask the modeler for refinements and keep valid, unseen variants."""
         self.remaining_slots = self.limit_val - len(self.unique_variants)
         assert self.active_modeler is not None
+        if self.remaining_slots <= 0:
+            self.refined = []
+            return
         try:
             self.refined = self.active_modeler.refine_candidate_with_llm(
                 candidate=self.cand,
@@ -243,6 +281,7 @@ class _VariantGeneration:
             return []
 
         self._collect_diagnostic_metrics()
+        self._prepend_liquidity_tilts()
 
         # ADR-158 & ADR-212: Prioritize 100% LLM structural refinement variants when Modeler is active
         self.active_modeler = self.modeler or self.owner.modeler
