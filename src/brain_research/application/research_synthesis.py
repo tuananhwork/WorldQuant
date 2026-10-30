@@ -202,7 +202,10 @@ class _ResearchPromptBuild:
             }
         )
         self.catalog_section = (
-            f"Available Catalog Categories: {', '.join(self.cat_field_categories)}"
+            f"Available Catalog Categories: {self._category_exploration()}\n"
+            "(counts are catalog fields / fields already explored in prior research; "
+            "prefer a little-explored category whenever its data can carry the "
+            "economic mechanism)"
             if self.cat_field_categories
             else "Available Catalog Categories: FUNDAMENTAL, ANALYST, PRICE, VOLUME, VOLATILITY, OPTIONS, MODEL"
         )
@@ -235,6 +238,35 @@ class _ResearchPromptBuild:
             "Do not prescribe static formulas or sample alphas. Rely on econometric principles, "
             "capital market frictions, informed institutional flow, and corporate disclosure dynamics.\n\n"
             f"{self.catalog_section}"
+        )
+
+    def _category_exploration(self) -> str:
+        """``CATEGORY (catalog fields / explored fields)`` for every catalog category.
+
+        The research LLM saw category names only and kept to four of seven categories
+        across 400 hypotheses (News, with 996 fields, never); counts make coverage visible.
+        """
+        cartography = (
+            self.memory.get("cartography")
+            if isinstance(self.memory, dict)
+            else getattr(self.memory, "cartography", None)
+        )
+        tokens = (
+            cartography.get("explored_field_tokens")
+            if isinstance(cartography, dict)
+            else getattr(cartography, "explored_field_tokens", None)
+        )
+        explored = {str(t).lower() for t in (tokens or [])}
+        sizes: dict[str, int] = {}
+        used: dict[str, int] = {}
+        for f in self.owner.catalog.fields:
+            cat = str(f.category or "").upper()
+            if cat not in self.cat_field_categories:
+                continue
+            sizes[cat] = sizes.get(cat, 0) + 1
+            used[cat] = used.get(cat, 0) + (f.name.lower() in explored)
+        return ", ".join(
+            f"{cat} ({sizes[cat]} / {used[cat]})" for cat in self.cat_field_categories
         )
 
     def _build_feedback_section(self) -> None:
