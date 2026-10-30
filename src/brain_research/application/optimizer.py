@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Any
 
+from brain_research.application.dynamic_diagnostic import FITNESS_TURNOVER_FLOOR
 from brain_research.application.optimizer_support import (
     calculate_composite_fitness_score,
 )
@@ -442,19 +443,44 @@ class _OptimizeRun(_OptimizeRunVariants):
             return True
         return False
 
+    def _turnover_bound_fitness_rung(self) -> list[dict[str, Any]]:
+        """[POLICY:FITNESS_DECAY_RUNG] One decay+10 retry when only Fitness fails above
+        the 0.125 turnover floor; below it smoothing cannot raise Fitness.
+
+        Live: decay 10 -> 20 lifted Fitness 0.86 -> 0.98 and 0.79 -> 0.92 for two of three
+        turnover-bound alphas; lower decay below the floor hurt three of six.
+        """
+        reasons = [
+            str(r).upper()
+            for r in getattr(self.initial_evaluation, "rejection_reasons", []) or []
+        ]
+        if not reasons or not all("FITNESS" in r for r in reasons):
+            return []
+        turnover = (self.initial_simulation.metrics or {}).get("turnover")
+        if turnover is None or float(turnover) <= FITNESS_TURNOVER_FLOOR:
+            return []
+        try:
+            decay = int(float(str(self.ladder_base.get("decay", 0) or 0)))
+        except ValueError:
+            decay = 0
+        return [{**self.ladder_base, "decay": str(decay + 10)}]
+
     def _run_repair_ladder(self) -> None:
         """Try the check-repair settings ladder when only WQ checks failed."""
         self.repair_failed = only_wq_checks_failed(
             getattr(self.initial_evaluation, "rejection_reasons", []) or []
         )
-        if self.repair_failed and not self.deadline_reached():
-            self.ladder_settings = self.owner._check_repair_ladder(
-                self.repair_failed,
-                dict(
-                    self.base_settings
-                    or self.initial_simulation.settings
-                    or DEFAULT_SIMULATION_SETTINGS
-                ),
+        self.ladder_base = dict(
+            self.base_settings
+            or self.initial_simulation.settings
+            or DEFAULT_SIMULATION_SETTINGS
+        )
+        self.fitness_rung = self._turnover_bound_fitness_rung()
+        if (self.repair_failed or self.fitness_rung) and not self.deadline_reached():
+            self.ladder_settings = (
+                self.owner._check_repair_ladder(self.repair_failed, self.ladder_base)
+                if self.repair_failed
+                else self.fitness_rung
             )
             for self.fix_idx, self.fix_settings in enumerate(
                 self.ladder_settings, start=1

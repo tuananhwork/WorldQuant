@@ -17,6 +17,9 @@ from brain_research.domain.models_execution import (
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
+# WQ Fitness uses max(turnover, 0.125): below this floor lower turnover earns nothing.
+FITNESS_TURNOVER_FLOOR = 0.125
+
 
 def _safe_float(val: Any) -> float | None:
     """Safely convert value to float, returning None on failure."""
@@ -437,6 +440,28 @@ class _SimulationDiagnostics:
             )
         )
 
+    def _fitness_binding(self) -> dict[str, Any]:
+        """[POLICY:FITNESS_BINDING] Which term of Fitness binds, with the level it needs.
+
+        Fitness = Sharpe * sqrt(|returns| / max(turnover, 0.125)): at or below the
+        turnover floor only returns can raise it; above it, turnover can.
+        """
+        returns = _extract_metric(self.scorecard, "returns")
+        if not self.sharpe or self.turnover is None or returns is None:
+            return {}
+        ratio = (self.effective_min_fit / abs(self.sharpe)) ** 2
+        if self.turnover <= FITNESS_TURNOVER_FLOOR:
+            return {
+                "binding_constraint": "RETURNS",
+                "returns": returns,
+                "required_returns": FITNESS_TURNOVER_FLOOR * ratio,
+            }
+        return {
+            "binding_constraint": "TURNOVER",
+            "returns": returns,
+            "max_turnover_for_target": abs(returns) / ratio,
+        }
+
     def _diagnose_fitness(self) -> None:
         """Report fitness shortfalls and near-miss observations."""
         self._resolve_fitness_threshold()
@@ -445,6 +470,9 @@ class _SimulationDiagnostics:
             self.fitness < self.effective_min_fit or self.has_fitness_rejection
         ):
             self._classify_near_miss()
+            self.binding = self._fitness_binding()
+            if self.binding.get("binding_constraint") == "RETURNS":
+                self.is_near_miss = False
 
             if self.is_near_miss:
                 self.turnover_thresh = (
@@ -483,6 +511,7 @@ class _SimulationDiagnostics:
                     "turnover": self.turnover,
                     "fault_culprit": "NEAR_MISS_FITNESS_TURNOVER_CHURN",
                     "actionable_prescription": "Observed turnover is eroding fitness relative to trade margin.",
+                    **self.binding,
                 }
                 self.diagnostics.append(
                     DiagnosticFeedback(
@@ -508,11 +537,32 @@ class _SimulationDiagnostics:
                         category=DiagnosticCategory.LOW_FITNESS,
                         severity=DiagnosticSeverity.CRITICAL,
                         title="Low Simulation Fitness",
-                        summary=f"Fitness score is below {self.effective_min_fit:.2f} due to high turnover relative to annualized returns.",
+                        summary=self._low_fitness_summary(),
                         cues=self.cues,
-                        quantitative_evidence={"fitness": self.fitness},
+                        quantitative_evidence={"fitness": self.fitness, **self.binding},
                     )
                 )
+
+    def _low_fitness_summary(self) -> str:
+        """State the binding Fitness term with observed versus required levels."""
+        target = self.effective_min_fit
+        if self.binding.get("binding_constraint") == "RETURNS":
+            return (
+                f"Fitness is below {target:.2f} because annualized returns "
+                f"({self.binding['returns']:.2%}) are too low for this Sharpe: about "
+                f"{self.binding['required_returns']:.2%} is needed. Turnover "
+                f"({self.turnover:.2%}) is already at or below the "
+                f"{FITNESS_TURNOVER_FLOOR:.1%} floor where Fitness stops rewarding lower "
+                "turnover, so further smoothing cannot raise Fitness."
+            )
+        if self.binding.get("binding_constraint") == "TURNOVER":
+            return (
+                f"Fitness is below {target:.2f} because turnover ({self.turnover:.2%}) "
+                f"is high for the returns earned ({self.binding['returns']:.2%}); "
+                f"turnover near {self.binding['max_turnover_for_target']:.2%} would "
+                "reach the target at this Sharpe."
+            )
+        return f"Fitness score is below {target:.2f} relative to returns and turnover."
 
 
 def build_simulation_diagnostics(
