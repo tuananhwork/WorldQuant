@@ -136,6 +136,7 @@ class _RefinementLoop(_LineageAnchor):
         self.target_candidate: AlphaCandidate | dict[str, Any]
         self.hypothesis: ResearchHypothesis | dict[str, Any] | None = None
         self.excluded_expressions: Sequence[str] | None = None
+        self.excluded_field_names: Sequence[str] | set[str] | None = None
         self.negative_memory_prior_variants: Sequence[str | dict[str, Any]] | None = (
             None
         )
@@ -234,13 +235,16 @@ class _RefinementLoop(_LineageAnchor):
         return None
 
     def _withheld_fields_used(self) -> list[str]:
-        """[GUARD:WITHHELD_FIELDS] Fields the prompt withheld that the proposal still uses.
+        """[GUARD:WITHHELD_FIELDS] Excluded hypothesis fields the proposal still uses.
 
         The pre-simulation gate blocks such a child anyway (run50: three blocked batches with
         a misleading intent-coverage error), so it is dropped here, where the cause is known.
         """
+        # Only the hypothesis exclusions: the gate does not block quarantined or culprit
+        # fields, and filtering those cut acceptance from ~95% to 43% (run51).
+        excluded = {str(f).lower() for f in (self.excluded_field_names or [])}
         used = {str(f).lower() for f in self.val.referenced_fields}
-        return sorted(used & self._withheld_fields())
+        return sorted(used & excluded)
 
     def _compile_refined(self) -> None:
         """Compile the accepted expression into a refined candidate."""

@@ -34,12 +34,14 @@ class _FakeClient:
         )
 
 
-def _refine(excluded: list[str]) -> list[str]:
+def _refine(excluded: list[str], quarantined: list[str] | None = None) -> list[str]:
     agent = AlphaAgent(catalog=default_catalog(), client=_FakeClient())
     parent = AlphaCandidate(
         candidate_id="cand-parent", expression=PARENT, fingerprint="fp-parent"
     )
-    refined = agent.refine_candidate_with_llm(parent, excluded_field_names=excluded)
+    refined = agent.refine_candidate_with_llm(
+        parent, excluded_field_names=excluded, quarantined_fields=quarantined
+    )
     return [c.expression.replace(" ", "") for c in refined]
 
 
@@ -52,3 +54,9 @@ def test_refinement_drops_children_that_use_an_excluded_field() -> None:
 
 def test_refinement_keeps_the_same_child_when_nothing_is_excluded() -> None:
     assert USES_EXCLUDED.replace(" ", "") in _refine([])
+
+
+def test_quarantined_fields_stay_a_prompt_hint() -> None:
+    # The gate does not block quarantined or culprit fields; dropping them cut refinement
+    # acceptance from ~95% to 43% in run51.
+    assert USES_EXCLUDED.replace(" ", "") in _refine([], quarantined=["vwap"])
