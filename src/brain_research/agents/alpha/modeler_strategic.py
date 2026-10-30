@@ -239,8 +239,8 @@ class _RefinementLoop(_LineageAnchor):
         The pre-simulation gate blocks such a child anyway (run50: three blocked batches with
         a misleading intent-coverage error), so it is dropped here, where the cause is known.
         """
-        withheld = getattr(self, "all_excluded_fields", set())
-        return sorted({str(f).lower() for f in self.val.referenced_fields} & withheld)
+        used = {str(f).lower() for f in self.val.referenced_fields}
+        return sorted(used & self._withheld_fields())
 
     def _compile_refined(self) -> None:
         """Compile the accepted expression into a refined candidate."""
