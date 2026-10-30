@@ -456,6 +456,9 @@ class _OptimizeRun(_OptimizeRunVariants):
         ]
         if not reasons or not all("FITNESS" in r for r in reasons):
             return []
+        # The decay coherence gate keeps settings decay at 0 for self-smoothed expressions.
+        if "ts_decay_linear" in str(getattr(self.candidate, "expression", "")):
+            return []
         turnover = (self.initial_simulation.metrics or {}).get("turnover")
         if turnover is None or float(turnover) <= FITNESS_TURNOVER_FLOOR:
             return []
