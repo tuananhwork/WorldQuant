@@ -10,6 +10,7 @@ Strong negatives are handled earlier by polarity inversion, so |Sharpe| is used.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 from brain_research.domain.models import AlphaCandidate, ExperimentDecision
 from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
@@ -22,7 +23,7 @@ __all__ = ["weak_parent_pivot_decision"]
 _REASON = "WEAK_PARENT_PIVOT_NEW_HYPOTHESIS"
 
 
-def _abs_sharpe(metrics: dict[str, object] | None) -> float | None:
+def _abs_sharpe(metrics: Mapping[str, object] | None) -> float | None:
     value = (metrics or {}).get("sharpe")
     return abs(float(value)) if isinstance(value, (int, float)) else None
 
@@ -39,7 +40,10 @@ def weak_parent_pivot_decision(
         value = _abs_sharpe(exp.metrics)
         if value is None or exp.candidate is None:
             continue
-        if exp.hypothesis_id == hyp_id or exp.candidate.candidate_id == target.candidate_id:
+        if (
+            exp.hypothesis_id == hyp_id
+            or exp.candidate.candidate_id == target.candidate_id
+        ):
             known[exp.candidate.candidate_id] = value
     target_sharpe = known.get(target.candidate_id)
     if target_sharpe is None or target_sharpe >= floor or max(known.values()) >= floor:

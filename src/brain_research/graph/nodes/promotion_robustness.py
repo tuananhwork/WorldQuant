@@ -80,9 +80,9 @@ def _candidate_rank_key(
     return (wq_ok, comp, s, f)
 
 
-
 # Platform timeouts tolerated in one robustness test before it stops.
 ROBUSTNESS_MAX_TIMEOUTS = 2
+
 
 class _RobustnessStage:
     """Phase state for one `node` pass of `_robustness_agent` (method-object form)."""

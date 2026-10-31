@@ -77,7 +77,9 @@ def _decide(sharpes: list[float]) -> dict[str, Any]:
         ],
         simulation=_sim(current.candidate_id, sharpes[-1]),
         evaluation=_eval(current.candidate_id, sharpes[-1]),
-        evaluation_policy=EvaluationPolicy(version="p", min_sharpe=1.25, min_fitness=1.0),
+        evaluation_policy=EvaluationPolicy(
+            version="p", min_sharpe=1.25, min_fitness=1.0
+        ),
         status=RunStatus.RUNNING,
     )
     return dict(_research_decision(state.to_state(), alpha_agent=agent))

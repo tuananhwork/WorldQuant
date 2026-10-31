@@ -47,7 +47,9 @@ def _prompt(monkeypatch: pytest.MonkeyPatch, enabled: bool, turnover: float) -> 
     monkeypatch.setenv("REFINEMENT_RETURN_DEFICIT_GUIDANCE", str(enabled).lower())
     client = _CapturingClient()
     agent = AlphaAgent(catalog=default_catalog(), client=client)
-    parent = AlphaCandidate(candidate_id="cand-p", expression=PARENT, fingerprint="fp-p")
+    parent = AlphaCandidate(
+        candidate_id="cand-p", expression=PARENT, fingerprint="fp-p"
+    )
     sim = SimulationResult(
         operation_key="op-p",
         candidate_id="cand-p",

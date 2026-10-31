@@ -130,7 +130,6 @@ def _compute_differential_lineage_contrast(
     }
 
 
-
 # [POLICY:RETURN_DEFICIT_GUIDANCE] A/B switch (refinement_return_deficit_guidance). Below the
 # 0.125 turnover floor Fitness rewards only returns; extra smoothing layers coincided with
 # Fitness >= 1 in 10% of strong alphas versus 25% without (runs 31-60).
@@ -141,6 +140,7 @@ RETURN_DEFICIT_STRUCTURE_GUIDANCE = (
     "without raising Fitness. Keep the core signal and let its cross-sectional dispersion "
     "carry the returns."
 )
+
 
 class _RefinementPrompt:
     """Method-object form of `AlphaModeler._build_refinement_prompt`: locals become attributes, phases become methods."""
@@ -505,10 +505,11 @@ class _RefinementPrompt:
         elif self.math_diag.bottleneck == FitnessBottleneckType.RETURN_DEFICIT:
             self.directive_str = "RETURN_DEFICIT_AMPLIFY_CONVICTION"
             self.specific_bottleneck_directive = self.math_diag.mathematical_directive
-            if getattr(self.settings, "refinement_return_deficit_guidance", False) is True:
-                self.specific_bottleneck_directive = (
-                    f"{self.specific_bottleneck_directive}\n{RETURN_DEFICIT_STRUCTURE_GUIDANCE}"
-                )
+            if (
+                getattr(self.settings, "refinement_return_deficit_guidance", False)
+                is True
+            ):
+                self.specific_bottleneck_directive = f"{self.specific_bottleneck_directive}\n{RETURN_DEFICIT_STRUCTURE_GUIDANCE}"
         elif self.math_diag.bottleneck == FitnessBottleneckType.TURNOVER_CHURN:
             self.directive_str = "EXCESS_TURNOVER_COMPRESSION_SMOOTHING"
             self.specific_bottleneck_directive = self.math_diag.mathematical_directive

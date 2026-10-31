@@ -29,7 +29,6 @@ from brain_research.domain.run_state import (
     GraphStateModel,
 )
 from brain_research.graph.decision.polarity import polarity_inversion_decision
-from brain_research.graph.decision.weak_parent import weak_parent_pivot_decision
 from brain_research.graph.decision.support import (
     TERMINAL_STATUSES,
     _resolve_status_for_running,
@@ -39,6 +38,7 @@ from brain_research.graph.decision.support import (
 from brain_research.graph.decision.target_resolution import (
     _ResearchDecisionStageTargetResolution,
 )
+from brain_research.graph.decision.weak_parent import weak_parent_pivot_decision
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import _with_event
 from brain_research.graph.nodes.common_quarantine import (
