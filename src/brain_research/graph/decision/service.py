@@ -38,7 +38,10 @@ from brain_research.graph.decision.support import (
 from brain_research.graph.decision.target_resolution import (
     _ResearchDecisionStageTargetResolution,
 )
-from brain_research.graph.decision.weak_parent import weak_parent_pivot_decision
+from brain_research.graph.decision.weak_parent import (
+    stronger_hypothesis_peak,
+    weak_parent_pivot_decision,
+)
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import _with_event
 from brain_research.graph.nodes.common_quarantine import (
@@ -157,9 +160,13 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
         floor = float(
             getattr(load_settings(), "research_min_refine_parent_abs_sharpe", 0.0)
         )
-        return weak_parent_pivot_decision(
-            self.current, getattr(self, "target_cand", None), floor
-        )
+        target = getattr(self, "target_cand", None)
+        peak = stronger_hypothesis_peak(self.current, target, floor)
+        if peak is not None:
+            self.target_cand = peak
+            # Re-derive the target's simulation and evaluation for the swapped candidate.
+            return self._align_target_with_state()
+        return weak_parent_pivot_decision(self.current, target, floor)
 
     def _invert_strong_negatives(self) -> GraphState | None:
         """Queue inverted strong negative signals of the latest batch. [POLICY:POLARITY_INVERSION]"""

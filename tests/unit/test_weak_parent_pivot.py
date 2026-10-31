@@ -98,3 +98,51 @@ def test_a_parent_above_the_floor_is_still_refined() -> None:
     assert not str(out.get("research_decision_reason", "")).startswith(
         "WEAK_PARENT_PIVOT"
     )
+
+
+def test_a_weak_target_yields_to_a_hypothesis_peak_above_the_floor() -> None:
+    # run61: experiments at -0.26, -0.30, -0.53; the -0.26 candidate was refined while the
+    # peak at |Sharpe| 0.53 cleared the floor.
+    cands = [_cand(f"cand-{i}", 10 + 5 * i) for i in range(3)]
+    sharpes = [0.62, 0.31, 0.12]
+    agent = MagicMock()
+    agent.refine_with_strategic_directive.return_value = []
+    agent.refine_candidate_with_llm.return_value = []
+    current = cands[-1]
+    state = GraphStateModel(
+        run_id="run-weak",
+        iteration_id="iter-1",
+        candidate=current,
+        candidate_id=current.candidate_id,
+        current_hypothesis=ResearchHypothesis(hypothesis_id=HYP, statement="probe"),
+        experiments=[
+            CandidateExperiment(
+                candidate=c,
+                simulation=_sim(c.candidate_id, s),
+                evaluation=_eval(c.candidate_id, s),
+                hypothesis_id=HYP,
+            )
+            for c, s in zip(cands, sharpes)
+        ],
+        simulation=_sim(current.candidate_id, sharpes[-1]),
+        evaluation=_eval(current.candidate_id, sharpes[-1]),
+        evaluation_policy=EvaluationPolicy(
+            version="p", min_sharpe=1.25, min_fitness=1.0
+        ),
+        status=RunStatus.RUNNING,
+    )
+
+    _research_decision(state.to_state(), alpha_agent=agent)
+
+    calls = (
+        agent.refine_with_strategic_directive.call_args_list
+        + agent.refine_candidate_with_llm.call_args_list
+    )
+    refined = [
+        (c.kwargs.get("candidate") or c.kwargs.get("target_candidate") or c.args[0])
+        for c in calls
+    ]
+    assert refined, "a refinement is expected"
+    assert all(getattr(r, "candidate_id", None) == "cand-0" for r in refined)
+    sims = [c.kwargs.get("simulation") for c in calls]
+    assert all(getattr(s, "candidate_id", None) == "cand-0" for s in sims)
