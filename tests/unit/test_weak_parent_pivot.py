@@ -1,8 +1,11 @@
-"""A hypothesis whose best experiment is weak pivots instead of refining it.
+"""A hypothesis whose best experiment stays weak after a refinement round pivots.
 
 Runs 53-60: refinements of parents at |Sharpe| < 0.5 were 41% of all refinement children
 (233 simulations); 2.1% of them reached |Sharpe| >= 1.0 and none reached the policy. Fresh
-initial seeds reached |Sharpe| >= 1.0 at 5.3%, so a new hypothesis is the better spend.
+initial seeds reached |Sharpe| >= 1.0 at 5.3%. But 5 of 20 passed alphas came from a weak
+root through one refinement (e.g. 0.08 -> 1.09, passed as d5WqPO6w), and after the pivot
+fired on first batches the pass rate fell from ~0.41/h to ~0.08/h (runs 61-64). So a weak
+hypothesis gets one refinement round before it pivots.
 """
 
 from __future__ import annotations
@@ -54,8 +57,11 @@ def _eval(cid: str, sharpe: float) -> EvaluationDecision:
     )
 
 
-def _decide(sharpes: list[float]) -> dict[str, Any]:
-    cands = [_cand(f"cand-{i}", 10 + 5 * i) for i in range(len(sharpes))]
+def _decide(sharpes: list[float], refined: int = 0) -> dict[str, Any]:
+    cands = [
+        _cand(f"cand-{'refine-' if i >= len(sharpes) - refined else ''}{i}", 10 + 5 * i)
+        for i in range(len(sharpes))
+    ]
     agent = MagicMock()
     agent.refine_with_strategic_directive.return_value = []
     agent.refine_candidate_with_llm.return_value = []
@@ -85,8 +91,16 @@ def _decide(sharpes: list[float]) -> dict[str, Any]:
     return dict(_research_decision(state.to_state(), alpha_agent=agent))
 
 
-def test_all_weak_experiments_pivot_to_a_new_hypothesis() -> None:
+def test_a_weak_first_batch_still_gets_one_refinement_round() -> None:
     out = _decide([0.31, -0.22, 0.12])
+
+    assert not str(out.get("research_decision_reason", "")).startswith(
+        "WEAK_PARENT_PIVOT"
+    )
+
+
+def test_still_weak_after_a_refinement_round_pivots_to_a_new_hypothesis() -> None:
+    out = _decide([0.31, -0.22, 0.12], refined=1)
 
     assert out.get("research_decision") == "NEW_HYPOTHESIS"
     assert str(out.get("research_decision_reason", "")).startswith("WEAK_PARENT_PIVOT")

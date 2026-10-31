@@ -1,9 +1,11 @@
-"""Decision phase: pivot instead of refining a hypothesis whose best experiment is weak.
+"""Decision phase: pivot when a hypothesis stays weak after a refinement round.
 
 [POLICY:WEAK_PARENT_PIVOT] Runs 53-60: refinements of parents at |Sharpe| < 0.5 were 41% of
 all refinement children (233 simulations); 2.1% reached |Sharpe| >= 1.0 and none reached the
-policy, while fresh initial seeds reached |Sharpe| >= 1.0 at 5.3%. When neither the target
-nor any experiment of the active hypothesis reaches the floor, a new hypothesis is drawn.
+policy, while fresh initial seeds reached |Sharpe| >= 1.0 at 5.3%. Yet 5 of 20 passed alphas
+came from a weak root through one refinement, so the pivot waits for one refinement round:
+when neither the target nor any experiment of the active hypothesis reaches the floor after
+it, a new hypothesis is drawn.
 Strong negatives are handled earlier by polarity inversion, so |Sharpe| is used.
 """
 
@@ -28,6 +30,12 @@ def _abs_sharpe(metrics: Mapping[str, object] | None) -> float | None:
     return abs(float(value)) if isinstance(value, (int, float)) else None
 
 
+def _is_refinement(candidate: AlphaCandidate) -> bool:
+    return "refine" in candidate.candidate_id or "llm_refinement" in (
+        candidate.lineage or []
+    )
+
+
 def weak_parent_pivot_decision(
     current: GraphStateModel, target: AlphaCandidate | None, floor: float
 ) -> GraphState | None:
@@ -47,6 +55,16 @@ def weak_parent_pivot_decision(
             known[exp.candidate.candidate_id] = value
     target_sharpe = known.get(target.candidate_id)
     if target_sharpe is None or target_sharpe >= floor or max(known.values()) >= floor:
+        return None
+    # One refinement round first: 5 of 20 passed alphas came from a weak root through a
+    # single refinement, and pivoting on first batches cut the pass rate (runs 61-64).
+    refined = any(
+        exp.hypothesis_id == hyp_id
+        and exp.candidate is not None
+        and _is_refinement(exp.candidate)
+        for exp in current.experiments
+    )
+    if not refined:
         return None
     peak = max(known.values())
     reason = f"{_REASON}: peak |Sharpe| {peak:.2f} < {floor:.2f}"
