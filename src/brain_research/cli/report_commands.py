@@ -100,10 +100,16 @@ def _list_harvested(args: argparse.Namespace) -> int:
             rows = conn.execute(query).fetchall()
 
         items = []
+        seen_alpha_ids: set[str] = set()
         for r in rows:
             metrics = json.loads(r[1]) if r[1] else {}
             res = json.loads(r[2]) if r[2] else {}
             alpha_id = res.get("alpha_id")
+            # A cache-replayed simulation repeats the platform alpha; list it once (newest).
+            if alpha_id:
+                if alpha_id in seen_alpha_ids:
+                    continue
+                seen_alpha_ids.add(alpha_id)
             sh = float(metrics.get("sharpe", 0.0) or 0.0)
             if sh < args.min_sharpe:
                 continue
