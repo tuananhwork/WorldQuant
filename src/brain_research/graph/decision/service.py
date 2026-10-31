@@ -29,6 +29,7 @@ from brain_research.domain.run_state import (
     GraphStateModel,
 )
 from brain_research.graph.decision.polarity import polarity_inversion_decision
+from brain_research.graph.decision.weak_parent import weak_parent_pivot_decision
 from brain_research.graph.decision.support import (
     TERMINAL_STATUSES,
     _resolve_status_for_running,
@@ -129,6 +130,7 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
             self._handle_no_target,
             self._check_hypothesis_continuation,
             self._align_target_with_state,
+            self._pivot_from_weak_parent,
         ):
             early = phase()
             if early is not None:
@@ -147,6 +149,17 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
             if early is not None:
                 return early
         return self._emit_no_candidates()
+
+    def _pivot_from_weak_parent(self) -> GraphState | None:
+        """Draw a new hypothesis instead of refining a weak peak. [POLICY:WEAK_PARENT_PIVOT]"""
+        from brain_research.config import load_settings
+
+        floor = float(
+            getattr(load_settings(), "research_min_refine_parent_abs_sharpe", 0.0)
+        )
+        return weak_parent_pivot_decision(
+            self.current, getattr(self, "target_cand", None), floor
+        )
 
     def _invert_strong_negatives(self) -> GraphState | None:
         """Queue inverted strong negative signals of the latest batch. [POLICY:POLARITY_INVERSION]"""

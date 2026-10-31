@@ -1,0 +1,73 @@
+"""Decision phase: pivot instead of refining a hypothesis whose best experiment is weak.
+
+[POLICY:WEAK_PARENT_PIVOT] Runs 53-60: refinements of parents at |Sharpe| < 0.5 were 41% of
+all refinement children (233 simulations); 2.1% reached |Sharpe| >= 1.0 and none reached the
+policy, while fresh initial seeds reached |Sharpe| >= 1.0 at 5.3%. When neither the target
+nor any experiment of the active hypothesis reaches the floor, a new hypothesis is drawn.
+Strong negatives are handled earlier by polarity inversion, so |Sharpe| is used.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from brain_research.domain.models import AlphaCandidate, ExperimentDecision
+from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
+from brain_research.domain.run_state import GraphState, GraphStateModel
+from brain_research.graph.decision.support import _resolve_status_for_running
+from brain_research.graph.nodes.common import _with_event
+
+__all__ = ["weak_parent_pivot_decision"]
+
+_REASON = "WEAK_PARENT_PIVOT_NEW_HYPOTHESIS"
+
+
+def _abs_sharpe(metrics: dict[str, object] | None) -> float | None:
+    value = (metrics or {}).get("sharpe")
+    return abs(float(value)) if isinstance(value, (int, float)) else None
+
+
+def weak_parent_pivot_decision(
+    current: GraphStateModel, target: AlphaCandidate | None, floor: float
+) -> GraphState | None:
+    """NEW_HYPOTHESIS when the refinement target and the hypothesis peak are below ``floor``."""
+    if floor <= 0 or target is None or current.current_hypothesis is None:
+        return None
+    hyp_id = current.current_hypothesis.hypothesis_id
+    known: dict[str, float] = {}
+    for exp in current.experiments:
+        value = _abs_sharpe(exp.metrics)
+        if value is None or exp.candidate is None:
+            continue
+        if exp.hypothesis_id == hyp_id or exp.candidate.candidate_id == target.candidate_id:
+            known[exp.candidate.candidate_id] = value
+    target_sharpe = known.get(target.candidate_id)
+    if target_sharpe is None or target_sharpe >= floor or max(known.values()) >= floor:
+        return None
+    peak = max(known.values())
+    reason = f"{_REASON}: peak |Sharpe| {peak:.2f} < {floor:.2f}"
+    logging.getLogger(PROGRESS_LOGGER_NAME).info("[WeakParent] %s", reason)
+    output = _with_event(
+        current,
+        "research_decision",
+        "DECISION_MADE",
+        decision=ExperimentDecision.NEW_HYPOTHESIS.value,
+        reason=reason,
+        peak_abs_sharpe=peak,
+    )
+    output["research_decision"] = ExperimentDecision.NEW_HYPOTHESIS.value
+    output["research_decision_reason"] = reason
+    output["candidate_batch"] = []
+    output["candidate_queue"] = []
+    output["next_candidate_queued"] = False
+    output["reflection_directives"] = []
+    output["diagnostic_culprits"] = []
+    output["failure_context"] = None
+    output["allocation_contract"] = {}
+    output["field_intent_map"] = None
+    output["selected_prompt_fields"] = []
+    output["hypothesis_card"] = None
+    output["candidate"] = None
+    output["candidate_id"] = None
+    output["status"] = _resolve_status_for_running(current)
+    return output

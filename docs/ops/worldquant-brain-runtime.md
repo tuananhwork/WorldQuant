@@ -38,6 +38,7 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `LLM_TIMEOUT_SECONDS` | 300 | Trần mỗi request; task có thể đặt timeout riêng thấp hơn |
 | `LLM_DEFAULT_MAX_TOKENS` / `LLM_MAX_COMPLETION_TOKENS` | 8192 / 16384 | Client tự tăng ngân sách tới trần khi phản hồi bị cắt hoặc rỗng |
 | `LLM_TASK_MODELS` | `{"SyntaxRepairResponse": "claude-haiku-4-5-20251001", "AlphaRefinementResponse": "gemini-3-flash"}` | Model riêng theo tên output schema của task. Syntax repair trên model chính xếp hàng sau các lệnh refinement dài và treo ~40% lượt; model nhẹ sửa đúng cùng bộ ca trong ~1.5s. Refinement trên model chính mất median 67–78s và hay bị gateway ngắt kết nối; replay 12 request + A/B live (run46 vs run47): model nhanh trả lời median 2s, 44/44 biểu thức hợp lệ, con refinement đạt pass-grade 4/31 so với 1/46 |
+| `REFINEMENT_RETURN_DEFICIT_GUIDANCE` | false | Công tắc A/B: khi alpha cha bị nghẽn Fitness vì lợi nhuận (turnover ≤ 0.125), thêm vào prompt refinement ghi chú rằng làm mượt thêm hay chồng thêm lớp chuẩn hoá không tăng được Fitness. Chỉ bật mặc định khi A/B cho thấy Fitness của con tăng |
 
 Đã thử và loại bỏ (run47 vs run48): directive yêu cầu bước sinh ban đầu dựng biểu thức quanh 1–2 field lõi. Seed dùng ít field hơn (median 6 → 4) nhưng yếu hơn: median |Sharpe| 0.52 → 0.34, tỷ lệ |Sharpe| ≥ 1.0 4% → 3%, pass-grade toàn run 6/67 → 2/85 simulation. Seed nhiều field không phải nguyên nhân yield thấp; đừng thử lại hướng này nếu không có bằng chứng mới.
 
@@ -48,6 +49,7 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `RESEARCH_LOOP_ENABLED` | `true` | Tắt thì `run --loop`/`worker` từ chối chạy |
 | `RESEARCH_MAX_ITERATIONS` | 100 | Trần số chu kỳ mỗi lane |
 | `RESEARCH_PARALLEL_LANES` | 3 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221). Lane thứ 3 lấp thời gian slot đứng không khi các lane khác đang gọi LLM; trần simulate đồng thời vẫn do gate quyết định |
+| `RESEARCH_MIN_REFINE_PARENT_ABS_SHARPE` | 0.5 | Khi alpha cha sắp được refine và đỉnh |Sharpe| của giả thuyết đều dưới ngưỡng này thì chuyển sang giả thuyết mới thay vì refine (`[POLICY:WEAK_PARENT_PIVOT]`). Run53–60: con của cha |Sharpe| < 0.5 chiếm 41% số con refinement (233 simulation), 2.1% đạt |Sharpe| ≥ 1, 0 đạt policy; seed mới đạt |Sharpe| ≥ 1 ở 5.3%. 0 = tắt |
 | `WQB_PLATFORM_CONCURRENT_SIMULATIONS` | 2 | Gate dùng chung toàn tiến trình cho simulation đang chạy trên WQ. Giá trị 3 từng làm cạn retry slot (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) và gây 429 |
 | `WQB_TIMEOUT_SLOT_HOLD_SECONDS` | 300 | Khi simulate timeout ở local, slot gate được giữ thêm bấy nhiêu giây vì simulation có thể vẫn chạy trên platform (tránh `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`/429) |
 | `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |

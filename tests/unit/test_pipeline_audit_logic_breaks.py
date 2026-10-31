@@ -853,6 +853,8 @@ def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_
     """Trace Finding 4: When the initial batch of a hypothesis evaluates 2 candidates in parallel,
     research_decision must count that as 1 batch round (not 2 continuation attempts) and honor CONTINUE_HYPOTHESIS.
     """
+    # Sharpe stays above research_min_refine_parent_abs_sharpe (0.5) so the weak-parent
+    # pivot does not pre-empt the continuation-count behaviour under test.
     c1 = AlphaCandidate(
         candidate_id="cand-b1",
         hypothesis_id="hyp-batch",
@@ -872,27 +874,27 @@ def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_
         candidate_id="cand-b1",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": -0.10, "fitness": -0.03, "turnover": 0.08},
+        metrics={"sharpe": 0.62, "fitness": 0.31, "turnover": 0.08},
     )
     sim2 = SimulationResult(
         operation_key="op-b2",
         candidate_id="cand-b2",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": -0.07, "fitness": -0.02, "turnover": 0.08},
+        metrics={"sharpe": 0.55, "fitness": 0.27, "turnover": 0.08},
     )
     ev1 = EvaluationDecision(
         candidate_id="cand-b1",
         policy_version="v1",
         passed=False,
-        scorecard={"sharpe": -0.10, "fitness": -0.03, "turnover": 0.08},
+        scorecard={"sharpe": 0.62, "fitness": 0.31, "turnover": 0.08},
         rejection_reasons=["LOW_SHARPE"],
     )
     ev2 = EvaluationDecision(
         candidate_id="cand-b2",
         policy_version="v1",
         passed=False,
-        scorecard={"sharpe": -0.07, "fitness": -0.02, "turnover": 0.08},
+        scorecard={"sharpe": 0.55, "fitness": 0.27, "turnover": 0.08},
         rejection_reasons=["LOW_SHARPE"],
     )
     exp1 = CandidateExperiment(
