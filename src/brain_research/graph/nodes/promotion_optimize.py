@@ -6,9 +6,11 @@ from datetime import timedelta
 from typing import Any, cast
 
 from brain_research.application import routing_policy
+from brain_research.application.alpha_pass_report import self_correlation_limit
 from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
 )
+from brain_research.application.self_correlation import gate_self_correlation
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.run_state import (
@@ -156,11 +158,30 @@ class _OptimizeStage:
             )
             return self.output
 
+        self._gate_winner_self_correlation()
         early = self._deadline_exceeded_output()
         if early is not None:
             return early
 
         return self._optimized_output()
+
+    def _gate_winner_self_correlation(self) -> None:
+        """[GUARD:OPTIMIZER_SELF_CORRELATION] Gate a passing winner like any evaluation.
+
+        Variants are scored by evaluate_simulation alone; without this a winner above the
+        limit was promoted and harvested (run59: E56aRL2P, platform value 0.729 > 0.70).
+        """
+        best, sim = self.result.best_evaluation, self.result.best_simulation
+        if not self.result.improved or best is None or not best.passed or sim is None:
+            return
+        gated, _ = gate_self_correlation(
+            best,
+            self.browser,
+            sim.alpha_id,
+            self_correlation_limit(self.current.evaluation_policy),
+        )
+        if gated is not best:
+            self.result = self.result.model_copy(update={"best_evaluation": gated})
 
     def _report_with_ids(self, res: Any, cur: GraphStateModel) -> dict[str, Any]:
         self.report = cast(dict[str, Any], res.model_dump(mode="json"))
