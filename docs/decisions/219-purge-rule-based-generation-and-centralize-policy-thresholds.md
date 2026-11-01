@@ -56,3 +56,11 @@ Phép biến đổi cố định thứ hai, chỉ dùng để sửa đúng check
 - **Lý do.** Check này đo Sharpe trên nhóm cổ phiếu thanh khoản nhất. Nhân tín hiệu với một rank thanh khoản dương giữ nguyên dấu và thứ tự trong từng nhóm thanh khoản, chỉ dồn trọng số về phía mã thanh khoản. Phép này không đổi cấu trúc ý tưởng.
 - **Cách làm.** `domain/ast/liquidity_tilt.liquidity_tilt_variants` sinh hai bản `multiply(expr, power(rank(cap), 2))` (nghiêng mạnh, bản đã qua check live) và `multiply(expr, rank(adv20))` (nghiêng nhẹ, thước đo thanh khoản khác), chỉ dùng field có trong catalog. Giới hạn hai bản để một bước optimizer (ngân sách khoảng 4 simulation) vẫn còn chỗ cho variant của LLM. `[POLICY:LIQUIDITY_TILT]` trong `application/optimizer_variant_generation.py` đặt các bản này lên đầu danh sách variant khi incumbent trượt check đó; phần còn lại vẫn do LLM sinh, và optimizer giữ bản tốt nhất theo điểm như mọi variant khác.
 - **Phạm vi không đổi.** Mọi thay đổi cấu trúc khác vẫn thuộc về LLM modeler.
+
+## Bổ sung 2026-11-01: ngoại lệ backfill khoảng trống dữ liệu (theo quyền technical được giao)
+
+Phép biến đổi cố định thứ ba, chỉ dùng để sửa đúng check `CONCENTRATED_WEIGHT`.
+
+- **Bằng chứng.** Trong 82 simulation mạnh (Sharpe ≥ 1.25, Fitness ≥ 1), 37 bị chặn chỉ bởi `CONCENTRATED_WEIGHT` và/hoặc `LOW_SUB_UNIVERSE_SHARPE` (26 họ alpha). Trong 75 lần trượt `CONCENTRATED_WEIGHT` có ghi ngày, 64 lần rơi vào đúng một ngày (2022-01-25): hôm đó rất ít mã có dữ liệu, nên vài mã có dữ liệu ôm phần lớn trọng số. Bậc truncation trong repair ladder không giới hạn được chuyện này: truncation 0.01 vẫn cho value 0.5. Thử live `ts_backfill(expr, 5)` cho hai họ bị chặn: `refine-00544f34-opt-s4v2` từ Sharpe 1.97 xuống 1.90, qua mọi check IS; `refine-7660cddc` từ 1.61 xuống 1.56, hết `CONCENTRATED_WEIGHT`, chỉ còn trượt sub-universe.
+- **Cách làm.** `domain/ast/coverage_backfill.coverage_backfill` bọc tín hiệu thành `ts_backfill(expr, 5)` (bỏ qua nếu ngoài cùng đã là `ts_backfill`). `[POLICY:CHECK_REPAIRS]` trong `application/optimizer_variant_generation.py` đặt bản backfill lên đầu danh sách variant khi incumbent trượt `CONCENTRATED_WEIGHT`. Nếu trượt cả sub-universe thì các bản nghiêng thanh khoản được áp lên bản đã backfill. Optimizer chấm điểm các bản này như mọi variant khác.
+- **Phạm vi không đổi.** Mọi thay đổi cấu trúc khác vẫn thuộc về LLM modeler.
