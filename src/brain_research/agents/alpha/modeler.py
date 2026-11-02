@@ -8,10 +8,8 @@ from typing import Any, Sequence
 from brain_research.agents.alpha.modeler_prompt import (
     _RefinementPrompt,
 )
-from brain_research.agents.alpha.modeler_strategic import (
-    _RefinementLoop,
-    _StrategicRefinement,
-)
+from brain_research.agents.alpha.modeler_refinement_loop import _RefinementLoop
+from brain_research.agents.alpha.modeler_strategic import _StrategicRefinement
 from brain_research.application.llm import OpenAICompatibleClient
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog

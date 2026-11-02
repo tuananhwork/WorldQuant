@@ -1287,7 +1287,9 @@ def test_trace3_finding_denominator_guard_requires_absolute_value_or_max() -> No
 
 def test_trace4_finding_group_nesting_hint_distinguished_from_ast_depth():
     """EXCESSIVE_GROUP_OPERATOR_NESTING must trigger group nesting hint, NOT AST depth hint."""
-    from brain_research.agents.alpha.modeler_strategic import _build_syntax_repair_hints
+    from brain_research.agents.alpha.modeler_refinement_loop import (
+        _build_syntax_repair_hints,
+    )
 
     class MockVal:
         errors = [
@@ -1306,7 +1308,9 @@ def test_trace4_finding_group_nesting_hint_distinguished_from_ast_depth():
 
 def test_trace4_finding_ast_depth_hint_emitted_for_expression_depth_exceeded():
     """True AST depth exceeded errors must trigger AST DEPTH EXCEEDED hint, not group nesting."""
-    from brain_research.agents.alpha.modeler_strategic import _build_syntax_repair_hints
+    from brain_research.agents.alpha.modeler_refinement_loop import (
+        _build_syntax_repair_hints,
+    )
 
     class MockVal:
         errors = ["expression depth 11 exceeds limit 10"]
