@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
-from brain_research.application.llm import OpenAICompatibleClient, _parse_json_content
+from brain_research.application.llm import OpenAICompatibleClient
+from brain_research.application.llm_json_completion import _parse_json_content
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler, default_catalog
 from brain_research.domain.alpha_default_catalog import (

@@ -67,3 +67,17 @@ Trong Trace `be0371f983c96b2d8aa28d7a7da269f3`:
    - Kiểm chứng `_allocation_contract_mismatches()` trả về `[]` (không lỗi) khi `candidate_fields` chứa các trường `is_event = True` đã bị loại khỏi `allocation_candidate_fields`.
    - Kiểm chứng `synthesize_research_packet_from_llm_idea()` lọc bỏ các trường `is_event = True` và `fnd2_*` khỏi `packet.target_field_keywords`.
 2. **Linter & Syntax Check:** `uv run ruff check src tests main.py` và `uv run python -m compileall -q src tests main.py` exit code 0.
+
+---
+
+## Bổ sung 2026-10-30: field News kiểu MATRIX không phải field sự kiện
+
+- **Bằng chứng.** Qua 51 run, nhóm News (996 field) chưa từng được dùng. Hàm `_is_event_like_metadata` gắn cờ sự kiện cho mọi field có category hoặc dataset chứa "news", kể cả 146 field MATRIX của `news12` và `news18`. Nhờ vậy bộ lọc `is_valid_alpha_matrix_field` loại chúng. Simulate live 3 field trong số đó (`mean_composite_sentiment_score`, `mean_equity_sentiment_score`, `news_atr_ratio`) đều chạy thành công, phủ khoảng 1,480 mã mỗi phía long và short, giống mọi field matrix theo ngày.
+- **Quyết định.** Một field là sự kiện khi platform ghi kiểu event, hoặc khi nó là News kiểu VECTOR (cần toán tử `vec_*`). News MATRIX là dữ liệu cắt ngang bình thường và đi qua cùng bộ lọc độ phủ (≥ 0.65) như mọi field khác: 68 field đạt.
+- **Thay đổi.** Sửa `adapters/direct_api/catalog._is_event_like_metadata`; bỏ cờ `is_event` của 146 field trong `data/fields/catalog_snapshot.json`; cập nhật payload `is_event` của chúng trong kho vector `wq_datafields` (kho này chỉ dựng lại khi thiếu điểm, nên phải sửa trực tiếp).
+- **Không đổi.** Field VECTOR vẫn bị loại khỏi việc chọn field matrix, và phần lọc kết quả tìm kiếm vector ở mục 2.1 vẫn giữ nguyên.
+
+## Bổ sung 2026-10-30: field nghi vấn sau thất bại chỉ là gợi ý mềm
+
+- **Bằng chứng.** Bước phân tích (`graph/nodes/evaluation_analyze.py`) đưa field từ tag phản tư, thủ phạm chẩn đoán và token của công thức vào `excluded_field_names` sau mỗi đánh giá thất bại. Khoảng 97% thí nghiệm trượt ngưỡng, nên trong run52 mỗi giả thuyết mất 1–2 trong 6–9 field lõi của chính nó chỉ sau vài thí nghiệm (`cashflow_op`, `assets`, `operating_income`, `sales`…), có lúc cả tên universe `top3000`. Refinement thì vẫn đề xuất lại các field của cha.
+- **Quyết định ([POLICY:SOFT_CULPRITS]).** Các field đó chỉ được ghi vào `diagnostic_culprits`, là gợi ý trong prompt. Danh sách loại trừ cứng không còn lớn thêm vì hiệu suất kém. Sharpe ≤ −0.5 không còn đánh dấu field của công thức, vì tín hiệu đó giờ được đảo dấu (ADR-219); chỉ `CONCENTRATED_WEIGHT` còn kích hoạt việc gom field từ công thức.

@@ -45,9 +45,14 @@ class Settings(BaseSettings):
     llm_model_name: str = "gemini-3.8-flash-high"
     # Per-task model by output schema name. Syntax repair is a short, simple reply: on the
     # main model it queued behind minute-long refinement calls and stalled on ~40% of
-    # attempts, while lighter models repaired the same cases correctly in ~1.5s.
+    # attempts, while lighter models repaired the same cases correctly in ~1.5s. Refinement
+    # on the main model took a median 67-78s with gateway disconnects on long replies; a fast
+    # model answered in 2-3s with every expression valid and more pass-grade children (run47).
     llm_task_models: dict[str, str] = Field(
-        default_factory=lambda: {"SyntaxRepairResponse": "claude-haiku-4-5-20251001"}
+        default_factory=lambda: {
+            "SyntaxRepairResponse": "claude-haiku-4-5-20251001",
+            "AlphaRefinementResponse": "gemini-3-flash",
+        }
     )
     llm_api_key: SecretStr | None = None
     llm_api_key_file: Path | None = None
@@ -98,6 +103,8 @@ class Settings(BaseSettings):
     # Simulations the whole process may have in flight on the platform at once. Two matches the
     # concurrency a single lane ran with no slot rejections; three exhausted the slot retries.
     wqb_platform_concurrent_simulations: int = Field(default=2, ge=1, le=50)
+    # A simulation that timed out locally keeps running on the platform; keep its gate slot.
+    wqb_timeout_slot_hold_seconds: float = Field(default=300.0, ge=0.0, le=3600.0)
     wqb_simulation_batch_size: int = Field(default=4, ge=1, le=50)
     max_concurrent_simulations: int = Field(default=2, ge=1, le=50)
     simulation_batch_size: int = Field(default=4, ge=1, le=50)
@@ -156,12 +163,15 @@ class Settings(BaseSettings):
     research_loop_enabled: bool = True
     research_max_iterations: int = Field(default=100, ge=1, le=10_000)
     # Research cycles run side by side; each lane has its own run id and hypothesis stream.
-    research_parallel_lanes: int = Field(default=2, ge=1, le=8)
+    research_parallel_lanes: int = Field(default=3, ge=1, le=8)
     # Experiments per graph cycle before the loop re-routes the simulation profile; 0 = no cap.
     research_cycle_max_experiments: int = Field(default=40, ge=0, le=100_000)
     # Experiments one hypothesis may consume before a new one is drawn; 0 = no cap. Refinement
     # chains show a negative median step gain, so breadth beats depth past this point.
     research_hypothesis_max_experiments: int = Field(default=8, ge=0, le=100_000)
+    # Refinement parents (and hypothesis peaks) below this |Sharpe| pivot to a new hypothesis;
+    # their children never reached the policy (runs 53-60). 0 disables.
+    research_min_refine_parent_abs_sharpe: float = Field(default=0.5, ge=0.0, le=5.0)
     # Checkpoints kept per earlier run thread when the research loop starts; 0 = keep all.
     research_checkpoint_keep_last_n: int = Field(default=5, ge=0, le=10_000)
     research_max_candidates: int = Field(default=4, ge=1, le=10)
@@ -329,7 +339,8 @@ class Settings(BaseSettings):
     optimized_decay: str = Field(default="4")
     optimized_universe: str = Field(default="TOP3000")
     optimized_neutralization: str = Field(default="SUBINDUSTRY")
-    optimizer_max_steps: int = Field(default=3, ge=1, le=20)
+    # Steps continue only while a step improves (early stop otherwise).
+    optimizer_max_steps: int = Field(default=5, ge=1, le=20)
     optimizer_min_improvement: float = Field(default=0.02, ge=0.0, le=1.0)
     optimizer_elite_fast_track_enabled: bool = Field(default=True)
     optimizer_elite_sharpe_threshold: float = Field(default=2.50, ge=1.0)
@@ -344,8 +355,10 @@ class Settings(BaseSettings):
     optimizer_pass_early_exit_margin_bps: float = Field(default=5.0, ge=0.0)
     # Near-pass routing: a failed candidate is worth optimizer budget only when it is
     # within these ratios of the active policy thresholds (see application/routing_policy.py).
-    near_pass_sharpe_ratio: float = Field(default=0.90, gt=0.0, le=1.0)
-    near_pass_fitness_ratio: float = Field(default=0.70, gt=0.0, le=1.0)
+    # Optimizer entry (runs 31-45: optimizer variants 18% pass-grade vs 5.6% for LLM
+    # refinement of the same strong parents).
+    near_pass_sharpe_ratio: float = Field(default=0.80, gt=0.0, le=1.0)
+    near_pass_fitness_ratio: float = Field(default=0.50, gt=0.0, le=1.0)
     # Harvest loop: BLOCKED cycles caused by candidate/hypothesis-level failures are
     # skipped; the loop stops only after this many consecutive soft-blocked cycles.
     research_max_consecutive_soft_blocks: int = Field(default=5, ge=1, le=100)

@@ -7,6 +7,7 @@ from typing import Any
 
 from brain_research.llm_contracts.constraints import (
     render_output_contract,
+    render_platform_checks,
     render_policy_requirements,
 )
 from brain_research.llm_contracts.strategist.schemas import StrategistInput
@@ -31,7 +32,9 @@ STRATEGIST_PRINCIPLES = """PRINCIPLES:
 6. Forbidden motifs: list structures or operator combinations that failed repeatedly; preserve the mechanism of high-performing candidates.
 7. Batch disposition: for every entry in 'current_batch_candidates' give a disposition in 'batch_dispositions': PROMOTE (passes all gates; several may be promoted), REFINE (genuine promise with a fixable bottleneck) or DISCARD (weak power, unresolvable instability or poor economics).
 8. Cadence: combining low-frequency disclosures with daily series creates step-function artifacts; account for the update frequency of each field when diagnosing turnover, sparsity and stability.
-9. Recent findings: use 'recent_research_findings' to avoid repeating falsified mechanisms or fields shown to be sparse."""
+9. Recent findings: use 'recent_research_findings' to avoid repeating falsified mechanisms or fields shown to be sparse.
+10. Overfitting: choosing between neighbouring parameter values (a lookback or decay one step apart) fits noise and degrades out-of-sample Sharpe; once an idea stops improving in material steps, a new idea with low correlation to earlier ones is worth more than further tuning.
+11. Robustness: a signal whose profit sits in the less liquid names can fail the sub-universe test whatever the refinement; when repeated refinements leave that gap, treat the mechanism as not robust rather than tuning it further."""
 
 
 def build_strategist_system_prompt(payload: StrategistInput | None = None) -> str:
@@ -41,6 +44,7 @@ def build_strategist_system_prompt(payload: StrategistInput | None = None) -> st
         [
             STRATEGIST_ROLE,
             render_policy_requirements(policy),
+            render_platform_checks(policy),
             STRATEGIST_PRINCIPLES,
             render_output_contract(
                 "Follow the schema delivered with the request exactly."

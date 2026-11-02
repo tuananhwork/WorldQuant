@@ -15,7 +15,10 @@ from brain_research.application.contracts import BrowserContractError
 from brain_research.application.evaluation import EvaluationPolicy
 from brain_research.application.generation import AlphaGenerator, GeneratedAlphaBatch
 from brain_research.application.llm import OpenAICompatibleClient
-from brain_research.application.tracing_core import LangfuseTracer
+from brain_research.application.tracing_core import (
+    _ACTIVE_TRACE_CONTEXT,
+    LangfuseTracer,
+)
 from brain_research.config import Settings
 from brain_research.domain.alpha import ExpressionCompiler
 from brain_research.domain.alpha_default_catalog import (
@@ -379,12 +382,17 @@ def test_enabled_tracing_boundary_receives_no_raw_panel_bait(
     LangfuseTracer.reset()
     monkeypatch.setattr(LangfuseTracer, "_client", FakeTraceClient())
     monkeypatch.setattr(LangfuseTracer, "_initialized", True)
-    with LangfuseTracer.trace_generation(
-        name="llm:test",
-        model="fake-model",
-        input_messages=[{"role": "user", "content": "catalog fields only"}],
-    ):
-        pass
+    # Generations are recorded only under an active trace (the run/iteration trace).
+    token = _ACTIVE_TRACE_CONTEXT.set({"trace_id": "fake-trace-id"})
+    try:
+        with LangfuseTracer.trace_generation(
+            name="llm:test",
+            model="fake-model",
+            input_messages=[{"role": "user", "content": "catalog fields only"}],
+        ):
+            pass
+    finally:
+        _ACTIVE_TRACE_CONTEXT.reset(token)
 
     assert observed
     assert RAW_PANEL_BAIT not in json.dumps(observed)

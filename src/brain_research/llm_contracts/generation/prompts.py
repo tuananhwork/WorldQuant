@@ -18,6 +18,7 @@ from brain_research.llm_contracts.constraints import (
     SEMANTIC_PRINCIPLES,
     render_expression_constraints,
     render_output_contract,
+    render_platform_checks,
     render_policy_requirements,
 )
 from brain_research.llm_contracts.generation.schemas import AlphaGenerationInput
@@ -46,6 +47,7 @@ def build_generation_system_prompt(payload: AlphaGenerationInput) -> str:
         GENERATION_OUTPUT_CONTRACT,
         OBJECTIVE_HIERARCHY,
         render_policy_requirements(payload.policy),
+        render_platform_checks(payload.policy, payload.market_delay),
         render_expression_constraints(payload.expression_constraints),
         SEMANTIC_PRINCIPLES,
         POLARITY_CONVENTION,

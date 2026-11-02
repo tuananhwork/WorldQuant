@@ -392,9 +392,9 @@ class _AnalyzeStage:
                 else ""
             )
         )
-        if self.cand_expr and (
-            self.has_concentrated_weight or self.has_severe_negative
-        ):
+        # A strongly negative Sharpe is a signal with the wrong sign (polarity inversion,
+        # ADR-219), not evidence against its fields; only concentration implicates them.
+        if self.cand_expr and self.has_concentrated_weight:
             self._protected_group_and_market_fields = PROTECTED_STRUCTURAL_FIELDS
             self.is_scale_normalized = has_division_operator(self.cand_expr)
             self.tokens = re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", self.cand_expr)
@@ -414,16 +414,15 @@ class _AnalyzeStage:
                         self.offending_fields.append(self.canonical_name)
 
     def _apply_offenders(self) -> None:
-        """Exclude offending fields and record them as culprits."""
+        """Record offending fields as culprits (a soft prompt hint).
+
+        [POLICY:SOFT_CULPRITS] A failed experiment is not evidence that a field is unusable:
+        about 97% of experiments fail a threshold, and hard-excluding their fields removed
+        one to two of each hypothesis's own core fields within a few experiments (run52).
+        Hard exclusion stays reserved for fields that cannot be simulated.
+        """
         for f in self.offending_fields:
             self.f_clean = str(f).strip()
-            self._protected_fields_lower = PROTECTED_STRUCTURAL_FIELDS
-            if (
-                self.f_clean
-                and self.f_clean.lower() not in self._protected_fields_lower
-            ):
-                if self.f_clean not in self.updated_excluded_fields:
-                    self.updated_excluded_fields.append(self.f_clean)
             if self.f_clean and self.f_clean not in self.updated_culprits:
                 self.updated_culprits.append(self.f_clean)
 

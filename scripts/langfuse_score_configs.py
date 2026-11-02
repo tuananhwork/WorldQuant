@@ -22,7 +22,10 @@ from typing import Any
 try:
     from scripts.observe_trace import _api_get, _load_langfuse_credentials
 except ImportError:  # run as `python scripts/langfuse_score_configs.py`
-    from observe_trace import _api_get, _load_langfuse_credentials  # type: ignore[no-redef]
+    from observe_trace import (  # type: ignore[no-redef]
+        _api_get,
+        _load_langfuse_credentials,
+    )
 
 _VERDICTS = [{"label": "PASSED", "value": 1}, {"label": "REJECTED", "value": 0}]
 
@@ -40,7 +43,15 @@ _NUMERIC: tuple[tuple[str, float | None, float | None, str], ...] = (
     ("cycle.is_passes", 0.0, None, "In-sample passes produced by one harvest cycle"),
     ("cycle.best_sharpe", None, None, "Best Sharpe produced by one harvest cycle"),
 )
-_OPTIMIZER_NUMERIC = ("sharpe_ratio", "fitness", "turnover", "margin", "max_drawdown", "returns", "composite_score")
+_OPTIMIZER_NUMERIC = (
+    "sharpe_ratio",
+    "fitness",
+    "turnover",
+    "margin",
+    "max_drawdown",
+    "returns",
+    "composite_score",
+)
 
 
 def desired_score_configs() -> list[dict[str, Any]]:
@@ -71,12 +82,25 @@ def desired_score_configs() -> list[dict[str, Any]]:
         configs.append(_numeric(name, lo, hi, desc))
     for name in _OPTIMIZER_NUMERIC:
         lo, hi, desc = descriptions[name]
-        configs.append(_numeric(f"optimizer.{name}", lo, hi, desc.replace("an evaluated candidate", "an optimizer variant")))
+        configs.append(
+            _numeric(
+                f"optimizer.{name}",
+                lo,
+                hi,
+                desc.replace("an evaluated candidate", "an optimizer variant"),
+            )
+        )
     return configs
 
 
-def _numeric(name: str, lo: float | None, hi: float | None, description: str) -> dict[str, Any]:
-    config: dict[str, Any] = {"name": name, "dataType": "NUMERIC", "description": description}
+def _numeric(
+    name: str, lo: float | None, hi: float | None, description: str
+) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "name": name,
+        "dataType": "NUMERIC",
+        "description": description,
+    }
     if lo is not None:
         config["minValue"] = lo
     if hi is not None:
@@ -118,8 +142,12 @@ def _create(host: str, auth: str, config: dict[str, Any]) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--apply", action="store_true", help="Create the missing score configs")
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--apply", action="store_true", help="Create the missing score configs"
+    )
     args = parser.parse_args()
     host, auth = _load_langfuse_credentials()
     todo = missing_configs(_existing_names(host, auth))

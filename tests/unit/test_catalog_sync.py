@@ -318,7 +318,8 @@ def test_sync_rich_catalog_classifies_event_like_news_fields(tmp_path: Path):
         f for f in catalog.fields if f.name == "systematic_risk_last_360_days"
     )
     assert event_field.is_event is True
-    assert news_matrix.is_event is True
+    # News MATRIX data is a regular cross-section (simulated live); only VECTOR is event-like.
+    assert news_matrix.is_event is False
     assert risk_field.is_event is False
     assert event_field.metadata_status == "authoritative"
 

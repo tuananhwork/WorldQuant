@@ -124,3 +124,75 @@ def test_slot_gate_never_admits_more_than_its_limit() -> None:
         t.join()
 
     assert peak == 3
+
+
+def test_a_later_cycles_view_of_an_experiment_replaces_the_earlier_one(
+    tmp_path, monkeypatch
+) -> None:
+    # run44: a passed alpha was harvested in a later cycle, but the loop kept the earlier,
+    # unmarked copy of its experiment, so the next cycles promoted it again and again.
+    from brain_research.domain.models import CandidateExperiment
+
+    service = AutonomousRunService(
+        Settings(
+            database_url=f"sqlite:///{tmp_path / 'merge.db'}",
+            research_loop_enabled=True,
+            research_max_iterations=3,
+            research_parallel_lanes=1,
+        )
+    )
+    cand = AlphaCandidate(
+        candidate_id="cand-x", expression="rank(close)", fingerprint="fp-x"
+    )
+    priors: list[list[CandidateExperiment]] = []
+
+    def fake_run_once(*, run_id, iteration_id, prior_experiments=None, **kwargs):  # type: ignore[no-untyped-def]
+        priors.append(list(prior_experiments or []))
+        result = _result(run_id, iteration_id)
+        disposition = "HARVESTED" if iteration_id == "iteration-2" else None
+        result.experiments = [
+            CandidateExperiment(candidate=cand, candidate_disposition=disposition)
+        ]
+        return result
+
+    monkeypatch.setattr(service, "run_once", fake_run_once)
+    try:
+        service.run_loop(run_id="run-merge", max_iterations=3)
+    finally:
+        service.close()
+
+    third_cycle_prior = priors[2]
+    assert [e.candidate_disposition for e in third_cycle_prior] == ["HARVESTED"]
+
+
+def test_a_timed_out_simulation_keeps_its_slot_for_the_hold_period() -> None:
+    # run45: a local timeout released the slot while the platform kept running the
+    # simulation, so the next POST hit CONCURRENT_SIMULATION_LIMIT_EXCEEDED (20x) and 429s.
+    gate = SimulationSlotGate(limit=1)
+
+    class _TimeoutError(Exception):
+        pass
+
+    try:
+        with gate.slot(hold_on=(_TimeoutError,), hold_seconds=0.3):
+            raise _TimeoutError()
+    except _TimeoutError:
+        pass
+
+    assert (
+        gate.try_acquire() is False
+    )  # still held for the platform's running simulation
+    time.sleep(0.5)
+    assert gate.try_acquire() is True
+
+
+def test_other_failures_release_the_slot_immediately() -> None:
+    gate = SimulationSlotGate(limit=1)
+
+    try:
+        with gate.slot(hold_on=(TimeoutError,), hold_seconds=30):
+            raise RuntimeError("platform rejected the request")
+    except RuntimeError:
+        pass
+
+    assert gate.try_acquire() is True

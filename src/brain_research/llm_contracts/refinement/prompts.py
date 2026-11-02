@@ -6,11 +6,13 @@ import json
 from typing import Any
 
 from brain_research.llm_contracts.constraints import (
+    POLARITY_CONVENTION,
     SEMANTIC_PRINCIPLES,
     ExpressionConstraints,
     PolicyRequirements,
     render_expression_constraints,
     render_output_contract,
+    render_platform_checks,
     render_policy_requirements,
 )
 from brain_research.llm_contracts.refinement.schemas import (
@@ -33,14 +35,17 @@ REFINEMENT_PRINCIPLES = """MODELING PRINCIPLES:
 def build_refinement_system_prompt(
     policy: PolicyRequirements | None = None,
     constraints: ExpressionConstraints | None = None,
+    delay: int | None = None,
 ) -> str:
     """Compose the refinement system prompt from shared, validator-aligned blocks."""
     return "\n\n".join(
         [
             REFINEMENT_ROLE,
             render_policy_requirements(policy),
+            render_platform_checks(policy, delay),
             render_expression_constraints(constraints),
             SEMANTIC_PRINCIPLES,
+            POLARITY_CONVENTION,
             REFINEMENT_PRINCIPLES,
             render_output_contract(
                 "Key 'refined_candidates': array of objects with 'expression', 'rationale' and "
@@ -113,6 +118,12 @@ def build_syntax_repair_user_prompt(payload: SyntaxRepairInput) -> str:
     ops_text = ""
     if payload.allowed_operators:
         ops_text = f"\n\nAllowed Operators: {', '.join(payload.allowed_operators)}"
+    if payload.operator_signatures:
+        ops_text += (
+            "\n\nSignatures of the operators used (optional arguments in brackets are "
+            "passed positionally, in order):\n"
+            + "\n".join(f"- {line}" for line in payload.operator_signatures.values())
+        )
 
     return (
         f"BROKEN EXPRESSION:\n{payload.broken_expression}\n\n"

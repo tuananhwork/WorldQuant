@@ -42,6 +42,11 @@ from brain_research.llm_contracts.hypothesis import (
     HypothesisInput,
     ResearchHypothesisBatch,
 )
+from brain_research.llm_contracts.hypothesis.prompts import (
+    build_continuation_user_prompt,
+    build_pivot_user_prompt,
+    build_planner_system_prompt,
+)
 
 
 class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
@@ -192,34 +197,12 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
 
     def _build_pivot_prompts(self) -> None:
         """Assemble the pivot system and user prompts with diagnostic feedback."""
-        self.system_prompt = (
-            "You are an elite quantitative finance researcher at WorldQuant Brain formulating rigorous, "
-            "economically grounded, falsifiable market hypotheses.\n"
-            "Your goal is to formulate a testable alpha hypothesis based on academic findings, economic mechanisms, and market anomalies.\n"
-            "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-            "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-            "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-            "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon.\n"
-            f"AVAILABLE PLATFORM DATASET CATEGORIES: {', '.join(self.prompt_catalog_categories)}\n"
-            "EXPLICITLY UNSUPPORTED DOMAINS: Do NOT formulate hypotheses on 13F Institutional Ownership, Insider Buying/Selling, "
-            "Pure Macroeconomic Series (e.g. T10Y2Y as single-stock matrices), or Securities Lending Borrow Fees.\n"
-            "Produce a unique, precise hypothesis title, a sharp single-sentence statement detailing the cross-sectional anomaly and alpha mechanism, "
-            "an economic rationale, candidate proxy fields, expected direction, holding horizon (in days), "
-            "policy-linked falsification criteria using only active policy thresholds (e.g. Sharpe below hurdle, Turnover above policy limit), "
-            "relevant dataset categories chosen strictly from the available platform dataset categories list above, "
-            "Use conceptual data intents only; field selection must be resolved later through the active catalog.\n"
-            f"CATALOG-BACKED CONCEPTUAL INTENTS: {', '.join(self.pivot_catalog_intents) or 'unspecified'}.\n"
-            "Every target_intents value must come from this catalog-backed list; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption.\n"
-            "RATIO PROXY DIRECTIVE: When requesting financial ratio concepts (such as roic, roe, gross_margin, net_margin, asset_turnover), use the catalog-backed fundamental intents above, or express them as combinations of fundamental base balance-sheet or income-statement concepts so field mapping succeeds.\n"
-            "Return one JSON object only, with no Markdown and no prose outside JSON, containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
-            "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, target_proxies, target_intents, target_field_keywords, target_concepts, supporting_claim_ids, falsification_criteria, falsification_thresholds, target_categories, assumptions. expected_direction must start with positive, negative, or null.\n"
-            "VECTOR RETRIEVAL DIRECTIVE: Provide target_concepts as precise English descriptions. ATOMIC VARIABLE PRINCIPLE: Each item MUST describe exactly ONE single financial variable or accounting concept in isolation. NEVER combine multiple variables or conjunctions ('and', 'alongside', 'as well as') into a single compound description item.\n"
-            "CRITICAL CONSTRAINT: You must formulate an investment hypothesis that is distinct and orthogonal "
-            "to all prior hypotheses in memory, exploring novel economic mechanisms or complementary market dynamics. "
-            "You MUST select target_categories ONLY from the available platform dataset categories list above. "
-            "Do NOT invent unsupported categories such as MACROECONOMIC or sovereign asset allocation classes. "
-            f"UNIVERSE PARITY MANDATE: All hypotheses must target cross-sectional equity alphas strictly for the active universe ({self.prompt_target_univ}). "
-            "Do NOT formulate for or cite any other universe or index."
+        self.system_prompt = build_planner_system_prompt(
+            pivot=True,
+            universe=self.prompt_target_univ,
+            region=self.prompt_target_reg,
+            catalog_categories=list(self.prompt_catalog_categories),
+            catalog_intents=list(self.pivot_catalog_intents),
         )
         self.diag_feedback_lines = []
         if self.current.reflection_directives:
@@ -471,12 +454,6 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
             self.diag_feedback_lines.append(
                 f"- Excluded Fields: {', '.join(str(f) for f in self.current.excluded_field_names)}"
             )
-        self.diag_feedback_str = (
-            ("\n" + "\n".join(self.diag_feedback_lines))
-            if self.diag_feedback_lines
-            else ""
-        )
-
         self.claims_context = ""
         if self.current_packet and self.current_packet.claims:
             self.rendered_claims = []
@@ -504,21 +481,18 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
                 f"RESEARCH SUMMARY: {getattr(self.current_packet, 'summary', '')}\n\n"
             )
 
-        self.user_prompt = (
-            f"Target Universe: {self.prompt_target_univ} ({self.prompt_target_reg})\n"
-            f"{self.claims_context}"
-            f"{self.allocation_context}"
-            f"{self.policy_context}\n"
-            f"{self.historical_memory_context}"
-            f"Available Platform Categories: {', '.join(self.prompt_catalog_categories)}\n\n"
-            f"PREVIOUS HYPOTHESIS FALSIFIED / REJECTED:\n"
-            f"- Statement: {_clean_boundary_truncate(self.prev_statement, 400)}\n"
-            f"- Mechanism: {_clean_boundary_truncate(self.prev_mechanism, 400)}\n"
-            f"- Falsification Criteria: {self.prev_criteria_str}"
-            f"{self.diag_feedback_str}\n\n"
-            f"MANDATE: The prior hypothesis was rejected under empirical simulation. "
-            f"Formulate a novel, orthogonal hypothesis exploring an alternative economic mechanism that resolves prior failure modes "
-            f"(e.g. higher signal selectivity, lower turnover, or orthogonal datasets across the available platform categories).\n\n"
+        self.user_prompt = build_pivot_user_prompt(
+            universe=self.prompt_target_univ,
+            region=self.prompt_target_reg,
+            claims_context=self.claims_context,
+            allocation_context=self.allocation_context,
+            policy_context=self.policy_context,
+            historical_memory_context=self.historical_memory_context,
+            catalog_categories=list(self.prompt_catalog_categories),
+            previous_statement=_clean_boundary_truncate(self.prev_statement, 400),
+            previous_mechanism=_clean_boundary_truncate(self.prev_mechanism, 400),
+            previous_criteria=self.prev_criteria_str,
+            diagnostic_lines=list(self.diag_feedback_lines),
         )
 
     def _derive_fallback_pivot_hypothesis(self) -> None:
@@ -577,47 +551,24 @@ class _HypothesisStageContinuation(_HypothesisStageQueueIntake):
 
     def _finish_continuation_prompts(self) -> None:
         """Second half of _build_continuation_prompts."""
-        self.prior_hyp_context = ""
-        if self.existing_hyp_texts:
-            self.hyp_list_str = "\n".join(
-                [
-                    f"- {_clean_boundary_truncate(h, 400)}"
-                    for h in self.existing_hyp_texts[-10:]
-                ]
-            )
-            self.prior_hyp_context = f"\nPrior / Existing Hypotheses (DO NOT REPEAT THESE MECHANISMS):\n{self.hyp_list_str}\n"
-
-        self.system_prompt = (
-            "You are a quantitative research hypothesis planner. Return one JSON object only; never use Markdown. "
-            "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces: "
-            "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus "
-            "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion). "
-            "Multi-Horizon Signal Dynamics: When evaluating fundamental corporate disclosures, assess whether the economic anomaly operates as a structural multi-day factor or requires complementary liquidity or factor-conditioning to enhance timing. Ensure each factor dimension maintains an independent economic rationale without forcing unnatural factor coupling. "
-            "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon. "
-            "Use only the Evidence Dossier supplied by the user. Separate sourced evidence from assumptions. "
-            f"UNIVERSE PARITY MANDATE: The hypothesis must target cross-sectional equities strictly in {self.prompt_target_univ} ({self.prompt_target_reg}). "
-            "Do NOT formulate for or cite any other universe or index. "
-            f"Available dataset categories: {', '.join(self.prompt_catalog_categories)}. "
-            "GROUNDED CATALOG MANDATE: Ground your hypothesis strictly in the verified data entities provided in user context; do not hallucinate external non-catalog data sources. "
-            "Do not use pure macro series as single-stock features. "
-            "Return a JSON object containing a top-level 'hypotheses' key with a list of 2 to 3 distinct hypothesis objects exploring complementary angles: {\"hypotheses\": [{...}, {...}]}. "
-            "Exact keys for each hypothesis object: title, statement, rationale, mechanism, expected_direction, holding_horizon_days, "
-            "target_proxies, target_intents, target_field_keywords, target_concepts, supporting_claim_ids, falsification_criteria, falsification_thresholds, "
-            "target_categories, assumptions. "
-            "expected_direction must be exactly positive, negative, or null. "
-            "Use conceptual data intents only; field selection must be resolved later through the active catalog. "
-            "Every target_intents value must come from the catalog-backed list supplied in user context; provide 2 to 6 target_intents (strictly at most 8); if a requested concept is unavailable, use a broader listed intent and state that proxy assumption. "
-            "ATOMIC VARIABLE PRINCIPLE: In target_concepts, each item MUST describe exactly ONE single financial variable or accounting concept in isolation. NEVER combine multiple variables or conjunctions into a single compound description item. "
-            "Prefer a distinct and orthogonal mechanism to prior hypotheses."
+        self.system_prompt = build_planner_system_prompt(
+            pivot=False,
+            universe=self.prompt_target_univ,
+            region=self.prompt_target_reg,
+            catalog_categories=list(self.prompt_catalog_categories),
+            catalog_intents=list(self.catalog_backed_intents),
         )
 
-        self.user_prompt = (
-            f"Research Topic / Anomaly: {sanitize_english_context(self.anomaly_name, fallback='UNSPECIFIED_ANOMALY')}\n"
-            f"{self.allocation_context}"
-            f"{self.historical_memory_context}"
-            f"Catalog-backed intent choices: {', '.join(self.catalog_backed_intents) if self.catalog_backed_intents else 'unspecified'}\n\n"
-            f"Evidence Dossier (use exact source claim IDs; justify any source-horizon change with horizon_change_reason): {self.claims_summary}\n"
-            f"{self.policy_context}\n"
-            f"{self.prior_hyp_context}"
-            "Preserve the dossier's economic mechanism, cite at least one supporting claim ID, and return JSON only."
+        self.user_prompt = build_continuation_user_prompt(
+            anomaly_name=sanitize_english_context(
+                self.anomaly_name, fallback="UNSPECIFIED_ANOMALY"
+            ),
+            allocation_context=self.allocation_context,
+            historical_memory_context=self.historical_memory_context,
+            catalog_intents=list(self.catalog_backed_intents),
+            claims_summary=self.claims_summary,
+            policy_context=self.policy_context,
+            prior_hypotheses=[
+                _clean_boundary_truncate(h, 400) for h in self.existing_hyp_texts[-10:]
+            ],
         )

@@ -37,7 +37,11 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `LLM_API_KEY` / `LLM_API_KEY_FILE` | — | File nằm ngoài repository |
 | `LLM_TIMEOUT_SECONDS` | 300 | Trần mỗi request; task có thể đặt timeout riêng thấp hơn |
 | `LLM_DEFAULT_MAX_TOKENS` / `LLM_MAX_COMPLETION_TOKENS` | 8192 / 16384 | Client tự tăng ngân sách tới trần khi phản hồi bị cắt hoặc rỗng |
-| `LLM_TASK_MODELS` | `{"SyntaxRepairResponse": "claude-haiku-4-5-20251001"}` | Model riêng theo tên output schema của task. Syntax repair trên model chính xếp hàng sau các lệnh refinement dài và treo ~40% lượt; model nhẹ sửa đúng cùng bộ ca trong ~1.5s |
+| `LLM_TASK_MODELS` | `{"SyntaxRepairResponse": "claude-haiku-4-5-20251001", "AlphaRefinementResponse": "gemini-3-flash"}` | Model riêng theo tên output schema của task. Syntax repair trên model chính xếp hàng sau các lệnh refinement dài và treo ~40% lượt; model nhẹ sửa đúng cùng bộ ca trong ~1.5s. Refinement trên model chính mất median 67–78s và hay bị gateway ngắt kết nối; replay 12 request + A/B live (run46 vs run47): model nhanh trả lời median 2s, 44/44 biểu thức hợp lệ, con refinement đạt pass-grade 4/31 so với 1/46 |
+
+Đã thử và loại bỏ (run47 vs run48): directive yêu cầu bước sinh ban đầu dựng biểu thức quanh 1–2 field lõi. Seed dùng ít field hơn (median 6 → 4) nhưng yếu hơn: median |Sharpe| 0.52 → 0.34, tỷ lệ |Sharpe| ≥ 1.0 4% → 3%, pass-grade toàn run 6/67 → 2/85 simulation. Seed nhiều field không phải nguyên nhân yield thấp; đừng thử lại hướng này nếu không có bằng chứng mới.
+
+Đã thử và loại bỏ (run62 tắt, run63 bật): ghi chú trong prompt refinement nói rằng dưới sàn turnover 0.125 làm mượt thêm hay chồng thêm lớp chuẩn hoá không tăng được Fitness. Với con refinement có alpha cha Sharpe ≥ 1, Fitness < 1, turnover ≤ 0.125: tỷ lệ con có Fitness tăng 5% (19 con) so với khoảng 34% (88 con, gộp run58–62); con đạt pass-grade 0 so với 17%. Tương quan 'thêm làm mượt thì Fitness kém' không chuyển thành hướng dẫn có ích cho LLM.
 
 ### Research loop
 
@@ -45,10 +49,14 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | :--- | :--- | :--- |
 | `RESEARCH_LOOP_ENABLED` | `true` | Tắt thì `run --loop`/`worker` từ chối chạy |
 | `RESEARCH_MAX_ITERATIONS` | 100 | Trần số chu kỳ mỗi lane |
-| `RESEARCH_PARALLEL_LANES` | 2 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221) |
+| `RESEARCH_PARALLEL_LANES` | 3 | Số vòng nghiên cứu chạy song song (thread), mỗi lane có run id `<run>-lane<N>` (ADR-221). Lane thứ 3 lấp thời gian slot đứng không khi các lane khác đang gọi LLM; trần simulate đồng thời vẫn do gate quyết định |
+| `RESEARCH_MIN_REFINE_PARENT_ABS_SHARPE` | 0.5 | Giả thuyết đã refine ít nhất một vòng mà alpha cha sắp refine và đỉnh |Sharpe| của giả thuyết vẫn dưới ngưỡng này thì chuyển sang giả thuyết mới (`[POLICY:WEAK_PARENT_PIVOT]`); nếu giả thuyết có candidate trên ngưỡng thì refine candidate đó thay cho alpha cha yếu. Phải cho một vòng refine: 5/20 alpha đạt đi lên từ gốc |Sharpe| < 0.5 qua đúng một lần refine (vd. 0.08 → 1.09, `d5WqPO6w`), và bản chuyển hướng ngay từ lô đầu làm tỷ lệ ra alpha đạt giảm từ khoảng 0.41/giờ xuống khoảng 0.08/giờ (run61–64). 0 = tắt |
 | `WQB_PLATFORM_CONCURRENT_SIMULATIONS` | 2 | Gate dùng chung toàn tiến trình cho simulation đang chạy trên WQ. Giá trị 3 từng làm cạn retry slot (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) và gây 429 |
+| `WQB_TIMEOUT_SLOT_HOLD_SECONDS` | 300 | Khi simulate timeout ở local, slot gate được giữ thêm bấy nhiêu giây vì simulation có thể vẫn chạy trên platform (tránh `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`/429) |
 | `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |
-| `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt) |
+| `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt); giả thuyết đang near-pass hoặc vừa lập Sharpe cao nhất được thêm tối đa N/2 thử nghiệm |
+| `NEAR_PASS_SHARPE_RATIO` / `NEAR_PASS_FITNESS_RATIO` | 0.80 / 0.50 | Candidate có Sharpe ≥ tỷ lệ × `min_sharpe` và fitness ≥ tỷ lệ × `min_fitness` của policy được đưa vào optimizer (run31–run45: biến thể optimizer đạt chuẩn 18% mỗi lần simulate, tinh chỉnh LLM cùng cha 5.6%). Bản LLM refine từ output của optimizer chỉ được optimize lại khi Sharpe vượt mọi tổ tiên đã optimize (run45–66: 10/50 bản như vậy vượt cha, 8 bản đạt \|Sharpe\| ≥ 1.25 nhưng trước đây bị chặn hẳn) |
+| `OPTIMIZER_MAX_STEPS` | 5 | Số bước optimizer tối đa; dừng sớm ngay khi một bước không cải thiện |
 | `RESEARCH_CYCLE_MAX_EXPERIMENTS` | 40 | Kết thúc một chu kỳ graph để loop định tuyến lại universe (0 = tắt) |
 | `RESEARCH_CHECKPOINT_KEEP_LAST_N` | 5 | Checkpoint giữ lại cho mỗi run cũ khi loop khởi động |
 | `RESEARCH_MAX_DURATION_SECONDS` | 604800 | Trần thời gian của một run |
@@ -67,6 +75,7 @@ uv run python main.py doctor
 
 - Log tiến trình là một dòng mỗi event node: `HH:MM:SS [run-id] node EVENT +Ns key=value`. Alpha vượt IS hiện `passed=True`, `alpha_id`, `self_correlation_status` và `sibling_support` (số thử nghiệm cùng giả thuyết có Sharpe gần ngưỡng; 0 nghĩa là khả năng cao là nhiễu chọn lọc).
 - Các tín hiệu cần theo dõi trong log: `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`, `Rate limited (429)`, `RemoteProtocolError` (gateway LLM rớt kết nối), `HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED`, `Traceback`.
+- Mỗi lần tinh chỉnh ghi `Refinement funnel: N proposed, A accepted, R repaired, I invalid, D duplicate, L off-lineage[; first invalid: ...]`; mỗi bước optimizer ghi `Optimizer step k/n: V variants proposed, G rejected by the contract gate, S simulated`. `observe_run.py log` cộng dồn cả hai để biết đề xuất của model rơi ở bộ lọc nào.
 - Langfuse (khi bật): mỗi run là một session (`session_id` = run id gốc, mọi lane chung một session, tag `lane:N`); mỗi harvest cycle là một trace `worldquant.iteration` có dòng `summary`/KPI ở đầu output, run kết thúc bằng trace `worldquant.run_summary`. Xem nhanh: `uv run python scripts/observe_trace.py <run_id> --session` (ADR-222). Tạo Score Config một lần: `uv run python scripts/langfuse_score_configs.py --apply`. Bật Langfuse local (kể cả trong container cloud có Docker): `scripts/langfuse_local.sh up`; các key `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` lúc khởi tạo lần đầu phải trùng với key mà tiến trình nghiên cứu dùng.
 - Dừng loop: gửi `SIGTERM` tới đúng PID của tiến trình python (không dùng `pkill -f`). Kết quả đã simulate nằm trong DB; `scripts/export_research_snapshot.py` xuất bản chụp JSON di động.
 

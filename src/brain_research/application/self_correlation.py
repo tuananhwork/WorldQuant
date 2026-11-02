@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -32,8 +34,16 @@ class SelfCorrelationReading:
     correlated_alpha_id: str | None = None
 
 
+LOCAL_PNL_RETRIES = 3
+LOCAL_PNL_RETRY_SECONDS = 20.0
+
+
 def read_self_correlation(
-    browser: Any, alpha_id: str, limit: float
+    browser: Any,
+    alpha_id: str,
+    limit: float,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> SelfCorrelationReading:
     """Read the platform's SELF_CORRELATION check, falling back to the local estimate.
 
@@ -46,11 +56,22 @@ def read_self_correlation(
         return platform
     local = getattr(browser, "local_self_correlation", None)
     if callable(local):
-        try:
-            result = local(alpha_id)
-        except Exception as exc:
-            logger.warning("Local self-correlation failed for %s: %s", alpha_id, exc)
-            result = None
+        # The platform publishes daily PnL shortly after a simulation completes; wait
+        # briefly rather than report UNAVAILABLE (E563W0QP: ready within minutes).
+        result = None
+        retries = LOCAL_PNL_RETRIES if _pnl_not_ready(browser, alpha_id) else 0
+        for attempt in range(retries + 1):
+            if attempt:
+                sleep(LOCAL_PNL_RETRY_SECONDS)
+            try:
+                result = local(alpha_id)
+            except Exception as exc:
+                logger.warning(
+                    "Local self-correlation failed for %s: %s", alpha_id, exc
+                )
+                result = None
+            if result is not None:
+                break
         if (
             isinstance(result, tuple)
             and len(result) == 2
@@ -65,6 +86,17 @@ def read_self_correlation(
                 correlated_alpha_id=str(correlated_id) if correlated_id else None,
             )
     return SelfCorrelationReading(value=None, passed=None, source="UNAVAILABLE")
+
+
+def _pnl_not_ready(browser: Any, alpha_id: str) -> bool:
+    """True when the adapter reports the alpha's daily PnL as not published yet."""
+    ready = getattr(browser, "daily_pnl_ready", None)
+    if not callable(ready):
+        return False
+    try:
+        return ready(alpha_id) is False
+    except Exception:
+        return False
 
 
 def _platform_reading(browser: Any, alpha_id: str) -> SelfCorrelationReading | None:

@@ -163,6 +163,27 @@ class _DomainStateRepositoryWrites(_DomainStateRepositoryBase):
             return False
         return True
 
+    def save_optimizer_trials(
+        self, *, run_id: str, iteration_id: str, trials: list[dict[str, Any]]
+    ) -> None:
+        """Store simulated optimizer variants as candidate rows (idempotent)."""
+        for trial in trials:
+            cid, expression = trial.get("candidate_id"), trial.get("expression")
+            if not isinstance(cid, str) or not isinstance(expression, str):
+                continue
+            lineage = trial.get("lineage")
+            self.save_candidate(
+                run_id=run_id,
+                iteration_id=iteration_id,
+                candidate=AlphaCandidate(
+                    candidate_id=cid,
+                    expression=expression,
+                    fingerprint=str(trial.get("fingerprint") or cid),
+                    lineage=list(lineage) if isinstance(lineage, list) else [],
+                    hypothesis_id=trial.get("hypothesis_id"),
+                ),
+            )
+
     def list_recent_candidate_expressions(self, *, limit: int = 256) -> list[str]:
         """Return a bounded, newest-first list of persisted candidate expressions.
 

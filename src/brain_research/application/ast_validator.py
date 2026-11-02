@@ -22,6 +22,7 @@ from brain_research.domain.ast.ast_metric_space import (
     check_add_accumulation,
     compute_group_operator_depth,
 )
+from brain_research.domain.ast.stabilizers import describe_unconstrained_divide
 from brain_research.domain.expression_limits import (
     MAX_GROUP_OPERATOR_NESTING,
     MAX_PARALLEL_RANKS,
@@ -378,9 +379,12 @@ def check_homogeneous_quantile_alignment(expression: str) -> tuple[bool, str | N
             if (is_left_quantile and is_right_raw) or (
                 is_right_quantile and is_left_raw
             ):
+                left_expr = children[0].to_expr().strip()[:80]
+                right_expr = children[1].to_expr().strip()[:80]
                 msg = (
                     f"HETEROGENEOUS_QUANTILE_ALIGNMENT: Arithmetic '{val}' combines bounded quantile rank space "
-                    f"with unranked continuous variable (left={left_space}, right={right_space}). "
+                    f"with unranked continuous variable (left={left_space}: {left_expr}; "
+                    f"right={right_space}: {right_expr}). "
                     "Both terms must be in the same metric space (both ranked or both unranked)."
                 )
                 errors.append(msg)
@@ -455,9 +459,7 @@ class StrictAstPreflightValidator:
             return False, [days_backfill_msg]
 
         if has_unconstrained_divide(expression):
-            return False, [
-                "UNCONSTRAINED_DIVIDE: division operation requires denominator protection using non-zero offset bounds or cross-sectional scale normalization"
-            ]
+            return False, [describe_unconstrained_divide(expression)]
         has_piecewise_err, piecewise_err = check_piecewise_returns_conditioning(
             expression
         )

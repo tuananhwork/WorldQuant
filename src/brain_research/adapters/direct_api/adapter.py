@@ -30,6 +30,7 @@ from brain_research.adapters.direct_api.catalog import (
 from brain_research.application.contracts import (
     BrowserAuthenticationRequiredError,
     BrowserContractError,
+    BrowserOperationTimeoutError,
 )
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.catalog_field_table import BRAIN_FIELDS_CATALOG
@@ -339,6 +340,10 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
         )
         return max_corr, correlated_id
 
+    def daily_pnl_ready(self, alpha_id: str) -> bool:
+        """Whether the platform has published the alpha's daily PnL recordset yet."""
+        return bool(self.fetch_alpha_daily_pnl(alpha_id))
+
     def _os_correlation_proxy(self) -> LocalCorrelationProxy:
         """Proxy loaded with stored OS daily PnL, else with known submitted records."""
         proxy = LocalCorrelationProxy()
@@ -371,7 +376,12 @@ class BrainDirectApiAdapter(_BrainDirectApiAdapterTransport):
         gate = shared_simulation_gate(
             getattr(self.settings, "wqb_platform_concurrent_simulations", 2)
         )
-        with gate.slot():
+        with gate.slot(
+            hold_on=(BrowserOperationTimeoutError,),
+            hold_seconds=float(
+                getattr(self.settings, "wqb_timeout_slot_hold_seconds", 300.0)
+            ),
+        ):
             return _SimulationRun(self).run(request=request)
 
     def _worker_pool_concurrency(

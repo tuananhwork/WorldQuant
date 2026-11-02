@@ -61,6 +61,30 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+_HYPOTHESIS_TITLE_KEYS = ("title", "anomaly_name", "source_citation")
+_FINDING_TITLE_KEYS = ("hypothesis_statement", "evidence_summary", "anomaly_name")
+
+
+def _field(record: object, key: str) -> object:
+    """``record[key]`` for a dict, ``record.key`` for a model; ``None`` when absent."""
+    if isinstance(record, dict):
+        return record.get(key)
+    return getattr(record, key, None)
+
+
+def _texts(record: object, keys: tuple[str, ...]) -> list[str]:
+    """The stripped, non-empty string values of ``keys`` on ``record``."""
+    values = (_field(record, key) for key in keys)
+    return [v.strip() for v in values if isinstance(v, str) and v.strip()]
+
+
+def _text_list(value: object) -> list[str]:
+    """The stripped, non-empty strings of a list value; ``[]`` for anything else."""
+    if not isinstance(value, list):
+        return []
+    return [v.strip() for v in value if isinstance(v, str) and v.strip()]
+
+
 class _RunOnceExecution:
     """Method-object form of `AutonomousRunService._run_once_impl`: locals become attributes, phases become methods."""
 
@@ -110,63 +134,17 @@ class _RunOnceExecution:
         self.seen_titles: set[str] = set()
         self.seen_ids: set[str] = set()
         for h in self.memory_data.get("hypotheses", []):
-            if isinstance(h, dict):
-                self.t = h.get("title")
-                if self.t and isinstance(self.t, str) and self.t.strip():
-                    self.seen_titles.add(self.t.strip())
-                self.anom = h.get("anomaly_name")
-                if self.anom and isinstance(self.anom, str) and self.anom.strip():
-                    self.seen_titles.add(self.anom.strip())
-                self.cit = h.get("source_citation")
-                if self.cit and isinstance(self.cit, str) and self.cit.strip():
-                    self.seen_titles.add(self.cit.strip())
-                self.hid = h.get("hypothesis_id")
-                if self.hid and isinstance(self.hid, str) and self.hid.strip():
-                    self.seen_ids.add(self.hid.strip())
-                self.prov = h.get("provenance_refs", [])
-                if isinstance(self.prov, list):
-                    for p in self.prov:
-                        if isinstance(p, str) and p.strip():
-                            self.seen_ids.add(p.strip())
-            elif hasattr(h, "title"):
-                self.t = getattr(h, "title", None)
-                if self.t and isinstance(self.t, str) and self.t.strip():
-                    self.seen_titles.add(self.t.strip())
-                self.anom = getattr(h, "anomaly_name", None)
-                if self.anom and isinstance(self.anom, str) and self.anom.strip():
-                    self.seen_titles.add(self.anom.strip())
-                self.cit = getattr(h, "source_citation", None)
-                if self.cit and isinstance(self.cit, str) and self.cit.strip():
-                    self.seen_titles.add(self.cit.strip())
-                self.hid = getattr(h, "hypothesis_id", None)
-                if self.hid and isinstance(self.hid, str) and self.hid.strip():
-                    self.seen_ids.add(self.hid.strip())
-                self.prov = getattr(h, "provenance_refs", None)
-                if isinstance(self.prov, list):
-                    for p in self.prov:
-                        if isinstance(p, str) and p.strip():
-                            self.seen_ids.add(p.strip())
-
+            if not isinstance(h, dict) and not hasattr(h, "title"):
+                continue
+            self.seen_titles.update(_texts(h, _HYPOTHESIS_TITLE_KEYS))
+            self.seen_ids.update(_texts(h, ("hypothesis_id",)))
+            self.seen_ids.update(_text_list(_field(h, "provenance_refs")))
         for f in self.memory_data.get("findings", []):
             if isinstance(f, dict):
-                self.stmt = f.get("hypothesis_statement")
-                if self.stmt and isinstance(self.stmt, str) and self.stmt.strip():
-                    self.seen_titles.add(self.stmt.strip())
-                self.ev = f.get("evidence_summary")
-                if self.ev and isinstance(self.ev, str) and self.ev.strip():
-                    self.seen_titles.add(self.ev.strip())
-                self.anom = f.get("anomaly_name")
-                if self.anom and isinstance(self.anom, str) and self.anom.strip():
-                    self.seen_titles.add(self.anom.strip())
-                self.prov = f.get("provenance_refs", [])
-                if isinstance(self.prov, list):
-                    for p in self.prov:
-                        if isinstance(p, str) and p.strip():
-                            self.seen_ids.add(p.strip())
+                self.seen_titles.update(_texts(f, _FINDING_TITLE_KEYS))
+                self.seen_ids.update(_text_list(f.get("provenance_refs")))
             elif hasattr(f, "hypothesis_statement"):
-                self.stmt = getattr(f, "hypothesis_statement", None)
-                if self.stmt and isinstance(self.stmt, str) and self.stmt.strip():
-                    self.seen_titles.add(self.stmt.strip())
+                self.seen_titles.update(_texts(f, ("hypothesis_statement",)))
 
     def _resolve_iteration_offset(self) -> None:
         """Derive the iteration counter and historical offset for this run."""

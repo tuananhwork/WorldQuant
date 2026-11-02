@@ -4,7 +4,6 @@ and dynamic policy threshold usage in generation and reflection flows.
 
 from __future__ import annotations
 
-import inspect
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -47,7 +46,6 @@ from brain_research.domain.models_research import (
 from brain_research.graph.nodes.evaluation_nodes_support import (
     build_evaluation_reflection_feedback,
 )
-from brain_research.graph.nodes.hypothesis_nodes import _HypothesisStage
 from brain_research.llm_contracts.generation.schemas import GeneratedCandidate
 
 
@@ -760,13 +758,20 @@ def test_build_evaluation_reflection_feedback_neutralized() -> None:
 
 def test_hypothesis_system_prompt_hurdle_language() -> None:
     """Autonomous hypothesis system prompt uses policy-neutral terminology instead of hardcoded numbers."""
-    source = "".join(
-        inspect.getsource(c)
-        for c in _HypothesisStage.__mro__
-        if c.__module__.startswith("brain_research")
+    from brain_research.llm_contracts.hypothesis.prompts import (
+        build_planner_system_prompt,
     )
-    assert "(e.g. Sharpe below hurdle, Turnover above policy limit)" in source
-    assert "(e.g. Sharpe < 1.25, Turnover > 0.70)" not in source
+
+    for pivot in (True, False):
+        prompt = build_planner_system_prompt(
+            pivot=pivot,
+            universe="TOP3000",
+            region="USA",
+            catalog_categories=["FUNDAMENTAL"],
+            catalog_intents=["total_assets"],
+        )
+        assert "active policy thresholds" in prompt
+        assert "1.25" not in prompt and "0.70" not in prompt
 
 
 def test_finding_synthesizer_does_not_requalify_failed_evaluation_with_new_thresholds() -> (

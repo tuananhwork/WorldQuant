@@ -4,10 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from brain_research.domain.expression_limits import SPARSE_COVERAGE_THRESHOLD
-from brain_research.llm_contracts.base import StrictContractModel
+from brain_research.llm_contracts.base import StrictContractModel, known_keys_only
+
+# Key names the LLM used for concept fields in live runs (run58, run60).
+_CONCEPT_KEY_ALIASES = {
+    "target_concept": "concept_name",
+    "mapped_fields": "selected_fields",
+    "economic_rationale": "rationale",
+}
 
 
 class DataCartographyConceptMapping(StrictContractModel):
@@ -34,6 +41,17 @@ class DataCartographyConceptMapping(StrictContractModel):
             "Leave empty when the concept does not measure a required intent."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_live_key_shapes(cls, data: Any) -> Any:
+        """Map alias keys to the contract and drop echoed catalog metadata."""
+        if isinstance(data, dict):
+            data = dict(data)
+            for alias, key in _CONCEPT_KEY_ALIASES.items():
+                if alias in data and key not in data:
+                    data[key] = data.pop(alias)
+        return known_keys_only(cls, data)
 
 
 class FieldSpecification(StrictContractModel):
@@ -93,6 +111,11 @@ class DataCartographyContract(StrictContractModel):
         default=None,
         description="Recommended grouping field for neutralization",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _ignore_unknown_keys(cls, data: Any) -> Any:
+        return known_keys_only(cls, data)
 
 
 class CartographyInput(StrictContractModel):

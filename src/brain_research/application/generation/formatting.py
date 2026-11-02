@@ -17,6 +17,10 @@ from brain_research.application.generation.models import (
 )
 from brain_research.domain.alpha_default_catalog import BrainCatalog
 from brain_research.domain.models_research import ResearchPacket
+from brain_research.domain.operator_prompt_view import (
+    prompt_description,
+    prompt_signature,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -353,6 +357,21 @@ def _format_arity_range(name: str, min_args: int | None, max_args: int | None) -
     return f"{name}: arity {min_args or 0}-{max_args if max_args is not None else 'unbounded'}"
 
 
+def _arity_fallback(name: str, op: Any) -> str:
+    """Placeholder signature from catalog arity when no definition or signature exists."""
+    min_args = (
+        op.get("min_args") if isinstance(op, dict) else getattr(op, "min_args", None)
+    )
+    max_args = (
+        op.get("max_args") if isinstance(op, dict) else getattr(op, "max_args", None)
+    )
+    if min_args is not None and max_args is not None and min_args == max_args:
+        return _format_arity_signature(name, min_args)
+    if min_args is not None or max_args is not None:
+        return _format_arity_range(name, min_args, max_args)
+    return f"{name}: catalog-defined arity"
+
+
 def _format_prompt_operators(
     catalog: BrainCatalog | Any, operator_names: list[str]
 ) -> str:
@@ -379,35 +398,15 @@ def _format_prompt_operators(
             raw_cat = op.get("category")
         category = str(raw_cat).strip() if raw_cat else "Other"
 
-        definition = (
-            getattr(op, "signature", None) or getattr(op, "definition", None)
-            if op is not None
-            else None
-        )
-        if isinstance(op, dict):
-            definition = op.get("signature") or op.get("definition")
-
-        if name in ("winsorize", "scale"):
-            rendered = f"{name}(x)"
-        elif definition and str(definition).strip():
-            rendered = str(definition).strip()
+        if op is not None:
+            rendered = prompt_signature(op)
+            if rendered == f"{name}(...)":
+                rendered = _arity_fallback(name, op)
+            description = prompt_description(op)
+            if description:
+                rendered = f"{rendered}: {description}"
         else:
-            min_args = (
-                getattr(op, "min_args", None)
-                if not isinstance(op, dict)
-                else op.get("min_args")
-            )
-            max_args = (
-                getattr(op, "max_args", None)
-                if not isinstance(op, dict)
-                else op.get("max_args")
-            )
-            if min_args is not None and max_args is not None and min_args == max_args:
-                rendered = _format_arity_signature(name, min_args)
-            elif min_args is not None or max_args is not None:
-                rendered = _format_arity_range(name, min_args, max_args)
-            else:
-                rendered = f"{name}: catalog-defined arity"
+            rendered = f"{name}: catalog-defined arity"
 
         category_groups.setdefault(category, []).append(rendered)
 
@@ -427,8 +426,15 @@ def _format_prompt_operators(
         key=lambda c: (_category_priority.get(c, 50), c),
     )
 
-    lines = [f"- {cat}: {', '.join(category_groups[cat])}" for cat in sorted_categories]
-    return "Allowed operators by Category:\n" + "\n".join(lines)
+    lines: list[str] = []
+    for cat in sorted_categories:
+        lines.append(f"- {cat}:")
+        lines.extend(f"  - {entry}" for entry in category_groups[cat])
+    return (
+        "Allowed operators by Category:\n"
+        "(optional arguments in brackets are passed positionally, in order)\n"
+        + "\n".join(lines)
+    )
 
 
 def _index_fields_by_name(catalog: BrainCatalog | Any) -> dict[str, Any]:

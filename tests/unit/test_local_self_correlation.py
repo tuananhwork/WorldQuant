@@ -156,7 +156,9 @@ def test_gated_decision_survives_graph_state_validation() -> None:
 
 
 def test_no_platform_or_local_data_leaves_the_decision_unchanged() -> None:
-    reading = read_self_correlation(_Browser(None, local=None), "a", limit=0.7)
+    reading = read_self_correlation(
+        _Browser(None, local=None), "a", limit=0.7, sleep=lambda _: None
+    )
 
     assert reading.source == "UNAVAILABLE"
     assert apply_self_correlation(_decision(), reading) == _decision()
@@ -210,3 +212,87 @@ def test_is_pass_report_names_the_self_correlation_source() -> None:
     assert "self_correlation_source=LOCAL" in format_progress_line(
         "run-1", "evaluate", "EVALUATION_COMPLETED", payload
     )
+
+
+class _LaggingBrowser(_Browser):
+    """Daily PnL is not published yet on the first local attempts (live: E563W0QP)."""
+
+    def __init__(self, ready_after: int) -> None:
+        super().__init__(
+            {"result": "PENDING", "value": None}, local=(0.634, "RR7PbAd1")
+        )
+        self.ready_after = ready_after
+
+    def local_self_correlation(self, alpha_id: str) -> tuple[float, str | None] | None:
+        self.local_calls += 1
+        return self.local if self.local_calls > self.ready_after else None
+
+    def daily_pnl_ready(self, alpha_id: str) -> bool:
+        return self.local_calls >= self.ready_after
+
+
+def test_local_estimate_waits_briefly_for_the_daily_pnl() -> None:
+    browser = _LaggingBrowser(ready_after=2)
+    waits: list[float] = []
+
+    reading = read_self_correlation(browser, "a", limit=0.7, sleep=waits.append)
+
+    assert (reading.source, reading.value) == ("LOCAL", 0.634)
+    assert browser.local_calls == 3
+    assert waits and all(w > 0 for w in waits)
+
+
+def test_local_estimate_gives_up_after_its_retries() -> None:
+    browser = _LaggingBrowser(ready_after=99)
+
+    reading = read_self_correlation(browser, "a", limit=0.7, sleep=lambda _: None)
+
+    assert reading.source == "UNAVAILABLE"
+    assert browser.local_calls <= 5
+
+
+def test_local_estimate_also_waits_when_the_platform_has_no_check_yet() -> None:
+    # Live (88RAvV27, E563W0QP): right after simulation /check returned no checks at all;
+    # what matters is that the daily PnL is not published yet.
+    browser = _LaggingBrowser(ready_after=1)
+    browser.check = None
+
+    reading = read_self_correlation(browser, "a", limit=0.7, sleep=lambda _: None)
+
+    assert (reading.source, reading.value) == ("LOCAL", 0.634)
+
+
+def test_no_wait_when_the_daily_pnl_is_already_published() -> None:
+    browser = _Browser(None, local=None)
+    browser.daily_pnl_ready = lambda alpha_id: True  # type: ignore[attr-defined]
+    waits: list[float] = []
+
+    read_self_correlation(browser, "a", limit=0.7, sleep=waits.append)
+
+    assert waits == []
+
+
+def test_graph_browser_agent_exposes_the_self_correlation_sources() -> None:
+    # The live graph wraps the adapter in BrowserAgent; without delegation every reading
+    # was UNAVAILABLE (d5WqPO6w, 88RAvV27, E563W0QP) because the wrapper lacked the methods.
+    from brain_research.agents.browser_agent import BrowserAgent
+
+    adapter = _LaggingBrowser(ready_after=0)
+    agent = BrowserAgent(adapter)  # type: ignore[arg-type]
+
+    reading = read_self_correlation(agent, "a", limit=0.7, sleep=lambda _: None)
+
+    assert (reading.source, reading.value) == ("LOCAL", 0.634)
+
+
+def test_browser_agent_without_adapter_support_reports_unavailable() -> None:
+    from unittest.mock import create_autospec
+
+    from brain_research.agents.browser_agent import BrowserAgent
+    from brain_research.application.contracts import BrowserAdapter
+
+    agent = BrowserAgent(create_autospec(BrowserAdapter, instance=True))
+
+    reading = read_self_correlation(agent, "a", limit=0.7, sleep=lambda _: None)
+
+    assert reading.source == "UNAVAILABLE"

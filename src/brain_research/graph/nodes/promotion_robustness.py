@@ -80,6 +80,10 @@ def _candidate_rank_key(
     return (wq_ok, comp, s, f)
 
 
+# Platform timeouts tolerated in one robustness test before it stops.
+ROBUSTNESS_MAX_TIMEOUTS = 2
+
+
 class _RobustnessStage:
     """Phase state for one `node` pass of `_robustness_agent` (method-object form)."""
 
@@ -89,6 +93,7 @@ class _RobustnessStage:
         self.settings = load_settings()
         self.base_sharpe: float = 0.0
         self.early_stopped = False
+        self.timeouts = 0
         self.current_passed = False
         self.idx = 0
         self.variant: AlphaCandidate
@@ -184,6 +189,16 @@ class _RobustnessStage:
             try:
                 self.sim_res = self.browser.simulate(self.req)
             except BrowserOperationTimeoutError as exc:
+                # [GUARD:ROBUSTNESS_TIMEOUT] One timeout skips this configuration (run60 lost
+                # a whole robustness test to its first one); a second one ends the test.
+                self.timeouts += 1
+                if self.timeouts < ROBUSTNESS_MAX_TIMEOUTS:
+                    logger.warning(
+                        "[Robustness] Simulation timed out for variant %s: %s; skipping it",
+                        self.variant.candidate_id,
+                        exc,
+                    )
+                    return False
                 logger.warning(
                     "[Robustness] Simulation timed out for variant %s: %s; early stopping robustness testing",
                     self.variant.candidate_id,
@@ -423,6 +438,7 @@ class _RobustnessStage:
         self.robustness_variants = self.variants[: self.remaining_simulations]
         self.experiments: list[CandidateExperiment] = []
         self.early_stopped = False
+        self.timeouts = 0
         for self.idx, self.variant in enumerate(self.robustness_variants, 1):
             if self._run_robustness_variant():
                 break

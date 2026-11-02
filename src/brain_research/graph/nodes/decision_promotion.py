@@ -18,6 +18,7 @@ from brain_research.application.platform_checks import (
 from brain_research.application.portfolio import PortfolioIntelligence
 from brain_research.application.promotion import PromotionService
 from brain_research.application.robustness import RobustnessService
+from brain_research.application.routing_policy import HARVESTED_DISPOSITION
 from brain_research.application.submission import SubmissionService
 from brain_research.config import load_settings
 from brain_research.domain.alpha import default_catalog
@@ -326,6 +327,18 @@ def _harvest_alpha(
     )
     output["status"] = RunStatus.COMPLETED_WITHOUT_SUBMISSION.value
     output["research_memory"] = _harvest_memory_payload(current, active_candidate)
+    output["harvested_candidate_ids"] = list(
+        dict.fromkeys([*current.harvested_candidate_ids, active_candidate.candidate_id])
+    )[-256:]
+    output["experiments"] = [
+        (
+            e.model_copy(update={"candidate_disposition": HARVESTED_DISPOSITION})
+            if e.candidate is not None
+            and e.candidate.candidate_id == active_candidate.candidate_id
+            else e
+        ).model_dump(mode="json")
+        for e in current.experiments
+    ]
     return output
 
 

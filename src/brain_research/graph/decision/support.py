@@ -129,6 +129,33 @@ def compute_adaptive_rollback_ceiling(
     return low_ceiling
 
 
+def _beats_optimized_parent(current: GraphStateModel, parent_ids: list[str]) -> bool:
+    """[POLICY:REOPTIMIZE_IMPROVED_REFINEMENT] The candidate's Sharpe beats every known
+    optimized ancestor, so the optimizer sees a new signal rather than looping.
+
+    Runs 45-66: 10 of 50 refinements of optimizer outputs beat the optimized parent and 8
+    reached |Sharpe| >= 1.25, but the lineage block kept all of them out of the optimizer.
+    An ancestor without a recorded simulation keeps the block (no evidence of progress).
+    """
+    if current.simulation is None:
+        return False
+    sharpe = (current.simulation.metrics or {}).get("sharpe")
+    if not isinstance(sharpe, (int, float)):
+        return False
+    known: dict[str, float] = {}
+    for exp in current.experiments:
+        value = exp.metrics.get("sharpe")
+        if (
+            exp.candidate is not None
+            and exp.candidate.candidate_id in parent_ids
+            and isinstance(value, (int, float))
+        ):
+            known[exp.candidate.candidate_id] = float(value)
+    if set(known) != set(parent_ids):
+        return False
+    return float(sharpe) > max(known.values())
+
+
 def _near_pass_shortcut_blocked(current: GraphStateModel) -> bool:
     """[GUARD:CIRCUIT_BREAKERS] Cases where existing breakers/crossover must decide first."""
     candidate = current.candidate
@@ -139,11 +166,11 @@ def _near_pass_shortcut_blocked(current: GraphStateModel) -> bool:
     if motif_sig and (current.motif_attempts or {}).get(motif_sig, 0) >= 2:
         return True
     # Local optimization already tried: crossover / strategist handle escape.
-    if any(
-        isinstance(item, str)
-        and ("-opt-" in item or "LOCAL_OPTIMIZATION" in item or "mutation" in item)
-        for item in (candidate.lineage or [])
-    ):
+    lineage = [item for item in (candidate.lineage or []) if isinstance(item, str)]
+    if any("LOCAL_OPTIMIZATION" in item or "mutation" in item for item in lineage):
+        return True
+    optimized_parents = [item for item in lineage if "-opt-" in item]
+    if optimized_parents and not _beats_optimized_parent(current, optimized_parents):
         return True
     # Severe negative drift on a stagnant history: pivot instead of sign inversion.
     sharpe = float(

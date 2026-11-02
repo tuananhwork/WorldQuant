@@ -25,6 +25,7 @@ from brain_research.application.context_compiler_vector import (
     is_short_horizon_context,
 )
 from brain_research.domain.alpha_default_catalog import BrainCatalog
+from brain_research.domain.expression_limits import DENOMINATOR_GUARD_RULE
 from brain_research.domain.fundamental_fields import CANONICAL_FUNDAMENTAL_FIELDS
 from brain_research.domain.models_research import ResearchPacket
 from brain_research.domain.transformations import (
@@ -646,8 +647,8 @@ def build_abstract_operator_grammar_and_intuition() -> str:
         "interactions; choose whichever the hypothesis mechanism implies.\n"
         "- Temporal smoothing and group neutralization are tools for meeting the policy turnover "
         "and concentration thresholds, not mandatory wrappers.\n"
-        "- Ratios must use denominators with a scale comparable to the numerator and bounded away "
-        "from zero."
+        "- Ratios must use denominators with a scale comparable to the numerator; "
+        f"{DENOMINATOR_GUARD_RULE}."
     )
 
 

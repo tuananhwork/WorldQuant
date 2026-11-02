@@ -6,9 +6,11 @@ from datetime import timedelta
 from typing import Any, cast
 
 from brain_research.application import routing_policy
+from brain_research.application.alpha_pass_report import self_correlation_limit
 from brain_research.application.contracts import (
     BrowserOperationTimeoutError,
 )
+from brain_research.application.self_correlation import gate_self_correlation
 from brain_research.domain.models_core import DEFAULT_SIMULATION_SETTINGS, RunStatus
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.domain.run_state import (
@@ -40,6 +42,23 @@ def _skip_optimization(current: GraphStateModel, reason: str) -> GraphState:
     return output
 
 
+_MAX_OPTIMIZER_TRIALS = 64
+
+
+def _merged_trials(current: GraphStateModel, result: Any) -> list[dict[str, Any]]:
+    """Append this run's simulated variants to the bounded trial log."""
+    keys = ("candidate_id", "expression", "fingerprint", "lineage", "hypothesis_id")
+    initial = getattr(getattr(result, "initial_candidate", None), "candidate_id", None)
+    new = [
+        {k: row.get(k) for k in keys}
+        for row in (getattr(result, "history", None) or [])
+        if isinstance(row, dict)
+        and row.get("candidate_id") not in (None, initial)
+        and row.get("expression")
+    ]
+    return [*current.optimizer_trials, *new][-_MAX_OPTIMIZER_TRIALS:]
+
+
 def _optimized_ids(result: Any, input_id: str) -> list[str]:
     ids: list[str] = [input_id]
     best = getattr(result, "best_candidate", None)
@@ -59,6 +78,7 @@ class _OptimizeStage:
         self.browser = browser
         self.engine = engine
         self.settings = settings
+        self.opt_variant_pool: list[Any] = []
 
     def run(self, state: GraphState) -> GraphState:
         self.state = state
@@ -72,13 +92,7 @@ class _OptimizeStage:
         self.deadline_at = self.current.started_at + timedelta(
             seconds=self.current.policy.limits.max_duration_seconds
         )
-        self.opt_initial_variants = (
-            list(self.current.candidate_batch)
-            if self.current.candidate_batch
-            else list(self.current.candidate_queue)
-            if self.current.candidate_queue
-            else None
-        )
+        self.opt_initial_variants = self._unsimulated_initial_variants()
         try:
             self.result = self.engine.optimize(
                 candidate=self.current.candidate,
@@ -144,11 +158,30 @@ class _OptimizeStage:
             )
             return self.output
 
+        self._gate_winner_self_correlation()
         early = self._deadline_exceeded_output()
         if early is not None:
             return early
 
         return self._optimized_output()
+
+    def _gate_winner_self_correlation(self) -> None:
+        """[GUARD:OPTIMIZER_SELF_CORRELATION] Gate a passing winner like any evaluation.
+
+        Variants are scored by evaluate_simulation alone; without this a winner above the
+        limit was promoted and harvested (run59: E56aRL2P, platform value 0.729 > 0.70).
+        """
+        best, sim = self.result.best_evaluation, self.result.best_simulation
+        if not self.result.improved or best is None or not best.passed or sim is None:
+            return
+        gated, _ = gate_self_correlation(
+            best,
+            self.browser,
+            sim.alpha_id,
+            self_correlation_limit(self.current.evaluation_policy),
+        )
+        if gated is not best:
+            self.result = self.result.model_copy(update={"best_evaluation": gated})
 
     def _report_with_ids(self, res: Any, cur: GraphStateModel) -> dict[str, Any]:
         self.report = cast(dict[str, Any], res.model_dump(mode="json"))
@@ -194,6 +227,41 @@ class _OptimizeStage:
         ]
         self.exps_list.append(self.opt_exp.model_dump(mode="json"))
         out["experiments"] = self.exps_list
+
+    def _unsimulated_initial_variants(self) -> list[Any] | None:
+        """Refined variants the optimizer may inherit, minus anything already simulated.
+
+        [GUARD:NO_RESIMULATION] On near-pass routing ``candidate_batch`` is the batch that was
+        just simulated (the candidate and its siblings); inheriting it spent optimizer step 1
+        re-proposing known results (run33, alpha 88RqopJX).
+        """
+        pool = list(self.current.candidate_batch or self.current.candidate_queue or [])
+        # The whole pool is handed to the optimizer (and pruned from the queue afterwards);
+        # only the simulation of already-known expressions is skipped.
+        self.opt_variant_pool = pool
+
+        def key(expression: str) -> str:
+            return "".join(expression.split())
+
+        seen_ids = {
+            e.candidate.candidate_id
+            for e in self.current.experiments
+            if e.simulation is not None
+        }
+        seen_exprs = {
+            key(e.candidate.expression)
+            for e in self.current.experiments
+            if e.simulation is not None
+        }
+        if self.current.candidate is not None:
+            seen_ids.add(self.current.candidate.candidate_id)
+            seen_exprs.add(key(self.current.candidate.expression))
+        fresh = [
+            c
+            for c in pool
+            if c.candidate_id not in seen_ids and key(c.expression) not in seen_exprs
+        ]
+        return fresh or None
 
     def _guard_optimization(self) -> GraphState | None:
         """Skip optimization when the budget, routing or inputs rule it out."""
@@ -339,6 +407,7 @@ class _OptimizeStage:
         self.output["optimization_report"] = self._report_with_ids(
             self.result, self.current
         )
+        self.output["optimizer_trials"] = _merged_trials(self.current, self.result)
         self.output["simulation_count"] = self.current.simulation_count + max(
             0, self.result.simulations_run
         )
@@ -352,7 +421,7 @@ class _OptimizeStage:
         self.consumed_variant_ids = {
             getattr(v, "candidate_id", None)
             or (v.get("candidate_id") if isinstance(v, dict) else None)
-            for v in (self.opt_initial_variants or [])
+            for v in self.opt_variant_pool
         }
         self.output["candidate_batch"] = []
         self.output["candidate_queue"] = [

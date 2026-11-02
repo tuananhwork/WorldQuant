@@ -10,6 +10,7 @@ from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 if TYPE_CHECKING:
     pass
 from brain_research.application.routing_policy import (
+    current_is_near_pass,
     evaluation_belongs_to_candidate,
 )
 from brain_research.domain.alpha import (
@@ -84,6 +85,18 @@ class _ResearchDecisionStageDispositionHandlers(_ResearchDecisionStageRollbackAn
         )
         if spent < cap:
             return None
+        # A hypothesis that is still producing its best results keeps a bounded extension,
+        # so a near-pass found at the budget edge is refined instead of abandoned.
+        if spent < cap + max(cap // 2, 1) and self._hypothesis_still_promising(
+            hypothesis.hypothesis_id
+        ):
+            logger.info(
+                "[HypothesisBudget] %s at %d/%d experiments is still improving or near-pass; extending.",
+                hypothesis.hypothesis_id,
+                spent,
+                cap,
+            )
+            return None
         reason = "HYPOTHESIS_EXPERIMENT_BUDGET_EXHAUSTED"
         logger.info(
             "[HypothesisBudget] %s used %d/%d experiments without passing; drawing a new hypothesis.",
@@ -107,6 +120,25 @@ class _ResearchDecisionStageDispositionHandlers(_ResearchDecisionStageRollbackAn
             }
         )
         return self.output
+
+    def _hypothesis_still_promising(self, hypothesis_id: str) -> bool:
+        """Current candidate is a near-pass or set a new best Sharpe for its hypothesis."""
+        from brain_research.config import load_settings
+
+        if current_is_near_pass(self.current, load_settings()):
+            return True
+        if self.current.simulation is None or self.current.candidate is None:
+            return False
+        sharpe = float(
+            (self.current.simulation.metrics or {}).get("sharpe", 0.0) or 0.0
+        )
+        prior = [
+            float(experiment.metrics.get("sharpe", 0.0) or 0.0)
+            for experiment in self.current.experiments
+            if experiment.hypothesis_id == hypothesis_id
+            and experiment.candidate.candidate_id != self.current.candidate.candidate_id
+        ]
+        return sharpe > 0.0 and (not prior or sharpe > max(prior))
 
     def _motif_circuit_breaker(self) -> GraphState | None:
         """Pivot to a new hypothesis when a motif keeps failing evaluation. [ADR-196: Motif Stagnation Circuit Breaker]"""

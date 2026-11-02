@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, cast
 
+from brain_research.application.routing_policy import harvested_candidate_ids
 from brain_research.application.tracing_core import LangfuseTracer
 from brain_research.application.tracing_names import OBS_DB_CHECKPOINT_SAVE
 from brain_research.config import load_settings
@@ -34,8 +35,11 @@ _RESTORED_BACKLOG_REASON = "RESTORED_PASSED_BACKLOG"
 
 
 def _passed_backlog_experiment(current: GraphStateModel) -> CandidateExperiment | None:
-    """First queued candidate that already has a passed evaluation in ``experiments``."""
+    """First queued, not yet harvested candidate with a passed evaluation."""
+    harvested = harvested_candidate_ids(current)
     for queued in current.candidate_queue:
+        if queued.candidate_id in harvested:
+            continue
         for exp in current.experiments:
             if (
                 exp.candidate.candidate_id == queued.candidate_id

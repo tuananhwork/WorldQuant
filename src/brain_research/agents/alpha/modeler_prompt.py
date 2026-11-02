@@ -23,6 +23,7 @@ from brain_research.domain.models import (
     CandidateSimulation,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
+from brain_research.domain.operator_prompt_view import operator_reference
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.constraints import PolicyRequirements
 
@@ -298,6 +299,17 @@ class _RefinementPrompt:
         if not self.sim_settings and isinstance(self.candidate, AlphaCandidate):
             self.sim_settings = getattr(self.candidate, "simulation_settings", {}) or {}
 
+        # The platform reports sub-universe Sharpe only inside its check, not in metrics.
+        self.sub_universe_limit: float | None = None
+        for chk in self.failed_checks_raw:
+            if "SUB_UNIVERSE" not in str(chk.get("name", "")).upper():
+                continue
+            value, limit = chk.get("value"), chk.get("limit")
+            if isinstance(value, (int, float)) and not self.sub_universe_sharpe:
+                self.sub_universe_sharpe = float(value)
+            if isinstance(limit, (int, float)):
+                self.sub_universe_limit = float(limit)
+
     def _format_scorecard_cues(self) -> None:
         """Format the scorecard failures and the units-warning cue."""
         self.scorecard_lookup = {
@@ -526,11 +538,7 @@ class _RefinementPrompt:
             self.directive_str = "RESTRUCTURE_CORE_EXPRESSION_TO_RESOLVE_FAILURES"
 
         if self.has_sub_universe_failure:
-            self.sub_uni_directive = (
-                f"SUB_UNIVERSE_BOTTLENECK: the Sub-Universe Sharpe check failed (observed "
-                f"{self.sub_universe_sharpe:.2f}); this indicates data sparsity or alpha decay "
-                "outside the most liquid stocks."
-            )
+            self.sub_uni_directive = self._sub_universe_directive()
             self.specific_bottleneck_directive = (
                 f"{self.specific_bottleneck_directive}\n{self.sub_uni_directive}"
                 if self.specific_bottleneck_directive
@@ -562,6 +570,22 @@ class _RefinementPrompt:
                 if self.specific_bottleneck_directive
                 else self.conc_directive
             )
+
+    def _sub_universe_directive(self) -> str:
+        """Describe a failed sub-universe check with the platform's own figures."""
+        universe = str(self.sim_settings.get("universe") or "the simulated universe")
+        observed = f"{self.sub_universe_sharpe:.2f}"
+        if self.sub_universe_limit is not None:
+            observed += f" against a required {self.sub_universe_limit:.2f}"
+        return (
+            f"SUB_UNIVERSE_BOTTLENECK: the Sub-Universe Sharpe check failed (observed "
+            f"{observed}). The sub-universe is the most liquid, largest-capitalization "
+            f"subset of {universe}: the signal earns its Sharpe mainly in the less liquid "
+            "names and is weak among the most liquid ones. Keep the economic driver and "
+            "make it hold among the most liquid names; gates or thresholds that leave most "
+            "of the cross-section with zero weight push exposure into a narrow, less "
+            "liquid tail."
+        )
 
     def _build_user_payload(self) -> None:
         """Assemble the refinement user payload."""
@@ -598,6 +622,9 @@ class _RefinementPrompt:
             "mathematical_fitness_diagnostic": self.math_diag.model_dump(),
             "available_catalog_context": {
                 "allowed_operators": self.allowed_operators,
+                "operator_signatures": operator_reference(
+                    self.catalog, self.allowed_operators
+                ),
                 "curated_fields": [
                     f
                     for f in self.curated_fields

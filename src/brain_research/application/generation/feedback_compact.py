@@ -223,8 +223,9 @@ class _CompactExperimentFeedback:
         if "SUB_UNIVERSE" in self.reasons_combined:
             return (
                 f"- [FAILED - Sub-Universe Sharpe ({self.metrics_summary_str})]: {self.masked_target} -> "
-                "Diagnostic: Sub-universe Sharpe is below the active requirement. This check does not "
-                "establish concentration failure or identify a causal field."
+                "Diagnostic: Sharpe among the most liquid, largest names (the platform's "
+                "sub-universe) is below the required share of the full-universe Sharpe; the "
+                "edge comes mainly from the less liquid names. This does not identify a causal field."
             )
 
         if "CONCENTRATED_WEIGHT" in self.reasons_combined:

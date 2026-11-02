@@ -118,19 +118,24 @@ def optimizer_route(current: GraphStateModel, settings: Any) -> OptimizerRoute |
         return None
     if current.evaluation.passed:
         return "PASSED"
-    thresholds = resolve_policy_thresholds(current.evaluation_policy, settings)
-    min_sharpe = thresholds.min_sharpe
-    min_fitness = thresholds.min_fitness
-    if is_near_pass(
-        sharpe=_metric(current, "sharpe"),
-        fitness=_metric(current, "fitness"),
-        min_sharpe=min_sharpe,
-        min_fitness=min_fitness,
-        sharpe_ratio=float(getattr(settings, "near_pass_sharpe_ratio", 0.90)),
-        fitness_ratio=float(getattr(settings, "near_pass_fitness_ratio", 0.70)),
-    ):
+    if current_is_near_pass(current, settings):
         return "NEAR_PASS"
     return None
+
+
+def current_is_near_pass(current: GraphStateModel, settings: Any) -> bool:
+    """Policy-relative near-pass test of the current evaluation, optimized or not."""
+    if current.evaluation is None or not evaluation_belongs_to_candidate(current):
+        return False
+    thresholds = resolve_policy_thresholds(current.evaluation_policy, settings)
+    return is_near_pass(
+        sharpe=_metric(current, "sharpe"),
+        fitness=_metric(current, "fitness"),
+        min_sharpe=thresholds.min_sharpe,
+        min_fitness=thresholds.min_fitness,
+        sharpe_ratio=float(getattr(settings, "near_pass_sharpe_ratio", 0.80)),
+        fitness_ratio=float(getattr(settings, "near_pass_fitness_ratio", 0.50)),
+    )
 
 
 def only_wq_checks_failed(rejection_reasons: Iterable[str]) -> list[str]:
@@ -147,3 +152,21 @@ def only_wq_checks_failed(rejection_reasons: Iterable[str]) -> list[str]:
     if not names or not echoes <= set(names):
         return []
     return names
+
+
+HARVESTED_DISPOSITION = "HARVESTED"
+
+
+def harvested_candidate_ids(current: GraphStateModel) -> set[str]:
+    """Passed candidates already harvested under a disabled submit policy.
+
+    The id list lives only within one harvest cycle; the experiment disposition is what
+    later cycles inherit through ``prior_experiments``.
+    """
+    ids = set(current.harvested_candidate_ids)
+    ids.update(
+        e.candidate.candidate_id
+        for e in current.experiments
+        if e.candidate is not None and e.candidate_disposition == HARVESTED_DISPOSITION
+    )
+    return ids

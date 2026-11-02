@@ -29,6 +29,9 @@ uv run ruff check src tests main.py
 
 # Syntax check
 uv run python -m compileall -q src tests main.py
+
+# Mirror of the GitHub Actions checks; run before pushing (CI minutes are scarce)
+scripts/ci_local.sh [--fast]
 ```
 
 ### CLI operations

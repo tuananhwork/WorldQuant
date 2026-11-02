@@ -231,8 +231,10 @@ def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartog
 
     analyzed = _analyze(state)
     merged = {**state, **analyzed}
-    assert "debt" in merged["excluded_field_names"]
-    # Contract still has close and volume, so hash and contract must be synchronized
+    # [POLICY:SOFT_CULPRITS] the concentrated field is a culprit, not a hard exclusion,
+    # so the hypothesis keeps it; hash and contract must still agree on the restrictions.
+    assert "debt" in merged["diagnostic_culprits"]
+    assert "debt" not in merged["excluded_field_names"]
     expected_new_hash = cartography_context_identity(
         hyp,
         card,
@@ -244,7 +246,7 @@ def test_finding2_field_exclusion_updates_cartography_hash_or_reroutes_to_cartog
         ],
     )
     assert merged["cartography_context_hash"] == expected_new_hash
-    assert "debt" not in merged["data_cartography_contract"]["final_selected_fields"]
+    assert "debt" in merged["data_cartography_contract"]["final_selected_fields"]
 
 
 def test_finding3_new_hypothesis_preserves_packet_when_hypothesis_queue_is_compatible() -> (
@@ -851,6 +853,8 @@ def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_
     """Trace Finding 4: When the initial batch of a hypothesis evaluates 2 candidates in parallel,
     research_decision must count that as 1 batch round (not 2 continuation attempts) and honor CONTINUE_HYPOTHESIS.
     """
+    # Sharpe stays above research_min_refine_parent_abs_sharpe (0.5) so the weak-parent
+    # pivot does not pre-empt the continuation-count behaviour under test.
     c1 = AlphaCandidate(
         candidate_id="cand-b1",
         hypothesis_id="hyp-batch",
@@ -870,27 +874,27 @@ def test_trace_finding4_initial_multi_candidate_batch_allows_first_continuation_
         candidate_id="cand-b1",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": -0.10, "fitness": -0.03, "turnover": 0.08},
+        metrics={"sharpe": 0.62, "fitness": 0.31, "turnover": 0.08},
     )
     sim2 = SimulationResult(
         operation_key="op-b2",
         candidate_id="cand-b2",
         status=ExternalOperationStatus.SUCCEEDED,
         execution_mode=ExecutionMode.REAL,
-        metrics={"sharpe": -0.07, "fitness": -0.02, "turnover": 0.08},
+        metrics={"sharpe": 0.55, "fitness": 0.27, "turnover": 0.08},
     )
     ev1 = EvaluationDecision(
         candidate_id="cand-b1",
         policy_version="v1",
         passed=False,
-        scorecard={"sharpe": -0.10, "fitness": -0.03, "turnover": 0.08},
+        scorecard={"sharpe": 0.62, "fitness": 0.31, "turnover": 0.08},
         rejection_reasons=["LOW_SHARPE"],
     )
     ev2 = EvaluationDecision(
         candidate_id="cand-b2",
         policy_version="v1",
         passed=False,
-        scorecard={"sharpe": -0.07, "fitness": -0.02, "turnover": 0.08},
+        scorecard={"sharpe": 0.55, "fitness": 0.27, "turnover": 0.08},
         rejection_reasons=["LOW_SHARPE"],
     )
     exp1 = CandidateExperiment(
@@ -1283,7 +1287,9 @@ def test_trace3_finding_denominator_guard_requires_absolute_value_or_max() -> No
 
 def test_trace4_finding_group_nesting_hint_distinguished_from_ast_depth():
     """EXCESSIVE_GROUP_OPERATOR_NESTING must trigger group nesting hint, NOT AST depth hint."""
-    from brain_research.agents.alpha.modeler_strategic import _build_syntax_repair_hints
+    from brain_research.agents.alpha.modeler_refinement_loop import (
+        _build_syntax_repair_hints,
+    )
 
     class MockVal:
         errors = [
@@ -1302,7 +1308,9 @@ def test_trace4_finding_group_nesting_hint_distinguished_from_ast_depth():
 
 def test_trace4_finding_ast_depth_hint_emitted_for_expression_depth_exceeded():
     """True AST depth exceeded errors must trigger AST DEPTH EXCEEDED hint, not group nesting."""
-    from brain_research.agents.alpha.modeler_strategic import _build_syntax_repair_hints
+    from brain_research.agents.alpha.modeler_refinement_loop import (
+        _build_syntax_repair_hints,
+    )
 
     class MockVal:
         errors = ["expression depth 11 exceeds limit 10"]

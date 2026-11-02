@@ -233,6 +233,81 @@ def check_group_operator_unit_and_arity(
     return False, None
 
 
+def _vector_misuse_message(op_name: str, field_name: str) -> str:
+    return (
+        f"INCOMPATIBLE_VECTOR_OPERATOR: Operator '{op_name}' does not support raw vector input '{field_name}'. "
+        f"Aggregate vector fields with vec_avg({field_name}) or vec_sum({field_name}) first."
+    )
+
+
+def _is_vector(field: object) -> bool:
+    return str(getattr(field, "data_type", "") or "").strip().lower() == "vector"
+
+
+def _vector_field_names(catalog: BrainCatalog | None) -> dict[str, str]:
+    """Lower-cased name -> catalog spelling for every VECTOR field (by name and id)."""
+    names: dict[str, str] = {}
+    if not catalog:
+        return names
+    for f in getattr(catalog, "fields", None) or ():
+        if _is_vector(f):
+            for name in (getattr(f, "name", None), getattr(f, "field_name", None)):
+                if name:
+                    names[name.lower()] = name
+    field_map = getattr(catalog, "field_map", None)
+    for fname, f in field_map.items() if field_map is not None else ():
+        if _is_vector(f):
+            names[fname.lower()] = fname
+            name = getattr(f, "name", None)
+            if name:
+                names[name.lower()] = name
+    return names
+
+
+def _regex_vector_misuse(expression: str, vector_fields: dict[str, str]) -> str | None:
+    """Fallback for unparsable expressions: a non-``vec_`` call applied to a vector field."""
+    for vf_lower, vf_orig in vector_fields.items():
+        pattern = rf"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\s*{re.escape(vf_lower)}\b"
+        for m in re.finditer(pattern, expression, re.IGNORECASE):
+            if not m.group(1).lower().startswith("vec_"):
+                return _vector_misuse_message(m.group(1), vf_orig)
+    return None
+
+
+def _is_field_leaf(node: ASTNode) -> bool:
+    kind = getattr(node, "kind", "")
+    node_type = getattr(node, "node_type", "")
+    return (
+        not (node.children or node.args)
+        and (kind in ("field", "") or node_type in ("field", ""))
+        and kind not in ("number", "constant")
+        and node_type not in ("constant", "operator")
+    )
+
+
+def _ast_vector_misuse(node: ASTNode, vector_fields: dict[str, str]) -> str | None:
+    """First non-``vec_`` operator in the tree that takes a raw vector field argument."""
+    children = node.children or node.args or []
+    op_name = (node.value or node.name or "").strip()
+    is_op = (
+        getattr(node, "kind", "") in ("function", "operator", "binary_op", "unary_op")
+        or getattr(node, "node_type", "") == "operator"
+        or bool(children)
+    )
+    if is_op and not op_name.lower().startswith("vec_"):
+        for child in children:
+            field_name = (child.value or child.name or "").strip()
+            if _is_field_leaf(child) and field_name.lower() in vector_fields:
+                return _vector_misuse_message(
+                    op_name, vector_fields[field_name.lower()]
+                )
+    for child in children:
+        error = _ast_vector_misuse(child, vector_fields)
+        if error is not None:
+            return error
+    return None
+
+
 def has_incompatible_vector_operator(
     expression: str, catalog: BrainCatalog | None = None
 ) -> tuple[bool, str | None]:
@@ -244,7 +319,6 @@ def has_incompatible_vector_operator(
     """
     if not expression:
         return False, None
-
     active_catalog = catalog
     if active_catalog is None:
         try:
@@ -253,78 +327,13 @@ def has_incompatible_vector_operator(
             active_catalog = resolve_active_catalog()
         except Exception:
             active_catalog = default_catalog()
-
-    vector_fields: dict[str, str] = {}
-    if active_catalog and hasattr(active_catalog, "fields"):
-        for f in active_catalog.fields:
-            if str(getattr(f, "data_type", "") or "").strip().lower() == "vector":
-                name = getattr(f, "name", None)
-                if name:
-                    vector_fields[name.lower()] = name
-                field_name = getattr(f, "field_name", None)
-                if field_name:
-                    vector_fields[field_name.lower()] = field_name
-    if active_catalog and hasattr(active_catalog, "field_map"):
-        for fname, f in active_catalog.field_map.items():
-            if str(getattr(f, "data_type", "") or "").strip().lower() == "vector":
-                vector_fields[fname.lower()] = fname
-                name = getattr(f, "name", None)
-                if name:
-                    vector_fields[name.lower()] = name
-
+    vector_fields = _vector_field_names(active_catalog)
     if not vector_fields:
         return False, None
-
     try:
         ast = parse_fast_expr(expression)
     except Exception:
-        for vf_lower, vf_orig in vector_fields.items():
-            pattern = rf"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(\s*{re.escape(vf_lower)}\b"
-            for m in re.finditer(pattern, expression, re.IGNORECASE):
-                op_name = m.group(1)
-                if not op_name.lower().startswith("vec_"):
-                    return True, (
-                        f"INCOMPATIBLE_VECTOR_OPERATOR: Operator '{op_name}' does not support raw vector input '{vf_orig}'. "
-                        f"Aggregate vector fields with vec_avg({vf_orig}) or vec_sum({vf_orig}) first."
-                    )
-        return False, None
-
-    def _walk(node: ASTNode) -> tuple[bool, str | None]:
-        children = node.children or node.args or []
-        op_name = (node.value or node.name or "").strip()
-        op_lower = op_name.lower()
-        is_op = (
-            getattr(node, "kind", "")
-            in ("function", "operator", "binary_op", "unary_op")
-            or getattr(node, "node_type", "") == "operator"
-            or bool(children)
-        )
-
-        if is_op and not op_lower.startswith("vec_"):
-            for child in children:
-                child_children = child.children or child.args or []
-                child_kind = getattr(child, "kind", "")
-                child_type = getattr(child, "node_type", "")
-                is_leaf = (
-                    not child_children
-                    and (child_kind in ("field", "") or child_type in ("field", ""))
-                    and child_kind not in ("number", "constant")
-                    and child_type not in ("constant", "operator")
-                )
-                if is_leaf:
-                    field_name = (child.value or child.name or "").strip()
-                    if field_name.lower() in vector_fields:
-                        orig_name = vector_fields.get(field_name.lower(), field_name)
-                        return True, (
-                            f"INCOMPATIBLE_VECTOR_OPERATOR: Operator '{op_name}' does not support raw vector input '{orig_name}'. "
-                            f"Aggregate vector fields with vec_avg({orig_name}) or vec_sum({orig_name}) first."
-                        )
-
-        for child in children:
-            has_err, err = _walk(child)
-            if has_err:
-                return True, err
-
-        return False, None
-
-    return _walk(ast)
+        error = _regex_vector_misuse(expression, vector_fields)
+    else:
+        error = _ast_vector_misuse(ast, vector_fields)
+    return (error is not None), error

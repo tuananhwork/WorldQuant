@@ -17,6 +17,9 @@ from brain_research.domain.models_execution import (
 )
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 
+# WQ Fitness uses max(turnover, 0.125): below this floor lower turnover earns nothing.
+FITNESS_TURNOVER_FLOOR = 0.125
+
 
 def _safe_float(val: Any) -> float | None:
     """Safely convert value to float, returning None on failure."""
@@ -146,6 +149,18 @@ class _SimulationDiagnostics:
         self.weight_val = _extract_metric(
             self.scorecard, "weight", "max_weight", "maxWeight", "concentrated_weight"
         )
+        # The platform check carries the breaching day and that day's maximum weight.
+        self.cw_date: str | None = None
+        self.cw_limit: float | None = None
+        for chk in self.checks:
+            if not _is_check_failed(chk, "CONCENTRATED_WEIGHT"):
+                continue
+            if isinstance(chk.get("value"), (int, float)):
+                self.weight_val = float(chk["value"])
+            if isinstance(chk.get("limit"), (int, float)):
+                self.cw_limit = float(chk["limit"])
+            if chk.get("date"):
+                self.cw_date = str(chk["date"])
         self.long_count = _extract_metric(self.scorecard, "longCount", "long_count")
         self.short_count = _extract_metric(self.scorecard, "shortCount", "short_count")
 
@@ -164,7 +179,13 @@ class _SimulationDiagnostics:
                         metric_name="max_weight",
                         observed_value=self.weight_val,
                         threshold_value=self.max_conc,
-                        message=f"Portfolio weight exceeded maximum allowable single-stock concentration limit ({self.max_conc:.2f}).",
+                        message=(
+                            f"One instrument carried {self.weight_val:.1%} of the weight"
+                            + (f" on {self.cw_date}" if self.cw_date else "")
+                            + f" (limit {self.cw_limit if self.cw_limit is not None else self.max_conc:.0%}). "
+                            "Weight concentrates on days when few instruments hold weight, "
+                            "such as days where the inputs have little coverage."
+                        ),
                     )
                 )
             if self.long_count is not None and self.long_count < self.min_positions:
@@ -191,7 +212,11 @@ class _SimulationDiagnostics:
                         metric_name="concentrated_weight_check",
                         observed_value=None,
                         threshold_value=self.max_conc,
-                        message="WorldQuant simulation check 'CONCENTRATED_WEIGHT' failed.",
+                        message=(
+                            "WorldQuant simulation check 'CONCENTRATED_WEIGHT' failed. It "
+                            "fails when one instrument carries too much weight or when too "
+                            "few instruments hold weight on a significant number of days."
+                        ),
                     )
                 )
 
@@ -226,7 +251,16 @@ class _SimulationDiagnostics:
         self.sub_sharpe = _extract_metric(
             self.scorecard, "sub_universe_sharpe", "subUniverseSharpe", "sub_sharpe"
         )
+        # The platform check carries the authoritative value and its universe-scaled limit.
+        for chk in self.checks:
+            if not _is_check_failed(chk, "SUB_UNIVERSE_SHARPE"):
+                continue
+            if isinstance(chk.get("value"), (int, float)):
+                self.sub_sharpe = float(chk["value"])
+            if isinstance(chk.get("limit"), (int, float)):
+                self.sub_sh_thresh = float(chk["limit"])
 
+        self.alpha_sharpe = _extract_metric(self.scorecard, "sharpe", "is_sharpe")
         self.is_low_sub_sharpe = self.sub_sharpe_check_failed or (
             self.sub_sharpe is not None and self.sub_sharpe < self.sub_sh_thresh
         )
@@ -239,7 +273,18 @@ class _SimulationDiagnostics:
                         metric_name="sub_universe_sharpe",
                         observed_value=self.sub_sharpe,
                         threshold_value=self.sub_sh_thresh,
-                        message=f"Sub-universe Sharpe ratio is below the minimum viability threshold of {self.sub_sh_thresh:.2f}.",
+                        message=(
+                            f"Sub-universe Sharpe {self.sub_sharpe:.2f} is below its limit "
+                            f"{self.sub_sh_thresh:.2f}."
+                            + (
+                                f" The limit scales with the alpha's own Sharpe "
+                                f"({self.alpha_sharpe:.2f}): Sharpe earned in illiquid "
+                                "names raises it without helping the more liquid "
+                                "sub-universe."
+                                if self.alpha_sharpe is not None
+                                else ""
+                            )
+                        ),
                     )
                 )
             else:
@@ -429,6 +474,28 @@ class _SimulationDiagnostics:
             )
         )
 
+    def _fitness_binding(self) -> dict[str, Any]:
+        """[POLICY:FITNESS_BINDING] Which term of Fitness binds, with the level it needs.
+
+        Fitness = Sharpe * sqrt(|returns| / max(turnover, 0.125)): at or below the
+        turnover floor only returns can raise it; above it, turnover can.
+        """
+        returns = _extract_metric(self.scorecard, "returns")
+        if not self.sharpe or self.turnover is None or returns is None:
+            return {}
+        ratio = (self.effective_min_fit / abs(self.sharpe)) ** 2
+        if self.turnover <= FITNESS_TURNOVER_FLOOR:
+            return {
+                "binding_constraint": "RETURNS",
+                "returns": returns,
+                "required_returns": FITNESS_TURNOVER_FLOOR * ratio,
+            }
+        return {
+            "binding_constraint": "TURNOVER",
+            "returns": returns,
+            "max_turnover_for_target": abs(returns) / ratio,
+        }
+
     def _diagnose_fitness(self) -> None:
         """Report fitness shortfalls and near-miss observations."""
         self._resolve_fitness_threshold()
@@ -437,6 +504,9 @@ class _SimulationDiagnostics:
             self.fitness < self.effective_min_fit or self.has_fitness_rejection
         ):
             self._classify_near_miss()
+            self.binding = self._fitness_binding()
+            if self.binding.get("binding_constraint") == "RETURNS":
+                self.is_near_miss = False
 
             if self.is_near_miss:
                 self.turnover_thresh = (
@@ -454,7 +524,13 @@ class _SimulationDiagnostics:
                         metric_name="fitness",
                         observed_value=self.fitness,
                         threshold_value=self.effective_min_fit,
-                        message=f"Fitness is in near-miss range ({self.fitness:.2f} in [0.70, 0.99]) due to elevated turnover churn ({self.turnover:.2%}) relative to trade margin ({self.margin_str}).",
+                        message=(
+                            f"Fitness is in near-miss range ({self.fitness:.2f} in "
+                            f"[{self.settings.near_miss_fitness_min:.2f}, "
+                            f"{self.settings.near_miss_fitness_max:.2f}]) due to elevated "
+                            f"turnover churn ({self.turnover:.2%}) relative to trade margin "
+                            f"({self.margin_str})."
+                        ),
                     ),
                     DiagnosticCue(
                         metric_name="turnover",
@@ -475,6 +551,7 @@ class _SimulationDiagnostics:
                     "turnover": self.turnover,
                     "fault_culprit": "NEAR_MISS_FITNESS_TURNOVER_CHURN",
                     "actionable_prescription": "Observed turnover is eroding fitness relative to trade margin.",
+                    **self.binding,
                 }
                 self.diagnostics.append(
                     DiagnosticFeedback(
@@ -500,11 +577,32 @@ class _SimulationDiagnostics:
                         category=DiagnosticCategory.LOW_FITNESS,
                         severity=DiagnosticSeverity.CRITICAL,
                         title="Low Simulation Fitness",
-                        summary=f"Fitness score is below {self.effective_min_fit:.2f} due to high turnover relative to annualized returns.",
+                        summary=self._low_fitness_summary(),
                         cues=self.cues,
-                        quantitative_evidence={"fitness": self.fitness},
+                        quantitative_evidence={"fitness": self.fitness, **self.binding},
                     )
                 )
+
+    def _low_fitness_summary(self) -> str:
+        """State the binding Fitness term with observed versus required levels."""
+        target = self.effective_min_fit
+        if self.binding.get("binding_constraint") == "RETURNS":
+            return (
+                f"Fitness is below {target:.2f} because annualized returns "
+                f"({self.binding['returns']:.2%}) are too low for this Sharpe: about "
+                f"{self.binding['required_returns']:.2%} is needed. Turnover "
+                f"({self.turnover:.2%}) is already at or below the "
+                f"{FITNESS_TURNOVER_FLOOR:.1%} floor where Fitness stops rewarding lower "
+                "turnover, so further smoothing cannot raise Fitness."
+            )
+        if self.binding.get("binding_constraint") == "TURNOVER":
+            return (
+                f"Fitness is below {target:.2f} because turnover ({self.turnover:.2%}) "
+                f"is high for the returns earned ({self.binding['returns']:.2%}); "
+                f"turnover near {self.binding['max_turnover_for_target']:.2%} would "
+                "reach the target at this Sharpe."
+            )
+        return f"Fitness score is below {target:.2f} relative to returns and turnover."
 
 
 def build_simulation_diagnostics(

@@ -28,6 +28,7 @@ from brain_research.domain.run_state import (
     GraphState,
     GraphStateModel,
 )
+from brain_research.graph.decision.polarity import polarity_inversion_decision
 from brain_research.graph.decision.support import (
     TERMINAL_STATUSES,
     _resolve_status_for_running,
@@ -36,6 +37,10 @@ from brain_research.graph.decision.support import (
 )
 from brain_research.graph.decision.target_resolution import (
     _ResearchDecisionStageTargetResolution,
+)
+from brain_research.graph.decision.weak_parent import (
+    stronger_hypothesis_peak,
+    weak_parent_pivot_decision,
 )
 from brain_research.graph.iteration import next_iteration_id
 from brain_research.graph.nodes.common import _with_event
@@ -79,6 +84,7 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
         for phase in (
             self._guard_budget,
             self._route_by_policy,
+            self._invert_strong_negatives,
             self._hypothesis_budget_breaker,
             self._motif_circuit_breaker,
             self._run_injected_planner,
@@ -127,6 +133,7 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
             self._handle_no_target,
             self._check_hypothesis_continuation,
             self._align_target_with_state,
+            self._pivot_from_weak_parent,
         ):
             early = phase()
             if early is not None:
@@ -145,6 +152,25 @@ class _ResearchDecisionStage(_ResearchDecisionStageTargetResolution):
             if early is not None:
                 return early
         return self._emit_no_candidates()
+
+    def _pivot_from_weak_parent(self) -> GraphState | None:
+        """Draw a new hypothesis instead of refining a weak peak. [POLICY:WEAK_PARENT_PIVOT]"""
+        from brain_research.config import load_settings
+
+        floor = float(
+            getattr(load_settings(), "research_min_refine_parent_abs_sharpe", 0.0)
+        )
+        target = getattr(self, "target_cand", None)
+        peak = stronger_hypothesis_peak(self.current, target, floor)
+        if peak is not None:
+            self.target_cand = peak
+            # Re-derive the target's simulation and evaluation for the swapped candidate.
+            return self._align_target_with_state()
+        return weak_parent_pivot_decision(self.current, target, floor)
+
+    def _invert_strong_negatives(self) -> GraphState | None:
+        """Queue inverted strong negative signals of the latest batch. [POLICY:POLARITY_INVERSION]"""
+        return polarity_inversion_decision(self.current)
 
     def _run_injected_planner(self) -> GraphState | None:
         """Handle explicitly injected (non-default) experiment planners. [1. Pure LLM Cognitive Evolution: Inversion and Decay tuning are handled via Strategist and Modeler reasoning 2. Handle Explicit Planner Invocations (e.g. JumpPlanner injected in tests)]"""

@@ -243,6 +243,16 @@ class _RunLoopExecution:
                     self.accumulated_experiments.append(self.exp)
                     if self.cid:
                         self.seen_cids.add(self.cid)
+                else:
+                    # A later cycle's view (e.g. HARVESTED disposition) supersedes the
+                    # earlier copy so the next cycles inherit it.
+                    self.accumulated_experiments[:] = [
+                        self.exp
+                        if getattr(prev, "candidate", None) is not None
+                        and prev.candidate.candidate_id == self.cid
+                        else prev
+                        for prev in self.accumulated_experiments
+                    ]
 
     def _stop_after_cycle(self) -> bool | None:
         """Decide from the cycle status whether the loop must stop."""

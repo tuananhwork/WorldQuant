@@ -81,9 +81,15 @@ def test_optimizer_100_percent_llm_sourced_variants():
     )
 
     assert mock_modeler.refine_candidate_with_llm.called
-    assert len(variants) == 2
-    assert variants[0] == llm_candidate_1.expression
-    assert variants[1] == llm_candidate_2.expression
+    # ADR-219 amendment (2026-10-30): a LOW_SUB_UNIVERSE_SHARPE failure also yields
+    # liquidity-tilt copies of the expression first; every other variant is LLM-sourced.
+    llm_variants = [v for v in variants if not v.startswith("multiply(subtract(")]
+    assert llm_variants == [llm_candidate_1.expression, llm_candidate_2.expression]
+    assert variants[-2:] == llm_variants
+    assert all(
+        v.startswith("multiply(subtract(group_rank(close,subindustry),group_rank(vwap,subindustry)),")
+        for v in variants[:-2]
+    )
     # Verify no mechanical wrapper strings exist
     assert not any("min(max(" in v for v in variants)
 

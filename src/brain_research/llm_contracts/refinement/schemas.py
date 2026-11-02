@@ -84,3 +84,8 @@ class SyntaxRepairInput(StrictContractModel):
     syntax_error_message: str
     repair_hints: list[str] = Field(default_factory=list)
     allowed_operators: list[str] = Field(default_factory=list)
+    operator_signatures: dict[str, str] = Field(
+        default_factory=dict,
+        description="Official signature and one-line semantics of each operator in the "
+        "broken expression.",
+    )
