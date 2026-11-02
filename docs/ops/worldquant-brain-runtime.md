@@ -55,7 +55,7 @@ Cookie không bao giờ được ghi vào graph state, database, artifact hay lo
 | `WQB_TIMEOUT_SLOT_HOLD_SECONDS` | 300 | Khi simulate timeout ở local, slot gate được giữ thêm bấy nhiêu giây vì simulation có thể vẫn chạy trên platform (tránh `CONCURRENT_SIMULATION_LIMIT_EXCEEDED`/429) |
 | `WQB_MAX_CONCURRENT_SIMULATIONS` / `WQB_SIMULATION_BATCH_SIZE` | 2 / 4 | Song song trong một batch / số alpha mỗi batch |
 | `RESEARCH_HYPOTHESIS_MAX_EXPERIMENTS` | 8 | Sau số thử nghiệm này mà chưa pass, giả thuyết nhường chỗ cho giả thuyết mới (0 = tắt); giả thuyết đang near-pass hoặc vừa lập Sharpe cao nhất được thêm tối đa N/2 thử nghiệm |
-| `NEAR_PASS_SHARPE_RATIO` / `NEAR_PASS_FITNESS_RATIO` | 0.80 / 0.50 | Candidate có Sharpe ≥ tỷ lệ × `min_sharpe` và fitness ≥ tỷ lệ × `min_fitness` của policy được đưa vào optimizer (run31–run45: biến thể optimizer đạt chuẩn 18% mỗi lần simulate, tinh chỉnh LLM cùng cha 5.6%) |
+| `NEAR_PASS_SHARPE_RATIO` / `NEAR_PASS_FITNESS_RATIO` | 0.80 / 0.50 | Candidate có Sharpe ≥ tỷ lệ × `min_sharpe` và fitness ≥ tỷ lệ × `min_fitness` của policy được đưa vào optimizer (run31–run45: biến thể optimizer đạt chuẩn 18% mỗi lần simulate, tinh chỉnh LLM cùng cha 5.6%). Bản LLM refine từ output của optimizer chỉ được optimize lại khi Sharpe vượt mọi tổ tiên đã optimize (run45–66: 10/50 bản như vậy vượt cha, 8 bản đạt \|Sharpe\| ≥ 1.25 nhưng trước đây bị chặn hẳn) |
 | `OPTIMIZER_MAX_STEPS` | 5 | Số bước optimizer tối đa; dừng sớm ngay khi một bước không cải thiện |
 | `RESEARCH_CYCLE_MAX_EXPERIMENTS` | 40 | Kết thúc một chu kỳ graph để loop định tuyến lại universe (0 = tắt) |
 | `RESEARCH_CHECKPOINT_KEEP_LAST_N` | 5 | Checkpoint giữ lại cho mỗi run cũ khi loop khởi động |
