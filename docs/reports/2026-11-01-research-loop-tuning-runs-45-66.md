@@ -101,3 +101,15 @@ Không nên duyệt, vì self-correlation > 0.70 nên platform sẽ từ chối:
 - Theo dõi hiệu quả của backfill khi chạy thật: tỷ lệ alpha bị chặn ở `CONCENTRATED_WEIGHT` được cứu.
 - `LOW_SUB_UNIVERSE_SHARPE` âm (21% các ca trượt) cho thấy tín hiệu chỉ có ở mã kém thanh khoản. Bản nghiêng thanh khoản không cứu được những ca này; cần cách tiếp cận khác nếu muốn khai thác.
 - Vòng lặp hiếm gặp: một gói nghiên cứu sinh lại cùng một giả thuyết 4–5 lần trong một chu kỳ harvest (run47 lane0). Chờ thêm bằng chứng.
+
+## 10. Bổ sung 2026-11-02: alpha mạnh không vào optimizer
+
+Optimizer cho khoảng 2% alpha qua evaluation mỗi simulation (bước 1: 6/344, bước 2: 4/180), so với khoảng 0.5% của refine và 0.3% của seed ban đầu. Số bước không phải điểm nghẽn: 84/133 họ optimizer dừng ở bước 1 vì không còn cải thiện. Điểm nghẽn là số candidate được đưa vào optimizer.
+
+Từ 2026-10-29 có 22 candidate Sharpe ≥ 1.25 trượt evaluation mà không được optimize (46 được optimize). Ba nguyên nhân:
+
+- **Đã sửa:** 7 ca là bản LLM refine từ output của optimizer. Mọi id optimizer trong lineage đều chặn đường near-pass. Giờ bản refine vượt Sharpe của mọi tổ tiên đã optimize được optimize lại (`graph/decision/support.py`). Toàn bộ dữ liệu: 10/50 bản như vậy vượt cha, 8 bản đạt \|Sharpe\| ≥ 1.25.
+- **Chưa sửa:** khoảng 8 ca là anh em trong cùng batch. Chỉ candidate tốt nhất của batch đi tiếp; candidate near-pass còn lại bị bỏ. Muốn sửa phải đưa chúng vào backlog đã evaluate và khôi phục giống backlog đã pass, mà không đi qua `static_validate` (dedupe sẽ loại). Cần chạy thật để kiểm chứng.
+- **Chưa rõ:** khoảng 5 ca near-pass được strategist chọn refine bằng LLM, có thể do motif breaker. Chờ thêm bằng chứng.
+
+Chưa nên nâng ngưỡng near-pass: họ có cha Sharpe 1.0–1.1 cho khoảng 0.6% mỗi simulation (1/30 họ), ngang refine, nên chuyển ngân sách đi không có lợi.
