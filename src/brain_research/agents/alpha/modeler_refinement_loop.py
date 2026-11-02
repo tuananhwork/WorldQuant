@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Sequence
 
@@ -17,6 +18,7 @@ from brain_research.domain.models import (
     AlphaCandidate,
 )
 from brain_research.domain.models_research import ResearchHypothesis
+from brain_research.domain.operator_prompt_view import operator_reference
 from brain_research.domain.run_events import PROGRESS_LOGGER_NAME
 from brain_research.domain.transformations import (
     has_unconstrained_divide,
@@ -182,6 +184,12 @@ class _RefinementLoop(_LineageAnchor):
                     syntax_error_message="; ".join(self.val.errors),
                     repair_hints=self.hints or [],
                     allowed_operators=sorted(self.compiler.catalog.operator_map.keys()),
+                    operator_signatures=operator_reference(
+                        self.compiler.catalog,
+                        sorted(
+                            set(re.findall(r"\b([a-z_][a-z0-9_]*)\s*\(", self.raw_expr))
+                        ),
+                    ),
                 )
                 self.repaired_resp = self.repair_task.execute(
                     self.llm,

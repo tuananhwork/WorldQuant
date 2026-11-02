@@ -617,11 +617,12 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     )
     assert "Allowed operators by Category:" in formatted
     assert "- Time Series:" in formatted
-    assert "ts_regression(y, x, d, lag, rettype)" in formatted
+    # Official definition: optional numeric parameters are bracketed and positional.
+    assert "ts_regression(y, x, d, [lag], [rettype])" in formatted
     assert "ts_rank(x, d)" in formatted
     assert "- Cross Sectional:" in formatted
     assert "rank(x)" in formatted
-    assert "trade_when(trigger, alpha, exit)" in formatted
+    assert "trade_when(x, y, z)" in formatted
     assert "signed_power(x, y)" in formatted
 
     # Test custom definitions and fallback behavior when definition is missing
@@ -661,12 +662,9 @@ def test_prompt_formats_operators_with_compact_signatures() -> None:
     )
     assert "trade_when(cond, val, exit)" in formatted_custom
     assert "signed_power(x, exp)" in formatted_custom
-    assert "- Transformational: unary_custom(x)" in formatted_custom
-    assert "- Math: binary_custom(x, y), signed_power(x, exp)" in formatted_custom
-    assert (
-        "- Logical: custom_trade, variadic_custom" in formatted_custom
-        or "trade_when(cond, val, exit)" in formatted_custom
-    )
+    assert "- Transformational:\n  - unary_custom(x)" in formatted_custom
+    assert "- Math:\n  - binary_custom(x, y)\n  - signed_power(x, exp)" in formatted_custom
+    assert "- Logical:" in formatted_custom
 
 
 def test_prompt_formats_fields_by_category_chunking() -> None:
@@ -725,4 +723,4 @@ def test_cross_dataset_mandate_in_prompt() -> None:
     )
     assert "Allowed fields by Category:" in user_prompt
     assert "Allowed operators by Category:" in user_prompt
-    assert "ts_regression(y, x, d, lag, rettype)" in user_prompt
+    assert "ts_regression(y, x, d, [lag], [rettype])" in user_prompt

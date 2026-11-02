@@ -25,6 +25,7 @@ from brain_research.domain.models import (
     CandidateSimulation,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
+from brain_research.domain.operator_prompt_view import operator_reference
 from brain_research.llm_contracts.strategist import SynthesisReflectionDecision
 
 if TYPE_CHECKING:
@@ -290,6 +291,12 @@ class _StrategicRefinement(_RefinementLoop):
             "available_catalog_context": {
                 "allowed_operators": self.decision.suggested_operator_pool
                 or self.allowed_operators,
+                "operator_signatures": operator_reference(
+                    self.catalog,
+                    list(
+                        self.decision.suggested_operator_pool or self.allowed_operators
+                    ),
+                ),
                 "curated_fields": self.curated_fields,
                 "grouping_fields": self.grouping_fields,
             },

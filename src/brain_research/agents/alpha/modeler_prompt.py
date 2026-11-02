@@ -23,6 +23,7 @@ from brain_research.domain.models import (
     CandidateSimulation,
 )
 from brain_research.domain.models_research import ResearchHypothesis, ResearchPacket
+from brain_research.domain.operator_prompt_view import operator_reference
 from brain_research.domain.policy_thresholds import resolve_policy_thresholds
 from brain_research.llm_contracts.constraints import PolicyRequirements
 
@@ -621,6 +622,9 @@ class _RefinementPrompt:
             "mathematical_fitness_diagnostic": self.math_diag.model_dump(),
             "available_catalog_context": {
                 "allowed_operators": self.allowed_operators,
+                "operator_signatures": operator_reference(
+                    self.catalog, self.allowed_operators
+                ),
                 "curated_fields": [
                     f
                     for f in self.curated_fields

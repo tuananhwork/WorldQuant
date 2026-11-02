@@ -127,7 +127,7 @@ def test_bucket_arity_enforcement() -> None:
 
 
 def test_format_prompt_operators_includes_enriched_signatures() -> None:
-    """Operator signatures in prompts must be descriptive and follow WQ BRAIN specifications."""
+    """Operator signatures follow the official definitions in positional form."""
     catalog = default_catalog()
 
     formatted = _format_prompt_operators(
@@ -135,10 +135,10 @@ def test_format_prompt_operators_includes_enriched_signatures() -> None:
         ["trade_when", "hump", "bucket", "ts_regression", "if_else"],
     )
 
-    assert "trade_when(trigger, alpha, exit)" in formatted
-    assert "hump(x, threshold)" in formatted
-    assert "bucket(x, buckets)" in formatted
-    assert "ts_regression(y, x, d, lag, rettype)" in formatted
+    assert "trade_when(x, y, z)" in formatted
+    assert "hump(x, [hump])" in formatted
+    assert "bucket(rank(x))" in formatted
+    assert "ts_regression(y, x, d, [lag], [rettype])" in formatted
     assert "if_else(condition, true_expr, false_expr)" in formatted
 
 

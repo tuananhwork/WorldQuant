@@ -118,6 +118,12 @@ def build_syntax_repair_user_prompt(payload: SyntaxRepairInput) -> str:
     ops_text = ""
     if payload.allowed_operators:
         ops_text = f"\n\nAllowed Operators: {', '.join(payload.allowed_operators)}"
+    if payload.operator_signatures:
+        ops_text += (
+            "\n\nSignatures of the operators used (optional arguments in brackets are "
+            "passed positionally, in order):\n"
+            + "\n".join(f"- {line}" for line in payload.operator_signatures.values())
+        )
 
     return (
         f"BROKEN EXPRESSION:\n{payload.broken_expression}\n\n"
