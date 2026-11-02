@@ -32,6 +32,18 @@ class SimulationRequest(StrictModel):
     settings: dict[str, Any] = Field(min_length=1)
 
 
+def _finite_floats(values: dict[Any, Any]) -> dict[str, float]:
+    """The string-keyed, finite, non-boolean numeric entries of ``values`` as floats."""
+    return {
+        k: float(v)
+        for k, v in values.items()
+        if isinstance(k, str)
+        and isinstance(v, (int, float))
+        and not isinstance(v, bool)
+        and isfinite(v)
+    }
+
+
 def normalize_metric_sets(
     metrics: dict[str, float] | None = None,
     metric_sets: dict[str, dict[str, float]] | None = None,
@@ -42,31 +54,13 @@ def normalize_metric_sets(
     If out-of-sample metrics are missing, populates 'test' metrics gracefully
     from 'train'/'is' metrics or top-level simulation metrics.
     """
-    clean_metrics: dict[str, float] = {}
-    if isinstance(metrics, dict):
-        for k, v in metrics.items():
-            if (
-                isinstance(k, str)
-                and isinstance(v, (int, float))
-                and not isinstance(v, bool)
-                and isfinite(v)
-            ):
-                clean_metrics[k] = float(v)
+    clean_metrics = _finite_floats(metrics) if isinstance(metrics, dict) else {}
 
     raw_sets = metric_sets if isinstance(metric_sets, dict) else {}
     clean_sets: dict[str, dict[str, float]] = {}
     for set_name, raw_set in raw_sets.items():
         if isinstance(set_name, str) and isinstance(raw_set, dict):
-            set_vals = {
-                k: float(v)
-                for k, v in raw_set.items()
-                if (
-                    isinstance(k, str)
-                    and isinstance(v, (int, float))
-                    and not isinstance(v, bool)
-                    and isfinite(v)
-                )
-            }
+            set_vals = _finite_floats(raw_set)
             if set_vals:
                 clean_sets[set_name] = set_vals
 
