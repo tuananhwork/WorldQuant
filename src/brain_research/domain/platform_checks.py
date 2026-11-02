@@ -58,3 +58,27 @@ def sub_universe_sharpe_limit(
         raise ValueError("universe sizes must be positive")
     ratio = sub_universe_size / alpha_universe_size
     return float(SUB_UNIVERSE_SHARPE_FACTOR * math.sqrt(ratio) * float(alpha_sharpe))
+
+
+def thresholds_below_platform_minima(
+    min_sharpe: float | None, min_fitness: float | None, delays: list[int]
+) -> list[str]:
+    """Delays whose official minima are stricter than the configured evaluation thresholds.
+
+    The evaluation policy is one threshold set for every simulation; a Delay-0 preset under
+    Delay-1 thresholds would harvest alphas the platform refuses.
+    """
+    warnings: list[str] = []
+    for delay in sorted(set(delays)):
+        minima = submission_minima(delay)
+        if minima is None:
+            continue
+        if min_sharpe is not None and min_sharpe < minima.sharpe:
+            warnings.append(
+                f"delay {delay}: evaluation min Sharpe {min_sharpe:g} < platform {minima.sharpe:g}"
+            )
+        if min_fitness is not None and min_fitness < minima.fitness:
+            warnings.append(
+                f"delay {delay}: evaluation min Fitness {min_fitness:g} < platform {minima.fitness:g}"
+            )
+    return warnings

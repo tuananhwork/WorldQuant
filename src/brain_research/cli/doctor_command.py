@@ -95,6 +95,17 @@ def _doctor(_: argparse.Namespace) -> int:
     except Exception as exc:
         info["vector_catalog_status"] = {"error": str(exc)}
 
+    from brain_research.domain.platform_checks import thresholds_below_platform_minima
+
+    delays = [
+        int(preset["delay"])
+        for preset in settings.wqb_simulation_matrix
+        if str(preset.get("delay", "")).strip().isdigit()
+    ]
+    info["platform_minima_warnings"] = thresholds_below_platform_minima(
+        settings.evaluation_min_sharpe, settings.evaluation_min_fitness, delays
+    )
+
     print(json.dumps(info, sort_keys=True, default=str))
     return 0
 

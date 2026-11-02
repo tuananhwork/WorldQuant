@@ -65,8 +65,9 @@ def test_delay_minima_follow_the_simulation_delay() -> None:
     d1 = submission_minima(1)
     assert d0 is not None and d1 is not None
     assert d0.sharpe > d1.sharpe and d0.fitness > d1.fitness
-    assert f"Delay-0 platform minima: Sharpe above {d0.sharpe:g}" in render_platform_checks(
-        POLICY, delay=0
+    assert (
+        f"Delay-0 platform minima: Sharpe above {d0.sharpe:g}"
+        in render_platform_checks(POLICY, delay=0)
     )
     assert "Delay-" not in render_platform_checks(POLICY)
 
@@ -85,7 +86,9 @@ def test_the_sub_universe_limit_scales_with_the_alpha_sharpe() -> None:
 def test_generation_refinement_and_strategist_prompts_carry_the_checks() -> None:
     prompts = [
         build_generation_system_prompt(
-            AlphaGenerationInput(hypothesis_statement="h", policy=POLICY, market_delay=1)
+            AlphaGenerationInput(
+                hypothesis_statement="h", policy=POLICY, market_delay=1
+            )
         ),
         build_refinement_system_prompt(POLICY),
         build_strategist_system_prompt(),
@@ -120,7 +123,9 @@ def test_a_weight_failure_names_the_day_and_the_weight_it_reached() -> None:
     assert "2022-01-25" in message and "14.4%" in message
 
 
-def test_a_sub_universe_failure_explains_that_the_limit_follows_the_alpha_sharpe() -> None:
+def test_a_sub_universe_failure_explains_that_the_limit_follows_the_alpha_sharpe() -> (
+    None
+):
     cues = _cue_messages(
         [
             {
@@ -135,3 +140,11 @@ def test_a_sub_universe_failure_explains_that_the_limit_follows_the_alpha_sharpe
 
     message = cues[DiagnosticCategory.LOW_SUB_UNIVERSE_SHARPE]
     assert "0.52" in message and "0.79" in message and "1.82" in message
+
+
+def test_delay_zero_presets_under_delay_one_thresholds_are_flagged() -> None:
+    from brain_research.domain.platform_checks import thresholds_below_platform_minima
+
+    assert thresholds_below_platform_minima(1.25, 1.0, [1]) == []
+    flagged = thresholds_below_platform_minima(1.25, 1.0, [1, 0])
+    assert len(flagged) == 2 and all(w.startswith("delay 0") for w in flagged)
