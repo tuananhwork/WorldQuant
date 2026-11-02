@@ -35,7 +35,8 @@ OBJECTIVE_HIERARCHY = (
     "and empirical insight provided in the context.\n"
     "2. FASTEXPR VALIDITY: Expressions must satisfy FASTEXPR syntax, operator arity bounds, "
     "and catalog field constraints.\n"
-    "3. DECORRELATION: Avoid prohibited structural skeletons and saturated denominators.\n"
+    "3. DECORRELATION: Avoid the forbidden motifs listed in the context and denominators that "
+    "saturate (a divisor whose cross-section is nearly constant).\n"
     "4. DIVERSITY: Explore mathematically distinct candidate variations across the batch without "
     "deviating from the core economic mechanism."
 )

@@ -81,7 +81,6 @@ class _HypothesisStageBase:
     current_packet: ResearchPacket
     decision_str: str
     diag_feedback_lines: list[str]
-    diag_feedback_str: str
     dossier: EvidenceDossier
     effective_mode: PipelineV2Mode
     evaluation_policy: EvaluationPolicy
@@ -115,7 +114,6 @@ class _HypothesisStageBase:
     hyp_descs: list[str]
     hyp_id: str
     hyp_kws: list[str]
-    hyp_list_str: str
     hypothesis_context_hash: str | None
     hypothesis_lineage_id: str
     hypothesis_llm_metadata: dict[str, Any]
@@ -145,7 +143,6 @@ class _HypothesisStageBase:
     prev_hyp: ResearchHypothesis | None
     prev_mechanism: str
     prev_statement: str
-    prior_hyp_context: str
     prompt_catalog_categories: list[str]
     prompt_target_reg: str
     prompt_target_univ: str

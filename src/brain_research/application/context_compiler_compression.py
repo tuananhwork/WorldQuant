@@ -259,7 +259,7 @@ def extract_academic_math_context(packet: ResearchPacket) -> str:
     lines = [
         "ACADEMIC QUANTITATIVE MECHANISMS & ECONOMIC RATIONALE:",
         "- Quantitative Mechanism Directives: " + " | ".join(unique_mechanisms),
-        "- Academic Math Preservation Directive: Operationalize the academic economic mechanisms directly using valid catalog operators and dynamically selected fields without falling back into generic un-normalized price/volume smoothing.",
+        "- Express these mechanisms with the catalog operators and the selected fields.",
     ]
     return "\n".join(lines)
 
