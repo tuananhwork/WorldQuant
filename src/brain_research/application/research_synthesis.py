@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from brain_research.application.hypothesis_planning import (
@@ -18,6 +19,7 @@ from brain_research.application.research_dedup import (
 from brain_research.application.research_idea_packet import (
     _LlmIdeaPacketAssembly,
 )
+from brain_research.application.research_literature import dataset_literature
 from brain_research.config import Settings
 from brain_research.domain.alpha import default_catalog
 from brain_research.domain.alpha_default_catalog import BrainCatalog
@@ -26,6 +28,10 @@ from brain_research.domain.models_research import (
 )
 from brain_research.llm_contracts.synthesis import (
     LLMResearchIdea as LLMResearchIdea,
+)
+from brain_research.llm_contracts.synthesis.prompts import (
+    build_live_research_idea_system_prompt,
+    build_live_research_idea_user_prompt,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,20 +179,12 @@ class _ResearchPromptBuild:
 
         self._build_experiments_section()
 
-        self.user_prompt = (
-            f"Formulate a novel quantitative alpha research thesis.\n"
-            f"{self.topic_context}"
-            f"{self.universe_context}"
-            "Requirements:\n"
-            "1. Scope: Focus strictly on cross-sectional single-stock equity anomalies verifiable using corporate disclosures, analyst consensus, price/volume dynamics, and equity option volatility.\n"
-            "2. Anomaly Name: Concise academic terminology for the market anomaly.\n"
-            "3. Economic Rationale: Sound intuition explaining why rational arbitrage is constrained and return predictability persists.\n"
-            "4. Market Mechanism: Specific friction (e.g. institutional underreaction, liquidity supply imbalance, short-sale constraint, earnings revision drift, options hedging asymmetry).\n"
-            "5. Target Categories & Field Descriptors: 2 to 4 target catalog categories and natural language descriptions of underlying accounting or market measures.\n"
-            "6. Holding Horizon: Expected holding horizon in trading days (e.g. 10 to 60 days).\n"
-            f"{self.memory_section}"
-            f"{self.experiments_section}"
-            f"{self.feedback_section}"
+        self.user_prompt = build_live_research_idea_user_prompt(
+            topic_context=self.topic_context,
+            universe_context=self.universe_context,
+            memory_section=self.memory_section,
+            experiments_section=self.experiments_section,
+            feedback_section=self.feedback_section,
         )
 
         return self.system_prompt, self.user_prompt
@@ -207,7 +205,7 @@ class _ResearchPromptBuild:
             "prefer a little-explored category whenever its data can carry the "
             "economic mechanism)"
             if self.cat_field_categories
-            else "Available Catalog Categories: FUNDAMENTAL, ANALYST, PRICE, VOLUME, VOLATILITY, OPTIONS, MODEL"
+            else "Available Catalog Categories: unavailable (catalog not loaded)"
         )
 
         self.effective_topic = self.topic
@@ -230,14 +228,17 @@ class _ResearchPromptBuild:
             f"Target Region: {getattr(self.goal, 'target_region', 'USA')}\n"
         )
 
-        self.system_prompt = (
-            "You are a WorldQuant BRAIN Lead Quantitative Researcher formulating novel, "
-            "falsifiable mathematical investment hypotheses for cross-sectional equity alpha models.\n"
-            "Return only the requested JSON schema matching LLMResearchIdea.\n"
-            "Formulate genuine economic, behavioral, structural, or market-microstructure mechanisms.\n"
-            "Do not prescribe static formulas or sample alphas. Rely on econometric principles, "
-            "capital market frictions, informed institutional flow, and corporate disclosure dynamics.\n\n"
-            f"{self.catalog_section}"
+        self.system_prompt = build_live_research_idea_system_prompt(
+            self.catalog_section,
+            dataset_literature(
+                Path(
+                    getattr(
+                        getattr(self.owner, "settings", None), "artifact_root", None
+                    )
+                    or "data"
+                ),
+                self.cat_field_categories,
+            ),
         )
 
     def _category_exploration(self) -> str:

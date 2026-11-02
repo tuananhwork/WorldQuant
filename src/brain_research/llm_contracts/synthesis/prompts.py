@@ -14,6 +14,60 @@ RESEARCH_SYNTHESIS_SYSTEM_PROMPT = """You are a Quantitative Academic Researcher
 Formulate a novel quantitative alpha research thesis focusing strictly on cross-sectional single-stock equity anomalies.
 Return only valid JSON matching LLMResearchIdea."""
 
+
+def build_live_research_idea_system_prompt(
+    catalog_section: str, literature: dict[str, list[str]] | None = None
+) -> str:
+    """System prompt of the live research-idea generator (``PureLLMResearchGenerator``)."""
+    parts = [
+        "You are a WorldQuant BRAIN Lead Quantitative Researcher formulating novel, "
+        "falsifiable investment hypotheses for cross-sectional equity alpha models.",
+        "Return only the requested JSON schema matching LLMResearchIdea.",
+        "Formulate a genuine economic, behavioral, structural or market-microstructure "
+        "mechanism. Do not prescribe formulas or sample alphas.",
+        "",
+        catalog_section,
+    ]
+    if literature:
+        parts.append(
+            "\nDATASET-LINKED RESEARCH LITERATURE (official paper titles per category; they "
+            "name mechanisms worth testing with that category's data, not formulas to copy):"
+        )
+        for category, titles in literature.items():
+            parts.append(f"- {category}: " + "; ".join(titles))
+    return "\n".join(parts)
+
+
+def build_live_research_idea_user_prompt(
+    *,
+    topic_context: str,
+    universe_context: str,
+    memory_section: str,
+    experiments_section: str,
+    feedback_section: str,
+) -> str:
+    """User prompt of the live research-idea generator; scope comes from the catalog."""
+    return (
+        "Formulate a novel quantitative alpha research thesis.\n"
+        f"{topic_context}"
+        f"{universe_context}"
+        "Requirements:\n"
+        "1. Scope: a cross-sectional single-stock equity anomaly that the available catalog "
+        "categories can measure.\n"
+        "2. Anomaly Name: concise academic terminology for the market anomaly.\n"
+        "3. Economic Rationale: why rational arbitrage is constrained and return "
+        "predictability persists.\n"
+        "4. Market Mechanism: the specific friction or constraint that creates the "
+        "mispricing.\n"
+        "5. Target Categories & Field Descriptors: 2 to 4 target catalog categories and "
+        "natural language descriptions of the underlying accounting or market measures.\n"
+        "6. Holding Horizon: expected holding horizon in trading days, set by the mechanism.\n"
+        f"{memory_section}"
+        f"{experiments_section}"
+        f"{feedback_section}"
+    )
+
+
 MAX_REFLECTION_EXPERIMENTS = 5
 MAX_REFLECTION_CHARS = 6000
 
