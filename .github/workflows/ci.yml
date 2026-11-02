@@ -1,8 +1,10 @@
 name: CI
 
-# CI minutes are scarce: docs-only changes, draft PRs and autosave commits ([skip ci]) do not
-# run CI; the test jobs wait for the cheap static checks; the Docker image build lives in
-# docker.yml and runs only when the image inputs change. Mirror locally: scripts/ci_local.sh.
+# CI minutes are scarce: docs-only pushes, draft PRs and autosave commits ([skip ci]) do not
+# run the checks; the test jobs wait for the cheap static checks; the Docker image build runs
+# only when an image input changed. The "changes" job diffs the files of THIS push: GitHub's
+# own `paths` filter on pull_request compares the whole PR with its base, so on a PR that
+# already touches code every push would run everything. Mirror locally: scripts/ci_local.sh.
 on:
   push:
     branches:
@@ -31,9 +33,48 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed Files
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify the files changed by this push
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          head="${PR_HEAD:-$GITHUB_SHA}"
+          base=""; range=".."
+          if [ "$EVENT" = "pull_request" ] && [ "$ACTION" = "synchronize" ]; then base="$BEFORE";
+          elif [ "$EVENT" = "pull_request" ]; then base="$PR_BASE"; range="...";
+          elif [ "$EVENT" = "push" ]; then base="$BEFORE"; fi
+          # Unknown or unreachable base (manual run, force push, new branch): run everything.
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null \
+             || ! files=$(git diff --name-only "$base$range$head"); then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "image=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "$files"
+          code=false; image=false
+          if echo "$files" | grep -qvE '^(docs/|\.claude/|ui/)|\.md$'; then code=true; fi
+          if echo "$files" | grep -qE '^(Dockerfile|docker-compose\.yml|pyproject\.toml|uv\.lock|README\.md|alembic\.ini|\.github/workflows/ci\.yml)$'; then image=true; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"; echo "image=$image" >> "$GITHUB_OUTPUT"
+
   code-quality:
     name: Code Quality & Static Analysis
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -129,3 +170,24 @@ jobs:
           DATABASE_URL: postgresql+psycopg://brain_research:postgres_ci_password@localhost:5432/brain_research
           TEST_DATABASE_URL: postgresql+psycopg://brain_research:postgres_ci_password@localhost:5432/brain_research
         run: uv run pytest tests/integration -q
+
+  docker-smoke:
+    name: Container Build Smoke Test
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        # The image bundles torch with its CUDA libraries; exporting it needs several GB.
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build production container image
+        run: docker build -t brain-research:ci .
