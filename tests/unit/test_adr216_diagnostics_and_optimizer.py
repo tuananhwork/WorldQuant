@@ -231,7 +231,7 @@ def test_pure_llm_zero_theme_sovereignty_adr218() -> None:
     prompt = build_hypothesis_user_prompt(h_input)
     assert "Active Research Theme:" not in prompt
     assert "Theme Guidance:" not in prompt
-    assert "Formulate 1 to 3 distinct, falsifiable hypotheses" in prompt
+    assert "Formulate 2 to 3 distinct, falsifiable hypotheses" in prompt
 
     # 2. Service run_loop must operate cleanly without hardcoded theme fallback
     service = AutonomousRunService(load_settings())

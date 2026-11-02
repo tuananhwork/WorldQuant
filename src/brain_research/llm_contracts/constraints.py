@@ -166,7 +166,8 @@ SEMANTIC_PRINCIPLES = (
     "hypothesis holding horizon; low-frequency disclosures form step functions when used as levels.\n"
     "4. Distribution: combine terms that share a distribution space; multiplying normalized "
     "variables compresses tail breadth, so verify that both portfolio tails stay populated.\n"
-    "5. Breadth: keep weight spread across many instruments on every trading day; sparse or "
+    "5. Breadth and concentration: keep weight spread across many instruments on every "
+    "trading day; sparse or "
     "event-driven fields reduce the number of instruments that hold weight.\n"
     "6. Direction: underreaction drift and overreaction reversal imply opposite signs; the sign "
     "of the expression must follow the hypothesis direction.\n"
@@ -194,17 +195,17 @@ def render_platform_checks(
     )
     lines = [
         "PLATFORM SUBMISSION CHECKS (how the platform computes them):",
-        "- Sub-universe test: the alpha is re-scored on the next more liquid, smaller universe "
+        "- Sub-universe test (LOW_SUB_UNIVERSE_SHARPE): the alpha is re-scored on the next more liquid, smaller universe "
         "(its values outside that universe are dropped, the rest are market-neutralized and "
         "rescaled). It passes when that Sharpe is at least "
         f"{SUB_UNIVERSE_SHARPE_FACTOR:g} * sqrt(sub-universe size / universe size) * the alpha's "
         "own Sharpe, so a gain in overall Sharpe earned in illiquid names raises the bar it "
         "must clear.",
-        "- Weight test: it fails when any instrument carries more than "
+        "- Weight test (CONCENTRATED_WEIGHT): it fails when any instrument carries more than "
         f"{MAX_SINGLE_INSTRUMENT_WEIGHT:.0%} of the weight, and also when too few instruments "
         "hold weight on a significant number of days, for example on days where the inputs "
         "have little coverage.",
-        f"- Self-correlation test: PnL correlation with the user's submitted alphas must stay "
+        f"- Self-correlation test (SELF_CORRELATION): PnL correlation with the user's submitted alphas must stay "
         f"below {correlation:g}, unless the Sharpe exceeds that of every correlated alpha by at "
         f"least {SELF_CORRELATION_SHARPE_MARGIN:.0%}.",
     ]

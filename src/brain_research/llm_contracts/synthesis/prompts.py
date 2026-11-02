@@ -24,7 +24,7 @@ def build_live_research_idea_system_prompt(
         "falsifiable investment hypotheses for cross-sectional equity alpha models.",
         "Return only the requested JSON schema matching LLMResearchIdea.",
         "Formulate a genuine economic, behavioral, structural or market-microstructure "
-        "mechanism. Do not prescribe formulas or sample alphas.",
+        "mechanism. Do not prescribe static formulas or sample alphas.",
         "",
         catalog_section,
     ]

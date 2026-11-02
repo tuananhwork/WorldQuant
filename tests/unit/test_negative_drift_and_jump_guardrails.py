@@ -4,7 +4,6 @@ Dual-Sided Economic Hypothesis, and Exploration Jump Guardrails.
 
 from __future__ import annotations
 
-import inspect
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
@@ -21,7 +20,6 @@ from brain_research.domain.models_research import (
 )
 from brain_research.graph.nodes.hypothesis_nodes import (
     _hypothesis_agent,
-    _HypothesisStage,
 )
 from brain_research.llm_contracts.hypothesis import HypothesisFormulation
 from tests.unit.llm_doubles import ground_aware
@@ -124,28 +122,22 @@ def test_compact_feedback_concentrated_weight_data_sparsity() -> None:
 
 
 def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() -> None:
-    """AC-3: System prompt for hypothesis formulation includes dual economic forces directive."""
-    source = "".join(
-        inspect.getsource(c)
-        for c in _HypothesisStage.__mro__
-        if c.__module__.startswith("brain_research")
+    """AC-3 (revised 2026-11-02): the planner demands a directional thesis and a holding
+    horizon. The topic-specific 'dual economic forces' wording was removed as prompt
+    priming (LLM_PROMPT_RULES principles 2-3)."""
+    from brain_research.llm_contracts.hypothesis.prompts import (
+        build_planner_system_prompt,
     )
-    assert (
-        "When evaluating sentiment, borrow dynamics, or analyst revisions, explicitly assess the dual economic forces:"
-        in source
+
+    prompt = build_planner_system_prompt(
+        pivot=False,
+        universe="TOP3000",
+        region="USA",
+        catalog_categories=["FUNDAMENTAL"],
+        catalog_intents=["total_assets"],
     )
-    assert (
-        "Informed Directional Pressure (fundamental decay where high metric predicts underperformance) versus"
-        in source
-    )
-    assert (
-        "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)."
-        in source
-    )
-    assert (
-        "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon."
-        in source
-    )
+    assert "directional thesis" in prompt and "holding horizon" in prompt
+    assert "dual economic forces" not in prompt
 
     # Also verify via runtime complete_json capture
     mock_client = MagicMock()
@@ -207,15 +199,6 @@ def test_hypothesis_formulation_system_prompt_contains_dual_economic_forces() ->
     kwargs = mock_client.complete_json.call_args_list[0].kwargs
     system_prompt = kwargs.get("system", "")
 
-    assert (
-        "Informed Directional Pressure (fundamental decay where high metric predicts underperformance)"
-        in system_prompt
-    )
-    assert (
-        "Behavioral Overreaction / Constraints (where extreme levels induce mean-reversion)"
-        in system_prompt
-    )
-    assert (
-        "Formulate the hypothesis with a clear directional thesis and cross-sectional holding horizon"
-        in system_prompt
-    )
+    assert "directional thesis" in system_prompt and "holding horizon" in system_prompt
+    assert "dual economic forces" not in system_prompt
+    assert "roic" not in system_prompt.lower()

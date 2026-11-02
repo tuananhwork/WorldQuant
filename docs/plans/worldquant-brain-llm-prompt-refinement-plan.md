@@ -1,6 +1,6 @@
 # Phương án refine prompt LLM theo tài liệu chính thức và LLM rules
 
-**Trạng thái:** DRAFT
+**Trạng thái:** ACTIVE — đã implement; chờ đo trên run thật
 **Ngày cập nhật:** 2026-11-02
 **Mục tiêu:** Đối chiếu prompt của các LLM node đang chạy với tài liệu chính thức trong `data/` và với `docs/dev_rules/LLM_PROMPT_RULES.md`, `docs/dev_rules/LLM_SCHEMA_RULES.md`; lên phương án refine system prompt và user prompt theo thứ tự ưu tiên có số liệu.
 **Nguồn tham chiếu:**
@@ -15,6 +15,7 @@
 **Người/agent tạo:** Claude Code
 **Change log:**
 - 2026-11-02 — Khởi tạo từ audit prompt và tài liệu chính thức.
+- 2026-11-02 — Implement P1–P4 (mục 4); R5 giữ nguyên có lý do.
 
 ---
 
@@ -147,3 +148,21 @@ Mỗi bước có test black-box: cấu trúc prompt và schema, không so độ
 | P4 | Trung bình (đổi luồng reflection) | Có: đo số lần gọi LLM mỗi giờ |
 
 Mỗi bước là một commit riêng có test. Nếu một bước làm giảm tỷ lệ alpha đạt mỗi giờ so với run60–66 thì gỡ ra và ghi lại như hai thí nghiệm âm trước đó.
+
+## 4. Trạng thái thực hiện (2026-11-02)
+
+| Finding | Kết quả | Commit |
+|---|---|---|
+| F1, F2, F5 (self-correlation) | `domain/platform_checks.py` + khối `PLATFORM SUBMISSION CHECKS` trong system prompt generation, refinement, strategist; nguyên tắc 5 và 10 tách lại; cue sub-universe nêu Sharpe tổng, cue weight nêu ngày và trọng số tối đa | `d80d779` |
+| F6 | Prompt hiện mức tối thiểu theo delay của simulation; `main.py doctor` báo `platform_minima_warnings` khi preset Delay-0 chạy dưới ngưỡng Delay-1 | `d80d779`, `ff00d2c` |
+| F3, F4 | `domain/operator_prompt_view.py`: chữ ký từ `definition` chính thức ở dạng vị trí (tham số tùy chọn kiểu số trong ngoặc vuông; tham số chuỗi/boolean kết thúc chữ ký); mô tả một dòng chính thức trong generation; refinement nhận `operator_signatures`; syntax repair nhận chữ ký của toán tử trong biểu thức lỗi; sửa bảng cục bộ và snapshot | `c76457a` |
+| R1, R2 | Prompt hypothesis live chuyển vào `llm_contracts/hypothesis/prompts.py`; bỏ mồi chủ đề, từ vựng ratio, danh sách miền cấm; danh sách key lấy từ schema; số giả thuyết mỗi lô thống nhất 2–3 | `36544ad` |
+| R3 | Bỏ "Academic Math Preservation Directive"; DECORRELATION định nghĩa rõ thứ cần tránh | `36544ad` |
+| R4 | Dải near-miss Fitness lấy từ settings | `d80d779` |
+| F5 (overfit), P4-1 | Strategist có nguyên tắc 10 (overfit) và 11 (robustness sub-universe) | `73ab1bb` |
+| P4-2 | Prompt ý tưởng nghiên cứu chuyển vào contract synthesis; phạm vi lấy từ catalog (trước đây loại News/Social Media); thêm tiêu đề bài nghiên cứu theo category | `73ab1bb` |
+| R5 | **Không đổi.** `reflection_directives` do `SynthesisReflection` sinh ra được strategist, refinement và generation đọc ở mỗi vòng (`graph/decision/*`, `agents/alpha/*`, `graph/nodes/expression_stage_*`); gộp theo hypothesis sẽ cắt vòng phản hồi đó. Tổng thời gian (481 × 11.7 s ≈ 94 phút trên run60–66) bằng khoảng 40% thời gian generation và chạy song song theo lane, nên không phải điểm nghẽn thông lượng | — |
+
+Phát hiện thêm khi implement: prompt ý tưởng nghiên cứu live cũng được dựng ngoài contract (`application/research_synthesis.py`), cùng loại với R1, và đã được xử lý trong P4-2.
+
+Đo lường còn lại (cần run thật, so với run60–66): tỷ lệ `LOW_SUB_UNIVERSE_SHARPE` và `CONCENTRATED_WEIGHT` trên evaluation, tỷ lệ lỗi preflight/syntax repair, tỷ lệ chấp nhận hypothesis và độ phủ category, tỷ lệ alpha đạt mỗi giờ.
