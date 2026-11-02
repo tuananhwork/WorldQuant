@@ -149,6 +149,18 @@ class _SimulationDiagnostics:
         self.weight_val = _extract_metric(
             self.scorecard, "weight", "max_weight", "maxWeight", "concentrated_weight"
         )
+        # The platform check carries the breaching day and that day's maximum weight.
+        self.cw_date: str | None = None
+        self.cw_limit: float | None = None
+        for chk in self.checks:
+            if not _is_check_failed(chk, "CONCENTRATED_WEIGHT"):
+                continue
+            if isinstance(chk.get("value"), (int, float)):
+                self.weight_val = float(chk["value"])
+            if isinstance(chk.get("limit"), (int, float)):
+                self.cw_limit = float(chk["limit"])
+            if chk.get("date"):
+                self.cw_date = str(chk["date"])
         self.long_count = _extract_metric(self.scorecard, "longCount", "long_count")
         self.short_count = _extract_metric(self.scorecard, "shortCount", "short_count")
 
@@ -167,7 +179,13 @@ class _SimulationDiagnostics:
                         metric_name="max_weight",
                         observed_value=self.weight_val,
                         threshold_value=self.max_conc,
-                        message=f"Portfolio weight exceeded maximum allowable single-stock concentration limit ({self.max_conc:.2f}).",
+                        message=(
+                            f"One instrument carried {self.weight_val:.1%} of the weight"
+                            + (f" on {self.cw_date}" if self.cw_date else "")
+                            + f" (limit {self.cw_limit if self.cw_limit is not None else self.max_conc:.0%}). "
+                            "Weight concentrates on days when few instruments hold weight, "
+                            "such as days where the inputs have little coverage."
+                        ),
                     )
                 )
             if self.long_count is not None and self.long_count < self.min_positions:
@@ -194,7 +212,11 @@ class _SimulationDiagnostics:
                         metric_name="concentrated_weight_check",
                         observed_value=None,
                         threshold_value=self.max_conc,
-                        message="WorldQuant simulation check 'CONCENTRATED_WEIGHT' failed.",
+                        message=(
+                            "WorldQuant simulation check 'CONCENTRATED_WEIGHT' failed. It "
+                            "fails when one instrument carries too much weight or when too "
+                            "few instruments hold weight on a significant number of days."
+                        ),
                     )
                 )
 
@@ -238,6 +260,7 @@ class _SimulationDiagnostics:
             if isinstance(chk.get("limit"), (int, float)):
                 self.sub_sh_thresh = float(chk["limit"])
 
+        self.alpha_sharpe = _extract_metric(self.scorecard, "sharpe", "is_sharpe")
         self.is_low_sub_sharpe = self.sub_sharpe_check_failed or (
             self.sub_sharpe is not None and self.sub_sharpe < self.sub_sh_thresh
         )
@@ -250,7 +273,18 @@ class _SimulationDiagnostics:
                         metric_name="sub_universe_sharpe",
                         observed_value=self.sub_sharpe,
                         threshold_value=self.sub_sh_thresh,
-                        message=f"Sub-universe Sharpe ratio is below the minimum viability threshold of {self.sub_sh_thresh:.2f}.",
+                        message=(
+                            f"Sub-universe Sharpe {self.sub_sharpe:.2f} is below its limit "
+                            f"{self.sub_sh_thresh:.2f}."
+                            + (
+                                f" The limit scales with the alpha's own Sharpe "
+                                f"({self.alpha_sharpe:.2f}): Sharpe earned in illiquid "
+                                "names raises it without helping the more liquid "
+                                "sub-universe."
+                                if self.alpha_sharpe is not None
+                                else ""
+                            )
+                        ),
                     )
                 )
             else:
@@ -490,7 +524,13 @@ class _SimulationDiagnostics:
                         metric_name="fitness",
                         observed_value=self.fitness,
                         threshold_value=self.effective_min_fit,
-                        message=f"Fitness is in near-miss range ({self.fitness:.2f} in [0.70, 0.99]) due to elevated turnover churn ({self.turnover:.2%}) relative to trade margin ({self.margin_str}).",
+                        message=(
+                            f"Fitness is in near-miss range ({self.fitness:.2f} in "
+                            f"[{self.settings.near_miss_fitness_min:.2f}, "
+                            f"{self.settings.near_miss_fitness_max:.2f}]) due to elevated "
+                            f"turnover churn ({self.turnover:.2%}) relative to trade margin "
+                            f"({self.margin_str})."
+                        ),
                     ),
                     DiagnosticCue(
                         metric_name="turnover",

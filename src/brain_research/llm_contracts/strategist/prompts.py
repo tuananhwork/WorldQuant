@@ -7,6 +7,7 @@ from typing import Any
 
 from brain_research.llm_contracts.constraints import (
     render_output_contract,
+    render_platform_checks,
     render_policy_requirements,
 )
 from brain_research.llm_contracts.strategist.schemas import StrategistInput
@@ -41,6 +42,7 @@ def build_strategist_system_prompt(payload: StrategistInput | None = None) -> st
         [
             STRATEGIST_ROLE,
             render_policy_requirements(policy),
+            render_platform_checks(policy),
             STRATEGIST_PRINCIPLES,
             render_output_contract(
                 "Follow the schema delivered with the request exactly."

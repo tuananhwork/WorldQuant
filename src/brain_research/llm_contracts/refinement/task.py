@@ -32,8 +32,11 @@ class AlphaRefinementTask(BaseLLMTask[RefinementInput, AlphaRefinementResponse])
     default_max_tokens = 8192
 
     def build_system_prompt(self, payload: RefinementInput) -> str:
+        delay = str(payload.simulation_settings.get("delay", "")).strip()
         return build_refinement_system_prompt(
-            payload.policy, payload.expression_constraints
+            payload.policy,
+            payload.expression_constraints,
+            int(delay) if delay.isdigit() else None,
         )
 
     def build_user_prompt(self, payload: RefinementInput) -> str:

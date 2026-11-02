@@ -20,6 +20,13 @@ from brain_research.domain.expression_limits import (
     MAX_RAW_ADD_OPERATORS,
     NUMERIC_LITERAL_BOUND,
 )
+from brain_research.domain.platform_checks import (
+    MAX_SINGLE_INSTRUMENT_WEIGHT,
+    SELF_CORRELATION_LIMIT,
+    SELF_CORRELATION_SHARPE_MARGIN,
+    SUB_UNIVERSE_SHARPE_FACTOR,
+    submission_minima,
+)
 from brain_research.llm_contracts.base import StrictContractModel
 
 OBJECTIVE_HIERARCHY = (
@@ -158,8 +165,8 @@ SEMANTIC_PRINCIPLES = (
     "hypothesis holding horizon; low-frequency disclosures form step functions when used as levels.\n"
     "4. Distribution: combine terms that share a distribution space; multiplying normalized "
     "variables compresses tail breadth, so verify that both portfolio tails stay populated.\n"
-    "5. Breadth and concentration (CONCENTRATED_WEIGHT check): keep cross-sectional weights dispersed and signals robust in "
-    "liquid sub-universes; sparse or event-driven fields reduce active breadth.\n"
+    "5. Breadth: keep weight spread across many instruments on every trading day; sparse or "
+    "event-driven fields reduce the number of instruments that hold weight.\n"
     "6. Direction: underreaction drift and overreaction reversal imply opposite signs; the sign "
     "of the expression must follow the hypothesis direction.\n"
     "7. Group hierarchy: pick a grouping granularity that preserves sub-universe stability for the "
@@ -169,9 +176,45 @@ SEMANTIC_PRINCIPLES = (
     "alternatives when the mechanism supports them.\n"
     "9. Regimes: conditioning on a market regime is permitted when the hypothesis implies the "
     "effect is state dependent; it is never required.\n"
-    "10. Size bias: avoid transformations that shift capital toward illiquid micro-caps through "
-    "inverted size or scale measures."
+    "10. Size and liquidity: multipliers or transformations tied to company size or liquidity, "
+    "in either direction, move weight toward the more or the less liquid names and change "
+    "sub-universe performance."
 )
+
+
+def render_platform_checks(
+    policy: PolicyRequirements | None = None, delay: int | None = None
+) -> str:
+    """Render how the platform submission checks are computed (official documentation)."""
+    correlation = (
+        policy.max_self_correlation
+        if policy is not None and policy.max_self_correlation is not None
+        else SELF_CORRELATION_LIMIT
+    )
+    lines = [
+        "PLATFORM SUBMISSION CHECKS (how the platform computes them):",
+        "- Sub-universe test: the alpha is re-scored on the next more liquid, smaller universe "
+        "(its values outside that universe are dropped, the rest are market-neutralized and "
+        "rescaled). It passes when that Sharpe is at least "
+        f"{SUB_UNIVERSE_SHARPE_FACTOR:g} * sqrt(sub-universe size / universe size) * the alpha's "
+        "own Sharpe, so a gain in overall Sharpe earned in illiquid names raises the bar it "
+        "must clear.",
+        "- Weight test: it fails when any instrument carries more than "
+        f"{MAX_SINGLE_INSTRUMENT_WEIGHT:.0%} of the weight, and also when too few instruments "
+        "hold weight on a significant number of days, for example on days where the inputs "
+        "have little coverage.",
+        f"- Self-correlation test: PnL correlation with the user's submitted alphas must stay "
+        f"below {correlation:g}, unless the Sharpe exceeds that of every correlated alpha by at "
+        f"least {SELF_CORRELATION_SHARPE_MARGIN:.0%}.",
+    ]
+    minima = submission_minima(delay) if delay is not None else None
+    if minima is not None:
+        lines.append(
+            f"- Delay-{delay} platform minima: Sharpe above {minima.sharpe:g} and Fitness above "
+            f"{minima.fitness:g}."
+        )
+    return "\n".join(lines)
+
 
 POLARITY_CONVENTION = (
     "SIMULATOR POLARITY: the backtest allocates long capital to the highest algebraic scores and "
